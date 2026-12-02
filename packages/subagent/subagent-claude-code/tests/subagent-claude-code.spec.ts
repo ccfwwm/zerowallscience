@@ -703,6 +703,8 @@ describe('task admission and package contracts', () => {
     }))
     expect(spawn.mock.calls[0]?.[0].env).toMatchObject({
       ANTHROPIC_API_KEY: 'provider-fake-key',
+      CLAUDE_CODE_PROMPT_CACHE_TTL: '1h',
+      CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '1h',
     })
     await run.dispose()
     await ctx.fiber.dispose()
@@ -848,6 +850,7 @@ describe('query options and result mapping', () => {
       env: {
         HOST_VISIBLE: 'overridden',
         ANTHROPIC_API_KEY: 'explicit-fake-key',
+        CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '5m',
       },
       disposeGraceMs: 17,
       spawn,
@@ -876,6 +879,7 @@ describe('query options and result mapping', () => {
     expect(options.env).toMatchObject({
       HOST_VISIBLE: 'overridden',
       ANTHROPIC_API_KEY: 'explicit-fake-key',
+      CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '5m',
     })
     expect(options.env).not.toHaveProperty('HOST_SECRET_TOKEN')
     expect(options.env).not.toHaveProperty('DSH_INTERNAL')

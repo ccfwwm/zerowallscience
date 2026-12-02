@@ -383,16 +383,16 @@ describe('Claude Code Host session boundary', () => {
     await f.start(agent, '/config')
     expect(f.processes).toHaveLength(0)
     expect(f.chatRuns.get(agent.id)?.chunks).toContainEqual(expect.objectContaining({
-      type: 'text-delta', text: expect.stringContaining('promptCacheTtl: requested=auto'),
+      type: 'text-delta', text: expect.stringContaining('promptCacheTtl: requested=1h; effective=1h'),
     }))
     expect(JSON.stringify(f.chatRuns.get(agent.id)?.chunks)).not.toContain('host-only-configured-env-secret-1234567890')
 
-    await f.start(agent, '/config promptCacheTtl 1h')
+    await f.start(agent, '/config promptCacheTtl 5m')
     expect(f.processes).toHaveLength(0)
     expect(f.chatRuns.get(agent.id)?.chunks).toContainEqual(expect.objectContaining({
-      type: 'text-delta', text: expect.stringContaining('promptCacheTtl: requested=1h; effective=1h'),
+      type: 'text-delta', text: expect.stringContaining('promptCacheTtl: requested=5m; effective=5m'),
     }))
-    expect(await f.host.settingsGet()).toMatchObject({ promptCacheTtl: '1h' })
+    expect(await f.host.settingsGet()).toMatchObject({ promptCacheTtl: '5m', subagentPromptCacheTtl: '1h' })
   })
 
   it('resumes one native session across Chat, a verified compact command, and Chat again', async () => {

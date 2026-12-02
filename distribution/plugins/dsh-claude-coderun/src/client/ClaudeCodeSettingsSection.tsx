@@ -1,7 +1,7 @@
 import React from 'react'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ClaudeCodeSettingsApi, ClaudeCodeStatus, ClaudeEffectiveSetting, ClaudeGlobalSetting, ClaudeGlobalSettingOption, ClaudeGlobalSettingsView, ClaudeNativeSettings } from '../shared/types.js'
-import { CLAUDE_COMPACT_PRESETS, CLAUDE_CONTEXT_PRESETS } from '../shared/types.js'
+import { CLAUDE_COMPACT_PRESETS, CLAUDE_CONTEXT_PRESETS, DEFAULT_CLAUDE_PROMPT_CACHE_TTL } from '../shared/types.js'
 import { CLAUDE_NS, zh, type ClaudeLocaleKey } from './locales.js'
 import css from './ClaudeCodeSettingsSection.module.css'
 import { GlobalSettingNumber, GlobalSettingSelect, GlobalSettingText } from './upstream/GlobalSettingControls.js'
@@ -65,8 +65,8 @@ function legacySettings(settings: ClaudeNativeSettings): ClaudeGlobalSettingsVie
     text('maxProcesses', String(settings.maxProcesses ?? 4), 2, 'immediate'),
     { ...number('contextWindow', String(settings.contextWindow ?? 'auto'), 1, 10_000_000, 'new-session'), presets: CLAUDE_CONTEXT_PRESETS },
     { ...number('autoCompactWindow', String(settings.autoCompactWindow ?? 'auto'), 100_000, 1_000_000, 'new-session'), presets: CLAUDE_COMPACT_PRESETS },
-    select('promptCacheTtl', settings.promptCacheTtl ?? 'auto', ['auto', '5m', '1h'], 'new-session'),
-    select('subagentPromptCacheTtl', settings.subagentPromptCacheTtl ?? 'auto', ['auto', '5m', '1h'], 'new-session'),
+    select('promptCacheTtl', settings.promptCacheTtl ?? DEFAULT_CLAUDE_PROMPT_CACHE_TTL, ['auto', '5m', '1h'], 'new-session'),
+    select('subagentPromptCacheTtl', settings.subagentPromptCacheTtl ?? DEFAULT_CLAUDE_PROMPT_CACHE_TTL, ['auto', '5m', '1h'], 'new-session'),
   ] }
 }
 

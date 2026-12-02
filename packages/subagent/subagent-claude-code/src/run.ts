@@ -326,7 +326,12 @@ export function claudeQueryOptions(
     abortController: controller,
     cwd: spec.cwd,
     ...spec.model === undefined ? {} : { model: spec.model },
-    env: { ...scrubbedParentEnv(), ...spec.env },
+    env: {
+      CLAUDE_CODE_PROMPT_CACHE_TTL: '1h',
+      CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '1h',
+      ...scrubbedParentEnv(),
+      ...spec.env,
+    },
     persistSession: false,
     disallowedTools: spec.permissionMode === 'plan'
       ? ['AskUserQuestion', 'ExitPlanMode']

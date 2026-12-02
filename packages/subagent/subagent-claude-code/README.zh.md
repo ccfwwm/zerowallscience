@@ -143,7 +143,7 @@ Claude Code 子级会在一个全新的 SDK query 中接收独立文本任务。
 
 #### KV Cache 影响
 
-与父级请求缓存相互独立。能否复用只取决于 Claude Code 自身的模型、指令、工具、原生设置和全新 query。
+Claude Code 进程及其启动的原生子代理默认使用 `1h` 的 Prompt Cache 保留时间。可通过 `env` 覆盖 `CLAUDE_CODE_PROMPT_CACHE_TTL` 或 `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`。该缓存独立于父级请求缓存。
 
 ### 父级调度与结果（间接）
 

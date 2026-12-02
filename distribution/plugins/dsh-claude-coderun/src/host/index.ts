@@ -24,7 +24,7 @@ import { claudeHostText, writeClaudeSkills } from './skill-files.js'
 import { projectSkillsForClaude, type McpServerProjectionInput, type SkillsProjectionApi } from './projection.js'
 import { ClaudeRouteError, ClaudeSafeOutput, resolveClaudeRoute, selectedClaudeModel, type ClaudeRouteServices, type ClaudeSelection } from './route.js'
 import type { ClaudeApiUsage, ClaudeCliState, ClaudeCodeStatus, ClaudeCodeTurn, ClaudeCommandDescriptor, ClaudeContextUsage, ClaudeGlobalSettingOption, ClaudeGlobalSettingsView, ClaudeNativeSettings, ClaudePermissionMode, ClaudeTranscript } from '../shared/types.js'
-import { CLAUDE_COMPACT_PRESETS, CLAUDE_CONTEXT_PRESETS } from '../shared/types.js'
+import { CLAUDE_COMPACT_PRESETS, CLAUDE_CONTEXT_PRESETS, DEFAULT_CLAUDE_PROMPT_CACHE_TTL } from '../shared/types.js'
 import { claudePromptFromRequest, parseClaudeCliEvent } from './cli.js'
 import { claudePermissionMode } from './permission-mode.js'
 import { mountClaudeSubagentTools } from './subagent-tool.js'
@@ -96,7 +96,8 @@ function contextUsageView(value: unknown, detail: 'summary' | 'full'): ClaudeCon
 
 const CLAUDE_SETTINGS_DEFAULTS: ClaudeNativeSettings = {
   outputStyle: 'Default', permissionSelector: 'plugin', permissionMode: 'acceptEdits', renderer: 'plugin',
-  prose: 'plain', maxProcesses: 4, contextWindow: 'auto', autoCompactWindow: 'auto', promptCacheTtl: 'auto', subagentPromptCacheTtl: 'auto',
+  prose: 'plain', maxProcesses: 4, contextWindow: 'auto', autoCompactWindow: 'auto',
+  promptCacheTtl: DEFAULT_CLAUDE_PROMPT_CACHE_TTL, subagentPromptCacheTtl: DEFAULT_CLAUDE_PROMPT_CACHE_TTL,
 }
 const CLAUDE_PERMISSION_MODES: readonly ClaudePermissionMode[] = ['default', 'dontAsk', 'acceptEdits', 'auto', 'plan', 'bypassPermissions']
 const CLAUDE_PERMISSION_SELECTORS = ['plugin', 'native'] as const
@@ -387,8 +388,8 @@ export class ClaudeCodeService extends TypertRemoteService {
       text('maxProcesses', String(native.maxProcesses ?? 4), 2, 'immediate'),
       { ...number('contextWindow', String(native.contextWindow ?? 'auto'), 1, 10_000_000, 'new-session'), presets: CLAUDE_CONTEXT_PRESETS, effective: effective.contextWindow },
       { ...number('autoCompactWindow', String(native.autoCompactWindow ?? 'auto'), 100_000, 1_000_000, 'new-session'), presets: CLAUDE_COMPACT_PRESETS, effective: effective.autoCompactWindow },
-      { ...select('promptCacheTtl', native.promptCacheTtl ?? 'auto', ['auto', '5m', '1h'].map(value => ({ value, label: value, source: 'built-in' as const })), 'new-session'), effective: effective.promptCacheTtl },
-      { ...select('subagentPromptCacheTtl', native.subagentPromptCacheTtl ?? 'auto', ['auto', '5m', '1h'].map(value => ({ value, label: value, source: 'built-in' as const })), 'new-session'), effective: effective.subagentPromptCacheTtl },
+      { ...select('promptCacheTtl', effective.promptCacheTtl.requested, ['auto', '5m', '1h'].map(value => ({ value, label: value, source: 'built-in' as const })), 'new-session'), effective: effective.promptCacheTtl },
+      { ...select('subagentPromptCacheTtl', effective.subagentPromptCacheTtl.requested, ['auto', '5m', '1h'].map(value => ({ value, label: value, source: 'built-in' as const })), 'new-session'), effective: effective.subagentPromptCacheTtl },
     ] }
   }
 

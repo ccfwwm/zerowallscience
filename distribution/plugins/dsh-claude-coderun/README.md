@@ -16,6 +16,8 @@ See the [retained migration reference](migration-reference.md) for detailed work
 
 In Claude Code mode, AI Cloud models use the selected group's Sub2API Messages endpoint (`POST /v1/messages`), including models that use OpenAI or Gemini protocols in standard mode. The gateway decides whether the group supports Messages for the selected model. For manually configured providers, select an Anthropic Messages route.
 
+New Claude Code sessions default to `1h` prompt-cache retention for both the main conversation and Claude subagents. Each setting accepts `5m` or `auto`. A saved value applies to new sessions, and external TTL overrides retain precedence.
+
 Runtime preparation uses the Desktop carrier's standalone Node and pnpm paths, never a personal Claude installation. Installer scripts receive the bundled Node directory first in PATH; a flat private dependency layout keeps Windows lifecycle-script directories short. Defaults are CLI `2.1.309`, HTTPS registry `https://registry.npmmirror.com` and `autoInstall: true`; these are plugin Config fields. Storage defaults to `DSH_HOME/zerowall/claude-code/runtime`, with `runtimeRoot` or `ZEROWALL_CLAUDE_RUNTIME_ROOT` overrides. Status refresh runs a bounded version probe without installing or moving the activation pointer. Install, automatic startup and session startup share preparation. Failed candidates preserve the active generation. Exit cancels the installer tree and awaits termination; explicit uninstall persists automatic-install suppression, and manual installation restores it.
 
 ## Development

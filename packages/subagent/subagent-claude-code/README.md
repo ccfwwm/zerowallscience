@@ -143,7 +143,7 @@ The child pays for an independent Claude Code context and query. Child tokens do
 
 #### KV Cache effect
 
-Independent of the parent request cache. Reuse depends only on Claude Code's own model, instructions, tools, native settings, and fresh query.
+The Claude Code process defaults to `1h` prompt-cache retention for its task and any native subagents it starts. Override `CLAUDE_CODE_PROMPT_CACHE_TTL` or `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` through `env`. The cache is independent of the parent request cache.
 
 ### Parent scheduling and results, indirectly
 

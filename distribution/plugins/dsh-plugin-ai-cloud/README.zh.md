@@ -20,6 +20,8 @@ AI 云平台为新会话初始化默认模型时，从可用 GPT 分组中选择
 
 托管请求省略推理强度时，从模型支持的档位中依次优先选用 Xhigh、High、Medium、Low 和 Minimal。模型没有推理档位时省略该参数。用户明确选择且受支持的档位继续用于对应路由。
 
+在 DSH 标准会话中，托管 Claude 模型通过 Anthropic Messages 发送的请求默认使用 `1h` 的 Prompt Cache 保留时间。
+
 托管模型的上下文容量与输出能力互相独立。目录中的输出能力不作为每次请求的上限。调用方未指定时，OpenAI Responses、Chat Completions 和 Gemini 不发送可选输出限制；Anthropic Messages 必须提供 `max_tokens`，使用模型声明的输出能力。模型和网关自身限制仍然适用。上游返回截断但没有生成内容或输出用量时，报告可重试的 `EMPTY_RESPONSE`，不再显示为正常耗尽输出额度。
 
 生成的 [models.dev 容量参考表](src/account/host/models-dev-context.ts)会记录数据来源、获取时间及原始响应的 SHA-256。运行 `pnpm --filter @zerowall/dsh-plugin-ai-cloud run models:refresh` 可刷新数据；网关容量仍优先，模型原厂的直接记录优先于第三方服务商的记录。

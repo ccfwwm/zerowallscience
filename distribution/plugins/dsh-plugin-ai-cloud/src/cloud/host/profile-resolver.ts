@@ -50,6 +50,7 @@ export function resolveManagedProfiles(
       if (!profile.id.trim()) throw new Error(`Managed AI Cloud route "${provider}" contains an empty model id.`)
     }
     const api = route.api as ManagedApi
+    const cacheRetention = route.cacheRetention ?? (api === 'anthropic-messages' ? 'long' : undefined)
     const models = route.models.map(profile => toPiModel(provider, baseUrl, api, profile))
     const displayName = route.displayName ?? provider
     const piProvider = createProvider<Api>({
@@ -72,6 +73,7 @@ export function resolveManagedProfiles(
       displayName,
       api,
       baseURL: baseUrl,
+      ...(cacheRetention === undefined ? {} : { cacheRetention }),
       ...(route.compat === undefined ? {} : { compat: route.compat }),
       defaultInput: route.defaultInput ?? ['text', 'image'],
       streamIdleTimeoutMs: DEFAULT_STREAM_IDLE_TIMEOUT_MS,

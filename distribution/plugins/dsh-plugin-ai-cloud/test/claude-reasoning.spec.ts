@@ -82,6 +82,7 @@ describe('Claude thinking controls', () => {
     })) chunks.push(chunk)
     expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
     expect(requests).toHaveLength(1)
+    expect(requests[0]).toMatchObject({ messages: [{ content: [{ cache_control: { type: 'ephemeral', ttl: '1h' } }] }] })
     if (adaptive) {
       expect(requests[0]).toMatchObject({ model: modelId, thinking: { type: 'adaptive' }, output_config: { effort } })
       expect(requests[0]?.thinking).not.toHaveProperty('budget_tokens')

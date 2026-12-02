@@ -1,4 +1,5 @@
 import type { ClaudeAutoCompactWindow, ClaudeContextWindow, ClaudeEffectiveSetting, ClaudeModelCapabilities, ClaudeNativeSettings, ClaudePromptCacheTtl } from '../shared/types.js'
+import { DEFAULT_CLAUDE_PROMPT_CACHE_TTL } from '../shared/types.js'
 
 export const CLAUDE_CONTEXT_WINDOWS: readonly ClaudeContextWindow[] = ['auto', '200k', '1m']
 export const CLAUDE_CACHE_TTLS: readonly ClaudePromptCacheTtl[] = ['auto', '5m', '1h']
@@ -98,8 +99,8 @@ export function effectiveClaudeSettings(settings: ClaudeNativeSettings, model: s
         : '当前模型不提供自动压缩控制。' } : wasClamped ? { reason: `请求窗口超过当前上下文容量，已限制为 ${max.toLocaleString()} tokens。` } : requestedCompact === 'auto'
       ? { reason: 'Claude Code 自动压缩保持开启；auto 使用 SDK 默认触发窗口。' } : {}), effect: 'new-session',
   }
-  const ttl = (value: ClaudePromptCacheTtl | undefined): ClaudeEffectiveSetting => ({
-    requested: value ?? 'auto', effective: value ?? 'auto', source: value === undefined || value === 'auto' ? 'auto' : 'explicit', available: true,
+  const ttl = (value: ClaudePromptCacheTtl = DEFAULT_CLAUDE_PROMPT_CACHE_TTL): ClaudeEffectiveSetting => ({
+    requested: value, effective: value, source: value === 'auto' ? 'auto' : 'explicit', available: true,
     ...(value === '1h' ? { reason: '1 小时缓存的写入成本高于 5 分钟缓存。' } : {}), effect: 'new-session',
   })
   return { capabilities, contextWindow, autoCompactWindow, promptCacheTtl: ttl(settings.promptCacheTtl), subagentPromptCacheTtl: ttl(settings.subagentPromptCacheTtl) }
@@ -182,12 +183,12 @@ export function claudeSettingsEnvironment(settings: ClaudeNativeSettings, model:
     warnings.push('CLAUDE_CODE_DISABLE_1M_CONTEXT 已由外部环境启用。')
   }
   if (enabled(inherited.ENABLE_PROMPT_CACHING_1H)) {
-    if ((settings.promptCacheTtl ?? 'auto') === 'auto' && inherited.CLAUDE_CODE_PROMPT_CACHE_TTL === undefined) {
+    if (effective.promptCacheTtl.requested === 'auto' && inherited.CLAUDE_CODE_PROMPT_CACHE_TTL === undefined) {
       effective.promptCacheTtl.effective = '1h'
       effective.promptCacheTtl.source = 'external'
       effective.promptCacheTtl.reason = 'ENABLE_PROMPT_CACHING_1H 已启用 1 小时缓存。'
     }
-    if ((settings.subagentPromptCacheTtl ?? 'auto') === 'auto' && inherited.CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL === undefined) {
+    if (effective.subagentPromptCacheTtl.requested === 'auto' && inherited.CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL === undefined) {
       effective.subagentPromptCacheTtl.effective = '1h'
       effective.subagentPromptCacheTtl.source = 'external'
       effective.subagentPromptCacheTtl.reason = 'ENABLE_PROMPT_CACHING_1H 已启用 1 小时缓存。'

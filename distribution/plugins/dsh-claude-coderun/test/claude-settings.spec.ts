@@ -43,6 +43,7 @@ describe('Claude advanced settings', () => {
 
   it('leaves automatic context and compaction settings to Claude and reports external effective values', () => {
     const automatic = claudeSettingsEnvironment({}, 'claude-sonnet-4', {})
+    expect(automatic.env).toMatchObject({ CLAUDE_CODE_PROMPT_CACHE_TTL: '1h', CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '1h' })
     expect(automatic.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBeUndefined()
     expect(automatic.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined()
     expect(automatic.effective.contextWindow).toMatchObject({ requested: 'auto', effective: 'auto', source: 'auto' })
@@ -85,7 +86,10 @@ describe('Claude advanced settings', () => {
   })
 
   it('resolves prompt-cache environment precedence without treating disabled flags as active', () => {
-    const enabledCache = claudeSettingsEnvironment({}, 'claude-sonnet-4', { ENABLE_PROMPT_CACHING_1H: 'true' })
+    const settings = { promptCacheTtl: 'auto', subagentPromptCacheTtl: 'auto' } as const
+    const automaticCache = claudeSettingsEnvironment(settings, 'claude-sonnet-4', {})
+    expect(automaticCache.env).toEqual({})
+    const enabledCache = claudeSettingsEnvironment(settings, 'claude-sonnet-4', { ENABLE_PROMPT_CACHING_1H: 'true' })
     expect(enabledCache.effective.promptCacheTtl).toMatchObject({ effective: '1h', source: 'external' })
     expect(enabledCache.effective.subagentPromptCacheTtl).toMatchObject({ effective: '1h', source: 'external' })
 

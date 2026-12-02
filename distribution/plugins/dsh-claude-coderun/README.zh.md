@@ -16,6 +16,8 @@ ZeroWall Desktop 根据安装清单选择此包。打开「插件 → Claude Cod
 
 在 Claude Code 模式下，AI 云模型使用所选分组的 Sub2API Messages 接口（`POST /v1/messages`），也适用于标准模式中使用 OpenAI 或 Gemini 协议的模型。分组是否支持所选模型通过 Messages 调用，由网关决定。使用手动配置的提供方时，请选择 Anthropic Messages 路由。
 
+新建 Claude Code 会话时，主对话和 Claude 子代理的 Prompt Cache 默认保留 `1h`。两项设置均可选择 `5m` 或 `auto`。保存后对新会话生效，外部 TTL 覆盖仍优先。
+
 运行准备使用 Desktop 提供的独立 Node 与 pnpm 路径，不使用个人 Claude 安装。安装脚本的 PATH 优先使用内置 Node 目录；隔离依赖采用扁平目录，缩短 Windows 安装脚本所在的路径。插件 Config 默认 `version: 2.1.309`、`registry: https://registry.npmmirror.com` 和 `autoInstall: true`。数据目录默认为 `DSH_HOME/zerowall/claude-code/runtime`，可通过 `runtimeRoot` 或 `ZEROWALL_CLAUDE_RUNTIME_ROOT` 覆盖。状态刷新只执行限时版本探测，不安装或移动激活指针。自动准备、手动安装和会话启动共享任务；候选失败保留有效版本。退出时取消并等待安装进程树结束；明确卸载会持久化禁止自动安装的状态，手动安装可恢复。
 
 ## 开发

@@ -1250,7 +1250,7 @@ importers:
         specifier: 0.1.15
         version: link:../../distribution/science
       '@zerowall/dsh-claude-coderun':
-        specifier: 0.1.8
+        specifier: 0.1.9
         version: link:../../distribution/plugins/dsh-claude-coderun
       '@zerowall/dsh-imagecreate':
         specifier: 0.1.1
