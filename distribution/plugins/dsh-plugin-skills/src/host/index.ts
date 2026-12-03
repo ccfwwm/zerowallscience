@@ -85,7 +85,7 @@ export class SkillsManagement extends TypertRemoteService {
   private async initialize(): Promise<void> {
     await mkdir(this.root, { recursive: true })
     const parsed: unknown = JSON.parse(await readFile(join(this.resources, 'catalog.json'), 'utf8'))
-    this.catalog = z.array(z.object({ name: z.string(), path: z.string(), description: z.string(), topic: z.string(), core: z.boolean(), license: z.string(), capabilityId: z.string(), requirements: z.array(z.string()), source: z.string().optional(), sourceHash: z.string().optional(), sha256: z.string().optional(), runtime: z.object({ gpu: z.boolean(), docker: z.boolean(), network: z.boolean(), credentials: z.boolean() }).optional() })).parse(parsed)
+    this.catalog = z.array(z.object({ name: z.string(), path: z.string(), description: z.string(), topic: z.string(), core: z.boolean(), license: z.string(), capabilityId: z.string(), requirements: z.array(z.string()), revision: z.string().optional(), source: z.string().optional(), sourceHash: z.string().optional(), sha256: z.string().optional(), runtime: z.object({ gpu: z.boolean(), docker: z.boolean(), network: z.boolean(), credentials: z.boolean() }).optional() })).parse(parsed)
     try { this.state = stateSchema.parse(JSON.parse(await readFile(join(this.root, 'state.json'), 'utf8'))) }
     catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error }
     this.providerControl?.invalidate()
@@ -189,7 +189,7 @@ export class SkillsManagement extends TypertRemoteService {
       const explicit = cwd ? this.state.workspaceOverrides[cwd]?.[entry.skill.name] ?? this.state.overrides[entry.skill.name] : this.state.overrides[entry.skill.name]
       const onDemand = curated !== undefined && !curated.core && explicit === undefined && !this.state.topics.includes(curated.topic)
         && entry.skill.invocation.modelInvocable
-      return { id: imported?.id ?? `${entry.skill.provider}:${entry.skill.path ?? entry.skill.name}`, name: entry.skill.name, description: entry.skill.description, source: entry.skill.source, provider: entry.skill.provider, kind: owner ? 'plugin-instructions' : 'standalone', ...(owner ? { ownerPackage: owner } : {}), topic: curated?.topic ?? this.catalog.find(row => row.name === entry.skill.name)?.topic
+      return { id: imported?.id ?? `${entry.skill.provider}:${entry.skill.path ?? entry.skill.name}`, name: entry.skill.name, description: entry.skill.description, source: entry.skill.source, provider: entry.skill.provider, kind: owner ? 'plugin-instructions' : 'standalone', ...(owner ? { ownerPackage: owner } : {}), revision: curated?.revision, topic: curated?.topic ?? this.catalog.find(row => row.name === entry.skill.name)?.topic
           ?? (owner ? 'plugin' : 'imported'), enabled: entry.enabled, onDemand, effective: entry.effective, removable: imported !== undefined, ...(entry.skill.path ? { path: entry.skill.path } : {}), ...(curated ? { license: curated.license } : {}), requirements: curated?.requirements ?? [] }
     })
     if (input.action === 'detail') {

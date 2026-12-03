@@ -3212,11 +3212,12 @@
     "source": "zerowall-legacy",
     "legacyPath": "zerowall-faerskit/SKILL.md",
     "name": "zerowall-faerskit",
+    "revision": "v9",
     "disposition": "retained",
     "target": "zerowall-faerskit",
     "reason": "Distinct reusable workflow.",
     "requirements": [],
-    "sha256": "c0557f030257c6fa576bc37c1b4caba0687c2b60dd8dfa82c0fa7c93978cea73",
+    "sha256": "a566716b3065ad068089d29024ce52b65989b01912721645c7d50bf7898e7e46",
     "issues": []
   },
   {

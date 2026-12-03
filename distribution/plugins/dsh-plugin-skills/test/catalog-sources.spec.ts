@@ -23,6 +23,17 @@ describe('curated source snapshots', () => {
     }
   })
 
+  it('freezes the FAERSKit skill at v9 with one audited bundled source', async () => {
+    const catalog = JSON.parse(await readFile(join(resources, 'catalog.json'), 'utf8')) as { name: string; revision?: string; sha256?: string }[]
+    const audit = JSON.parse(await readFile(join(resources, 'audit.json'), 'utf8')) as { name: string; revision?: string; sha256?: string }[]
+    const skill = catalog.filter(row => row.name === 'zerowall-faerskit')
+    const audited = audit.filter(row => row.name === 'zerowall-faerskit')
+    expect(skill).toHaveLength(1)
+    expect(audited).toHaveLength(1)
+    expect(skill[0]).toMatchObject({ revision: 'v9', sha256: audited[0]!.sha256 })
+    expect(audited[0]).toMatchObject({ revision: 'v9', sha256: skill[0]!.sha256 })
+  })
+
   it('contains all Nature and BioNeMo skills with source hashes and explicit runtime metadata', async () => {
     const catalog = JSON.parse(await readFile(join(resources, 'catalog.json'), 'utf8')) as { name: string; source?: string; sha256?: string; runtime?: Record<string, boolean> }[]
     expect(catalog.filter(row => row.source === 'nature')).toHaveLength(23)

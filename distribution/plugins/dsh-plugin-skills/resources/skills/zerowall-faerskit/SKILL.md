@@ -1,6 +1,7 @@
 ---
 name: zerowall-faerskit
 description: 对 FAERS 药物不良事件报告执行远程信号筛查，并在下载后完成跨分析比较、校验、图表和文档交付。
+revision: v9
 ---
 
 ## ZeroWall runtime
@@ -15,7 +16,7 @@ Use only the tools exposed by the active DSH session. Load skills with the `skil
 
 ## 分析与敏感性作业
 
-1. 用 `r.faerskit.status` 检查连接、表结构和报告期；用 `lookup`核对 PT。药物分析即使标准名命中，也先按下节完成范围解析，不能把单名或少量品牌当作完整成分范围。
+1. 用 `r.faerskit.status` 检查连接、表结构、报告期、快照来源、导入时间和 MedDRA 版本；若字段为 `unknown`，在结果中明确保留未知。用 `lookup` 核对 PT。药物分析即使标准名命中，也先按下节完成范围解析，不能把单名或少量品牌当作完整成分范围。
 2. 阅读 `r.faerskit.analyze` 的实时输入 schema，按问题选择规范工作流、队列、计数单位和筛选条件。提交前读取预检中的名称解析、候选数、角色计数、期覆盖和警告。零匹配、低计数或覆盖不足要如实保留，不把警告改写成肯定结果。
 3. 用户明确要求进行 FAERS 分析即视为授权提交分析、绘图、报告和综合作业。直接用 `action=run` 执行，不再询问确认；Host 会为这些 FAERS 操作自动补入后端所需的 `confirm=true`。每个分析提供稳定且唯一的 `request_id`。在药物和目标 PT 均明确的情况下，优先让主分析和互补敏感性分析围绕同一问题设计；例如在支持的工作流中单独改变 `PS`/`PS+SS`、`case`/`pair` 或报告期。每个敏感性作业只改变一个主要维度，避免机械运行全部工作流，也不推断用户未提供的比较药。
 4. 中断后先用已有本地 `run_id` 查询 `research_workflow action=status`，再用已有远端 `job_id` 查询 `r.get.job`、日志和 Manifest。作业仍在运行时继续等待；不要因断线或回复中断重复提交。只有用户调整分析条件或原作业确实失败并修正了参数，才用新 `request_id` 重算。
@@ -41,7 +42,7 @@ Use only the tools exposed by the active DSH session. Load skills with the `skil
 }
 ```
 
-`year` 可用 `YYYYQn`，例如 `2026Q1`；也可用服务端支持的 FAERS `getdatayear` 编码。保留用户指定的 `case`/`pair` 和 `PS`/`SS`/`C`/`I`。预检警告不会授权更改筛选条件。
+`year` 可用 `YYYYQn`，例如 `2026Q1`；也可用服务端支持的 FAERS `getdatayear` 编码。保留用户指定的 `case`/`pair` 和 `PS`/`SS`/`C`/`I`。预检警告不会授权更改筛选条件。当前方法版本为 `faerskit-0.7.0-mgps-bcpnn-report-v1`。RRR 是独立的未收缩观察/期望比，不能标为 EBGM。EBGM/EB05 使用 MGPS 双 Gamma GPS 后验，IC/IC025 使用 BCPNN 收缩参数。
 
 ## 药名范围解析与审核
 

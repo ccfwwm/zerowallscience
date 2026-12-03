@@ -18,6 +18,7 @@ export interface ManagedSkill {
   path?: string
   license?: string
   requirements: string[]
+  revision?: string
 }
 /** One curated instruction bundle and its optional local dependency capability. */
 export interface CatalogSkill {
@@ -29,6 +30,8 @@ export interface CatalogSkill {
   license: string
   capabilityId: string
   requirements: string[]
+  /** Content revision declared by the bundled skill. */
+  revision?: string
   /** Source snapshot identity for reproducible bundled skill audits. */
   source?: string
   /** SHA-256 of the filtered upstream source tree. */

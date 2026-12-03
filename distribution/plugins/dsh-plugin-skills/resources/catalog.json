@@ -4033,6 +4033,7 @@
   },
   {
     "name": "zerowall-faerskit",
+    "revision": "v9",
     "path": "skills/zerowall-faerskit/SKILL.md",
     "description": "对 FAERS 药物不良事件报告执行远程信号筛查，并在下载后完成跨分析比较、校验、图表和文档交付。",
     "topic": "remote-research",
@@ -4042,7 +4043,7 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "c0557f030257c6fa576bc37c1b4caba0687c2b60dd8dfa82c0fa7c93978cea73"
+    "sha256": "a566716b3065ad068089d29024ce52b65989b01912721645c7d50bf7898e7e46"
   },
   {
     "name": "zerowall-geo",
