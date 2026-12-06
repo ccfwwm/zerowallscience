@@ -124,6 +124,16 @@
       },
       "versions": [
         {
+          "version": "0.1.6",
+          "publishTimestamp": 1796567978,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1"
+          }
+        },
+        {
           "version": "0.1.5",
           "publishTimestamp": 1796231222,
           "source": {
@@ -222,6 +232,16 @@
         "zh": "使用 Claude Code 编程，保留会话恢复、权限、Skills 和 MCP 连接。"
       },
       "versions": [
+        {
+          "version": "0.1.10",
+          "publishTimestamp": 1796568249,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.3-alpha.1"
+          }
+        },
         {
           "version": "0.1.9",
           "publishTimestamp": 1796231222,

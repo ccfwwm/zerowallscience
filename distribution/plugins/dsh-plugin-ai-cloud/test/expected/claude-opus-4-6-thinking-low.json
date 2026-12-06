@@ -8,8 +8,7 @@
           "type": "text",
           "text": "Reply OK",
           "cache_control": {
-            "type": "ephemeral",
-            "ttl": "1h"
+            "type": "ephemeral"
           }
         }
       ]

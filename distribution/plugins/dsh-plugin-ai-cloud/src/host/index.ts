@@ -1,13 +1,18 @@
 import type { Context } from '@deepseek-ai/cordis'
 import * as account from '../account/host/index.js'
 import * as cloud from '../cloud/host/index.js'
+import type { Config as AiCloudConfig } from '../cloud/host/index.js'
 import { ZeroWallImages } from '../cloud/host/images.js'
 export const name = 'zerowall-ai-cloud'
 export const inject = ['credentials', 'llm']
-/** Compose the account provider before the managed inference service. */
-export function apply(ctx: Context): void {
+export { Config } from '../cloud/host/index.js'
+/** Compose account, inference, and image services.
+ * @param ctx - The plugin context.
+ * @param config - Validated AI Cloud settings.
+ */
+export function apply(ctx: Context, config: AiCloudConfig): void {
   ctx.plugin(account)
-  ctx.plugin(cloud)
+  ctx.plugin(cloud, config)
   ctx.plugin(ZeroWallImages)
 }
 export { AiCloudClient, ZeroWallAccountService } from '../account/host/index.js'

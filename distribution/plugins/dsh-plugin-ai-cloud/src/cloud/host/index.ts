@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import schema from '@deepseek-ai/schemastery'
 import type { AdapterRegistrationHandle, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { ModelSelection } from '@deepseek-ai/dsh-agent'
@@ -27,6 +28,18 @@ const KEY_PREFIX = 'zerowall.ai-cloud.group.'
 const ROUTE_PREFIX = 'zerowall-ai-cloud-'
 const MIN_DEFAULT_GROUP_RATE = 0.3
 const PREFERRED_MODEL = 'gpt-6.2-sol'
+const DEFAULT_PROMPT_CACHE_TTL = '5m' as const
+
+export type PromptCacheTtl = '5m' | '1h'
+
+export interface Config {
+  /** Prompt-cache TTL for managed Claude requests. */
+  promptCacheTtl: PromptCacheTtl
+}
+
+export const Config = schema.object({
+  promptCacheTtl: schema.union(['5m', '1h']).default(DEFAULT_PROMPT_CACHE_TTL),
+})
 
 interface AgentDefaultModelService {
   currentSelection(): ModelSelection
@@ -61,11 +74,14 @@ declare module '@deepseek-ai/cordis' {
 export interface AiCloudLlmControllerOptions {
   secrets?: AccountSecretStore
   createAdapter?: (options: PiAiAdapterOptions) => LlmAdapter
+  /** Prompt-cache TTL used by managed Claude routes. */
+  promptCacheTtl?: PromptCacheTtl
 }
 
 export class AiCloudLlmController {
   private readonly secrets: AccountSecretStore
   private readonly adapter: LlmAdapter
+  private readonly promptCacheTtl: PromptCacheTtl
   private profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile> = new Map()
   private registration?: AdapterRegistrationHandle
   // A missing group key usually means the account catalog was restored without
@@ -77,6 +93,7 @@ export class AiCloudLlmController {
   constructor(private readonly ctx: Context, options: AiCloudLlmControllerOptions = {}) {
     ctx.llm.registerConfigurableProviders([{ provider: 'zerowall-ai-cloud', displayName: 'ZeroWall AI 云平台', settingsNs: 'zerowall-ai-cloud', settingsPath: [] }])
     this.secrets = options.secrets ?? new DshSecretStore(ctx.credentials)
+    this.promptCacheTtl = options.promptCacheTtl ?? DEFAULT_PROMPT_CACHE_TTL
     this.adapter = (options.createAdapter ?? ((adapterOptions) => new ManagedPiAiAdapter(adapterOptions)))({
       profiles: () => this.profiles,
       resolveApiKey: async (provider) => {
@@ -194,7 +211,7 @@ export class AiCloudLlmController {
    */
   async update(snapshot: AiCloudAccountSnapshot): Promise<void> {
     const chatModels = snapshot.models.filter(model => model.capability !== 'image-generation' && model.capability !== 'media')
-    const next = snapshot.status === 'signedIn' ? managedProfiles(chatModels) : new Map<string, ResolvedPiAiProviderProfile>()
+    const next = snapshot.status === 'signedIn' ? managedProfiles(chatModels, this.promptCacheTtl) : new Map<string, ResolvedPiAiProviderProfile>()
     this.profiles = next
     const routes = [...next.keys()]
     if (this.registration === undefined) {
@@ -258,9 +275,13 @@ export const name = 'zerowall-ai-cloud-llm'
 // the settings page.
 export const inject = ['llm', 'zerowallAccount', 'credentials']
 
-export function apply(ctx: Context): void {
+/** Register managed routes with the plugin's validated cache-retention setting.
+ * @param ctx - The plugin context.
+ * @param config - The validated AI Cloud configuration.
+ */
+export function apply(ctx: Context, config: Config): void {
   const secrets = new DshSecretStore(ctx.credentials)
-  const controller = new AiCloudLlmController(ctx, { secrets })
+  const controller = new AiCloudLlmController(ctx, { secrets, promptCacheTtl: config.promptCacheTtl })
   let mediaIdentityKnown = false, mediaOwner: string | undefined
   const rememberAccount = (snapshot: AiCloudAccountSnapshot) => {
     mediaIdentityKnown = true
@@ -305,7 +326,7 @@ export function apply(ctx: Context): void {
     })
 }
 
-function managedProfiles(models: readonly AiCloudManagedModel[]): Map<string, ResolvedPiAiProviderProfile> {
+function managedProfiles(models: readonly AiCloudManagedModel[], promptCacheTtl: PromptCacheTtl): Map<string, ResolvedPiAiProviderProfile> {
   const grouped = new Map<string, { groupName: string; baseURL: string; models: Map<string, AiCloudManagedModel> }>()
   for (const model of models) {
     const groupId = groupIdOf(model.providerId)
@@ -336,6 +357,7 @@ function managedProfiles(models: readonly AiCloudManagedModel[]): Map<string, Re
       displayName: `ZeroWall AI Cloud - ${entry.groupName}`,
       api,
       baseURL: entry.baseURL,
+      ...(api === 'anthropic-messages' ? { cacheRetention: promptCacheTtl === '5m' ? 'short' : 'long' } : {}),
       compat: managedCompat(api),
       retryPolicy: managedRetryPolicy,
       // Model availability comes from the account catalog. Input modalities

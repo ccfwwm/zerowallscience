@@ -20,7 +20,7 @@ AI Cloud initializes the default for new conversations from the available GPT gr
 
 Managed requests with no explicit effort use the model's supported default, preferring Xhigh, High, Medium, Low, then Minimal. A model without reasoning options leaves the effort unset. Explicit supported efforts continue to apply to their selected routes.
 
-In standard DSH conversations, managed Claude requests through Anthropic Messages default to `1h` prompt-cache retention.
+In standard DSH conversations, managed Claude requests through Anthropic Messages default to `5m` prompt-cache retention. The plugin's `promptCacheTtl` setting accepts `5m` or `1h`, and an explicit value takes precedence.
 
 Managed model context capacity and output capacity are independent. Catalog output capacity does not become a per-request cap. OpenAI Responses, Chat Completions and Gemini omit optional output limits unless the caller supplies one; Anthropic Messages requires `max_tokens` and uses the model's advertised output capacity. Model and gateway limits still apply. Empty upstream truncation responses without generated content or output usage are reported as retryable `EMPTY_RESPONSE` failures instead of successful output exhaustion.
 

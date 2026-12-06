@@ -43,7 +43,7 @@ describe('Claude advanced settings', () => {
 
   it('leaves automatic context and compaction settings to Claude and reports external effective values', () => {
     const automatic = claudeSettingsEnvironment({}, 'claude-sonnet-4', {})
-    expect(automatic.env).toMatchObject({ CLAUDE_CODE_PROMPT_CACHE_TTL: '1h', CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '1h' })
+    expect(automatic.env).toMatchObject({ CLAUDE_CODE_PROMPT_CACHE_TTL: '5m', CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '5m' })
     expect(automatic.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBeUndefined()
     expect(automatic.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined()
     expect(automatic.effective.contextWindow).toMatchObject({ requested: 'auto', effective: 'auto', source: 'auto' })

@@ -2,7 +2,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { LlmRuntime, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AiCloudLlmController } from '../src/cloud/host/index.js'
+import { AiCloudLlmController, Config as AiCloudConfig } from '../src/cloud/host/index.js'
 
 const contexts: Context[] = []
 afterEach(async () => {
@@ -10,12 +10,14 @@ afterEach(async () => {
   for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
 })
 
-async function setup(modelId: string) {
+async function setup(modelId: string, promptCacheTtl?: '5m' | '1h') {
   const ctx = new Context()
   contexts.push(ctx)
   const llm = new LlmRuntime(ctx)
+  const config = AiCloudConfig(promptCacheTtl === undefined ? {} : { promptCacheTtl })
   const controller = new AiCloudLlmController(ctx, {
     secrets: { get: async () => 'fixture-group-key', set: async () => {}, delete: async () => {} },
+    promptCacheTtl: config.promptCacheTtl,
   })
   await controller.update({
     status: 'signedIn', balanceFreshness: 'current', lowBalance: false,
@@ -82,7 +84,8 @@ describe('Claude thinking controls', () => {
     })) chunks.push(chunk)
     expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
     expect(requests).toHaveLength(1)
-    expect(requests[0]).toMatchObject({ messages: [{ content: [{ cache_control: { type: 'ephemeral', ttl: '1h' } }] }] })
+    expect(requests[0]).toMatchObject({ messages: [{ content: [{ cache_control: { type: 'ephemeral' } }] }] })
+    expect(requests[0]).not.toHaveProperty('messages.0.content.0.cache_control.ttl')
     if (adaptive) {
       expect(requests[0]).toMatchObject({ model: modelId, thinking: { type: 'adaptive' }, output_config: { effort } })
       expect(requests[0]?.thinking).not.toHaveProperty('budget_tokens')
@@ -91,9 +94,37 @@ describe('Claude thinking controls', () => {
       expect(requests[0]).not.toHaveProperty('output_config')
     }
     expect(requests[0]).not.toHaveProperty('reasoning_effort')
+    expect(requests[0]).toMatchObject({ messages: [{ content: [{ cache_control: { type: 'ephemeral' } }] }] })
     if (effort === 'low') {
       await expect(JSON.stringify(requests[0], null, 2) + '\n').toMatchFileSnapshot(`./expected/${modelId}-thinking-low.json`)
     }
+  })
+
+  it('retains an explicitly configured one-hour cache TTL', async () => {
+    const requests: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const request = new Request(input, init)
+      requests.push(await request.json() as Record<string, unknown>)
+      const events = [
+        { type: 'message_start', message: { id: 'msg_fixture', type: 'message', role: 'assistant', model: 'claude-opus-4-6', content: [], usage: { input_tokens: 1, output_tokens: 0 } } },
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'OK' } },
+        { type: 'content_block_stop', index: 0 },
+        { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } },
+        { type: 'message_stop' },
+      ]
+      return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
+        { headers: { 'content-type': 'text/event-stream' } })
+    }))
+    const { llm, provider, modelId } = await setup('claude-opus-4-6', '1h')
+    const chunks: StreamChunk[] = []
+    for await (const chunk of llm.stream({
+      provider, model: modelId,
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply OK' }] }],
+      signal: new AbortController().signal,
+    })) chunks.push(chunk)
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+    expect(requests[0]).toMatchObject({ messages: [{ content: [{ cache_control: { type: 'ephemeral', ttl: '1h' } }] }] })
   })
 
   it('rejects unsupported Claude intensities before sending a request', async () => {

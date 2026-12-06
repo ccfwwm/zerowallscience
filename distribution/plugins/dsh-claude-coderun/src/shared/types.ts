@@ -21,7 +21,7 @@ export type ClaudeContextWindow = 'auto' | '200k' | '1m' | number
 export type ClaudeAutoCompactWindow = 'auto' | number
 export type ClaudePromptCacheTtl = 'auto' | '5m' | '1h'
 /** Prompt-cache TTL used when no value is saved for the conversation or subagents. */
-export const DEFAULT_CLAUDE_PROMPT_CACHE_TTL = '1h' satisfies ClaudePromptCacheTtl
+export const DEFAULT_CLAUDE_PROMPT_CACHE_TTL = '5m' satisfies ClaudePromptCacheTtl
 export interface ClaudeNativeSettings {
   outputStyle?: string
   permissionSelector?: ClaudePermissionSelector
