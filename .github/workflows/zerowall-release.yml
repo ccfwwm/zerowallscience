@@ -70,6 +70,9 @@ jobs:
       - name: Build and smoke test the AppImage under Xvfb
         if: runner.os == 'Linux'
         run: xvfb-run -a pnpm --dir apps/desktop run package:zerowall:stable --target linux-x64
+      - name: Report checkout changes after a failed build
+        if: failure()
+        run: git status --porcelain=v1 --untracked-files=normal
       - name: Check startup, migration and update recovery
         run: >-
           pnpm exec vitest run apps/desktop-host/tests/profile.spec.ts
