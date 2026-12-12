@@ -60,6 +60,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node distribution/scripts/sync-update-policy.mjs --check
       - run: pnpm run zerowall:verify-formal
+      - name: Verify the Skills registry and the shipped instruction files
+        run: |
+          node distribution/plugins/dsh-plugin-skills/scripts/sync-registry.mjs --check
+          pnpm --filter @zerowall/dsh-plugin-skills exec vitest run test/catalog-sources.spec.ts
       - name: Build and smoke test the packaged runtime
         if: runner.os != 'Linux'
         run: pnpm --dir apps/desktop run package:zerowall:stable --target ${{ matrix.target }}

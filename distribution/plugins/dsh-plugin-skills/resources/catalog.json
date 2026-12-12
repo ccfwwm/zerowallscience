@@ -4042,7 +4042,7 @@
     "requirements": [],
     "source": "zerowall-native",
     "sourceHash": "native",
-    "sha256": "b1b109dcadc5421af37c66c54a1ab37388eadb4f8eb7e714e7594a7b5a0d5c1a"
+    "sha256": "12b7e6a376c0938f5923bc4d4fc21824c81a82ba1f86a11e95a31e51f6c0092f"
   },
   {
     "name": "zerowall-faerskit",
