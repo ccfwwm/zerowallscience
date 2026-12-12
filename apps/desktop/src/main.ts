@@ -36,7 +36,7 @@ import { DesktopProjectManager } from './project-manager.ts'
 import { createDesktopSharedTextures } from './shared-texture/main.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DESKTOP_HOST_PROTOCOL_VERSION } from './host-protocol.ts'
-import { resolveHostRuntime, rollbackHostRuntime, writeHostRuntimeState, readHostRuntimeState, confirmHostRuntime,
+import { hostRuntimeTarget, resolveHostRuntime, rollbackHostRuntime, writeHostRuntimeState, readHostRuntimeState, confirmHostRuntime,
   type HostRuntimeCompatibility, type HostRuntimeResolution } from './host-runtime.ts'
 import { HostRuntimeUpdateCoordinator } from './host-runtime-update.ts'
 import { DesktopRestartActivation } from './restart-activation.ts'
@@ -494,8 +494,9 @@ async function main(): Promise<void> {
   const hostRuntimeRoot = join(resolveDshHome(), 'zerowall', 'host-runtimes')
   const hostRuntimeTrustKey = hostRuntimeTrust()
   const hostRuntimeKeyId = hostRuntimeTrustKeyId()
-  const hostRuntimeFeedUrl = process.env.ZEROWALL_HOST_RUNTIME_FEED_URL
-    ?? 'https://zerowall.chengxunkeji.cn/stable/host-runtime/latest.json'
+  const runtimeTarget = hostRuntimeTarget(process.platform, process.arch, app.getVersion())
+  const hostRuntimeFeedUrl = runtimeTarget === undefined ? undefined
+    : process.env.ZEROWALL_HOST_RUNTIME_FEED_URL ?? `https://zerowall.chengxunkeji.cn/${runtimeTarget.prefix}/latest.json`
   const installedVersion = (file: string, field: string): string => {
     const descriptor: unknown = JSON.parse(readFileSync(file, 'utf8'))
     if (typeof descriptor !== 'object' || descriptor === null) throw new Error('desktop: invalid installed runtime descriptor')
@@ -503,22 +504,25 @@ async function main(): Promise<void> {
     if (typeof version !== 'string' || version === '') throw new Error('desktop: missing installed runtime version')
     return version
   }
-  const hostRuntimeExpected = (): HostRuntimeCompatibility => ({
-    productVersion: app.getVersion(),
-    dshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : '0.3.0-rc.1',
-    hostProtocolVersion: String(DESKTOP_HOST_PROTOCOL_VERSION),
-    electronVersion: process.versions.electron,
-    nodeAbi: process.versions.modules,
-    libreOfficeKitVersion: installedVersion(join(resources.dsh, 'node_modules', '@deepseek-ai', 'libreoffice-kit', 'package.json'), 'version'),
-    pnpmVersion: installedVersion(join(primaryRuntime, 'runtime.json'), 'pnpm'),
-    pythonVersion: installedVersion(join(primaryRuntime, 'runtime.json'), 'python'),
-    platform: 'win32',
-    arch: 'x64',
-  })
+  const hostRuntimeExpected = (): HostRuntimeCompatibility => {
+    if (!runtimeTarget) throw new Error('Unsupported Host Runtime platform')
+    return {
+      productVersion: app.getVersion(),
+      dshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : '0.3.0-rc.1',
+      hostProtocolVersion: String(DESKTOP_HOST_PROTOCOL_VERSION),
+      electronVersion: process.versions.electron,
+      nodeAbi: process.versions.modules,
+      libreOfficeKitVersion: installedVersion(join(resources.dsh, 'node_modules', '@deepseek-ai', 'libreoffice-kit', 'package.json'), 'version'),
+      pnpmVersion: installedVersion(join(primaryRuntime, 'runtime.json'), 'pnpm'),
+      pythonVersion: installedVersion(join(primaryRuntime, 'runtime.json'), 'python'),
+      platform: runtimeTarget.platform,
+      arch: runtimeTarget.arch,
+    }
+  }
   let lastHostRuntimeResolution: HostRuntimeResolution | undefined
   const resolveCurrentHostRuntime = async (): Promise<HostRuntimeResolution> => {
     lastHostRuntimeResolution = undefined
-    if (process.platform !== 'win32' || process.arch !== 'x64') {
+    if (!runtimeTarget || runtimeTarget.platform === 'darwin') {
       const bundled: HostRuntimeResolution = { selection: { runtimeDir: resources.dsh, source: 'bundled' } }
       lastHostRuntimeResolution = bundled
       return bundled
@@ -1392,7 +1396,7 @@ async function main(): Promise<void> {
     await shell.openExternal(PRODUCT_LINKS.website)
   })
   const checkRuntime = async (): Promise<void> => {
-    if (process.platform !== 'win32' || process.arch !== 'x64') return
+    if (hostRuntimeFeedUrl === undefined || runtimeTarget?.platform === 'darwin') return
     if (hostRuntimeTrustKey === undefined || hostRuntimeKeyId === undefined) {
       publishHostRuntime({ ...hostRuntimeUpdates.state, phase: 'error', message: 'HOST_RUNTIME_TRUST_UNCONFIGURED' })
       return
@@ -1406,7 +1410,7 @@ async function main(): Promise<void> {
   })
   ipcMain.handle(DESKTOP_IPC.hostRuntimeStage, async (event) => {
     assertProductSender(event)
-    if (process.platform !== 'win32' || process.arch !== 'x64') return
+    if (hostRuntimeFeedUrl === undefined || runtimeTarget?.platform === 'darwin') return
     if (hostRuntimeTrustKey === undefined || hostRuntimeKeyId === undefined) {
       publishHostRuntime({ ...hostRuntimeUpdates.state, phase: 'error', message: 'HOST_RUNTIME_TRUST_UNCONFIGURED' })
       return

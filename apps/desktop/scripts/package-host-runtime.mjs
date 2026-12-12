@@ -57,7 +57,9 @@ if (descriptor.release.hostRuntimeVersion !== undefined && descriptor.release.ho
 }
 const platform = required('platform', values.platform)
 const arch = required('arch', values.arch)
-if (platform !== 'win32' || arch !== 'x64') throw new Error('host runtime release: only win32/x64 is supported')
+if (!['win32/x64', 'linux/x64', 'darwin/arm64', 'darwin/x64'].includes(platform + '/' + arch)) {
+  throw new Error('host runtime release: unsupported platform or architecture')
+}
 if (!(await stat(runtime)).isDirectory()) throw new Error('host runtime release: --runtime must name a directory')
 const hostPackage = JSON.parse(await readFile(join(runtime, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'package.json'), 'utf8'))
 const dshPackage = JSON.parse(await readFile(join(runtime, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8'))
@@ -91,8 +93,8 @@ try {
     product: 'zerowall-science',
     runtimeVersion,
     productVersion,
-    platform: 'win32',
-    arch: 'x64',
+    platform,
+    arch,
     dshVersion,
     hostProtocolVersion: required('protocol', values.protocol),
     electronVersion: required('electron', values.electron),

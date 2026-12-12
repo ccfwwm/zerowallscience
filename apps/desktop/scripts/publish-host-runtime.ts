@@ -4,12 +4,12 @@ import { createReadStream } from 'node:fs'
 import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { hostRuntimeTarget } from '../src/host-runtime.ts'
 import { fetchHostRuntimeFeed, parseHostRuntimeFeed } from '../src/host-runtime-update.ts'
 import { loadZeroWallQiniuEnvironment, validateZeroWallQiniuDomain } from './publish-zerowall.ts'
 import { openQiniuStore, type QiniuAsset, type QiniuReleaseStore } from './zerowall-qiniu-store.mjs'
 
 const origin = 'https://zerowall.chengxunkeji.cn'
-const pointerKey = 'stable/host-runtime/latest.json'
 
 /** Local evidence for staging and promoting one immutable release. */
 export interface HostPublication {
@@ -27,7 +27,7 @@ async function digest(path: string): Promise<string> {
   return hash.digest('hex')
 }
 
-async function publicPointer(): Promise<Buffer | undefined> {
+async function publicPointer(pointerKey: string): Promise<Buffer | undefined> {
   const response = await fetch(`${origin}/${pointerKey}?verify=${Date.now()}`, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30_000) })
   if (response.status === 404) return undefined
   if (!response.ok) throw new Error(`Host pointer HTTP ${response.status}`)
@@ -50,10 +50,13 @@ export async function stageHostRelease(directory: string, store: QiniuReleaseSto
   const bytes = await readFile(feedPath)
   const parsed = parseHostRuntimeFeed(JSON.parse(bytes.toString('utf8')))
   const manifest = parsed.manifest
-  const feed = await fetchHostRuntimeFeed(`${origin}/${pointerKey}`, { ...manifest, platform: 'win32', arch: 'x64' },
+  const target = hostRuntimeTarget(manifest.platform, manifest.arch, manifest.productVersion)
+  if (!target) throw new Error('Unsupported Host publication platform')
+  const pointerKey = target.prefix + '/latest.json'
+  const feed = await fetchHostRuntimeFeed(`${origin}/${pointerKey}`, { ...manifest, platform: target.platform, arch: target.arch },
     trust.publicKey, trust.keyId, async () => new Response(bytes))
   if (!/^\d+\.\d+\.\d+$/u.test(manifest.runtimeVersion) || !/^9\.\d+\.\d+$/u.test(manifest.productVersion)) throw new Error('Host publication requires formal versions')
-  const prefix = `stable/host-runtime/releases/${manifest.runtimeVersion}/`
+  const prefix = `${target.prefix}/releases/${manifest.runtimeVersion}/`
   if (feed.archiveUrl !== `${origin}/${prefix}host-runtime.tgz`) throw new Error('Host archive URL differs from immutable release path')
   const source = join(directory, 'releases', manifest.runtimeVersion)
   const archive = join(source, 'host-runtime.tgz')
@@ -61,7 +64,7 @@ export async function stageHostRelease(directory: string, store: QiniuReleaseSto
   if (JSON.stringify(JSON.parse(await readFile(join(source, 'host-runtime.json'), 'utf8'))) !== JSON.stringify(manifest)) throw new Error('Host manifest differs from signed feed')
   await mkdir(records, { recursive: true })
   const evidence = await mkdtemp(join(records, manifest.runtimeVersion + '-'))
-  const previous = await readPointer()
+  const previous = await readPointer(pointerKey)
   if (previous !== undefined) await writeFile(join(evidence, 'previous-latest.json'), previous, { flag: 'wx' })
   await writeFile(join(evidence, 'latest.json'), bytes, { flag: 'wx' })
   const assets = ['host-runtime.tgz', 'host-runtime.json', 'release.json'].map(name => ({ path: join(source, name), key: prefix + name }))
@@ -82,10 +85,14 @@ export async function stageHostRelease(directory: string, store: QiniuReleaseSto
  * @param readPointer - Current public pointer reader.
  */
 export async function promoteHostRelease(record: HostPublication, store: QiniuReleaseStore, readPointer = publicPointer): Promise<void> {
+  const { manifest } = parseHostRuntimeFeed(JSON.parse(await readFile(join(record.directory, 'latest.json'), 'utf8')))
+  const target = hostRuntimeTarget(manifest.platform, manifest.arch, manifest.productVersion)
+  if (!target || record.runtimeVersion !== manifest.runtimeVersion) throw new Error('Invalid Host publication target')
+  const pointerKey = target.prefix + '/latest.json'
   if (record.schemaVersion !== 1 || record.phase !== 'staged' || store.base !== origin
     || !/^\d+\.\d+\.\d+$/u.test(record.runtimeVersion) || record.assets.length !== 4
-    || record.assets.some(asset => !asset.key.startsWith(`stable/host-runtime/releases/${record.runtimeVersion}/`))) throw new Error('Invalid Host publication evidence')
-  const previous = await readPointer()
+    || record.assets.some(asset => !asset.key.startsWith(`${target.prefix}/releases/${record.runtimeVersion}/`))) throw new Error('Invalid Host publication evidence')
+  const previous = await readPointer(pointerKey)
   const currentHash = previous === undefined ? null : createHash('sha256').update(previous).digest('hex')
   if (currentHash !== record.previousSha256) throw new Error('Host pointer moved; inspect the newer publication before promotion')
   for (const asset of record.assets) await store.verify(asset)

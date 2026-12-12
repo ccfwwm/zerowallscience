@@ -51,6 +51,7 @@ export function hostRuntimeFeedPayload(feed: HostRuntimeFeed): string {
 export async function fetchHostRuntimeFeed(feedUrl: string, expected: HostRuntimeCompatibility, publicKey: string | Buffer,
   keyId?: string, fetcher: typeof fetch = fetch): Promise<HostRuntimeFeed> {
   const response = await fetcher(feedUrl + (feedUrl.includes('?') ? '&' : '?') + `check=${Date.now()}`, { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8_000), headers: { accept: 'application/json' } })
+  if (response.status === 404) throw new HostRuntimeIncompatibleError('host runtime: no release for this platform')
   if (!response.ok) throw new Error(`host runtime: feed HTTP ${response.status}`)
   const feed = parseHostRuntimeFeed(await response.json())
   const key = createPublicKey(publicKey)

@@ -100,7 +100,10 @@ it('coalesces concurrent checks and forgets a feed after a failed refresh', asyn
   response.resolve(new Response(JSON.stringify(feed)))
   expect((await first).phase).toBe('available')
   expect(fetcher).toHaveBeenCalledTimes(1)
-  await updates.check('https://example.test/feed', expected, publicKey, 'stable-4', async () => new Response(null, { status: 503 }))
+  const missing = await updates.check('https://example.test/feed', expected, publicKey, 'stable-4', async () => new Response(null, { status: 404 }))
+  expect(missing.phase).toBe('idle')
+  const unavailable = await updates.check('https://example.test/feed', expected, publicKey, 'stable-4', async () => new Response(null, { status: 503 }))
+  expect(unavailable.phase).toBe('error')
   await expect(updates.stage('unused', { schemaVersion: 1, active: { version: '9.1.0', path: 'bundled', verifiedAt: new Date(0).toISOString() } },
     expected, publicKey, 'stable-4')).rejects.toThrow('check required')
 })

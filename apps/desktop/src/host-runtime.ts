@@ -30,6 +30,23 @@ export interface HostRuntimeCompatibility {
   readonly arch: 'x64' | 'arm64'
 }
 
+/**
+ * Select a platform-specific feed while keeping pre-9.2 Windows releases isolated.
+ * @param platform - Operating system of the packaged runtime.
+ * @param arch - Architecture of the running Electron process.
+ * @param productVersion - Desktop release validated against the signed manifest.
+ * @returns The compatibility fields and publication directory for supported targets.
+ */
+export function hostRuntimeTarget(platform: NodeJS.Platform, arch: string, productVersion: string) {
+  if (platform !== 'win32' && platform !== 'darwin' && platform !== 'linux') return undefined
+  if (arch !== 'x64' && !(platform === 'darwin' && arch === 'arm64')) return undefined
+  const legacy = /^9\.[01]\./u.test(productVersion)
+  if (legacy && platform !== 'win32') return undefined
+  const os = { win32: 'win', linux: 'linux', darwin: 'mac' }[platform]
+  const prefix = legacy ? 'stable/host-runtime' : `stable/host-runtime/dsh-0.3/${os}-${arch}`
+  return { platform, arch, prefix } as const
+}
+
 /** Signed descriptor for one immutable Host Runtime directory. */
 export interface HostRuntimeManifest {
   readonly schemaVersion: typeof HOST_RUNTIME_SCHEMA_VERSION
