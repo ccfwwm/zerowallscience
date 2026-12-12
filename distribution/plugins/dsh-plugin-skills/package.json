@@ -113,7 +113,7 @@
   "scripts": {
     "prepack": "pnpm run build",
     "bundle": "node scripts/build.mjs",
-    "typecheck": "tsc -p tsconfig.build.json --noEmit",
+    "typecheck": "node scripts/sync-registry.mjs --check && tsc -p tsconfig.build.json --noEmit",
     "test": "vitest run",
     "build": "node scripts/build.mjs",
     "curate": "node scripts/curate.mjs"
@@ -150,6 +150,7 @@
   "peerDependencies": {
     "@zerowall/dsh-plugin-python": ">=0.2.0",
     "@deepseek-ai/dsh-office-kit": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-error": ">=0.3.0-rc.1",
     "@deepseek-ai/dsh-skill": ">=0.3.0-rc.1",
     "@deepseek-ai/schemastery": ">=3.19.0",
     "@deepseek-ai/cordis": ">=4.2.0",
@@ -176,6 +177,7 @@
     "@deepseek-ai/dsh-scope": "0.3.0-rc.1",
     "@deepseek-ai/dsh-session-persistence": "0.3.0-rc.1",
     "@deepseek-ai/dsh-settings": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-error": "0.3.0-rc.1",
     "@deepseek-ai/dsh-skill": "0.3.0-rc.1",
     "@deepseek-ai/dsh-skill-filesystem": "0.3.0-rc.1",
     "@deepseek-ai/dsh-subagent": "0.3.0-rc.1",

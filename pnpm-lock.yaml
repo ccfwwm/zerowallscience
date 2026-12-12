@@ -2997,6 +2997,9 @@ importers:
       '@deepseek-ai/dsh-credentials':
         specifier: 0.3.0-rc.1
         version: link:../../../packages/credentials/credentials
+      '@deepseek-ai/dsh-error':
+        specifier: 0.3.0-rc.1
+        version: link:../../../packages/util/error
       '@deepseek-ai/dsh-home-paths':
         specifier: 0.3.0-rc.1
         version: link:../../../packages/util/home-paths
