@@ -12,6 +12,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { mountSessionServices } from '../helpers/session-services.js'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ScholarlyService from '../../src/scholarly/index.js'
 import {
@@ -29,6 +30,7 @@ import { sectionPosition, withBandProbes } from '../helpers/prompt-band.js'
 describe('the scholarly component prompt section', () => {
   it('appears only while the component is mounted', async () => {
     const withoutComponent = new Context()
+    await mountSessionServices(withoutComponent)
     await withoutComponent.plugin(SystemPrompt, {})
     const bare = await withoutComponent.systemPrompt.assemble()
     expect(bare.sections.some((entry) => entry.name === SCHOLARLY_PROMPT_SECTION_NAME)).toBe(false)

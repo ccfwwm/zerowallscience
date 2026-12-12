@@ -640,7 +640,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
                 parent: { token: exec.token, host: exec.host },
                 toolStep: exec.toolStep,
                 agent: exec.agent,
-              })
+              }, 'r_files')
               if (downloaded.isError) {
                 const message = downloaded.content.map((block: ContentBlock) => block.type === 'text' ? block.text : '').filter(Boolean).join('\n')
                 throw new Error(message || 'Host file download failed.')
@@ -1004,9 +1004,9 @@ export class ZeroWallMcpService extends TypertRemoteService {
           name: 'r_files',
           arguments: { action: args.download_all ? 'download_job_manifest' : 'download_workspace', ...args },
           parent: { token: exec.token, host: exec.host },
-                toolStep: exec.toolStep,
+          toolStep: exec.toolStep,
           agent: exec.agent,
-        })
+        }, 'r_files')
         if (nested.isError) {
           const message = nested.content.map((block: ContentBlock) => block.type === 'text' ? block.text : '').filter(Boolean).join('\n')
           throw new Error(message || 'Workspace download failed.')
@@ -1140,10 +1140,10 @@ export class ZeroWallMcpService extends TypertRemoteService {
         name: catalogTool,
         arguments: { action, arguments: actionArguments },
         parent: { token: exec.token, host: exec.host },
-                toolStep: exec.toolStep,
+        toolStep: exec.toolStep,
         rootCallId: exec.rootCallId ?? exec.callId,
         agent: exec.agent,
-      })
+      }, catalogTool)
       return this.compactPayload(result, `FigureYa ${action}`)
     }
     if (this.ctx.tools.get(catalogTool) !== undefined) {
@@ -1237,10 +1237,10 @@ export class ZeroWallMcpService extends TypertRemoteService {
           arguments: argumentsValue,
           agent: exec.agent,
           parent: { token: exec.token, host: exec.host },
-                toolStep: exec.toolStep,
+          toolStep: exec.toolStep,
           rootCallId: exec.rootCallId ?? exec.callId,
           signal: exec.signal,
-        })
+        }, target)
       } finally {
         this.internalProjectBootstrapCalls.delete(String(nestedCallId))
       }
@@ -1354,10 +1354,10 @@ export class ZeroWallMcpService extends TypertRemoteService {
           arguments: request.arguments,
           agent: exec.agent,
           parent: { token: exec.token, host: exec.host },
-                toolStep: exec.toolStep,
+          toolStep: exec.toolStep,
           rootCallId: exec.rootCallId ?? exec.callId,
           signal: exec.signal,
-        })
+        }, request.target)
       return { request, payload: this.compactPayload(result, request.target) }
     }))
     const records: CompactCapabilityRecord[] = []
@@ -1450,10 +1450,10 @@ export class ZeroWallMcpService extends TypertRemoteService {
         arguments: argumentsValue,
         agent: exec.agent,
         parent: { token: exec.token, host: exec.host },
-                toolStep: exec.toolStep,
+        toolStep: exec.toolStep,
         rootCallId: exec.rootCallId ?? exec.callId,
         signal: exec.signal,
-      })
+      }, target)
     if (result.isError) throw new Error(result.content.filter((block: ContentBlock) => block.type === 'text').map((block: any) => block.text).join('\n') || `${id} failed`)
     return { target, content: result.content, value: result.value }
   }

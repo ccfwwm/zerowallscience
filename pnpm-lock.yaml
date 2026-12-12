@@ -3429,6 +3429,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: 0.3.0-rc.1
         version: link:../../../packages/core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: 0.3.0-rc.1
+        version: link:../../../packages/session/session-data-persisted
       '@deepseek-ai/dsh-session-format':
         specifier: 0.3.0-rc.1
         version: link:../../../packages/session/session-format

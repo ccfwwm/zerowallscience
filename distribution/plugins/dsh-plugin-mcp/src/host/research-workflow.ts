@@ -686,7 +686,7 @@ export function registerResearchWorkflow(ctx: Context, mcp: ZeroWallMcpService, 
         parent: { token: exec.token, host: exec.host }, toolStep: exec.toolStep,
         rootCallId: exec.rootCallId ?? exec.callId,
         signal: exec.signal,
-      })
+      }, 'r_download_workspace')
       if (result.isError) throw new Error(result.content.filter(block => block.type === 'text').map(block => block.text).join('\n') || 'FAERS Manifest download failed.')
       return object(result.value)
     }

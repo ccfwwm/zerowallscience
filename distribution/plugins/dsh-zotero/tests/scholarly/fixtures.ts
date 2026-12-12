@@ -2,6 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { mountSessionServices } from '../helpers/session-services.js'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -22,6 +23,7 @@ import type { ZoteroServiceLike } from '../../src/scholarly/zotero-link.js'
  */
 export async function bootScholarlyContext(): Promise<Context> {
   const ctx = new Context()
+  await mountSessionServices(ctx)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime, {})
   await ctx.plugin(NativeExecutor).await()

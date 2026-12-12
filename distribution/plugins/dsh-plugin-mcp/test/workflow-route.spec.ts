@@ -1,3 +1,4 @@
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { mountSystemPrompt } from './runtime.js'
@@ -36,27 +37,27 @@ it('routes a Host workflow to R tools discovered after admission, retaining guar
       const result = await executeNestedTool(ctx, { name: target, arguments: { action: args.operation },
         callId: ToolCallId(`${exec.callId}:runtime`), parent: { token: exec.token, host: exec.host }, toolStep: exec.toolStep,
         agent: exec.agent, signal: exec.signal, rootCallId: exec.callId,
-      })
+      }, target)
       if (result.isError) throw new Error(result.content.map(block => block.type === 'text' ? block.text : '').join(''))
       return String(result.value)
     },
   }))
-  const initial = new Map(ctx.tools.definitions().map(tool => [tool.name, tool]))
-  const admission = { dispose() {}, view: () => initial }
+  const agent = { ctx } as never
+  const admission = ToolStep.capture(ctx.tools, agent)
   for (const operation of ['r.submit.script', 'r.get.job', 'r.get.job.log']) {
-    const result = await ctx.tools.execute({ signal: new AbortController().signal, toolSet: admission,
+    const result = await ctx.tools.execute({ signal: new AbortController().signal, agent, toolStep: admission,
       calls: [{ type: 'tool-call', id: ToolCallId(operation), name: 'research_workflow', arguments: JSON.stringify({ operation }) }],
     })
     expect(result.results[0]?.result).toMatchObject({ isError: false, value: `${operation}:OK` })
   }
   expect(forwarded).toEqual(['r.submit.script', 'r.get.job', 'r.get.job.log'])
   expect(guardCalls).toBe(3)
-  const key = {}
+  const key = agent
   const scope = createScope(ctx, key)
   await scope.ctx.inject(['tools'], inner => { inner.tools.restrict({ deny: [target] }) }).await()
   const denied = await executeNestedTool(ctx, { name: target, arguments: { action: 'r.submit.script' },
-    agent: key as never, parent: {} as never, toolSet: admission, callId: ToolCallId('denied'), signal: new AbortController().signal,
-  })
+    agent, parent: { token: Symbol() as never, host: undefined }, toolStep: admission, callId: ToolCallId('denied'), signal: new AbortController().signal,
+  }, target)
   expect(denied.isError).toBe(true)
   expect(forwarded).toHaveLength(3)
   await scope.dispose()
@@ -66,9 +67,9 @@ it('routes a Host workflow to R tools discovered after admission, retaining guar
     name: conditional, description: 'Conditional R capability.', parameters: {},
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     execute: async () => { conditionalCalls += 1; return 'unexpected' },
-  }), { when: () => true })
+  }))
   const notAdmitted = await executeNestedTool(ctx, { name: conditional, arguments: {},
-    parent: {} as never, toolSet: admission, callId: ToolCallId('conditional'), signal: new AbortController().signal,
+    agent, parent: { token: Symbol() as never, host: undefined }, toolStep: admission, callId: ToolCallId('conditional'), signal: new AbortController().signal,
   })
   expect(notAdmitted.isError).toBe(true)
   expect(conditionalCalls).toBe(0)

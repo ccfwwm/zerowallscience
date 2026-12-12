@@ -22,7 +22,7 @@ permissions:
   contents: read
 concurrency:
   group: zerowall-${{ inputs.operation == 'promote' && 'production' || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 env:
   CI: '1'
   NODE_OPTIONS: --max-old-space-size=6144

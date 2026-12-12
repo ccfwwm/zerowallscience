@@ -1,3 +1,4 @@
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 /**
  * Every `zotero_*` call printed in the docs is checked against the tool's own
  * parameter schema, with the same validator the host runs before executing a
@@ -14,6 +15,7 @@
 
 import { readFileSync } from 'node:fs'
 import { Context } from '@deepseek-ai/cordis'
+import { mountSessionServices } from '../helpers/session-services.js'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, {
   validateJsonSchemaValue,
@@ -162,8 +164,10 @@ describe('documented tool calls match the tool schemas', () => {
 
   beforeAll(async () => {
     ctx = new Context()
+    await mountSessionServices(ctx)
     await ctx.plugin(SystemPrompt, {})
     await ctx.plugin(ToolRuntime, {})
+    await ctx.plugin(NativeExecutor).await()
     await ctx.plugin(TestJobRegistry)
     await ctx.plugin(ZoteroService, {
       baseUrl: 'http://127.0.0.1:23119/api',

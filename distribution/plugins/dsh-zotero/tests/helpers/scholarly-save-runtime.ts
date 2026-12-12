@@ -5,6 +5,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
+import { mountSessionServices } from './session-services.js'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ZoteroCreateItemOutcome } from '../../src/types.js'
 import { createScholarlySaveToZoteroTool } from '../../src/scholarly/tools/save-to-zotero.js'
@@ -12,6 +13,7 @@ import { createScholarlyHttp } from '../../src/scholarly/transport/http.js'
 
 export async function scholarlySaveReceipt(outcome: ZoteroCreateItemOutcome) {
   const ctx = new Context()
+  await mountSessionServices(ctx)
   await ctx.plugin(SystemPrompt, {})
   const runtime = ctx.plugin(ToolRuntime, {})
   await runtime

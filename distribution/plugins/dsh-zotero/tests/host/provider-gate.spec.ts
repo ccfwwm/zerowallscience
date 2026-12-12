@@ -1,4 +1,6 @@
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import { Context } from '@deepseek-ai/cordis'
+import { mountSessionServices } from '../helpers/session-services.js'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -32,8 +34,10 @@ function searchResult(): ZoteroSearchResult {
 async function boot(providerId: string): Promise<ZoteroServiceType> {
   mock = await MockZotero.start()
   ctx = new Context()
+  await mountSessionServices(ctx)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime, {})
+  await ctx.plugin(NativeExecutor).await()
   await ctx.plugin(ZoteroService, { baseUrl: mock.baseUrl, provider: providerId })
   return ctx.zotero
 }

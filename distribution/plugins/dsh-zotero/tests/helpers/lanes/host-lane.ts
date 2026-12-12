@@ -26,6 +26,7 @@ import { executeTool } from '../execute-tool.js'
 import { Context, Service, type Fiber } from '@deepseek-ai/cordis'
 import { createVolatile, updateVolatile, volatileEntries } from '@deepseek-ai/cosmokit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { mountSessionServices } from '../session-services.js'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, {
@@ -107,6 +108,7 @@ export async function setupHostLane(
     }
   }
   await ctx.plugin(StubSettings, undefined)
+  await mountSessionServices(ctx)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime, {})
   await ctx.plugin(NativeExecutor).await()

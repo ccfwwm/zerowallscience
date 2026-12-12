@@ -1,3 +1,4 @@
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -32,10 +33,10 @@ it.runIf(process.env.ZEROWALL_LIVE_WORKFLOW_TESTS === '1' && Boolean(process.env
       await ctx.plugin(Mcp, { toolLoading: 'on-demand' }).await()
       const agent = await harness.create(SessionId('workflow-route-live'), { provider: 'fixture', model: 'fixture' }, { cwd: root })
       const signal = AbortSignal.timeout(100_000)
-      const admitted = await ctx.tools.resolve({ agent, modelSelection: { provider: 'fixture', model: 'fixture' }, signal })
-      expect(admitted.view(agent).has('mcp__zerowallrmcp__r_runtime')).toBe(false)
+      const admitted = ToolStep.capture(ctx.tools, agent)
+      expect(admitted.declarations.some(tool => tool.name === 'mcp__zerowallrmcp__r_runtime')).toBe(false)
       const invoke = async (argumentsValue: object) => {
-        const batch = await ctx.tools.execute({ agent, signal, toolSet: admitted,
+        const batch = await ctx.tools.execute({ agent, signal, toolStep: admitted,
           calls: [{ type: 'tool-call', id: ToolCallId(`live-${Date.now()}`), name: 'research_workflow', arguments: JSON.stringify(argumentsValue) }],
         })
         const result = batch.results[0]!.result
@@ -56,7 +57,6 @@ it.runIf(process.env.ZEROWALL_LIVE_WORKFLOW_TESTS === '1' && Boolean(process.env
         arguments: { job_id: run.remote_id } })
       expect(JSON.stringify(log)).toContain('ZEROWALL_HOST_ROUTE_OK')
       expect((await ctx.systemPrompt.assemble({ scope: agent })).tools.some(tool => tool.name === 'mcp__zerowallrmcp__r_runtime')).toBe(false)
-      admitted.dispose()
     } finally {
       await ctx.fiber.dispose()
       broker.mockRestore()
