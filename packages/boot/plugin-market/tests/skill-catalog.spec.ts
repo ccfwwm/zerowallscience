@@ -15,7 +15,7 @@ async function fixture() {
     expect(await readFile(path)).toEqual(content)
     names.push(...expected)
   }) }
-  const row = { id: 'example', version: '1.0.0', title: { en: 'Example', zh: '示例' }, description: { en: 'Description' },
+  const row = { id: 'example', version: '1.0.0', includeInUpdates: true, title: { en: 'Example', zh: '示例' }, description: { en: 'Description' },
     url: 'https://catalog.test/example.zip', bytes: content.length, sha256: createHash('sha256').update(content).digest('hex'), names: ['example'] }
   const fetcher = vi.fn(async (url: string | URL | Request) => {
     if (failRead) throw new Error('Offline')
@@ -29,7 +29,7 @@ async function fixture() {
 it('uses the existing importer, records successful versions, and retains installed rows offline', async () => {
   const f = await fixture()
   const remove = f.catalog.register(f.importer)
-  expect((await f.catalog.read(true)).entries[0]?.status).toBe('available')
+  expect((await f.catalog.read(true)).entries[0]).toMatchObject({ status: 'available', includeInUpdates: true })
   expect((await f.catalog.install('example', '1.0.0')).entries[0]?.status).toBe('installed')
   expect(JSON.parse(await readFile(join(f.root, 'skills.json'), 'utf8'))).toEqual({ example: '1.0.0' })
   f.row.version = '1.1.0'

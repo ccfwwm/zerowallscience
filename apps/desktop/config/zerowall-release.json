@@ -9,13 +9,14 @@
   "targets": [
     "win-x64",
     "mac-arm64",
-    "mac-x64"
+    "mac-x64",
+    "linux-x64"
   ],
   "hostRuntime": {
     "feedPath": "stable/host-runtime/latest.json",
     "releasePrefix": "stable/host-runtime/releases",
     "keyId": "stable-4",
     "publicKeyEnv": "ZEROWALL_HOST_RUNTIME_PUBLIC_KEY",
-    "version": "9.1.14"
+    "version": "9.2.0"
   }
 }

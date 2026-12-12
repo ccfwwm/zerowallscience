@@ -26,12 +26,13 @@ import { setManagedShareOpener } from './share-navigation.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type LiveshareKey } from './locales.ts'
 import { SharedSessionOrigin, shareViewerAuthor } from './user-origin.tsx'
 import * as viewerBrand from './viewer-brand.tsx'
+import * as viewerImages from './viewer-images.ts'
 import * as viewerModel from './viewer-model.tsx'
 import * as viewerPermission from './viewer-permission.tsx'
 import * as viewerSession from './viewer-session-plugin.ts'
 import * as viewerSessionRow from './viewer-session-row.tsx'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     liveshare: LiveshareKey
   }
@@ -42,7 +43,7 @@ export const inject = ['slots', 'locale', 'remote']
 
 /** Viewer-page plugins, each mounted with its own service requirements. */
 const VIEWER_PLUGINS = [
-  viewerSession, viewerBrand, viewerModel, viewerPermission, viewerSessionRow,
+  viewerSession, viewerBrand, viewerModel, viewerPermission, viewerSessionRow, viewerImages,
 ]
 
 /**

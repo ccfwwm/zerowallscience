@@ -16,10 +16,9 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Plugin } from '@deepseek-ai/cordis'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
-import { assertSupportedJsonSchema, defineTool } from '@deepseek-ai/dsh-tools'
-import { toolErrorMessage } from '@deepseek-ai/dsh-tools/pipeline'
+import { assertSupportedJsonSchema, defineTool, projectToolSchema } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
-import { HarnessError } from '@deepseek-ai/dsh-error'
+import { errorMessage, HarnessError } from '@deepseek-ai/dsh-error'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
@@ -583,7 +582,7 @@ function keepsIdentity(error: unknown, signal: AbortSignal): boolean {
  * another realm, so their fields are read structurally rather than through `instanceof`.
  */
 function pluginToolFailure(error: unknown): PluginToolError {
-  const message = toolErrorMessage(error)
+  const message = errorMessage(error)
   let code: unknown
   try {
     code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
@@ -601,11 +600,18 @@ function pluginToolFailure(error: unknown): PluginToolError {
  * {@link PluginToolError} `PLUGIN_TOOL_INVALID_RESULT` instead of poisoning the session log, and a
  * value thrown by `execute` fails it with `PLUGIN_TOOL_FAILED` unless it is a `HarnessError` or
  * the caller's cancellation.
- * @param options - the standard `defineTool` options; `parameters` may be the ParameterSchemaSpec DSL or a JSON-Schema-style wrapper.
+ * @param options - the standard `defineTool` options without `guidance` or `host`; `parameters` may be the
+ *   ParameterSchemaSpec DSL or a JSON-Schema-style wrapper.
  * @returns the marker-tagged definition `harness.registerTool` (and the guarded `ctx.tools.register`) accepts.
  */
 export function sandboxDefineTool(options: unknown): ToolDefinition {
   if (!isPlainRecord(options)) throw new Error('harness.defineTool options must be an object')
+  if (options.guidance !== undefined) {
+    throw new Error('harness.defineTool does not accept guidance; describe the tool in its description and parameter descriptions')
+  }
+  if (options.host !== undefined) {
+    throw new Error('harness.defineTool does not accept host; a runtime-written tool runs only on this host')
+  }
   const normalized = normalizeParameterSchemaSpec(options.parameters)
   if (!isPlainRecord(options.output)) {
     throw new Error('harness.defineTool output must declare { schema, render, presentationMeta? }')
@@ -648,7 +654,7 @@ export function sandboxDefineTool(options: unknown): ToolDefinition {
         return cloneJson(result, 'harness.defineTool execute result') as JsonValue
       } catch (error) {
         // Getters and Proxy traps on the returned value run during the clone and may throw any value.
-        throw new PluginToolError(toolErrorMessage(error), 'PLUGIN_TOOL_INVALID_RESULT', { cause: error })
+        throw new PluginToolError(errorMessage(error), 'PLUGIN_TOOL_INVALID_RESULT', { cause: error })
       }
     },
   })
@@ -718,8 +724,11 @@ function sandboxTools(ctx: Context): Record<string, unknown> {
   // Resolve reads and writes through the package's own scope.
   return {
     register: (tool: unknown): (() => void) => sandboxRegisterTool(ctx, tool),
-    schemas: () => ctx.tools.schemas(scopeOf(ctx)),
-    get: (name: string) => ctx.tools.schemas(scopeOf(ctx)).find(schema => schema.name === name),
+    schemas: () => ctx.tools.getAll(scopeOf(ctx)).map(tool => projectToolSchema(tool, true)),
+    get: (name: string) => {
+      const tool = ctx.tools.get(name, scopeOf(ctx))
+      return tool === undefined ? undefined : projectToolSchema(tool, true)
+    },
   }
 }
 

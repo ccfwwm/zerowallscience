@@ -2,7 +2,7 @@ import { createElement, useEffect, useRef, useState, type ComponentType, type Re
 import { createPortal } from 'react-dom'
 import type { Context } from '@deepseek-ai/cordis'
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
-import { IconDatabaseOutlineRegular, IconGaugeOutlineRegular, useAnchoredPosition, useDismissOnOutsidePointer } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconDatabaseOutlineRegular, IconGaugeOutlineRegular, useAnchoredPosition, useDismissOnOutsidePointer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { inputTotal, tokenKeys, tokenTotal, type ClaudeMetrics } from '../shared/metrics.js'
 import { CLAUDE_NS, type zh } from './locales.js'
 import css from './ClaudeStats.module.css'
@@ -127,7 +127,7 @@ export function registerClaudeStats(ctx: Context): void {
         }
         // Retain the native locale and injected preference source for the standard-mode delegate.
         const dispose = ctx.slots.register({ name: 'conversation.composer.dock', id: kind === 'context' ? 'zerowall-claude-context' : kind,
-          priority: -20, order: kind === 'activity' ? 0 : kind === 'usage' ? 1 : 2, locale: base.locale as keyof import('@deepseek-ai/dsh-client-ui-slots').LocaleNamespaceMap | undefined,
+          priority: -20, order: kind === 'activity' ? 0 : kind === 'usage' ? 1 : 2, locale: base.locale as keyof import('@deepseek-ai/dsh-client-ui-slots/client').LocaleNamespaceMap | undefined,
           inject: base.inject as never,
         }, Wrapper as never)
         installed.set(kind, { base, dispose })

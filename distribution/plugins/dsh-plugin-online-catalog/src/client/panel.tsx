@@ -1,8 +1,8 @@
 /** Catalog rows use explicit item kinds and one-click updates only for installed items. */
 import React, { useEffect } from 'react'
-import { Button, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { OnlineEntry, OnlineRequest } from '../shared/types.js'
 import type { OnlineCatalogTranslate } from './locales.js'
 import type { OnlineStoreState } from './store.js'

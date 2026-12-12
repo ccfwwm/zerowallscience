@@ -12,9 +12,9 @@ const settings = JSON.parse(readFileSync(new URL('../config/zerowall-release.jso
  */
 export function resolveZeroWallReleaseConfig(env, platform, arch) {
   if (env.ZEROWALL_OFFICIAL_UNSIGNED === '1') {
-    if (platform !== 'win32' || arch !== 'x64' || env.DSH_DESKTOP_APP_ID !== settings.stableAppId
-      || env.DSH_DESKTOP_UPDATE_CHANNEL !== 'latest' || env.DSH_DESKTOP_AUTO_UPDATE_ENV !== 'production') throw new Error('ZeroWall stable release: explicit Windows x64 stable identity and channel are required')
-    return { provider: 'qiniu', environment: 'production', channel: 'latest', target: 'win-x64', origin: settings.origin,
+    if (!['win32', 'linux'].includes(platform) || arch !== 'x64' || env.DSH_DESKTOP_APP_ID !== settings.stableAppId
+      || env.DSH_DESKTOP_UPDATE_CHANNEL !== 'latest' || env.DSH_DESKTOP_AUTO_UPDATE_ENV !== 'production') throw new Error('ZeroWall stable release: explicit Windows or Linux x64 stable identity and channel are required')
+    return { provider: 'qiniu', environment: 'production', channel: 'latest', target: platform === 'win32' ? 'win-x64' : 'linux-x64', origin: settings.origin,
       keyPrefix: settings.stablePrefix, binaryKeyPrefix: `${settings.stablePrefix}/releases`, publicUrl: `${settings.origin}/${settings.stablePrefix}/`,
       bucket: env.QINIU_BUCKET || '', secretIdEnvName: 'QINIU_ACCESS_KEY', secretKeyEnvName: 'QINIU_SECRET_KEY' }
   }

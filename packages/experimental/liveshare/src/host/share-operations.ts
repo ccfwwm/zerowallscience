@@ -16,10 +16,13 @@ import type {
   OwnerIdentityStatus,
   OwnerRelayState,
   OwnerShareList,
+  ReconnectShareRequest,
   RelayConnectivityView,
   RelayPublishView,
+  RemoveShareSessionsRequest,
   SetRelayRequest,
   SetShareCapabilitiesRequest,
+  SetSharePrimarySessionRequest,
   ShareAudit,
   ShareAuditRequest,
   ShareCapabilities,
@@ -33,7 +36,7 @@ import type {
 } from '../share-api-types.ts'
 
 /**
- * The twelve owner operations behind the share-management surface.
+ * The owner operations behind the share-management surface.
  *
  * Each method owns one operation's business order. Failures are thrown as `RemoteError` values with
  * a `liveshareShares/` code, which the Gateway carries to the Client unchanged.
@@ -54,10 +57,31 @@ export interface OwnerShareOperations {
   addSessions(request: AddShareSessionsRequest): Promise<ShareSessions>
 
   /**
+   * Remove source Sessions from one share this host publishes.
+   * @param request - Share and the Sessions to remove.
+   * @returns The source Sessions the share still serves.
+   */
+  removeSessions(request: RemoveShareSessionsRequest): Promise<ShareSessions>
+
+  /**
+   * Make one existing source Session the share's primary Session.
+   * @param request - Share and the Session to move to the front.
+   * @returns The source Sessions in their new primary-first order.
+   */
+  setPrimarySession(request: SetSharePrimarySessionRequest): Promise<ShareSessions>
+
+  /**
    * Refresh titles and Relay authority, then list this host's shares.
    * @returns Every share this host publishes.
    */
   list(): Promise<OwnerShareList>
+
+  /**
+   * Reconnect an unexpired owner share at its original address. An online share needs no registration.
+   * @param request - Share whose existing link is to be reconnected.
+   * @returns Completion when connected; rejects if the share is gone, expired, or cannot reconnect.
+   */
+  reconnect(request: ReconnectShareRequest): Promise<void>
 
   /**
    * Stop one share locally, revoke its forks, and delete its Relay row when reachable.
@@ -120,8 +144,8 @@ export interface OwnerShareOperations {
   testRelay(): Promise<RelayConnectivityView>
 
   /**
-   * Register one throwaway share to check whether this host may publish.
-   * @param request - Session the throwaway registration names.
+   * Ask the Liveshare server whether this host may publish one Session's share.
+   * @param request - Session the check names.
    * @returns The Relay's decision about this host's credential.
    */
   testPublish(request: TestPublishRequest): Promise<RelayPublishView>

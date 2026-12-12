@@ -24,7 +24,7 @@ import {
 import type { DesktopPaths } from './paths.ts'
 import type { DesktopRelease } from './release.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
-import { initProfile, removeLinkProjections, sanitizeProfile, resetBusinessUpdate } from '@deepseek-ai/dsh-app-boot'
+import { resetBusinessUpdate, initProfile, readProfileManifest, writeProfileBundles, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES, type ProfileTemplate } from '@deepseek-ai/dsh-official-bundles'
 import {
   LEGACY_WINDOWS_COMPUTER_USE,
@@ -38,7 +38,8 @@ const PROJECT_NAME = '@deepseek-ai/dsh-desktop-runtime'
 const DSH_PACKAGE = '@deepseek-ai/dsh'
 const CORE_BUILD_PACKAGE = '@deepseek-ai/dsh-subprocess-local'
 const WEB_PROFILE = PROFILE_TEMPLATES.web as ProfileTemplate
-const ZEROWALL_BUNDLES = [...WEB_PROFILE.bundles, ...ZEROWALL_DEFAULT_BUNDLES]
+const DESKTOP_BUNDLES = [...WEB_PROFILE.bundles, DESKTOP_HOST_PACKAGE]
+const ZEROWALL_BUNDLES = [...DESKTOP_BUNDLES, ...ZEROWALL_DEFAULT_BUNDLES]
 const WORKSPACE_SETTINGS = 'nodeLinker: hoisted\nautoInstallPeers: false\n'
 const RETIRED_NOTIFICATION = '@dingyi222666/dsh-session-notification'
 function writeJson(path: string, value: unknown): void {
@@ -276,7 +277,7 @@ export function createRuntimeProjectMetadata(projectDir: string, release: Deskto
     private: true,
     version: '0.0.0',
     dependencies: desktopCorePackageOverrides(packageSet),
-    dsh: { profile: { bundles: [...WEB_PROFILE.bundles] } },
+    dsh: { profile: { bundles: [...DESKTOP_BUNDLES] } },
   }
   writeJson(join(projectDir, 'package.json'), manifest)
   writeFileSync(
@@ -301,7 +302,7 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
       [DSH_PACKAGE]: release.version,
       [DESKTOP_HOST_PACKAGE]: release.version,
     },
-    dsh: { profile: { bundles: [...WEB_PROFILE.bundles] } },
+    dsh: { profile: { bundles: [...DESKTOP_BUNDLES] } },
   }
   writeJson(join(projectDir, 'package.json'), manifest)
   writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
@@ -318,6 +319,7 @@ export function createPluginProfile(projectDir: string, windowsComputerUse = fal
   const hasPatch = existsSync(join(projectDir, 'cordis.patch.yml'))
   const hasWorkspace = existsSync(join(projectDir, 'pnpm-workspace.yaml'))
   initProfile(projectDir, ZEROWALL_BUNDLES)
+  retainDesktopHost(projectDir)
   reconcileDefaultPlugins(projectDir, true, windowsComputerUse)
   if (!hasWorkspace) writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
   ensurePluginBuildDefaults(projectDir)
@@ -345,7 +347,7 @@ function reconcileDefaultPlugins(projectDir: string, enable: boolean, windowsCom
   const added = defaults.filter(name => !previous.includes(name))
   if (added.length === 0) return
   const explicit = new Set(Object.keys(manifest.dependencies ?? {}).map(name => ZEROWALL_PACKAGE_RENAMES[name] ?? name))
-  if (enable) bundles.push(...added.filter(name => !bundles.includes(name) && (name === WINDOWS_COMPUTER_USE || !explicit.has(name))))
+  if (enable) bundles.push(...added.filter(name => !bundles.includes(name) && (name !== WINDOWS_COMPUTER_USE && !explicit.has(name))))
   manifest.zerowall = { ...manifest.zerowall, defaultBundles: [...previous, ...added] }
   const backup = join(projectDir, 'package.before-default-plugins.json')
   if (!existsSync(backup)) writeFileSync(backup, original, { flag: 'wx', mode: 0o600 })
@@ -361,10 +363,23 @@ function migrateZeroWallBundleNames(projectDir: string): void {
   if (!Array.isArray(bundles) || !bundles.every(name => typeof name === 'string')) {
     throw new Error('desktop profile: dsh.profile.bundles must be an array of package names')
   }
-  const renamed = bundles.map(name => manifest.dependencies?.[name] === undefined ? ZEROWALL_PACKAGE_RENAMES[name] ?? name : name)
-  if (renamed.every((name, index) => name === bundles[index])) return
-  const backup = join(projectDir, 'package.before-zerowall-scope.json')
+  const retired = new Set(['dsh-wechat', '@zerowall/dsh-plugin-online-catalog'])
+  const renamed = bundles.filter(name => !retired.has(name))
+    .map(name => manifest.dependencies?.[name] === undefined ? ZEROWALL_PACKAGE_RENAMES[name] ?? name : name)
+  if (renamed.length === bundles.length && renamed.every((name, index) => name === bundles[index])) return
+  const backup = join(projectDir, 'package.before-zerowall-9.2.json')
   if (!existsSync(backup)) writeFileSync(backup, readFileSync(path), { flag: 'wx', mode: 0o600 })
   bundles.splice(0, bundles.length, ...new Set(renamed))
   writeJson(path, manifest)
+}
+
+/** Initialize the desktop profile and retain its private bundle in existing compositions. */
+function retainDesktopHost(projectDir: string): void {
+  const manifest = readProfileManifest('dsh', projectDir)
+  const bundles = manifest.dsh?.profile?.bundles ?? []
+  if (bundles.includes(DESKTOP_HOST_PACKAGE)) return
+  const hostIndex = bundles.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1
+  writeProfileBundles(projectDir, manifest, [
+    ...bundles.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...bundles.slice(hostIndex),
+  ])
 }

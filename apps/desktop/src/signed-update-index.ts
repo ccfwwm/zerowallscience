@@ -10,31 +10,42 @@ import type { ResourceUpdateTrust } from './resource-update.ts'
 
 /** Signed discovery payload; immutable artifact identity survives mutable pointer replacement. */
 export interface DesktopUpdateIndex {
-  readonly schema: 1
-  readonly platform: 'win-x64'
+  readonly schema: 1 | 2
+  readonly platform: 'win-x64' | 'linux-x64'
   readonly channel: 'stable'
   readonly version: string
   readonly releaseDate: string
   readonly releaseNotes: string
-  readonly installer: { readonly url: string; readonly bytes: number; readonly sha256: string; readonly sha512: string }
+  readonly installer: {
+    readonly url: string
+    readonly mirror?: string
+    readonly bytes: number
+    readonly sha256: string
+    readonly sha512: string
+  }
   readonly plugins: Readonly<Record<string, string>>
 }
 
 /**
  * @param value - Untrusted JSON from Qiniu or the local authorization receipt.
  * @param trust - Embedded release verification key.
+ * @param platform - Expected installation target. Legacy v1 is Windows only.
  * @returns Signature-verified, validated discovery data.
  */
-export function verifyDesktopUpdateIndex(value: unknown, trust: ResourceUpdateTrust): DesktopUpdateIndex {
+export function verifyDesktopUpdateIndex(value: unknown, trust: ResourceUpdateTrust, platform: DesktopUpdateIndex['platform'] = 'win-x64'): DesktopUpdateIndex {
   if (!record(value) || value.keyId !== trust.keyId || typeof value.signature !== 'string'
     || !verify(null, Buffer.from(JSON.stringify(value.payload)), createPublicKey(trust.publicKey), Buffer.from(value.signature, 'base64'))) throw new Error('Update index signature mismatch')
   const p = value.payload
-  if (!record(p) || p.schema !== 1 || p.platform !== 'win-x64' || p.channel !== 'stable'
+  if (!record(p) || (p.schema !== 1 && p.schema !== 2) || p.platform !== platform || (p.schema === 1 && platform !== 'win-x64') || p.channel !== 'stable'
     || typeof p.version !== 'string' || valid(p.version) === null || p.version.includes('-')
     || typeof p.releaseDate !== 'string' || !Number.isFinite(Date.parse(p.releaseDate))
     || typeof p.releaseNotes !== 'string' || p.releaseNotes.length > 32_768 || !record(p.installer) || !record(p.plugins)) throw new Error('Invalid update index')
   const i = p.installer
-  if (i.url !== `https://zerowall.chengxunkeji.cn/stable/releases/${p.version}/zerowall-science-${p.version}-win-x64.exe`
+  const filename = `zerowall-science-${p.version}-${platform}.${platform === 'win-x64' ? 'exe' : 'AppImage'}`
+  const mirror = `https://github.com/ccfwwm/zerowallscience/releases/download/v${p.version}/${filename}`
+  if (p.schema === 2 && (i.mirror !== mirror || typeof p.dsh !== 'string' || valid(p.dsh) === null
+    || typeof p.abi !== 'string' || !/^\d+$/u.test(p.abi) || !Number.isSafeInteger(p.hostProtocol))) throw new Error('Invalid update compatibility metadata')
+  if (i.url !== `https://zerowall.chengxunkeji.cn/stable/releases/${p.version}/${filename}`
     || typeof i.bytes !== 'number' || !Number.isSafeInteger(i.bytes) || i.bytes <= 0
     || typeof i.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(i.sha256)
     || typeof i.sha512 !== 'string' || !/^[A-Za-z0-9+/]{86}==$/u.test(i.sha512)) throw new Error('Invalid update installer identity')
@@ -43,8 +54,9 @@ export function verifyDesktopUpdateIndex(value: unknown, trust: ResourceUpdateTr
     if (typeof version !== 'string' || valid(version) === null) throw new Error('Invalid bundled plugin version')
     plugins[name] = version
   }
-  return { schema: 1, platform: 'win-x64', channel: 'stable', version: p.version, releaseDate: p.releaseDate,
-    releaseNotes: p.releaseNotes, installer: { url: i.url, bytes: i.bytes, sha256: i.sha256, sha512: i.sha512 }, plugins }
+  return { schema: p.schema, platform, channel: 'stable', version: p.version, releaseDate: p.releaseDate,
+    releaseNotes: p.releaseNotes,
+    installer: { url: i.url, ...(p.schema === 2 ? { mirror } : {}), bytes: i.bytes, sha256: i.sha256, sha512: i.sha512 }, plugins }
 }
 
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
@@ -60,9 +72,11 @@ export class SignedDesktopUpdates {
    * @param trust - Embedded release key.
    * @param receipt - Application-owned readiness receipt.
    * @param url - Official metadata URL.
+   * @param platform - Architecture and installer family of the current build.
    */
   constructor(private readonly trust: ResourceUpdateTrust, private readonly receipt: string,
-    private readonly url = 'https://zerowall.chengxunkeji.cn/stable/updates/v1/win-x64.json') {}
+    private readonly url = 'https://zerowall.chengxunkeji.cn/stable/updates/v1/win-x64.json',
+    private readonly platform: DesktopUpdateIndex['platform'] = 'win-x64') {}
 
   /**
    * Configure the pinned updater's documented custom-provider API; file transfers retain its cache and progress.
@@ -89,14 +103,24 @@ export class SignedDesktopUpdates {
         chunks.push(chunk)
       }
       const envelope: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-      this.index = verifyDesktopUpdateIndex(envelope, this.trust)
+      this.index = verifyDesktopUpdateIndex(envelope, this.trust, this.platform)
       this.envelope = envelope
     }
     const index = this.index
     if (index === undefined) throw new Error('No authenticated update index')
-    return { version: index.version, path: index.installer.url, sha512: index.installer.sha512,
+    let url = index.installer.url
+    if (!this.offline && index.installer.mirror !== undefined) {
+      try {
+        const probe = await fetch(url, { method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(5_000) })
+        if (!probe.ok) url = index.installer.mirror
+      } catch (_error) {
+        // A transport failure can use only the mirror authenticated by this same envelope.
+        url = index.installer.mirror
+      }
+    }
+    return { version: index.version, path: url, sha512: index.installer.sha512,
       releaseDate: index.releaseDate, releaseNotes: index.releaseNotes,
-      files: [{ url: index.installer.url, size: index.installer.bytes, sha512: index.installer.sha512 }] }
+      files: [{ url, size: index.installer.bytes, sha512: index.installer.sha512 }] }
   }
 
   /**
@@ -127,7 +151,7 @@ export class SignedDesktopUpdates {
     }
     const value: unknown = JSON.parse(text)
     if (!record(value) || value.schema !== 1 || typeof value.path !== 'string') throw new Error('Invalid prepared update receipt')
-    const index = verifyDesktopUpdateIndex(value.envelope, this.trust)
+    const index = verifyDesktopUpdateIndex(value.envelope, this.trust, this.platform)
     if (!gt(index.version, installedVersion)) { await rm(this.receipt); return false }
     await this.verifyFile(value.path, index)
     const cache: unknown = JSON.parse(await readFile(join(dirname(value.path), 'update-info.json'), 'utf8'))

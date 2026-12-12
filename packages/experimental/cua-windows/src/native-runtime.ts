@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { NativeError, type NativeChannel, type NativeClientConfig } from '@deepseek-ai/dsh-cua/native-client'
 import { z } from 'zod'
+import type { Config } from './index.ts'
 import { connectWindowsPipe, type WindowsConnection, type WindowsTransport } from './native-transport.ts'
 
 const Ready = z.object({
@@ -17,6 +18,7 @@ const Ready = z.object({
 const Started = Ready.extend({ endpoint: z.string().min(1), launcherId: z.string().min(1) })
 // Private transport control frames have fixed encoding; operation replies pass through unchanged.
 const closedFrame = Buffer.from('{"type":"closed"}\n')
+type WindowsClientConfig = NativeClientConfig & { inputGap: Config['inputGap']; recentActivityWindowMs?: number | 'off'; activityReadKey?: string; maxDiffNotifications?: number | undefined }
 type Owner = { subprocess: Pick<SubprocessRuntime, 'spawn'> }
 
 function failure(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)) }
@@ -104,7 +106,8 @@ class WindowsHelper {
   private stopTimer: ReturnType<typeof setTimeout> | undefined
   private error: Error | undefined
 
-  constructor(private readonly owner: Owner, private readonly config: NativeClientConfig) {
+  constructor(private readonly owner: Owner, private readonly config: NativeClientConfig,
+    private readonly transport: WindowsTransport) {
     this.logPath = join(dirname(config.helperPath), 'dsh-cua-windows.log')
     this.ready = this.readiness.promise
     void this.ready.catch(() => {})
@@ -138,7 +141,10 @@ class WindowsHelper {
       this.startup.signal.throwIfAborted()
       const handle = this.owner.subprocess.spawn({
         argv: [helperPath, '--serve', '--instance-id', instanceId, '--runtime-key', runtimeKey,
-          '--connect-timeout-ms', String(this.config.connectTimeoutMs), '--grace-ms', String(this.config.graceMs)],
+          '--connect-timeout-ms', String(this.config.connectTimeoutMs), '--grace-ms', String(this.config.graceMs),
+          // The service ends with the last process holding its lifetime Job: this process on Windows,
+          // and the connector under WSL, where this process cannot hold Windows handles.
+          ...this.transport === 'pipe' ? ['--host-pid', String(process.pid)] : []],
         cwd: this.config.cwd, graceMs: this.config.graceMs,
         stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 65_536 } },
       })
@@ -210,7 +216,7 @@ class WindowsChannel implements NativeChannel {
   private closing = false
   private closeTimer: ReturnType<typeof setTimeout> | undefined
 
-  constructor(helper: Promise<WindowsHelper>, config: NativeClientConfig, pollIntervalMs: number, launchWaitMs: number,
+  constructor(helper: Promise<WindowsHelper>, config: WindowsClientConfig, pollIntervalMs: number,
     owner: Owner, transport: WindowsTransport) {
     this.logPath = join(dirname(config.helperPath), 'dsh-cua-windows.log')
     this.stdin = new Writable({
@@ -230,7 +236,7 @@ class WindowsChannel implements NativeChannel {
     for (const stream of [this.stdin, this.stdout]) stream.on('error', () => {})
     void this.readiness.promise.catch(() => {})
     void this.closed.promise.catch(() => {})
-    this.done = this.run(helper, config, pollIntervalMs, launchWaitMs, owner, transport)
+    this.done = this.run(helper, config, pollIntervalMs, owner, transport)
     void this.done.catch(() => {})
   }
 
@@ -243,7 +249,7 @@ class WindowsChannel implements NativeChannel {
 
   waitForClose(): Promise<void> { return this.closed.promise }
 
-  private async run(helperPromise: Promise<WindowsHelper>, config: NativeClientConfig, pollIntervalMs: number, launchWaitMs: number,
+  private async run(helperPromise: Promise<WindowsHelper>, config: WindowsClientConfig, pollIntervalMs: number,
     owner: Owner, transport: WindowsTransport): Promise<void> {
     let helper: WindowsHelper | undefined
     let connection: WindowsConnection | undefined
@@ -282,9 +288,11 @@ class WindowsChannel implements NativeChannel {
         this.startup.signal.throwIfAborted()
         {
           const { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs,
-            screenshotTimeoutMs, timeoutMs, graceMs, maxClickHoldMs } = config
+            screenshotTimeoutMs, timeoutMs, graceMs, maxClickHoldMs, maxDiffNotifications,
+            recentActivityWindowMs, activityReadKey, inputGap } = config
           socket.write(JSON.stringify({ type: 'hello', protocol: 1, runtimeKey: ready.runtimeKey,
-            config: { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs, screenshotTimeoutMs, timeoutMs, graceMs, pollIntervalMs, launchWaitMs, maxClickHoldMs } }) + '\n')
+            config: { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs, screenshotTimeoutMs, timeoutMs,
+              graceMs, pollIntervalMs, maxClickHoldMs, maxDiffNotifications, recentActivityWindowMs, activityReadKey, inputGap } }) + '\n')
         }
         const response = await frame
         const accepted = Ready.parse(response.value)
@@ -367,10 +375,9 @@ export class WindowsNativeRuntime {
   /**
    * @param owner Managed subprocess provider.
    * @param pollIntervalMs Clipboard and application-readiness polling interval.
-   * @param launchWaitMs Maximum observation wait after a Shell launch; expiry is not a launch failure.
    * @param transport Resolved native Windows or WSL connection method.
    */
-  constructor(private readonly owner: Owner, private readonly pollIntervalMs: number, private readonly launchWaitMs: number,
+  constructor(private readonly owner: Owner, private readonly pollIntervalMs: number,
     private readonly transport: WindowsTransport = 'pipe') {}
 
   /**
@@ -378,15 +385,15 @@ export class WindowsNativeRuntime {
    * @param config Executable identity and per-connection limits.
    * @returns The byte stream used by the shared native request client.
    */
-  connect(config: NativeClientConfig): NativeChannel {
+  connect(config: WindowsClientConfig): NativeChannel {
     if (this.disposal) throw new NativeError('NATIVE_CLOSED', 'Windows Computer Use is disposed')
     const acquire = async () => {
       if (this.helper?.ended) await this.helper.done
       if (this.disposal) throw new NativeError('NATIVE_CLOSED', 'Windows Computer Use is disposed')
-      if (!this.helper || this.helper.ended) this.helper = new WindowsHelper(this.owner, config)
+      if (!this.helper || this.helper.ended) this.helper = new WindowsHelper(this.owner, config, this.transport)
       return this.helper
     }
-    const channel = new WindowsChannel(acquire(), config, this.pollIntervalMs, this.launchWaitMs, this.owner, this.transport)
+    const channel = new WindowsChannel(acquire(), config, this.pollIntervalMs, this.owner, this.transport)
     this.channels.add(channel)
     void channel.done.then(() => this.channels.delete(channel), () => this.channels.delete(channel))
     return channel

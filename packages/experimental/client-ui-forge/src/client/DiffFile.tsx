@@ -1,21 +1,22 @@
 /**
  * One file of the changes view: a sticky header with the path, badges, line
- * counts, and file actions, then its hunks unified or side by side with the
+ * counts, the writes of a local scope, the viewed mark, and file actions, then its hunks unified or side by side with the
  * unchanged lines between them collapsed into rows that expand them. A section
  * draws and highlights its lines once it comes within reach of the scrollport;
  * it redraws only when its own props change.
  */
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import clsx from 'clsx'
 import { flushSync } from 'react-dom'
 import {
-  FileTypeIcon, IconChevronDownOutlineRegular, IconChevronsUpDownOutlineRegular, IconChevronUpOutlineRegular, IconEllipsisOutlineRegular,
-  IconPlusOutlineRegular,
+  FileTypeIcon, IconCheckCircleOutlineRegular, IconChevronDownOutlineRegular, IconChevronsUpDownOutlineRegular, IconChevronUpOutlineRegular,
+  IconEllipsisOutlineRegular, IconPlusOutlineRegular,
   Tag, Tooltip,
   languageForPath, Menu, MenuItemButton, useCodeHighlighter, type CodeHighlighter, type HighlightSpan,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { restorable } from '../restore.ts'
 import type { ForgeDiffFile } from '../types.ts'
 import {
   drawnLines, EXPAND_STEP, hidesLine, segmentsOf, splitRows,
@@ -24,11 +25,14 @@ import {
 import { codeSideAt, readCodeSelection } from './code-selection.ts'
 import { reviewMatches, selectReviewLines, type ReviewSelection } from './review.ts'
 import { ReviewThread, useFileReview } from './ReviewThread.tsx'
+import { placeReviews, type PlacedReview } from './review-place.ts'
 import { OutdatedThreads, ThreadCard, type FileThreads, type LineThread, type ThreadActions } from './ReviewThreads.tsx'
 import type { FileReviewState } from './review-queue.ts'
 import { ReviewComposer, type ReviewActions } from './ReviewComposer.tsx'
 import reviewCss from './ReviewComposer.module.css'
 import { FileLabel } from './FileLabel.tsx'
+import { FileMarkGlyph } from './glyphs.tsx'
+import type { LocalWriteKind } from './local-writes.ts'
 import type { ForgePanelKey, NS } from './locales.ts'
 import type { ViewedState } from './viewed-files.ts'
 import type { SectionReach } from './section-reach.ts'
@@ -44,6 +48,10 @@ export interface DiffFileAction {
   readonly label: ForgePanelKey
   /** Runs the action. */
   readonly run: () => void
+  /** Whether the row starts a new group of the menu. */
+  readonly separated?: boolean | undefined
+  /** Whether the row cannot be activated now. */
+  readonly disabled?: boolean | undefined
 }
 
 /** New side of a file: its lines once read, `loading` while a read runs, or undefined before any. */
@@ -64,6 +72,8 @@ export interface DiffFileHandlers {
   readonly readContext: (file: ForgeDiffFile) => void
   /** Mark a file viewed, which also collapses it, or clear the mark. */
   readonly view: (file: ForgeDiffFile, viewed: boolean) => void
+  /** Stage or unstage the file, or ask to restore it. */
+  readonly write: (file: ForgeDiffFile, kind: LocalWriteKind) => void
   /** Rows of a file's menu, read whenever the menu draws. */
   readonly actions: (file: ForgeDiffFile) => readonly DiffFileAction[]
   /** Receive a file's section element, which scrolling to the file targets, or null once it unmounts. */
@@ -104,6 +114,8 @@ export interface DiffFileProps {
   readonly wrap: boolean
   /** Badge text after the path, or empty for none. */
   readonly badge: string
+  /** The letter a narrow view draws in place of the badge text, or empty without a badge. */
+  readonly badgeLetter: string
   /** Hover text of the path: both paths of a renamed file, else the path. */
   readonly tooltip: string
   /** Whether the reader marked this change viewed, or marked an earlier change of the file. */
@@ -112,6 +124,13 @@ export interface DiffFileProps {
   readonly viewedNote: string
   /** Whether the mark cannot change now, while its write is in flight or the host's marks could not be read. */
   readonly viewedDisabled: boolean
+  /**
+   * The local scope whose writes the header offers: staging and restoring for `unstaged`, unstaging for `staged`;
+   * undefined offers none.
+   */
+  readonly writes?: 'unstaged' | 'staged' | undefined
+  /** Whether the header's writes wait for a write in flight or a reread of the scope. */
+  readonly writing?: boolean | undefined
   /** Review threads of the file from the code host, or undefined while none are read; the view keeps their identity. */
   readonly threads?: FileThreads | undefined
   /** Whether the section draws its lines at once, as the target of a thread jump, whose card must exist to be centered. */
@@ -128,20 +147,45 @@ export interface DiffFileProps {
   readonly t: Translate
 }
 
+/** The line counts {@link Counts} draws for one file. */
+type CountedFile = Pick<ForgeDiffFile, 'additions' | 'deletions' | 'binary'>
+
+const addedCount = (file: CountedFile): string => `+${file.additions.toLocaleString('en-US')}`
+const deletedCount = (file: CountedFile): string => `−${file.deletions.toLocaleString('en-US')}`
+
+/** The width {@link Counts} reads from the nearest ancestor that sets it, in `ch` of the counts' monospace font. */
+export type CountsColumn = CSSProperties & { '--forge-deleted-width': string }
+
 /**
- * Render added and deleted line counts, or the binary label for binary content.
+ * Size the deleted count of a list of files to the list's widest `−N`. The counts end at a row's trailing edge, so
+ * with one width for the deleted count every row under the element that takes the style also ends its added count on
+ * one edge.
+ * @param files - every file the list can show.
+ * @returns the style for the list's container.
+ */
+export function countsColumn(files: readonly CountedFile[]): CountsColumn {
+  let deleted = 0
+  for (const file of files) {
+    if (!file.binary) deleted = Math.max(deleted, deletedCount(file).length)
+  }
+  return { '--forge-deleted-width': `${deleted}ch` }
+}
+
+/**
+ * Render added and deleted line counts, or the binary label for binary content. Under a container styled with
+ * {@link countsColumn}, the deleted count fills that width from the trailing edge.
  * @param props - the counts and copy.
  * @returns the counts.
  */
 export function Counts({ file, t }: {
-  readonly file: Pick<ForgeDiffFile, 'additions' | 'deletions' | 'binary'>
+  readonly file: CountedFile
   readonly t: Translate
 }): ReactNode {
   if (file.binary) return <span>{t('diff.binaryLabel')}</span>
   return (
     <span className={css.counts}>
-      <span className={css.added}>{`+${file.additions.toLocaleString('en-US')}`}</span>
-      <span className={css.deleted}>{`−${file.deletions.toLocaleString('en-US')}`}</span>
+      <span className={css.added}>{addedCount(file)}</span>
+      <span className={css.deleted}>{deletedCount(file)}</span>
     </span>
   )
 }
@@ -266,6 +310,63 @@ function pairKind(pair: SplitRow): 'context' | 'change' {
   return pair.left !== null && pair.left.kind === 'context' ? 'context' : 'change'
 }
 
+/** An open comment editor for one range, which closes itself out of the ranges being written. */
+function RangeEditor({ item, actions, visible, setEditors, t }: {
+  readonly item: ReviewSelection
+  readonly actions: ReviewActions
+  readonly visible: boolean
+  readonly setEditors: Dispatch<SetStateAction<readonly ReviewSelection[]>>
+  readonly t: Translate
+}) {
+  const comment = item.comment
+  const close = useCallback((): void => {
+    setEditors(list => list.filter(open => !sameRange(open.comment, comment)))
+  }, [comment, setEditors])
+  return <ReviewComposer selection={item} visible={visible} actions={actions} close={close} t={t} />
+}
+
+/** Whether a line of one side falls between the first line of the first of some hunks and the last line of the last. */
+function inSpan(file: ForgeDiffFile, hunks: readonly number[], side: 'L' | 'R', line: number): boolean {
+  const first = file.hunks[Number(hunks[0])]
+  const last = file.hunks[Number(hunks.at(-1))]
+  /* v8 ignore next -- a folded row names at least one hunk of the file */
+  if (first === undefined || last === undefined) return false
+  if (side === 'L') return line >= first.oldStart && line < last.oldStart + last.oldLines
+  return line >= first.newStart && line < last.newStart + last.newLines
+}
+
+/**
+ * Whether a saved comment carries the Code updated tag: a draft once its hunk or the head changed, since it can then no
+ * longer move into the pending review, and any other comment once one of its lines no longer reads as written.
+ */
+function tagged(item: PlacedReview, actions: ReviewActions, file: ForgeDiffFile): boolean {
+  if (item.thread.kind === 'pending') return !reviewMatches(item.thread.selection, actions.source, file)
+  return item.place.outdated
+}
+
+/** One saved comment as its card, which names the lines the comment follows now unless they changed. */
+function SavedComment({ item, file, actions, locked, t }: {
+  readonly item: PlacedReview
+  readonly file: ForgeDiffFile
+  readonly actions: ReviewActions
+  readonly locked: boolean
+  readonly t: Translate
+}): ReactNode {
+  const line = item.place.outdated ? undefined : item.place.line
+  return <ReviewThread thread={item.thread} actions={actions} locked={locked} outdated={tagged(item, actions, file)} line={line} t={t} />
+}
+
+/** The saved comments of a file whose lines do not draw, in the order of their places. */
+function SavedComments({ file, comments, actions, t }: {
+  readonly file: ForgeDiffFile
+  readonly comments: FileReviewState
+  readonly actions: ReviewActions
+  readonly t: Translate
+}): ReactNode {
+  const placed = useMemo(() => placeReviews(comments.threads, file, undefined), [comments.threads, file])
+  return placed.map(item => <SavedComment key={item.thread.key} item={item} file={file} actions={actions} locked={comments.locked} t={t} />)
+}
+
 /** The hunks of one file with their collapsed and expanded unchanged lines. */
 function Lines({ file, text, open, handlers, split, wrap, review, visible, comments, threads, folded, annotations, t }: Pick<DiffFileProps,
   'file' | 'text' | 'open' | 'handlers' | 'split' | 'wrap' | 'review' | 'visible' | 'threads' | 'folded' | 't'> & LinesNotes): ReactNode {
@@ -329,7 +430,7 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
     if (nativeSide === null) return
     const copy = (event: ClipboardEvent): void => {
       if (root.current === null || event.clipboardData === null
-        || (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]') !== null)) return
+        || (event.target as Partial<Element>).closest?.('input, textarea, [contenteditable="true"]') != null) return
       const selected = readCodeSelection(root.current, nativeSide)
       if (selected === undefined) return
       event.preventDefault()
@@ -354,15 +455,18 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
       window.removeEventListener('pointercancel', finish)
     }
   }, [selecting, nativeSelection])
-  // A hunk that holds an open comment form or a comment saved in this browser stays drawn: folding it would move the form,
-  // which loses its text, and show the saved comment as written on lines the diff no longer has.
+  const sides = useMemo((): FileSides | undefined => lines === undefined ? undefined
+    : { new: lines, old: oldSideLines(lines, file.hunks) }, [lines, file.hunks])
+  // The saved comments with the line each one follows now, in the order of those lines.
+  const placed = useMemo(() => placeReviews(comments.threads, file, sides), [comments.threads, file, sides])
+  // A hunk that holds an open comment form or the place of a comment saved in this browser stays drawn: folding it would
+  // move the form, which loses its text, and take the saved comment away from its line.
   const foldHunks = useMemo(() => {
     if (folded === undefined) return undefined
     const holds = (index: number): boolean => editors.some(item => inHunks(file, [index], item.comment.side, item.comment.endLine))
-      || (review !== undefined && comments.threads.some(thread => reviewMatches(thread.selection, review.source, file)
-        && inHunks(file, [index], thread.selection.comment.side, thread.selection.comment.endLine)))
+      || placed.some(item => inHunks(file, [index], item.thread.selection.comment.side, item.place.line))
     return new Set([...folded.hunks].filter(index => !holds(index)))
-  }, [folded, editors, review, comments.threads, file])
+  }, [folded, editors, placed, file])
   // Runs whose lines stay the same keep their tokens when the file's text arrives or another gap expands.
   const kept = useMemo(() => new Map<string, SideSpans>(), [file, highlighter])
   const prepared = useMemo(() => segmentsOf(file, lines, open, foldHunks).map((segment): Prepared => {
@@ -377,8 +481,6 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
   // Rows drawn after collapsed lines take the colors of the lines before them once the whole file is known, after they draw.
   const runs = useMemo(() => prepared.flatMap(segment => segment.kind !== 'rows' ? []
     : [segment.oldRun, segment.newRun].filter((run): run is SideRun => run !== undefined)), [prepared])
-  const sides = useMemo((): FileSides | undefined => lines === undefined ? undefined
-    : { new: lines, old: oldSideLines(lines, file.hunks) }, [lines, file.hunks])
   const corrected = useContextHighlight(runs, sides, file.digest, highlighter, root, selecting)
   const spansOf = (spans: SideSpans, run: SideRun | undefined): SideSpans => run === undefined ? spans
     : corrected.get(runKey(file.digest, run)) ?? spans
@@ -474,7 +576,18 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
     && (selection.comment.side === 'L' ? old : next) === selection.comment.endLine
   const rows: ReactNode[] = []
   const unplacedEditors = new Set(editors)
-  const remaining = new Set(comments.threads)
+  const remaining = new Set(placed)
+  const savedOf = (item: PlacedReview, actions: ReviewActions): ReactNode =>
+    <SavedComment key={`record-${item.thread.key}`} item={item} file={file} actions={actions} locked={comments.locked} t={t} />
+  // The saved comments whose place is among lines a row stands for, after that row.
+  const savedIn = (holds: (side: 'L' | 'R', line: number) => boolean): void => {
+    if (review === undefined) return
+    for (const item of remaining) {
+      if (!holds(item.thread.selection.comment.side, item.place.line)) continue
+      rows.push(savedOf(item, review))
+      remaining.delete(item)
+    }
+  }
   // A host thread follows the row of its last line, or the collapsed unchanged lines that hold it.
   const unplaced = new Set(threads === undefined ? [] : threads.lines.map(item => ({ ...item, actions: threads.actions })))
   const threadCard = (item: LineThread & { readonly actions: ThreadActions }): ReactNode =>
@@ -499,11 +612,10 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
         nodes.push(editorOf(item, review))
         unplacedEditors.delete(item)
       }
-      for (const thread of remaining) {
-        const comment = thread.selection.comment
-        if (comment.side !== side || comment.endLine !== line || !reviewMatches(thread.selection, review.source, file)) continue
-        nodes.push(<ReviewThread key={`record-${thread.key}`} thread={thread} actions={review} locked={comments.locked} outdated={false} t={t} />)
-        remaining.delete(thread)
+      for (const item of remaining) {
+        if (item.thread.selection.comment.side !== side || item.place.line !== line) continue
+        nodes.push(savedOf(item, review))
+        remaining.delete(item)
       }
     }
     for (const item of unplaced) {
@@ -520,8 +632,7 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
     return nodes
   }
   const editorOf = (item: ReviewSelection, actions: ReviewActions): ReactNode =>
-    <ReviewComposer key={`comment-${rangeKey(item)}`} selection={item} visible={visible} actions={actions}
-      close={() => { setEditors(list => list.filter(open => !sameRange(open.comment, item.comment))) }} t={t} />
+    <RangeEditor key={`comment-${rangeKey(item)}`} item={item} actions={actions} visible={visible} setEditors={setEditors} t={t} />
   // Side by side, a row's comments sit in a row of two cells under its columns, each continuing its line's background.
   const notes = (key: string, pair: SplitRow): void => {
     const left = commentsAt('L', pair.left?.no ?? null)
@@ -567,6 +678,7 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
     const newSpans = segment.kind === 'rows' ? spansOf(segment.new, segment.newRun) : undefined
     if (segment.kind === 'gap') {
       rows.push(gapRow(segment))
+      savedIn((side, line) => hidesLine(segment, side, line))
       for (const item of unplaced) {
         if (!hidesLine(segment, item.place.side, item.place.endLine)) continue
         rows.push(threadCard(item))
@@ -585,6 +697,8 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
         <span className={css.lensFoldText}>{t('filterLens.folded', { count: String(segment.hunks.length), lens: foldLens })}</span>
         <span className={css.lensFoldAction}>{t('filterLens.unfold')}</span>
       </button>)
+      // A folded hunk holds no saved comment, so only the unchanged lines between folded hunks can.
+      savedIn((side, line) => inSpan(file, segment.hunks, side, line))
       for (const item of unplaced) {
         if (!inHunks(file, segment.hunks, item.place.side, item.place.endLine)) continue
         rows.push(threadCard(item))
@@ -620,9 +734,8 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
   if (review !== undefined) {
     // An editor whose last line no longer draws, after a refresh or a narrower choice of commits, follows the lines.
     for (const item of unplacedEditors) rows.push(editorOf(item, review))
-    for (const thread of remaining) {
-      rows.push(<ReviewThread key={`record-${thread.key}`} thread={thread} actions={review} locked={comments.locked} outdated t={t} />)
-    }
+    // A saved comment whose place no row and no collapsed lines hold, such as a line past the end of the file.
+    for (const item of remaining) rows.push(savedOf(item, review))
   }
   for (const item of unplaced) rows.push(threadCard(item))
   for (const item of unplacedNotes) rows.push(annotationOf(item))
@@ -630,8 +743,8 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
     data-review={review === undefined ? undefined : ''}
     data-native-side={nativeSide ?? undefined}
     onPointerDownCapture={(event) => {
-      if (event.button !== 0 || !(event.target instanceof Node)) return
-      const side = codeSideAt(event.currentTarget, event.target)
+      if (event.button !== 0) return
+      const side = codeSideAt(event.currentTarget, event.target as Node)
       if (side === undefined) return
       if (!event.shiftKey || nativeSide !== side) window.getSelection()?.removeAllRanges()
       dragging.current = 'text'
@@ -653,8 +766,7 @@ function drawsLines(file: ForgeDiffFile, large: boolean, revealed: boolean): boo
 function Content(props: DiffFileProps & { readonly notes: FileAnnotations }): ReactNode {
   const { file, large, revealed, handlers, review, threads, notes, t } = props
   const comments = useFileReview(review, file.path)
-  const records = review === undefined ? null : comments.threads.map(thread => <ReviewThread key={thread.key} thread={thread}
-    actions={review} locked={comments.locked} outdated={!reviewMatches(thread.selection, review.source, file)} t={t} />)
+  const records = review === undefined ? null : <SavedComments file={file} comments={comments} actions={review} t={t} />
   const lineThreads = <>
     {threads?.lines.map(item =>
       <ThreadCard key={item.thread.id} thread={item.thread} place={item.place} actions={threads.actions} t={t} />)}
@@ -696,6 +808,27 @@ function Body(props: DiffFileProps): ReactNode {
   </>
 }
 
+/** One row of a file's menu: it closes the menu, then runs the action. */
+function FileMenuAction({ action, close, t }: {
+  readonly action: DiffFileAction
+  readonly close: () => void
+  readonly t: Translate
+}) {
+  const run = useCallback((): void => {
+    close()
+    action.run()
+  }, [action, close])
+  return (
+    <MenuItemButton
+      separatorBefore={action.separated === true}
+      disabled={action.disabled === true}
+      onSelect={run}
+    >
+      {t(action.label)}
+    </MenuItemButton>
+  )
+}
+
 /** File actions live only while their owning tab is visible. */
 function FileMenu({ name, file, handlers, t }: {
   readonly name: string
@@ -704,6 +837,7 @@ function FileMenu({ name, file, handlers, t }: {
   readonly t: Translate
 }): ReactNode {
   const [menuOpen, setMenuOpen] = useState(false)
+  const close = useCallback((): void => { setMenuOpen(false) }, [])
   return (
     <Menu
       open={menuOpen}
@@ -711,7 +845,7 @@ function FileMenu({ name, file, handlers, t }: {
       align="end"
       dense
       autoFocus
-      onClose={() => { setMenuOpen(false) }}
+      onClose={close}
       anchor={(
         <button
           type="button"
@@ -726,18 +860,35 @@ function FileMenu({ name, file, handlers, t }: {
       )}
     >
       {handlers.actions(file).map(action => (
-        <MenuItemButton
-          key={action.label}
-          onSelect={() => {
-            setMenuOpen(false)
-            action.run()
-          }}
-        >
-          {t(action.label)}
-        </MenuItemButton>
+        <FileMenuAction key={action.label} action={action} close={close} t={t} />
       ))}
       {menuOpen && <div className={css.menuPlugins}>{handlers.fileMenu(file, () => { setMenuOpen(false) })}</div>}
     </Menu>
+  )
+}
+
+const WRITE_COPY: Record<LocalWriteKind, { readonly tip: ForgePanelKey; readonly name: ForgePanelKey }> = {
+  stage: { tip: 'diff.stageFile', name: 'diff.stageFileAria' },
+  unstage: { tip: 'diff.unstageFile', name: 'diff.unstageFileAria' },
+  restore: { tip: 'diff.restoreFile', name: 'diff.restoreFileAria' },
+}
+
+/** One write of a file as an icon button, named by its tooltip. */
+function WriteTool({ kind, name, file, disabled, handlers, t }: {
+  readonly kind: LocalWriteKind
+  readonly name: string
+  readonly file: ForgeDiffFile
+  readonly disabled: boolean
+  readonly handlers: DiffFileHandlers
+  readonly t: Translate
+}): ReactNode {
+  return (
+    <Tooltip label={t(WRITE_COPY[kind].tip)} side="bottom" portal delayMs={500}>
+      <button type="button" className={css.tool} aria-label={t(WRITE_COPY[kind].name, { name })} disabled={disabled} data-forge-write={kind}
+        onClick={() => { handlers.write(file, kind) }}>
+        {kind === 'stage' ? <IconPlusOutlineRegular /> : <FileMarkGlyph mark={kind} />}
+      </button>
+    </Tooltip>
   )
 }
 
@@ -748,7 +899,10 @@ function FileMenu({ name, file, handlers, t }: {
  * @returns the file section.
  */
 function DiffFileSection(props: DiffFileProps): ReactNode {
-  const { file, expanded, large, revealed, badge, tooltip, viewed, viewedNote, viewedDisabled, threads, handlers, t } = props
+  const {
+    file, expanded, large, revealed, badge, badgeLetter, tooltip, viewed, viewedNote, viewedDisabled, writes, writing = false,
+    threads, handlers, t,
+  } = props
   const name = file.path.slice(file.path.lastIndexOf('/') + 1)
   const element = useRef<HTMLElement | null>(null)
   const [reached, setReached] = useState(false)
@@ -768,7 +922,7 @@ function DiffFileSection(props: DiffFileProps): ReactNode {
   return (
     <section ref={sectionRef} className={css.file} data-forge-diff-file={file.path} data-expanded={expanded ? '' : undefined}
       data-viewed={viewed}>
-      <div className={css.fileHeader}>
+      <div className={css.fileHeader} data-forge-file-writes={writes}>
         <button
           type="button"
           className={css.fileToggle}
@@ -796,13 +950,32 @@ function DiffFileSection(props: DiffFileProps): ReactNode {
             </Tooltip>
           )}
           <span className={css.fileSpacer} data-forge-path-spacer="" />
-          {badge !== '' && <span className={css.badge}>{badge}</span>}
+          {badge !== '' && (
+            // The tooltip repeats the badge's words where they are cut: past half the title, or to their letter in a narrow view.
+            <Tooltip label={badge} side="bottom" portal delayMs={500} openOnClick onlyWhenClipped>
+              <span className={css.badge} data-forge-file-badge="">
+                <span className={css.badgeText}>{badge}</span>
+                <span className={css.badgeLetter} aria-hidden="true">{badgeLetter}</span>
+              </span>
+            </Tooltip>
+          )}
         </span>
         {!file.binary && <Counts file={file} t={t} />}
+        {writes !== undefined && (
+          <span className={css.fileActions} data-forge-file-actions="">
+            {writes === 'unstaged' && restorable(file) && (
+              <WriteTool kind="restore" name={name} file={file} disabled={writing} handlers={handlers} t={t} />
+            )}
+            <WriteTool kind={writes === 'unstaged' ? 'stage' : 'unstage'} name={name} file={file} disabled={writing} handlers={handlers} t={t} />
+          </span>
+        )}
         <Tooltip label={viewedNote} side="bottom" align="end" portal delayMs={500}>
-          <label className={css.viewed} data-disabled={viewedDisabled ? '' : undefined}>
+          <label className={css.viewed} data-checked={viewed === 'viewed' ? '' : undefined} data-disabled={viewedDisabled ? '' : undefined}>
             <input type="checkbox" checked={viewed === 'viewed'} aria-label={t('viewed.aria', { name })} disabled={viewedDisabled}
               onChange={(event) => { handlers.view(file, event.target.checked) }} />
+            <span className={css.viewedMark} aria-hidden="true">
+              {viewed === 'viewed' ? <IconCheckCircleOutlineRegular /> : <FileMarkGlyph mark="unviewed" />}
+            </span>
             <span className={css.viewedLabel} aria-hidden="true">{t('viewed.label')}</span>
           </label>
         </Tooltip>

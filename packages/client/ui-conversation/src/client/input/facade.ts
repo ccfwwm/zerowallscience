@@ -16,7 +16,7 @@ import {
   createSnapshotStore, type ObservableSnapshot, type SnapshotStore,
 } from '@deepseek-ai/dsh-client-store'
 import type { LexicalEditor } from 'lexical'
-import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   CommandClaim, ConsumeTokenRequest, DraftAttachmentId, DraftInitializationOptions, DraftInitializationResult,
   InputActions, InputEffect, InputNotice, InputState, InputTriggerController, PickOutcome,
@@ -698,13 +698,11 @@ export class SessionInputShell implements SessionInput {
   }
 
   /**
-   * Return the keyboard to the composer with the caret it last held. Lexical's
-   * own focus restores its stored selection; a bare DOM focus on the
-   * contenteditable would land the caret at the start instead.
+   * Return the keyboard to the composer with the caret its editor last held;
+   * a bare DOM focus on the contenteditable would land the caret at the start instead.
    */
   focus(): void {
-    this.editor.getRootElement()?.focus({ preventScroll: true })
-    this.editor.focus()
+    this.draftEditor.focus()
   }
 
   // ---- wiring-layer extras (not on the frozen SessionInput face) ----

@@ -1,12 +1,12 @@
 {
   "name": "@zerowall/dsh-videocreate",
-  "version": "0.1.1",
-  "applicationVersion": "0.2.2-rc.1",
+  "version": "0.2.0",
+  "applicationVersion": "9.2.0",
   "desktop": {
-    "min": "0.2.2-rc.1"
+    "min": "9.2.0"
   },
   "dsh": {
-    "min": "0.2.2-rc.1"
+    "min": "0.3.0-rc.1"
   },
   "requiredServices": [
     "skills",

@@ -10,7 +10,7 @@
  */
 
 import { type MouseEvent, type ReactNode } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useCopyFeedback } from './useCopyFeedback.ts'
 import css from './cards.module.css'
 

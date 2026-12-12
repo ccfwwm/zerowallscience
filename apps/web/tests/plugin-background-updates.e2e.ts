@@ -3,10 +3,69 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createHash } from 'node:crypto'
 import { chromium } from 'playwright'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import type {} from '@deepseek-ai/dsh-plugin-market'
 import { launchWebScaffold, watchConsole } from './scaffold.ts'
 import { openSettings } from './support.ts'
+
+it('offers a new workflow in the update prompt and installs it through the update center', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'skill-background-update-'))
+  const name = 'new-workflow'
+  const archive = Buffer.from('Archive bytes verified by the Host')
+  const row = { id: name, version: '1.0.0', title: { en: 'New workflow', zh: '新增科研流程' }, description: { en: 'Example workflow' },
+    url: 'https://skill-release.test/workflow.zip', bytes: archive.length, sha256: createHash('sha256').update(archive).digest('hex'),
+    names: [name], includeInUpdates: true }
+  const upstream = globalThis.fetch
+  let installed = false
+  let downloads = 0
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input)
+    if (url === 'https://skill-release.test/skills.json') return Response.json({ schemaVersion: 1, skills: [row] })
+    if (url !== row.url) return upstream(input, init)
+    downloads++
+    return new Response(new Uint8Array(archive).buffer)
+  })
+  try {
+    const overlay = join(root, 'market.yml')
+    await writeFile(overlay, `- id: plugin-market\n  config: ${JSON.stringify({ skillIndexUrl: 'https://skill-release.test/skills.json', skillReceiptDir: root })}\n`)
+    const scaffold = await launchWebScaffold({ profile: { hmr: false, packages: [], bundles: ['@deepseek-ai/dsh-experimental-plugin-market-bundle'] },
+      extraOverlayPath: [fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)), overlay] })
+    try {
+      const unregister = scaffold.ctx.pluginMarket.registerSkillInstaller({ installed: async () => installed ? [name] : [],
+        install: async (path, names) => {
+          expect(names).toEqual([name])
+          expect(await readFile(path)).toEqual(archive)
+          installed = true
+        },
+      })
+      try {
+        const browser = await chromium.launch()
+        try {
+          const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'zh-CN' })
+          await page.goto(scaffold.authenticatedUrl)
+          const prompt = page.getByRole('dialog', { name: '有 1 项更新可用', exact: true })
+          await prompt.getByText('稍后更新', { exact: true }).click({ timeout: 30_000 })
+          expect(downloads).toBe(0)
+          await openSettings(page, 'zh')
+          const settings = page.getByRole('dialog', { name: '设置', exact: true })
+          await settings.getByRole('button', { name: '更新', exact: true }).click()
+          await settings.getByText('新增科研流程', { exact: true }).waitFor()
+          const update = settings.getByRole('button', { name: '一键更新（1）', exact: true })
+          await update.click()
+          await expect.poll(() => installed).toBe(true)
+          await expect.poll(() => settings.getByText('新增科研流程', { exact: true }).count()).toBe(0)
+          expect(JSON.parse(await readFile(join(root, 'skills.json'), 'utf8'))).toEqual({ [name]: '1.0.0' })
+          expect(downloads).toBe(1)
+        } finally { await browser.close() }
+      } finally { await unregister?.() }
+    } finally { await scaffold.close() }
+  } finally {
+    vi.unstubAllGlobals()
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 it('updates all plugins while navigation remains usable and requests restart only when chosen', async () => {
   const root = await mkdtemp(join(tmpdir(), 'plugin-background-update-'))

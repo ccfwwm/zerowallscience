@@ -19,11 +19,14 @@ import { admitEncodedImages, type EncodedImageAttachment, type ImageAttachmentRe
 import { createUserMessage, type ReasoningEffortId, type ContentBlock, type LlmRuntime } from '@deepseek-ai/dsh-llm'
 import type { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import { canonicalClientTimeZone } from '@deepseek-ai/dsh-util-time'
-import type {} from '@deepseek-ai/dsh-working-directory'
+import { WorkingDirectoryError } from '@deepseek-ai/dsh-working-directory'
+import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-permission-presets'
 
 import type {} from '@deepseek-ai/dsh-schedule'
+import type {} from '@deepseek-ai/dsh-mcp-manager'
+import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type { SubagentRunEndInfo } from '@deepseek-ai/dsh-subagent'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import * as LlmDeepSeek from '@deepseek-ai/dsh-llm-deepseek-api-key'
@@ -124,6 +127,8 @@ export interface HarnessSdkJsonRpcServerOptions {
   maxTokensAsSuccess?: boolean
   /** Runtime state that a liveness failure reports; without it the failure makes no statement about the runtime. */
   runtime?: RuntimeObservation
+  /** Longest `initialize` wait, in milliseconds, for startup work that finishes after Loader settlement; omission or `0` skips it. */
+  startupWaitMs?: number
 }
 
 function successStatus(reason: string, options: HarnessSdkJsonRpcServerOptions): 'ok' | 'error' {
@@ -275,7 +280,8 @@ export class HarnessSdkJsonRpcServer {
   }
 
   /**
-   * Validate and configure the SDK route, mounting the DeepSeek fallback only when unowned.
+   * Validate and configure the SDK route, mounting the DeepSeek fallback only when unowned, then hold the answer for
+   * startup work for at most the configured `startupWaitMs`.
    * @param params - SDK handshake parameters.
    * @returns server identity for the handshake.
    */
@@ -319,6 +325,7 @@ export class HarnessSdkJsonRpcServer {
       ...reasoningEffort === undefined ? {} : { reasoningEffort },
       ...params.maxTokens === undefined ? {} : { maxTokens: params.maxTokens },
     })
+    await this.awaitStartup()
     this.cwd = cwd
     this.provider = provider
     this.model = model
@@ -329,6 +336,21 @@ export class HarnessSdkJsonRpcServer {
     this.initialized = true
     this.initialization.resolve()
     return { serverInfo: { name: 'deepseek-harness-sdk-runtime', version: '0.0.1' } }
+  }
+
+  /**
+   * Wait, for at most `startupWaitMs`, for startup work that finishes after Loader settlement, so its results reach the
+   * first prompt: MCP manager servers in their first connection attempt. An exhausted budget logs the work still
+   * pending and returns; that work keeps running and its results join later requests.
+   */
+  private async awaitStartup(): Promise<void> {
+    const timeoutMs = this.options.startupWaitMs
+    const manager = this.ctx.get('mcpManager')
+    if (manager === undefined || timeoutMs === undefined || timeoutMs === 0) return
+    const pending = await manager.whenSettled(AbortSignal.timeout(timeoutMs))
+    if (pending.length > 0) {
+      this.ctx.logger.warn(`sdk-jsonrpc-server: initialize continues after ${String(timeoutMs)} ms while MCP servers are still connecting: ${pending.join(', ')}`)
+    }
   }
 
   /**
@@ -524,7 +546,7 @@ export class HarnessSdkJsonRpcServer {
    */
   async getWorkingDirectory(params: SessionWorkingDirectoryParams): Promise<SessionWorkingDirectoryResult> {
     const agent = await this.workingDirectoryAgent(params.sessionId)
-    return { cwd: await this.ctx.workingDirectory.ensure(agent) }
+    return { cwd: await this.workingDirectory().ensure(agent) }
   }
 
   /**
@@ -534,7 +556,23 @@ export class HarnessSdkJsonRpcServer {
    */
   async setWorkingDirectory(params: SessionWorkingDirectorySetParams): Promise<SessionWorkingDirectoryResult> {
     const agent = await this.workingDirectoryAgent(params.sessionId)
-    return { cwd: await this.ctx.workingDirectory.set(agent, params.path) }
+    return { cwd: await this.workingDirectory().set(agent, params.path) }
+  }
+
+  /**
+   * Read the Session directory service for one call, so its reload leaves this server and its handshake mounted.
+   * @returns the service the composition currently provides.
+   * @throws WorkingDirectoryError `WORKING_DIRECTORY_UNAVAILABLE` while no provider is mounted.
+   */
+  private workingDirectory(): WorkingDirectoryService {
+    const service = this.ctx.get('workingDirectory')
+    if (service === undefined) {
+      throw new WorkingDirectoryError(
+        'working-directory: the service is not mounted; retry after it reloads, or add the working-directory plugin to the profile',
+        'WORKING_DIRECTORY_UNAVAILABLE',
+      )
+    }
+    return service
   }
 
   private async workingDirectoryAgent(sessionId: string): Promise<Agent> {
@@ -694,10 +732,10 @@ export class HarnessSdkJsonRpcServer {
     if (resume && (await this.ctx.get('sessionPersistence')?.stat(brandString<SessionId>(sessionId)))?.header.origin === 'subagent') {
       throw new Error(`subagent session "${sessionId}" cannot be resumed directly; resume its root session instead`)
     }
-    // No preset composition: this server's compositions keep the model-facing
-    // rows in the host plane, so this agent reads them from the global layer. A
-    // deployment that configures a roster has to join one here first
-    // (@deepseek-ai/dsh-agent-preset-registry README, "Composing a child agent").
+    // A profile without the preset registry keeps the model-facing rows in the
+    // host plane, and this Agent reads them from the global layer.
+    const presets = this.ctx.get('agentPresets')
+    const createdPreset = presets === undefined || resume ? undefined : (await presets.resolve()).id
     const agentOptions = {
       provider: this.provider,
       model: this.model,
@@ -707,11 +745,14 @@ export class HarnessSdkJsonRpcServer {
     // The header records the canonical spelling of the configured directory; see SessionHeader.cwd.
     const fs = this.ctx.get('fs')
     const cwd = fs === undefined ? this.cwd : fs.processPath(await fs.resolve(this.cwd))
+    const meta = createdPreset === undefined ? { cwd } : { cwd, agentPreset: createdPreset }
     const handle = await (resume ? this.ctx.agents.resume({
       resumeSessionId: brandString<SessionId>(sessionId),
       agentOptions,
       // The initialized route replaces the restored Session's model selection.
-      setup: (_agentCtx, agent) => {
+      setup: async (agentCtx, agent) => {
+        // A Session that records no preset joins the registry default.
+        await presets?.mount(agentCtx, presets.presetForSession(agent.session) ?? undefined)
         if (permissionMode !== undefined && permissions !== undefined) {
           permissions.set(agent.session, permissionMode)
         }
@@ -726,8 +767,9 @@ export class HarnessSdkJsonRpcServer {
       },
     }) : this.ctx.agents.create({
       sessionId: brandString<SessionId>(sessionId),
-      meta: { cwd },
+      meta,
       agentOptions,
+      setup: async (agentCtx) => { await presets?.mount(agentCtx, createdPreset) },
     }))
     const rec: SessionRecord = { handle, failure: undefined, disposal: undefined }
     this.sessions.set(sessionId, rec)

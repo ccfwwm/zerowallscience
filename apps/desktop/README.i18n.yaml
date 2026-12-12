@@ -5,78 +5,75 @@
 /:
   en: 0d36989eb614345d
   zh: a0a1a18c07621393
-/zerowall-science-desktop:
-  en: 8523c36e12886c10
-  zh: 31cf2ad1360e594d
-/zerowall-science-desktop/summary:
-  en: a8026cad3b9996df
-  zh: 3b4abd6bf76584a8
-/zerowall-science-desktop/zerowall-science-9-1:
-  en: 6f22bbb357c2b294
-  zh: 488a3e1964de11c4
-/zerowall-science-desktop/table-of-contents:
+/deepseek-harness-desktop:
+  en: 69a6e0c6712e463b
+  zh: 84e1d0b09c803704
+/deepseek-harness-desktop/summary:
+  en: 7bc8bf30de693222
+  zh: e85993d8852b6cab
+/deepseek-harness-desktop/table-of-contents:
   en: 127ea90553cb6af7
   zh: 7b1c5aec8558c684
-/zerowall-science-desktop/application-overview:
-  en: 37121560eb01d724
-  zh: 0f4f40c57d0bca9f
-/zerowall-science-desktop/terminal-command:
+/deepseek-harness-desktop/application-overview:
+  en: 65a4d4f8fcfeaa63
+  zh: 57d228c1d812430e
+/deepseek-harness-desktop/terminal-command:
   en: 988bf8bb84cf7c9a
   zh: 28cefc949c7f52ce
-/zerowall-science-desktop/closing-the-window-and-quitting:
-  en: d695cabfe56e5706
-  zh: a98872147c14fdde
-/zerowall-science-desktop/key-technical-decisions:
-  en: a5dd2c1b79fba9e0
-  zh: 1b302ec202d8a0cf
-/zerowall-science-desktop/key-technical-decisions/bundled-workspace-dependencies:
-  en: add2909f44a65b61
-  zh: 98ac8cbbc4beecc4
-/zerowall-science-desktop/bundled-command-runtime:
+/deepseek-harness-desktop/closing-the-window-and-quitting:
+  en: bb35a022c37955c9
+  zh: ab2ef22d398d83a0
+/deepseek-harness-desktop/key-technical-decisions:
+  en: 19642526da04f108
+  zh: 506ea427d46bb38f
+/deepseek-harness-desktop/key-technical-decisions/bundled-workspace-dependencies:
+  en: 2a78ce533d2a9a2b
+  zh: b8d94edf93bbd089
+/deepseek-harness-desktop/bundled-command-runtime:
   en: 372297005b57a08b
   zh: 074a635ac17e4362
-/zerowall-science-desktop/installation-ownership:
-  en: 3d3b0e92079a4ef7
-  zh: 4ab572bf57f4c55c
-/zerowall-science-desktop/installation-ownership/runtime-and-plugin-activation:
+/deepseek-harness-desktop/installation-ownership:
+  en: b9eff63ca25bb96d
+  zh: 50feb6af9cb8c54d
+/deepseek-harness-desktop/installation-ownership/runtime-and-plugin-activation:
   en: 4951cd3ee659eb33
   zh: 96bdd6358dad587a
-/zerowall-science-desktop/installation-ownership/host-environment:
+/deepseek-harness-desktop/installation-ownership/host-environment:
   en: 98cf848762482d48
   zh: 74f9100a39ec8c2f
-/zerowall-science-desktop/develop:
-  en: 4e4b26cfaaa098ee
-  zh: e0a2965606020041
-/zerowall-science-desktop/develop/startup-onboarding:
+/deepseek-harness-desktop/develop:
+  en: 3918667164e0f93e
+  zh: 2e5c2f8de9e715ee
+/deepseek-harness-desktop/develop/startup-onboarding:
   en: 67dc7ef3e293236a
   zh: 1b224db684a2d1d7
-/zerowall-science-desktop/develop/welcome-window-appearance:
+/deepseek-harness-desktop/develop/welcome-window-appearance:
   en: 617a89aeb28131b9
   zh: 4d84bd5d86501c86
-/zerowall-science-desktop/package:
-  en: 4701b8ec504c2d14
-  zh: 90af4a154983c5ad
-/zerowall-science-desktop/windows-installer-interface:
-  en: db56bad8b6a0824e
-  zh: 67944160f5047412
-/zerowall-science-desktop/updates:
-  en: d804dfbcbb6bcce6
-  zh: b21e27c235a37d62
-/zerowall-science-desktop/updates/local-desktop-settings:
-  en: dbe57394894b7368
-  zh: a3bb788c2ce631a4
-/zerowall-science-desktop/updates/mandatory-update-policy:
-  en: 182a9c6705213e13
-  zh: 681762f83490f4c6
-/zerowall-science-desktop/updates/local-updater-qualification:
-  en: ff8d1938439c916d
-  zh: 80a9d58c74b4bb24
-/zerowall-science-desktop/low-level-development-overrides:
+/deepseek-harness-desktop/package:
+  en: 7200a35dbed997c3
+  zh: 511d6961530757f1
+/deepseek-harness-desktop/windows-installer-interface:
+  en: 80f8f18b571864b6
+  zh: 45af1d593b7e1b64
+/deepseek-harness-desktop/updates:
+  en: 67f615edb169c8c9
+  zh: a03f706c65005486
+/deepseek-harness-desktop/updates/local-desktop-settings:
+  en: 4309fec655fed1a7
+  zh: 776a10e90a9ce5da
+/deepseek-harness-desktop/updates/mandatory-update-policy:
+  en: 27992faa0c2fc30b
+  zh: d0fcf60a3c776553
+/deepseek-harness-desktop/updates/local-updater-qualification:
+  en: 46e16d14db4d3382
+  zh: 661c49dda2706a8b
+/deepseek-harness-desktop/low-level-development-overrides:
   en: 8264b135871e8978
   zh: 0939aafb1b2961fc
-/zerowall-science-desktop/known-limitations:
-  en: 258889cf3444239a
-  zh: 944aaf6731e6a975
-/zerowall-science-desktop/dev-note:
-  en: c1deddab7fb7c734
-  zh: 0d9f161ba55ec935
+/deepseek-harness-desktop/known-limitations:
+  en: b1eeadfefb338056
+  zh: 28683fbdf1e98685
+/deepseek-harness-desktop/dev-note:
+  en: 8e26b460ba31f21b
+  zh: fbcd0307b3867125

@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { agentEvents } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GoalId } from '@deepseek-ai/dsh-goal/types'
 import GoalService from '@deepseek-ai/dsh-goal'
@@ -101,7 +101,7 @@ async function harness(script: ScriptEntry[]): Promise<Harness> {
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(GoalService)
   const driver = await ctx.plugin(goalSession)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   const adapter = new ScriptedAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
   const agent = await ctx.agentLoop.create(brandString<SessionId>(`goal-session-${Math.random()}`), {
@@ -231,7 +231,7 @@ describe('same-session goal driving', () => {
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(GoalService)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     const adapter = new ScriptedAdapter([textResponse('after resume')])
     ctx.llm.registerAdapter(['mock'], adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('goal-session-hot-load'), { provider: 'mock', model: 'mock' })
@@ -685,7 +685,7 @@ describe('same-session goal driving', () => {
     expect(test.ctx.goals.get(test.agent)).toMatchObject({ phase: 'paused' })
   })
 
-  it('fails closed when a downstream pre-step hook throws', async () => {
+  it('disarms the goal and leaves the round queued when a downstream pre-step hook throws', async () => {
     const test = await harness([])
     // Registered after goal-round-driver's own listener: the throw propagates back
     // through goal-round-driver's next() await, dropping the whole step proposal.
@@ -702,7 +702,8 @@ describe('same-session goal driving', () => {
     const goal = await waitForGoal(test.ctx, test.agent, current => current?.activation === 'disarmed')
     expect(goal).toMatchObject({ phase: 'active', roundsStarted: 0 })
     expect(test.adapter.requests).toHaveLength(0)
-    expect(test.agent.inbox.nextTurn).toHaveLength(0)
+    expect(test.agent.inbox.nextTurn.map(message => message.source))
+      .toEqual([expect.objectContaining({ kind: 'goal', round: 1 })])
   })
 
   it('a retry turn on a non-goal failure leaves the goal reservation untouched', async () => {
@@ -1283,7 +1284,7 @@ describe('same-session goal driving', () => {
 
   it('ignores session events without an exact owning agent and retires disposed agent state', async () => {
     const test = await harness([])
-    const orphan = test.ctx.sessions.create(brandString<SessionId>('goal-session-orphan'))
+    const orphan = await createLiveSession(test.ctx, { id: brandString<SessionId>('goal-session-orphan') })
     orphan.append('turn/start', {
       turn: 1,
     })

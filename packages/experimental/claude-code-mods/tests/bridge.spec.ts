@@ -1,4 +1,5 @@
-import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { executeDefinitionFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -10,10 +11,11 @@ import { Context, type Fiber } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import * as WorkingDirectoryContext from '@deepseek-ai/dsh-working-directory-context'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createAssistantMessage, createUserMessage, type ToolCallId as ToolCallIdOf } from '@deepseek-ai/dsh-llm'
 import type { LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
@@ -107,12 +109,13 @@ async function harness(
   ctx.logger.info = info as never
   ctx.logger.warn = warn as never
   await mountAgentLoopTestDependencies(ctx, { tools: options.tools ?? {} })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(CommandRuntime)
   const workspace = scratch('dsh-cc-mods-ws-')
   await options.services?.(ctx, workspace)
   if (ctx.get('fs') === undefined) await ctx.plugin(LocalFileSystem, { cwd: workspace })
   await ctx.plugin(WorkingDirectory, { defaultDirectory: workspace })
+  await ctx.plugin(WorkingDirectoryContext)
   const mods = await ctx.plugin(ClaudeCodeMods, { ...options.config })
   await mods.await()
   for (const entry of modsToLoad) {
@@ -237,7 +240,7 @@ describe('ticket-mod: a mod-registered tool, prompt context, and a turn.complete
     const adapter = new MockAdapter([toolCallResponse('c1', 'mcp__ticket-mod__ticket', { id: 'T-1' }), textResponse('ok')])
     const h = await harness(['ticket-mod'], adapter)
     const agent = await h.agent()
-    const schema = h.ctx.tools.schemas(scopeOf(agent.ctx)).find(tool => tool.name === 'mcp__ticket-mod__ticket')
+    const schema = h.ctx.tools.getAll(scopeOf(agent.ctx)).find(tool => tool.name === 'mcp__ticket-mod__ticket')
     expect(schema).toMatchObject({ description: 'Look up a ticket by its id and return its title and status', parameters: { type: 'object', required: ['id'] } })
     await h.turn(agent, 'what is T-1 about?')
     expect(toolResult(agent)).toEqual({ isError: false, text: 'Login button does nothing (open)' })
@@ -425,6 +428,27 @@ describe('tool.call: answers and rewrites', () => {
     expect(refusals).toEqual([
       'claude-code-mods: answer-mod: tool.call hook skipped: rewrote the arguments of echo; argument rewrites need the pre-tool input rewrite mechanism (.agents/notes/proposed/feature/2026-06-30-pre-tool-input-rewrite.md)',
     ])
+  })
+
+  it('answers a program binding by the binding\'s own output schema', async () => {
+    const mod = writeMod('binding-mod', `
+      export function register(on) {
+        on('tool.call', { tool: 'greet' }, async () => ({ result: 'hello from binding-mod' }))
+      }
+    `)
+    const h = await harness([mod], new MockAdapter([]))
+    // The root does not offer this definition, as with a binding a PTC program calls.
+    const greet: ToolDefinition = {
+      name: 'greet', description: 'greets', parameters: {},
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: `rendered ${value as string}` }] },
+      execute: () => Promise.resolve('never runs'),
+    }
+    expect(h.ctx.tools.get('greet')).toBeUndefined()
+    const result = await executeDefinitionFixture(h.ctx, greet, {
+      callId: brandString<ToolCallIdOf>('binding'), name: 'greet', arguments: {}, signal: new AbortController().signal,
+    })
+    expect(result.isError).toBe(false)
+    expect(result.content).toEqual([{ type: 'text', text: 'rendered hello from binding-mod' }])
   })
 
   it('leaves tools alone when no mod hooks tool.call', async () => {
@@ -773,7 +797,7 @@ describe('subagents, programmatic calls, and malformed tool arguments', () => {
     const h = await harness([mod], adapter)
     h.ctx.tools.register(echoTool('echo'))
     const root = await h.agent()
-    const child = await h.ctx.agentLoop.createAgent(h.ctx, {
+    const child = await h.ctx.agents.create({
       sessionId: brandString<SessionId>('child-1'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: h.workspace, origin: 'subagent' },
     })
     await h.turn(child.agent, 'child task')
@@ -827,7 +851,7 @@ describe('turn.complete reasons and sessions the bridge did not follow from the 
     agent.session.append('turn/end', { turn: 9, reason: { kind: 'completed' } })
     await waitFor(() => lines().length === 4)
     expect(lines()[3]).toBe('ends-mod: turn.complete 9 answer aborted=false answer="" usage=none')
-    const orphan = h.ctx.sessions.create(brandString<SessionId>('orphan'))
+    const orphan = await createLiveSession(h.ctx, { id: brandString<SessionId>('orphan') })
     orphan.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(lines()).toHaveLength(4)
@@ -840,7 +864,7 @@ describe('turn.complete reasons and sessions the bridge did not follow from the 
       }
     `)
     const h = await harness([mod], new MockAdapter([]))
-    const handle = await h.ctx.agentLoop.createAgent(h.ctx, { sessionId: brandString<SessionId>('ends'), agentOptions: { provider: 'mock', model: 'mock' } })
+    const handle = await h.ctx.agents.create({ sessionId: brandString<SessionId>('ends'), agentOptions: { provider: 'mock', model: 'mock' } })
     // An assistant message outside any turn the bridge follows is left alone.
     handle.agent.session.append('assistant/message', {
       turn: 0, step: 0, stream: [],

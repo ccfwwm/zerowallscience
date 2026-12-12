@@ -8,6 +8,8 @@ export interface MarketSkill {
   readonly bytes: number
   readonly sha256: string
   readonly names: string[]
+  /** Offer a first installation in the update center for this catalog release. */
+  readonly includeInUpdates?: boolean | undefined
 }
 
 /** Catalog state retains successful listings when a refresh fails. */

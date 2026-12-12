@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TimelineView, IntervalReport } from '../records.ts'
 import type { ViewState } from './store.ts'
 import { formatDuration, formatPeriod, reportPeriods, savedPeriod } from '../periods.ts'
@@ -105,9 +105,11 @@ export function Schedule({ view, cadence, state, now, update, openReport, t, loc
     const typical = Math.max(MINUTE_MS, target === undefined
       ? durations[Math.floor(durations.length / 2)] ?? span
       : target.end - target.start)
-    const fitted =
-      (viewport * hour) / (typical * (target === undefined ? (durations.length || 3) + 0.5 : 1.25))
-    const readable = target === undefined ? 0 : (fontSize * 8 * hour) / Math.max(1, target.end - target.start)
+    const fitted = (viewport * hour) / (typical * 4)
+    const readable =
+      target === undefined || target.end - target.start >= MINUTE_MS
+        ? 0
+        : (fontSize * 8 * hour) / Math.max(1, target.end - target.start)
     const density = Math.max(
       viewport / (HISTORY_MS / hour),
       Math.min(viewport * 60, Math.max(fitted, readable)),
@@ -251,6 +253,23 @@ export function Schedule({ view, cadence, state, now, update, openReport, t, loc
         <time>{tickLabel(Number(tick))}</time>
       </div>
     ))
+  const returnToNow = useCallback((): void => {
+    scroll.current?.focus({ preventScroll: true })
+    update({ anchor: null, historyReport: undefined, scrollMs: 0, zoom })
+  }, [update, zoom])
+  const jumpToLatest = useCallback((): void => {
+    /* v8 ignore next -- the jump button renders only when a report exists */
+    if (latest === undefined) return
+    update({
+      level: latest.level,
+      anchor: Math.max(latest.end, latest.start + 1),
+      historyReport,
+      scrollMs: 0,
+      zoom: null,
+    })
+    scroll.current?.focus({ preventScroll: true })
+  }, [historyReport, latest, update])
+  const returnLabel = t(newReports ? 'returnNowNewReports' : 'returnNow')
   return (
     <section className="timeline-schedule" aria-label={t('reports')}>
       <p className="timeline-muted timeline-scroll-hint">{t('scrollHint')}</p>
@@ -339,10 +358,7 @@ export function Schedule({ view, cadence, state, now, update, openReport, t, loc
                           )
                           // Budget whole text lines and pin long-card labels to the visible viewport.
                           const timeHeight = fontSize * 0.8 * 1.4
-                          const lines = Math.min(
-                            4,
-                            Math.floor((visibleSize - 14 - timeHeight - 4) / (fontSize * 1.5)),
-                          )
+                          const lines = Math.floor((visibleSize - 14 - timeHeight - 4) / (fontSize * 1.5))
                           const density =
                             lines > 0 ? 'full' : visibleSize >= fontSize * 1.5 + 4 ? 'compact' : 'bar'
                           const needsFocus =
@@ -411,35 +427,23 @@ export function Schedule({ view, cadence, state, now, update, openReport, t, loc
         {state.anchor === null && offset <= 0 ? null : (
           <Button
             className="timeline-return-now"
-            onClick={() => {
-              scroll.current?.focus({ preventScroll: true })
-              update({ anchor: null, historyReport: undefined, scrollMs: 0, zoom })
-            }}
+            onClick={returnToNow}
           >
             <span aria-hidden="true">↑</span>
-            {t(newReports ? 'returnNowNewReports' : 'returnNow')}
+            {returnLabel}
           </Button>
         )}
       </div>
-      {available.length === 0 ? (
+      {available.length === 0 && (
         <div className="timeline-empty">
           <p className="timeline-muted" role="status">{t('emptyReports')}</p>
           {latest === undefined ? null : (
-            <Button onClick={() => {
-              update({
-                level: latest.level,
-                anchor: Math.max(latest.end, latest.start + 1),
-                historyReport,
-                scrollMs: 0,
-                zoom: null,
-              })
-              scroll.current?.focus({ preventScroll: true })
-            }}>
+            <Button onClick={jumpToLatest}>
               {t('jumpToLastReport')}
             </Button>
           )}
         </div>
-      ) : null}
+      )}
     </section>
   )
 }

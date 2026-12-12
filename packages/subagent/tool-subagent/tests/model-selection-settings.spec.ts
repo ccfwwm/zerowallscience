@@ -7,14 +7,14 @@ import { Context } from '@deepseek-ai/cordis'
 import { assembleContextFor } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import * as SubagentSpawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import * as tool from '../src/index.ts'
@@ -28,12 +28,12 @@ const subagentConfigs = new WeakMap<Context, Awaited<ReturnType<typeof liveConfi
 
 /** Read whether one Agent's delegation definition contains route fields. */
 function selectable(ctx: Context, agent: Awaited<ReturnType<Context['agents']['create']>>['agent']): boolean {
-  const schema = ctx.tools.schemas(agent).find(candidate => candidate.name === 'subagent')
+  const schema = ctx.tools.getAll(agent).find(candidate => candidate.name === 'subagent')
   const properties = (schema?.parameters as { properties?: Record<string, unknown> } | undefined)?.properties
   return properties?.['provider'] !== undefined
     && properties['model'] !== undefined
     && properties['reasoning_effort'] !== undefined
-    && ctx.tools.schemas(agent).some(candidate => candidate.name === 'list_subagent_models')
+    && ctx.tools.getAll(agent).some(candidate => candidate.name === 'list_subagent_models')
 }
 
 /** Mount the real settings, Agent, provider, and optional preset tool services. */
@@ -45,7 +45,7 @@ async function boot(withPreset = true): Promise<Context> {
 
   await mountAgentLoopTestDependencies(ctx)
   selectionConfigs.set(ctx, await liveConfig(ctx, SubagentModelSelectionConfig))
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
   subagentConfigs.set(ctx, await liveConfig(ctx, SubagentRuntime))
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
@@ -105,6 +105,19 @@ describe('SubagentModelSelectionConfig', () => {
     await ctx.fiber.dispose()
   })
 
+  it('reads the default route live and independently of the enabled switch', async () => {
+    const ctx = ownContext(new Context())
+    selectionConfigs.set(ctx, await liveConfig(ctx, SubagentModelSelectionConfig))
+    expect(ctx.subagentModelSelection.defaultRoute()).toBeUndefined()
+    await selectionConfigs.get(ctx)!.update({ defaultModel: ALLOWED_MODELS[0] })
+    const route = ctx.subagentModelSelection.defaultRoute()
+    expect(route).toEqual(ALLOWED_MODELS[0])
+    expect(route).not.toBe(ALLOWED_MODELS[0])
+    await selectionConfigs.get(ctx)!.update({ enabled: false, defaultModel: undefined })
+    expect(ctx.subagentModelSelection.defaultRoute()).toBeUndefined()
+    await ctx.fiber.dispose()
+  })
+
   it('ignores disabled routes and rejects duplicate or empty routes only while enabled', async () => {
     const ctx = ownContext(new Context())
     selectionConfigs.set(ctx, await liveConfig(ctx, SubagentModelSelectionConfig))
@@ -150,9 +163,21 @@ describe('SubagentModelSelectionConfig', () => {
     await ctx.fiber.dispose()
   })
 
+  it('keeps the parent prompt and tool schemas stable when the default child route changes', async () => {
+    const ctx = await boot()
+    const parent = assembleContextFor(await createAgent(ctx, 'default-route-parent'))
+    const before = await ctx.systemPrompt.assemble(parent)
+    await selectionConfigs.get(ctx)!.update({ defaultModel: ALLOWED_MODELS[0] })
+    const after = await ctx.systemPrompt.assemble(parent)
+    expect(after.sections).toEqual(before.sections)
+    expect(after.tools).toEqual(before.tools)
+    expect(after.contexts).toEqual(before.contexts)
+    await ctx.fiber.dispose()
+  })
+
   it('ignores a policy recorded in a resumed Session', async () => {
     const ctx = await boot()
-    const seed = Session.create(brandString<SessionId>('legacy-seed'))
+    const seed = await createDetachedSession(ctx, { id: brandString<SessionId>('legacy-seed') })
     seed.append('subagent/model-selection-policy', { allowedModels: ALLOWED_MODELS })
     const resumed = await createAgent(ctx, 'legacy-resumed', { seed: seed.snapshotEvents() })
     const result = await delegate(ctx, resumed, 'legacy-route')

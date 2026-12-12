@@ -10,7 +10,7 @@ import { TimeoutReason } from '@deepseek-ai/dsh-timeout'
 import { DeepSeekFileStore, FILES_API_TIMEOUT, MAX_IMAGE_BYTES } from '../src/file-store.ts'
 import type { DeepSeekFileId } from '../src/file-id.ts'
 import { deepSeekFileScope, DeepSeekUploadIndex } from '../src/upload-index.ts'
-import { adapter, chunks, options, requestImageStore, server, uploadedForm, user } from './helpers.ts'
+import { adapter, chunks, options, requestImageStore, server, user } from './helpers.ts'
 
 vi.mock('node:timers/promises', { spy: true })
 
@@ -210,7 +210,13 @@ describe('DeepSeekFileStore', () => {
     const index = new DeepSeekUploadIndex(join(dir, 'index.json'))
     const store = new DeepSeekFileStore({ index, fetch: remote.fetchImpl, now: () => NOW })
     const first = await store.ensureUploaded(VERSION, CONNECTION, POLICY)
-    const account = await store.ensureUploaded(VERSION, { ...CONNECTION, headers: { 'x-dsh-auth-token': 'key' } }, POLICY)
+    const accountConnection = { ...CONNECTION, headers: { 'x-dsh-auth-token': 'key' } }
+    const clientHeaders = { 'x-client-platform': 'desktop-win', 'x-client-version': '1.2.3' }
+    const account = await store.ensureUploaded(VERSION, accountConnection, POLICY)
+    const withIdentity = await store.ensureUploaded(VERSION, {
+      ...accountConnection, headers: { ...accountConnection.headers, ...clientHeaders }, credentialHeaders: accountConnection.headers,
+    }, POLICY)
+    expect(withIdentity).toEqual({ uploaded: false, record: account.record })
     const replacement = await store.ensureUploaded(VERSION, { ...CONNECTION, headers: { 'x-api-key': 'new-key' } }, POLICY)
     expect(new Set([first.record.scope, account.record.scope, replacement.record.scope]).size).toBe(3)
     const combined = await store.ensureUploaded(VERSION, { ...CONNECTION, headers: { a: 'one', b: 'two' } }, POLICY)
@@ -334,7 +340,11 @@ describe('DeepSeekFileStore', () => {
     let lists = 0
     let attempts = 0
     const full = Promise.withResolvers<undefined>()
+    const credentialHeaders = { 'x-dsh-auth-token': 'fixture-token' }
+    const accountAuth = { headers: { ...credentialHeaders, 'x-client-platform': 'web' }, credentialHeaders }
+    const sentHeaders: Headers[] = []
     const fetchImpl: typeof fetch = async (url, init) => {
+      sentHeaders.push(new Headers(init?.headers))
       if (init?.method === 'POST') {
         const ordinal = ++attempts
         if (stored.size === 3) {
@@ -364,6 +374,7 @@ describe('DeepSeekFileStore', () => {
     try {
       const route = adapter({ baseURL: messages.url, fileQuotaCleanupBatch: batch }, {
         resolveAttachments: () => attachments, resolveFiles: () => store,
+        resolveAuth: async () => accountAuth,
       })
       await chunks(route.stream(options({
         model: 'deepseek-flash',
@@ -372,6 +383,9 @@ describe('DeepSeekFileStore', () => {
       expect(deleted.toSorted()).toEqual(['old-1', 'old-2', 'old-3'])
       expect(lists).toBe(3 / batch)
       expect(attempts).toBe(6)
+      for (const headers of sentHeaders) {
+        expect(Object.fromEntries(headers)).toMatchObject(accountAuth.headers)
+      }
       expect(messages.requests).toHaveLength(1)
       const body = JSON.stringify(messages.requests[0]!.body)
       const wireIds = [...body.matchAll(/"file_id":"([^"]+)"/gu)].map(match => match[1])
@@ -630,11 +644,12 @@ describe('DeepSeekFileStore', () => {
       fetch: remote.fetchImpl,
     })
     await store.ensureUploaded({ ...VERSION, mediaType }, CONNECTION, POLICY)
-    const form = await uploadedForm(vi.mocked(remote.fetchImpl).mock.calls[0]?.[1])
-    const file = form.get('file')
+    const form = vi.mocked(remote.fetchImpl).mock.calls[0]?.[1]?.body
+    expect(form).toBeInstanceOf(FormData)
+    const file = (form as FormData).get('file')
+    expect(file).toBeInstanceOf(File)
     if (!(file instanceof File)) throw new Error('expected multipart file')
     expect(file.name).toMatch(new RegExp(`\\.${extension}$`, 'u'))
-    expect(file.type).toBe(mediaType)
   })
 
   it('normalizes a non-Error failure from the durable upload index', async () => {

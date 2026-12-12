@@ -15,8 +15,8 @@ import {
   IconRefreshOutlineRegular,
   StateDot,
   type StateDotState,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ZoteroStatusView } from '../contract.ts'
 import { DiagnosisBox } from './components/DiagnosisBox.tsx'
 import { useZoteroProbe } from './components/useZoteroProbe.ts'

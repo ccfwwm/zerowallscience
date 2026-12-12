@@ -75,14 +75,14 @@ it.each([
   let observed: {
     ctx: Context
     facility: DomainFacility
-    agent: ReturnType<typeof agentFor>
+    agent: Awaited<ReturnType<typeof agentFor>>
     resolveCalls: () => number
   } | undefined
   const changed = vi.fn()
   await expect(harness({
     backend: new JsonStorageBackend(root), onContext: ctx => contexts.push(ctx),
     beforeService: async (ctx, facility) => {
-      const agent = agentFor(ctx)
+      const agent = await agentFor(ctx)
       ctx.effect(() => ctx.agents.enter(agent))
       ctx.on('schedule/changed', changed)
       const resolve = vi.spyOn(ctx.sessionController, 'resolveAgent')
@@ -244,7 +244,9 @@ it('logs startup dispatch admission failure without rejecting initialized storag
       admission = vi.spyOn(ctx.agents, 'withoutInitiator').mockImplementationOnce(() => { throw new Error('startup dispatch failed') })
     },
   })
-  expect(test.ctx.logger.warn).toHaveBeenCalledExactlyOnceWith('schedule: dispatch stopped: Error: startup dispatch failed')
+  expect(test.ctx.logger.warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(
+    /^schedule: dispatch stopped: Error: startup dispatch failed/,
+  ))
   expect(await test.service.catalog()).toEqual([])
   expect(facility?.get(scheduleDomain.name)).toBeDefined()
   expect(vi.getTimerCount()).toBe(0)

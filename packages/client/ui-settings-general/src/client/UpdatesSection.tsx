@@ -1,6 +1,7 @@
 /** Official software updates remain usable while independent extension checks run. */
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { useCallback } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DesktopUpdateSource } from './desktop-update-source.ts'
 import type { UpdateCenter } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { updateCopy } from './DesktopUpdateIndicator.tsx'
@@ -63,6 +64,8 @@ export function HostRuntimeUpdateRow({ t, useDesktopUpdate, openHostRuntimeUpdat
   & Pick<InjectFace<UpdatesInjected>, 'useDesktopUpdate' | 'openHostRuntimeUpdate'>) {
   const view = useDesktopUpdate(value => value)
   const runtime = view.presentation?.hostRuntime
+  const prepare = runtime?.phase === 'available' || runtime?.phase === 'error'
+  const open = useCallback(() => { openHostRuntimeUpdate(prepare) }, [openHostRuntimeUpdate, prepare])
   if (runtime === undefined) return null
   const busy = view.opening || ['checking', 'downloading', 'extracting', 'verifying'].includes(runtime.phase)
   const status = runtime.phase === 'checking' ? t('desktop.update.checking')
@@ -81,6 +84,6 @@ export function HostRuntimeUpdateRow({ t, useDesktopUpdate, openHostRuntimeUpdat
       {runtime.phase === 'downloading' ? <progress max={100} value={runtime.percent ?? 0} aria-label={t('updates.hostRuntime.title')} /> : null}
     </div>
     <Button variant={runtime.phase === 'available' || runtime.phase === 'staged' ? 'primary' : 'outline'} size="sm" disabled={busy}
-      onClick={() => { openHostRuntimeUpdate(runtime.phase === 'available' || runtime.phase === 'error') }}>{busy ? status : t(action)}</Button>
+      onClick={open}>{busy ? status : t(action)}</Button>
   </article>
 }

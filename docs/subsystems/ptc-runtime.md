@@ -176,9 +176,12 @@ type PtcJsonValue = null | boolean | number | string | PtcJsonValue[] | { [key: 
  * inspected directly. A runtime rejects a lossy or non-cloneable value with a
  * descriptive error rather than corrupting the run. No seam-level byte cap
  * applies to a binding resolution. A rejection of this function surfaces inside
- * the program as a rejection of the corresponding call.
+ * the program as a rejection of the corresponding call. The runtime passes an
+ * `AbortSignal` that aborts as soon as the evaluation ends or is interrupted
+ * (such as on timeout or disposal), before graceful revocation or cleanup
+ * settles.
  */
-type PtcBindingFunction = (args: unknown) => Promise<PtcJsonValue>
+type PtcBindingFunction = (args: unknown, signal?: AbortSignal) => Promise<PtcJsonValue>
 ```
 
 `PtcInspectableValue`, exported from `@deepseek-ai/dsh-ptc-runtime`, associates a lossless JSON object or array with host-authored text through `new PtcInspectableValue(value, text)`. The provider delivers the data itself to the program, without exposing the descriptor or adding program-visible properties. Direct `inspect` of the original result uses its text only while the data matches its initial snapshot; empty text emits nothing. Copies, field selections, modified results, and nested values use ordinary formatting. The Node process owns this association, which is neither serialized into Session logs nor transferred by copying a program value. See [`src/inspectable-value.ts`](../../packages/ptc-runtime/ptc-runtime/src/inspectable-value.ts).
@@ -255,7 +258,7 @@ interface PtcRunFailure {
 
 ## The service
 
-`PtcRuntime` is defined in [`src/index.ts`](../../packages/ptc-runtime/ptc-runtime/src/index.ts). `resolve(request)` returns complete execution inputs, and `run(spec)` executes them. `executionInstructions` supplies provider-owned usage guidance for consumer presentation. `timeout` reports the configured elapsed-time default and maximum when per-call overrides are supported; `resolve` still validates and caps each request. `language` identifies the source language so consumers can check their requirements (see the [PTC executor](../../packages/core/tool-executor-ptc/README.md)); `isolation` describes the substrate without claiming security. `sandboxMode` advertises file-policy support, with `undefined` for a provider that does not supply confinement. Each implementation keeps program state separate between runs and terminates and awaits active executions during disposal.
+`PtcRuntime` is defined in [`src/index.ts`](../../packages/ptc-runtime/ptc-runtime/src/index.ts). `resolve(request)` returns complete execution inputs, and `run(spec)` executes them. `executionInstructions` supplies provider-owned usage guidance for consumer presentation. `timeout` reports the configured elapsed-time default and maximum when per-call overrides are supported; `resolve` still validates and caps each request. `language` identifies the source language so consumers can check their requirements (see the [PTC tool registry](../../packages/core/tool-registry-ptc/README.md)); `isolation` describes the substrate without claiming security. `sandboxMode` advertises file-policy support, with `undefined` for a provider that does not supply confinement. Each implementation keeps program state separate between runs and terminates and awaits active executions during disposal.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -310,6 +313,27 @@ abstract resolve(request: PtcRunRequest): PtcRunSpec
  * @returns Captured output and the execution outcome.
  */
 abstract run(spec: PtcRunSpec): Promise<PtcRunResult>
+```
+
+Source: [`packages/ptc-runtime/ptc-runtime/src/index.ts`](../../packages/ptc-runtime/ptc-runtime/src/index.ts)
+
+<a id="ptc-runtime-events"></a>
+
+### `ptc-runtime/*` events
+
+<a id="ptc-runtimestate-lost--emit"></a>
+
+#### `ptc-runtime/state-lost` — emit
+
+A previously usable retained environment is permanently closed to further runs. Emitted once per environment.
+
+```ts cordis-catalog
+/**
+ * A previously usable retained environment is permanently closed to further runs. Emitted once per environment.
+ * @mode emit
+ * @param loss - Provider instance and the exact state owner of the closed environment.
+ */
+'ptc-runtime/state-lost'(loss: { runtime: PtcRuntime; owner: object }): void
 ```
 
 Source: [`packages/ptc-runtime/ptc-runtime/src/index.ts`](../../packages/ptc-runtime/ptc-runtime/src/index.ts)

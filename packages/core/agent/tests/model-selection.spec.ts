@@ -9,8 +9,13 @@ import {
 } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ReasoningEffortId, type UserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, type SessionId, type EpochHeader } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionLogOffset, SessionSeq, type EpochHeader } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import {
+  checkpointRowsOf, createLiveSession, createUnpublishedSession, MemorySessionDataService, restoreCheckpoint,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { AgentModel, modelSelectionProjectionDefinition } from '../src/model-selection.ts'
 
 const INITIAL = { provider: 'alpha', model: 'a0' }
@@ -24,9 +29,10 @@ async function harness(options: AgentOptions = INITIAL) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const projection = await ctx.sessionProjections.register(modelSelectionProjectionDefinition)
-  const session = ctx.sessions.create(brandString<SessionId>('model-selection'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('model-selection') })
   const model = new AgentModel(() => projection.stateOf(session), session, options)
   const unused = (): never => { throw new Error('model-selection fixture does not drive the Agent') }
   const agent: Agent = {
@@ -75,7 +81,7 @@ describe('Session model selection', () => {
     expect(h.current()).toBeUndefined()
     h.agent.options.model = 'a0'
     expect(h.current()).toEqual(INITIAL)
-    expect(h.ctx.sessionProjections.snapshot(h.session).values.modelSelection).toEqual({ lastUsed: null, next: null })
+    expect(h.ctx.sessionProjections.getProjections(h.session).values.modelSelection).toEqual({ lastUsed: null, next: null })
 
     h.record(INITIAL)
     expect(h.session.snapshotEvents()).toMatchObject([{ type: 'model/selection', data: INITIAL }])
@@ -104,7 +110,10 @@ describe('Session model selection', () => {
       h.header(config)
       expect(h.state()?.pending).toEqual(selected)
     }
-    const restored = Session.create(brandString<SessionId>('restored'), h.session.snapshotEvents())
+    const restoredCtx = new Context()
+    onTestFinished(() => restoredCtx.fiber.dispose())
+    await restoredCtx.plugin(MemorySessionDataService)
+    const restored = await createUnpublishedSession(restoredCtx, { id: brandString<SessionId>('restored'), seed: h.session.snapshotEvents() })
     const projection = await h.ctx.sessionProjections.register(modelSelectionProjectionDefinition)
     const restoredModel = new AgentModel(() => projection.stateOf(restored), restored, {})
     expect(restoredModel.current()).toEqual(selected)
@@ -123,7 +132,7 @@ describe('Session model selection', () => {
     h.header({ ...selected, reasoningEffort: brandString<ReasoningEffortId>('high') }, { reasoningEffort: true })
     expect(h.state()).toEqual({ lastUsed: selected, pending: null })
     expect(h.current()).toEqual(selected)
-    expect(h.ctx.sessionProjections.snapshot(h.session).values.modelSelection).toEqual({ lastUsed: selected, next: selected })
+    expect(h.ctx.sessionProjections.getProjections(h.session).values.modelSelection).toEqual({ lastUsed: selected, next: selected })
     h.header({ ...selected, reasoningEffort: brandString<ReasoningEffortId>('low') })
     expect(h.current()).toEqual({ ...selected, reasoningEffort: 'low' })
   })
@@ -147,6 +156,72 @@ describe('Session model selection', () => {
     h.record(INITIAL)
     expect(h.session.snapshotEvents()).toHaveLength(2)
   })
+
+  it.each([true, false])('inherits model records before a fork records its choice (subagent: %s)', async (subagent) => {
+    const h = await harness()
+    h.header(INITIAL)
+    const inheritedSelection = { provider: 'parent', model: 'pending', reasoningEffort: brandString<ReasoningEffortId>('high') }
+    h.record(inheritedSelection)
+    const seed = h.session.snapshotEvents()
+    const child = await createLiveSession(h.ctx, {
+      id: brandString<SessionId>('model-child'),
+      seed,
+      inheritedEventCount: SessionLogOffset(seed.length),
+      meta: { isSeeded: true, ...(subagent ? { origin: 'subagent' as const } : {}) },
+    })
+    const projection = await h.ctx.sessionProjections.register(modelSelectionProjectionDefinition)
+    const fallback = { provider: 'child', model: 'initial' }
+    const model = new AgentModel(() => projection.stateOf(child), child, fallback)
+    expect(model.current()).toEqual(inheritedSelection)
+    expect(h.ctx.sessionProjections.getProjections(child).values.modelSelection).toEqual({ lastUsed: INITIAL, next: inheritedSelection })
+
+    const ownSelection = { provider: 'child', model: 'selected' }
+    model.select(ownSelection)
+    child.append('request/header', { header: { config: { provider: 'child', model: 'earlier' } }, reason: 'initial' })
+    expect(model.current()).toEqual(ownSelection)
+    expect(h.ctx.sessionProjections.getProjections(child).values.modelSelection).toEqual({
+      lastUsed: { provider: 'child', model: 'earlier' }, next: ownSelection,
+    })
+  })
+
+  it('rebuilds subagent selection from missing or old checkpoints and replays a suffix from the current checkpoint', async () => {
+    const h = await harness()
+    h.header(INITIAL)
+    const inheritedSelection = { provider: 'parent', model: 'pending' }
+    h.record(inheritedSelection)
+    const seed = h.session.snapshotEvents()
+    const child = await createLiveSession(h.ctx, {
+      id: brandString<SessionId>('checkpoint-child'),
+      seed,
+      inheritedEventCount: SessionLogOffset(seed.length),
+      meta: { isSeeded: true, origin: 'subagent' },
+    })
+    const projection = await h.ctx.sessionProjections.register(modelSelectionProjectionDefinition)
+    const model = new AgentModel(() => projection.stateOf(child), child, {})
+    const ownSelection = { provider: 'child', model: 'selected' }
+    model.select(ownSelection)
+    const rows = checkpointRowsOf(h.ctx, child)
+    const checkpointSeq = SessionSeq(child.seq - 1)
+    child.append('request/header', {
+      header: { config: { ...ownSelection, reasoningEffort: brandString<ReasoningEffortId>('high') }, adapterDefaults: { reasoningEffort: true } },
+      reason: 'initial',
+    })
+    const log: DecodedSessionLog = {
+      header: child.header, events: child.snapshotEvents(), inheritedEventCount: child.inheritedEventCount, eventState: 'shared-frozen',
+    }
+    const complete = restoreCheckpoint(h.ctx, {}, log)
+    // An old row version is unusable: the key refolds from init over the whole log.
+    const old = restoreCheckpoint(h.ctx, {
+      modelSelection: { ver: 2, seq: SessionSeq(h.session.seq - 1), val: { lastUsed: INITIAL, pending: inheritedSelection } },
+    }, log)
+    // The current row seeds the fold, so only the events after its seq apply.
+    expect(rows.modelSelection?.seq).toBe(checkpointSeq)
+    const suffix = restoreCheckpoint(h.ctx, rows, log)
+    expect(complete.snapshot.values.modelSelection).toEqual({ lastUsed: ownSelection, next: ownSelection })
+    expect(old).toEqual(complete)
+    expect(suffix).toEqual(complete)
+    expect(model.current()).toEqual(ownSelection)
+  })
 })
 
 describe('installModelSelection()', () => {
@@ -166,6 +241,19 @@ describe('installModelSelection()', () => {
     await expect(preStep(h.agent, selected)).resolves.toMatchObject({ messages: [INPUT] })
     await expect(preStep(h.agent, { provider: 'beta', model: 'b2' })).resolves.toMatchObject({
       messages: [INPUT, expectedNotice('b1', 'b2')],
+    })
+  })
+
+  it('places the notice after the input and before a context snapshot', async () => {
+    const h = await harness()
+    h.header(INITIAL)
+    installModelSelection(h.ctx)
+    const context = createUserMessage({
+      content: [{ type: 'text', text: '<system-reminder>now</system-reminder>' }],
+      source: { kind: 'time-context', form: 'snapshot', sections: [{ name: 'time-context', text: 'now' }] },
+    })
+    await expect(preStep(h.agent, { provider: 'beta', model: 'b1' }, { messages: [INPUT, context] })).resolves.toMatchObject({
+      messages: [INPUT, expectedNotice('alpha/a0', 'beta/b1'), context],
     })
   })
 

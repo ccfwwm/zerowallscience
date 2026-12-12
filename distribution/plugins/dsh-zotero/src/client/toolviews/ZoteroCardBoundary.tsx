@@ -13,7 +13,7 @@ import {
   type FunctionComponent,
   type ReactNode,
 } from 'react'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { messageOf } from '../error-text.ts'
 import { reportCrashedSurface } from '../actions/error-reporter.ts'
 import css from '../components/cards.module.css'

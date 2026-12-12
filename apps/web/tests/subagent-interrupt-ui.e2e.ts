@@ -1,7 +1,7 @@
-// Web e2e scenario: the composer's independent Stop interrupts a running
+// Web e2e scenario: the composer's shared primary seat interrupts a running
 // continuable child. The child holds its model turn open through a replay
-// hang entry; the browser proves Send and Stop coexist regardless of the
-// creator's list availability, the subagents/interruptByUser
+// hang entry; the browser proves the ordinary Stop/Queue seat works
+// regardless of the creator's list availability, the subagents/interruptByUser
 // (never session.cancel) transport, the parked follow-up, and the FIFO resume
 // on a waking send.
 //
@@ -173,7 +173,9 @@ describe.skipIf(MODE === 'record')('web e2e: composer interrupt for a running co
     const warningStart = tripwire.warnings.length
     await page.reload({ waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
-    await (await showSessionPanel(page)).getByRole('treeitem', { name: new RegExp(LABEL) }).waitFor({ timeout: 15_000 })
+    await (await showSessionPanel(page))
+      .locator('[data-session-panel-activities="subagents"] [data-activity-row]')
+      .filter({ hasText: LABEL }).waitFor({ timeout: 15_000 })
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
     expect(scaffold.ctx.agents.get(childId)?.status).toBe('running')
   }, 120_000)
@@ -211,7 +213,9 @@ describe.skipIf(MODE === 'record')('web e2e: composer interrupt for a running co
       await page.reload({ waitUntil: 'load' })
       await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
       acknowledgeReloadConnectionLoss(tripwire, warningStart)
-      await (await showSessionPanel(page)).getByRole('treeitem', { name: new RegExp(LABEL) }).press('Enter')
+      await (await showSessionPanel(page))
+        .locator('[data-session-panel-activities="subagents"] [data-activity-row]')
+        .getByRole('button').filter({ hasText: LABEL }).press('Enter')
       await dismissSessionPanel(page)
       const input = page.locator('[data-composer-input]').first()
       await input.waitFor({ timeout: 15_000 })
@@ -271,7 +275,9 @@ describe.skipIf(MODE === 'record')('web e2e: composer interrupt for a running co
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
     await page.getByRole('navigation', { name: 'Session hierarchy' })
       .getByRole('button').first().click()
-    await (await showSessionPanel(page)).getByRole('treeitem', { name: new RegExp(LABEL) }).press('Enter')
+    await (await showSessionPanel(page))
+      .locator('[data-session-panel-activities="subagents"] [data-activity-row]')
+      .getByRole('button').filter({ hasText: LABEL }).press('Enter')
     await dismissSessionPanel(page)
     // A live continuable child advertises the ordinary steer-all gesture, so
     // that placeholder is the composer's accessible name in this window. It
@@ -282,7 +288,7 @@ describe.skipIf(MODE === 'record')('web e2e: composer interrupt for a running co
     const input = page.locator('[data-composer-input]').first()
     expect(await input.isDisabled()).toBe(false)
 
-    // Queue a follow-up through Send while independent Stop remains available.
+    // Queue a follow-up through the shared Send seat while the turn runs.
     // The running child's Send names its delivery like an ordinary session:
     // the default busy-state preference is Queue.
     const promptResponse = page.waitForResponse(response =>

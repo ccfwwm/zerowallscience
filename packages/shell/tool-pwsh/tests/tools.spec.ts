@@ -11,9 +11,9 @@
  */
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import { createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -25,11 +25,13 @@ import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import { ShellExecutor } from '@deepseek-ai/dsh-shell'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellProcess, ShellRunResult } from '@deepseek-ai/dsh-shell'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import { escalationHintMarker, sandboxDenialMarker } from '@deepseek-ai/dsh-sandbox'
@@ -152,10 +154,11 @@ function killableProcess(): ShellProcess {
 async function setup(toolConfig: Partial<ToolPwsh.Config> = {}, dshHome?: string) {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(BashEnvPlugin, dshHome === undefined ? {} : { dshHome })
   await ctx.plugin(FakeBash)
@@ -168,10 +171,11 @@ async function setup(toolConfig: Partial<ToolPwsh.Config> = {}, dshHome?: string
 async function setupWithJobs(toolConfig: Partial<ToolPwsh.Config> = {}, dshHome?: string) {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(LocalJobRegistry)
   await ctx.plugin(ToolJobs)
@@ -231,10 +235,11 @@ class ConfiningFakeBash extends ShellExecutor {
 async function setupSandboxed(withApproval = false, toolConfig: Partial<ToolPwsh.Config> = {}) {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(LocalJobRegistry)
   await ctx.plugin(ToolJobs)
@@ -250,80 +255,60 @@ async function setupSandboxed(withApproval = false, toolConfig: Partial<ToolPwsh
   return { ctx, bash }
 }
 
+/** Session owner for fake agents, so their Sessions append and fold like live ones. */
+const sessionHost = new Context()
+await sessionHost.plugin(SessionStore)
+await sessionHost.plugin(MemorySessionDataService)
+afterAll(() => sessionHost.fiber.dispose())
+let hostedSessions = 0
+
+/** Create a live Session for `rawId` in {@link sessionHost}, unique per call. */
+async function hostedSession(rawId: string): Promise<Session> {
+  return await createLiveSession(sessionHost, { id: brandString<SessionId>(`${rawId}-${++hostedSessions}`) })
+}
+
 /**
  * Build a fake {@link Agent} whose session log carries the sandbox-policy
  * mode-override event the escalation flow evaluates against, with an
  * appendable log (the approval service records decisions through
  * `session.append`).
  */
-function sandboxAgent(
+async function sandboxAgent(
   mode?: 'read-only' | 'workspace-write' | 'danger-full-access',
   ctx?: Context,
   onAppend?: (type: string) => void,
-): Agent {
-  const events: Array<{
-    type: string
-    seq: ReturnType<typeof SessionSeq>
-    time: number
-    data: Record<string, unknown>
-  }> = [
-    { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } },
-  ]
-  if (mode !== undefined) {
-    events.push({ type: 'sandbox/mode', seq: SessionSeq(1), time: 1, data: { mode } })
+): Promise<Agent> {
+  const session = await hostedSession('sandbox-session')
+  session.append('turn/start', { turn: 1 })
+  if (mode !== undefined) session.append('sandbox/mode', { mode })
+  if (onAppend !== undefined) {
+    sessionHost.on('session/event', (appended, event) => { if (appended === session) onAppend(event.type) })
   }
-  const id = brandString<SessionId>('sandbox-session')
   return {
-    id,
+    id: session.id,
     ...ctx === undefined ? {} : { ctx: ctx.plugin(() => {}).ctx },
-    session: {
-      id,
-      header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false },
-      inheritedEventCount: SessionLogOffset(0),
-      firstLiveSeq: SessionLogOffset(0),
-      get seq() { return SessionLogOffset(events.length) },
-      eventAt: (seq: ReturnType<typeof SessionSeq>) => events[seq],
-      snapshotEvents: (
-        fromSeq = SessionLogOffset(0),
-        toSeqExclusive = SessionLogOffset(events.length),
-      ) => events.slice(fromSeq, toSeqExclusive),
-      append: (type: string, data: Record<string, unknown>) => {
-        const event = {
-          type,
-          seq: SessionSeq(events.length),
-          time: events.length,
-          data,
-        }
-        events.push(event)
-        onAppend?.(type)
-        return event
-      },
-    },
-  } as unknown as Agent
+    session,
+  } as Agent
 }
 
 /**
  * Build a fake {@link Agent} with the shared agent/session identity, give it a
  * dedicated lifecycle fiber for `Agent.ctx`, and register it in `ctx.agents`.
- * The fake session carries an empty event log (the sandbox-policy resolver
- * folds the log for mode overrides, mirroring a real session).
+ * Its live Session starts with an empty event log, which the sandbox-policy
+ * resolver folds for mode overrides, and records `cwd` in its header.
  */
-async function registerFakeAgent(ctx: Context, sessionId: string): Promise<Agent> {
+async function registerFakeAgent(ctx: Context, sessionId: string, cwd?: string): Promise<Agent> {
   const scopeFiber = ctx.plugin(() => {})
   const id = brandString<SessionId>(sessionId)
+  // Each test's Session owner releases the id when the test finishes.
+  const owner = sessionHost.plugin({ inject: ['sessions'], apply: () => {} })
+  onTestFinished(() => owner.dispose())
+  const session = await createLiveSession(owner.ctx, { id, ...(cwd === undefined ? {} : { meta: { cwd } }) })
   const agent = {
     id,
     ctx: scopeFiber.ctx,
-    session: {
-      id,
-      header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false },
-      inheritedEventCount: SessionLogOffset(0),
-      firstLiveSeq: SessionLogOffset(0),
-      seq: SessionLogOffset(0),
-      eventAt: () => undefined,
-      snapshotEvents: () => [],
-    },
-  } as unknown as Agent
+    session,
+  } as Agent
   await ctx.agents.register(agent)
   return agent
 }
@@ -367,7 +352,7 @@ describe('registration', () => {
   ] as const)('requests description before command in the %s schema', async (_mode, setupContext) => {
     const { ctx } = await setupContext()
     try {
-      const schema = ctx.tools.schemas().find(tool => tool.name === 'pwsh')!
+      const schema = ctx.tools.getAll().find(tool => tool.name === 'pwsh')!
       expect(Object.keys(schema.parameters.properties as Record<string, unknown>).slice(0, 2))
         .toEqual(['description', 'command'])
       expect(schema.parameters).toHaveProperty('required', ['description', 'command'])
@@ -379,7 +364,7 @@ describe('registration', () => {
 
   it('registers the pwsh tool with its prompt section and schema', async () => {
     const { ctx } = await setupWithJobs()
-    const schema = ctx.tools.schemas().find(s => s.name === 'pwsh')
+    const schema = ctx.tools.getAll().find(s => s.name === 'pwsh')
     expect(schema).toBeDefined()
     expect(schema?.description).toContain('PowerShell command')
     expect(schema?.parameters.properties).toMatchObject({
@@ -397,7 +382,7 @@ describe('registration', () => {
 
   it('registers a foreground-only schema without a job registry', async () => {
     const { ctx } = await setup()
-    const schema = ctx.tools.schemas().find(s => s.name === 'pwsh')!
+    const schema = ctx.tools.getAll().find(s => s.name === 'pwsh')!
     expect(Object.keys(schema.parameters.properties as Record<string, unknown>))
       .toEqual(['description', 'command', 'timeoutMs', 'workdir'])
     expect(JSON.stringify(schema.parameters)).not.toContain('job_output')
@@ -406,27 +391,29 @@ describe('registration', () => {
   it('stays pending until ctx.shell exists (inject)', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(ToolPwsh)
-    expect(ctx.tools.schemas()).toHaveLength(0)
+    expect(ctx.tools.getAll()).toHaveLength(0)
   })
 
   it('unregisters everything on fiber disposal (HMR safety)', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(BashEnvPlugin)
     await ctx.plugin(FakeBash)
     const fiber = await ctx.plugin(ToolPwsh)
-    expect(ctx.tools.schemas()).toHaveLength(1)
+    expect(ctx.tools.getAll()).toHaveLength(1)
     await fiber.dispose()
-    expect(ctx.tools.schemas()).toHaveLength(0)
+    expect(ctx.tools.getAll()).toHaveLength(0)
   })
 })
 
@@ -453,8 +440,7 @@ describe('execution through the bash seam', () => {
     tempDirs.push(dshHome)
     const { ctx, bash } = await setup({}, dshHome)
     bash.handler = () => runResult('hi\n')
-    const agent = await registerFakeAgent(ctx, 'session-1')
-    Object.assign(agent.session.header, { cwd: '/sessions/s1' })
+    const agent = await registerFakeAgent(ctx, 'session-1', '/sessions/s1')
     const result = await call(ctx, 'pwsh', {
       command: 'Write-Output hi',
       description: 'say hi',
@@ -477,8 +463,7 @@ describe('execution through the bash seam', () => {
   it('resolves a relative workdir against the session cwd, absolute ones verbatim', async () => {
     const { ctx, bash } = await setup()
     bash.handler = () => runResult('ok\n')
-    const agent = await registerFakeAgent(ctx, 'session-cwd')
-    Object.assign(agent.session.header, { cwd: '/sessions/s1' })
+    const agent = await registerFakeAgent(ctx, 'session-cwd', '/sessions/s1')
     await call(ctx, 'pwsh', { command: 'pwd', description: 'cwd', workdir: 'sub/dir' }, agent)
     expect(bash.requests[0]?.workdir).toBe(resolvePath('/sessions/s1', 'sub/dir'))
     await call(ctx, 'pwsh', { command: 'pwd', description: 'cwd', workdir: resolvePath('/abs/path') }, agent)
@@ -604,8 +589,7 @@ describe('per-call sandbox policy resolution', () => {
     const { ctx, bash } = await setupSandboxed()
     const sessionCwd = mkdtempSync(join(tmpdir(), 'dsh-tool-pwsh-policy-'))
     tempDirs.push(sessionCwd)
-    const agent = await registerFakeAgent(ctx, 'policy-session')
-    Object.assign(agent.session.header, { cwd: sessionCwd })
+    const agent = await registerFakeAgent(ctx, 'policy-session', sessionCwd)
     const result = await call(ctx, 'pwsh', { command: 'Write-Output hi', description: 'say hi' }, agent)
     expect(result.isError).toBe(false)
     // The policy preserves Session cwd spelling; its enforcing provider owns canonicalization.
@@ -634,10 +618,11 @@ describe('per-call sandbox policy resolution', () => {
   it('fails load when a confining executor has no shared sandbox-policy resolver', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(BashEnvPlugin)
     await ctx.plugin(ConfiningFakeBash)
@@ -657,7 +642,7 @@ describe('sandbox escalation through ctx.approval', () => {
 
   it('advertises the sandbox fields, the escalation clause, and the confined-mode contracts', async () => {
     const { ctx } = await setupSandboxed()
-    const schema = ctx.tools.schemas().find(item => item.name === 'pwsh')!
+    const schema = ctx.tools.getAll().find(item => item.name === 'pwsh')!
     const properties = schema.parameters.properties as Record<string, { enum?: string[]; description?: string }>
     expect(properties['sandbox_permissions']?.enum).toEqual(['workspace-write', 'danger-full-access'])
     expect(properties['sandbox_permissions']?.description).toContain('asks the user for approval')
@@ -677,7 +662,7 @@ describe('sandbox escalation through ctx.approval', () => {
 
   it('the escalation fields and the confined-mode clauses stay out of sandbox-less compositions', async () => {
     const { ctx } = await setup()
-    const schema = ctx.tools.schemas().find(item => item.name === 'pwsh')!
+    const schema = ctx.tools.getAll().find(item => item.name === 'pwsh')!
     expect(schema.description).not.toContain('ConstrainedLanguage')
     expect(schema.description).not.toContain('named pipes')
     expect(schema.description).not.toContain('sandbox_permissions')
@@ -688,14 +673,14 @@ describe('sandbox escalation through ctx.approval', () => {
     const { ctx, bash } = await setupSandboxed(true, { enableRunInBackground: false })
     const prompted = vi.fn()
     ctx.on('approval/request', () => { prompted(); return Promise.resolve<ApprovalOutcome>('allowed-once') })
-    const result = await call(ctx, 'pwsh', { ...escalate, run_in_background: true }, sandboxAgent())
+    const result = await call(ctx, 'pwsh', { ...escalate, run_in_background: true }, await sandboxAgent())
     expect(text(result)).toContain('invalid arguments: run_in_background is disabled for this deployment (enableRunInBackground: false)')
     expect(result).toMatchObject({ error: { info: { name: 'ToolArgsError', code: 'INVALID_ARGS' } } })
     expect(prompted).not.toHaveBeenCalled()
     expect(bash.modes).toEqual([])
   })
 
-  it('rejects injected escalation without a sandbox and narrower escalation without prompting', async () => {
+  it('rejects injected escalation without a sandbox and keeps the current mode for a weaker escalation without prompting', async () => {
     const plain = await setup()
     const { command, description, sandbox_permissions, justification } = escalate
     for (const args of [escalate, { command, description, sandbox_permissions }, { command, description, justification }]) {
@@ -704,35 +689,36 @@ describe('sandbox escalation through ctx.approval', () => {
       expect(unavailable).toMatchObject({ error: { info: { name: 'ToolArgsError', code: 'INVALID_ARGS' } } })
     }
 
-    const { ctx } = await setupSandboxed(true)
+    const { ctx, bash } = await setupSandboxed(true)
     const prompted = vi.fn()
     ctx.on('approval/request', () => { prompted(); return Promise.resolve<ApprovalOutcome>('allowed-once') })
-    const result = await call(ctx, 'pwsh', { ...escalate, sandbox_permissions: 'workspace-write' }, sandboxAgent('danger-full-access'))
-    expect(text(result)).toContain('not strictly wider')
+    const result = await call(ctx, 'pwsh', { ...escalate, sandbox_permissions: 'workspace-write' }, await sandboxAgent('danger-full-access'))
+    expect(result.isError, text(result)).toBe(false)
+    expect(bash.modes).toEqual(['danger-full-access'])
     expect(prompted).not.toHaveBeenCalled()
 
-    const malformed = sandboxAgent()
+    const malformed = await sandboxAgent()
     ;(malformed.session.append as unknown as (
       type: string,
       data: Record<string, unknown>,
     ) => unknown)('sandbox/mode', { mode: 'unknown-mode' })
-    expect(text(await call(ctx, 'pwsh', escalate, malformed))).toContain('not strictly wider')
+    expect(text(await call(ctx, 'pwsh', escalate, malformed))).toContain('unsupported sandbox escalation from "unknown-mode" to "workspace-write"')
   })
 
   it.each(['workspace-write', 'danger-full-access'] as const)('runs a repeated %s request without approval', async (mode) => {
     const { ctx, bash } = await setupSandboxed()
-    const result = await call(ctx, 'pwsh', { ...escalate, sandbox_permissions: mode }, sandboxAgent(mode))
+    const result = await call(ctx, 'pwsh', { ...escalate, sandbox_permissions: mode }, await sandboxAgent(mode))
     expect(result.isError).toBe(false)
     expect(bash.modes).toEqual([mode])
   })
 
   it('fails closed when approval cannot be routed', async () => {
     const withoutService = await setupSandboxed()
-    expect(text(await call(withoutService.ctx, 'pwsh', escalate, sandboxAgent()))).toContain('no approval service')
+    expect(text(await call(withoutService.ctx, 'pwsh', escalate, await sandboxAgent()))).toContain('no approval service')
 
     const withService = await setupSandboxed(true)
     expect(text(await call(withService.ctx, 'pwsh', escalate))).toContain('no agent to route')
-    expect(text(await call(withService.ctx, 'pwsh', escalate, sandboxAgent()))).toContain('no approval channel')
+    expect(text(await call(withService.ctx, 'pwsh', escalate, await sandboxAgent()))).toContain('no approval channel')
   })
 
   it.each([
@@ -741,7 +727,7 @@ describe('sandbox escalation through ctx.approval', () => {
   ] as const)('maps an approval %s to its distinct failure', async (outcome, message) => {
     const { ctx, bash } = await setupSandboxed(true)
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>(outcome))
-    const result = await call(ctx, 'pwsh', escalate, sandboxAgent())
+    const result = await call(ctx, 'pwsh', escalate, await sandboxAgent())
     expect(text(result)).toContain(message)
     expect(bash.modes).toEqual([])
   })
@@ -749,7 +735,7 @@ describe('sandbox escalation through ctx.approval', () => {
   it('runs a granted foreground or background call under the approved mode', async () => {
     const { ctx, bash } = await setupSandboxed(true)
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
-    const agent = sandboxAgent(undefined, ctx)
+    const agent = await sandboxAgent(undefined, ctx)
     await ctx.agents.register(agent)
     const foreground = await executeToolFixture(ctx, {
       callId: brandString<ToolCallId>('sandbox-signal'),
@@ -770,7 +756,7 @@ describe('sandbox escalation through ctx.approval', () => {
   it('does not publish detached work when cancellation follows the escalation grant', async () => {
     const { ctx, bash } = await setupSandboxed(true)
     const controller = new AbortController()
-    const agent = sandboxAgent(undefined, ctx, (type) => {
+    const agent = await sandboxAgent(undefined, ctx, (type) => {
       if (type === 'approval/decided') controller.abort()
     })
     await ctx.agents.register(agent)
@@ -795,7 +781,7 @@ describe('sandbox escalation through ctx.approval', () => {
 
   it('uses the session override for ordinary calls and evaluates widening against it', async () => {
     const { ctx, bash } = await setupSandboxed(true)
-    const agent = sandboxAgent('workspace-write')
+    const agent = await sandboxAgent('workspace-write')
     await call(ctx, 'pwsh', { command: 'Write-Output hi', description: 'ordinary' }, agent)
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
     await call(ctx, 'pwsh', { ...escalate, sandbox_permissions: 'danger-full-access' }, agent)
@@ -835,7 +821,7 @@ describe('sandbox escalation through ctx.approval', () => {
   it('keeps the exhaustiveness backstop for a rogue approval implementation', async () => {
     const { ctx } = await setupSandboxed(true)
     ctx.approval.request = () => Promise.resolve('rogue' as ApprovalOutcome)
-    const result = await call(ctx, 'pwsh', escalate, sandboxAgent())
+    const result = await call(ctx, 'pwsh', escalate, await sandboxAgent())
     expect(text(result)).toContain('unreachable variant in EscalationOutcome')
   })
 })
@@ -916,10 +902,11 @@ describe('background execution through the job runtime', () => {
     // With no job controller, preflight fails before the executor can spawn.
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalJobRegistry)
     await ctx.plugin(BashEnvPlugin)
     await ctx.plugin(FakeBash)
@@ -935,7 +922,7 @@ describe('background execution through the job runtime', () => {
 
   it('enableRunInBackground: false removes the parameter and rejects the call', async () => {
     const { ctx } = await setup({ enableRunInBackground: false })
-    const schema = ctx.tools.schemas().find(s => s.name === 'pwsh')!
+    const schema = ctx.tools.getAll().find(s => s.name === 'pwsh')!
     expect(Object.keys(schema.parameters.properties as Record<string, unknown>))
       .toEqual(['description', 'command', 'timeoutMs', 'workdir'])
     expect(schema.description).not.toContain('run_in_background')
@@ -953,10 +940,11 @@ describe('background execution through the job runtime', () => {
     // own `?? true` fallback when embedded programmatically without the schema.
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(LocalJobRegistry)
     await ctx.plugin(BashEnvPlugin)
@@ -964,7 +952,7 @@ describe('background execution through the job runtime', () => {
     ToolPwsh.apply(ctx, {})
     // The job-backed variant registers from the registry fork, one turn later.
     await new Promise(resolve => setTimeout(resolve, 0))
-    const schema = ctx.tools.schemas()[0]!
+    const schema = ctx.tools.getAll()[0]!
     expect(schema.parameters.properties).toHaveProperty('run_in_background')
     expect(JSON.stringify(schema.parameters)).toContain('job_output')
   })
@@ -974,10 +962,11 @@ describe('the background surface follows the job registry', () => {
   async function bare() {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(BashEnvPlugin)
     await ctx.plugin(FakeBash)

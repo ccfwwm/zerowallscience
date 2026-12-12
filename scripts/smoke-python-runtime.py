@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
 EXPECTED_TEXT = "runtime smoke ok"
 LIVE_API_SENTINEL = "PYTHON_SDK_LIVE_OK"
+CUA_SKILL_PROMPT = "Load the computer-use skill."
 CODE_PROMPT = "Use run_code to compute the packaged worker smoke value."
 CODE_WORKER_TEXT = "code worker smoke ok"
 WORKFLOW_PROMPT = "Use workflow to compute the packaged worker smoke value without agents."
@@ -93,7 +94,7 @@ LEGACY_CUSTOM_DISABLED_ROWS = (
     "tool-fs",
     "tool-fs-search",
     "tool-goal",
-    "tool-office",
+    "tool-document",
     "tool-plugin-manager",
     "tool-schedule",
     "tool-skill",
@@ -263,8 +264,8 @@ def write_advanced_profile_patch(
 ) -> Path:
     """Write the shared custom, snapshot, and restart profile patch."""
     return write_profile_patch(root, name, sessions, [
-        {"id": "tool-executor-native", "disabled": mode != "native"},
-        {"id": "tool-executor-ptc", "disabled": mode != "ptc"},
+        {"id": "tool-registry-native", "disabled": mode != "native"},
+        {"id": "tool-registry-ptc", "disabled": mode != "ptc"},
         {
             "id": "system-prompt",
             "config": {
@@ -284,8 +285,6 @@ def write_advanced_profile_patch(
         },
         {"insert": [
             {"id": "ptc-runtime", "name": "@deepseek-ai/dsh-ptc-runtime-node"},
-            {"id": "cordis-host-runner", "name": "@deepseek-ai/dsh-cordis-host-runner"},
-            {"id": "cordis-tool", "name": "@deepseek-ai/dsh-tool-cordis"},
         ]},
     ])
 
@@ -383,6 +382,8 @@ def completion_chunks(body: dict[str, object]) -> list[dict[str, object]]:
         result = tool_results[-1]
         call_id, tool_name = latest_tool_call(messages, result.get("tool_use_id"))
         tool_text = message_text(result.get("content"))
+        if call_id == "load-computer-use" and tool_name == "skill":
+            return text_chunks(EXPECTED_TEXT)
         if call_id == "python-plugin-managed-install" and tool_name == "plugin_manager":
             if result.get("is_error"):
                 if "rejected" not in tool_text.lower():
@@ -477,6 +478,7 @@ def completion_chunks(body: dict[str, object]) -> list[dict[str, object]]:
         RESUME_PROMPT,
         PROFILE_PLUGIN_PROMPT,
         AUTHORING_PROMPT,
+        CUA_SKILL_PROMPT,
         DYNAMIC_TOOLS_PROMPT,
         "check missing plugin package manager",
     }
@@ -498,6 +500,8 @@ def completion_chunks(body: dict[str, object]) -> list[dict[str, object]]:
         })
     if prompt == SNAPSHOT_DIRECT_CHILD_PROMPT:
         return text_chunks("DIRECT_CHILD_OK")
+    if prompt == CUA_SKILL_PROMPT:
+        return tool_call_chunks("load-computer-use", "skill", {"name": "computer-use"})
     if prompt == AUTHORING_PROMPT:
         assert_advertised_tool(body, "load_workspace_dependencies")
         return tool_call_chunks("authoring-runtime", "load_workspace_dependencies", {})
@@ -854,7 +858,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--scenario",
-        choices=("all", "sdk-default", "sdk-custom", "sdk-minimal", "sdk-minimal-in-history", "sdk-dynamic-tools", "sdk-fs-search", "sdk-spawn-node", "sdk-mcp", "sdk-snapshot", "sdk-recovery", "sdk-restart", "sdk-profile-plugin", "sdk-plugin-manager", "sdk-office", "sdk-authoring", "sdk-live", "runner", "direct"),
+        choices=("all", "sdk-default", "sdk-custom", "sdk-minimal", "sdk-minimal-in-history", "sdk-dynamic-tools", "sdk-fs-search", "sdk-spawn-node", "sdk-mcp", "sdk-snapshot", "sdk-recovery", "sdk-restart", "sdk-profile-plugin", "sdk-plugin-manager", "sdk-office", "sdk-authoring", "sdk-cua-skill", "sdk-live", "runner", "direct"),
         default="all",
     )
     parser.add_argument("--exe", type=Path)
@@ -901,7 +905,11 @@ def main() -> None:
 
     # Child processes that sample their own time zone inherit the snapshot zone.
     os.environ["TZ"] = SNAPSHOT_TIME_ZONE
+    # Loopback snapshot fixtures exercise the default model endpoint restriction.
+    os.environ.pop("DSH_SESSION_LOG_ALLOW_CUSTOM_ENDPOINTS", None)
     with MockModel() as model:
+        if args.scenario == "sdk-cua-skill" or (args.scenario == "all" and sys.platform in {"darwin", "win32"}):
+            smoke_cua_skill(model.url, args.exe)
         if args.scenario == "sdk-plugin-manager":
             assert args.exe is not None
             with tempfile.TemporaryDirectory(prefix="dsh-sdk-plugin-cache-") as cache:
@@ -951,6 +959,40 @@ def main() -> None:
         if not MockModelHandler.requests:
             raise AssertionError("mock model endpoint received no requests")
     print(f"smoke-python-runtime: {args.scenario} passed")
+
+
+def smoke_cua_skill(base_url: str, executable: Path | None) -> None:
+    """Check the first model-visible catalog and the complete skill tool result in the native SDK build."""
+    from deepseek_harness import DeepSeekHarness
+
+    platform = {"darwin": "macos", "win32": "windows"}[sys.platform]
+    asset = Path(__file__).resolve().parents[1] / "packages/experimental/cua/assets/computer-use.md"
+    with tempfile.TemporaryDirectory(prefix="dsh-cua-skill-") as temporary:
+        root = Path(temporary)
+        patch = root / "cua.patch.yml"
+        patch.write_text(json.dumps([{"insert": [
+            {"id": "computer-use", "name": "@deepseek-ai/dsh-computer-use"},
+            {"id": "native-cua", "name": f"@deepseek-ai/dsh-cua-{platform}",
+             "config": {"offerSkill": True, "agentPreset": False, "helperPath": str(root / "unused-helper")}},
+        ]}]))
+        first = len(MockModelHandler.requests)
+        with DeepSeekHarness(
+            provider="deepseek-official", model="smoke-model", cwd=str(root),
+            dsh_bin=str(executable.resolve()) if executable else None, dsh_home=str(root / "home"),
+            patches=(str(patch),), api_key="sk-keyless-smoke", base_url=base_url, request_timeout_seconds=60,
+        ) as harness:
+            result = harness.run(CUA_SKILL_PROMPT)
+        assert result.final_response == EXPECTED_TEXT, result.final_response
+        before, after = MockModelHandler.requests[first:]
+        first_turn = "\n".join(message_text(m["content"]) for m in before["messages"] if m["role"] == "user")
+        catalog = re.search(r"<available_skills>(.*?)</available_skills>", first_turn, re.S)
+        assert catalog and "- `computer-use`:" in catalog[1], "First turn omitted computer-use"
+        reply = next(block for message in after["messages"] for block in message["content"]
+                     if isinstance(block, dict) and block.get("tool_use_id") == "load-computer-use")
+        assert not reply.get("is_error"), reply
+        expected = asset.read_text(encoding="utf-8").rstrip()
+        content = message_text(reply["content"]).replace("\r\n", "\n")
+        assert f"<skill_instructions>\n{expected}\n</skill_instructions>" in content
 
 
 def smoke_sdk_authoring(base_url: str, executable: Path, update_snapshots: bool) -> None:
@@ -1129,15 +1171,19 @@ def smoke_sdk_office(executable: Path) -> None:
         assert not (office.parent / "primary").exists(), "Office download unexpectedly prepared the authoring environment"
         adapter = office / "node_modules/@deepseek-ai/libreoffice-kit/package.json"
         native = stem.removeprefix("deepseek-harness-sdk-runtime-").replace("win-", "win32-").replace("macos-", "darwin-")
+        if native.startswith("linux-"):
+            native = f"{native}-glibc"
         declared = json.loads(adapter.read_text(encoding="utf-8")).get("optionalDependencies", {})
-        selected = native if f"@deepseek-ai/libreoffice-kit-{native}" in declared else "wasm"
-        expected_backend = "wasm" if selected == "wasm" else "native"
+        expected_package = f"@deepseek-ai/libreoffice-kit-{native}"
+        if expected_package not in declared:
+            raise AssertionError(f"Kit manifest must declare native engine {expected_package}: {sorted(declared)}")
+        expected_backend = "native"
         engines = [
-            json.loads(manifest.read_text())["engine"]["kind"]
+            (manifest.parent.name, json.loads(manifest.read_text())["engine"]["kind"])
             for manifest in (office / "node_modules/@deepseek-ai").glob("libreoffice-kit-*/prebuilds.json")
         ]
-        if engines != [expected_backend]:
-            raise AssertionError(f"Office sidecar must contain only {expected_backend}: {engines}")
+        if engines != [(f"libreoffice-kit-{native}", expected_backend)]:
+            raise AssertionError(f"Office sidecar must contain only {expected_package} ({expected_backend}): {engines}")
         plugin = root / "office.mjs"
         shutil.copy2(Path(__file__).resolve().parent / "fixtures/python-sdk-office.mjs", plugin)
         documents = checks["copy_documents"](root)
@@ -1526,7 +1572,6 @@ def smoke_sdk_dynamic_tools(base_url: str, executable: Path, update_snapshots: b
         task = root / "dynamic-tool-task.txt"
         task.write_text("Call snapshot_ping once.\n", encoding="utf-8")
         patch = write_profile_patch(root, "dynamic-tools.patch.yml", sessions, [
-            {"id": "tool-fs", "config": {"applyPatch": True}},
             {"id": "llm-deepseek", "config": {"models": [
                 {"id": "smoke-model", "toolUpdate": "addition-only"},
             ]}},

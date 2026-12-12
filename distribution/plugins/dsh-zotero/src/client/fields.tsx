@@ -11,7 +11,7 @@
  */
 
 import { type ReactNode } from 'react'
-import { Checkbox, RiskConfirmation, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Checkbox, RiskConfirmation, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useRiskGate, type BooleanRiskCopy } from './risk-gate.ts'
 import css from './fields.module.css'
 

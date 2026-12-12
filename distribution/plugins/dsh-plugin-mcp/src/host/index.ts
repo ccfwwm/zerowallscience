@@ -24,7 +24,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { homedir } from 'node:os'
 import { rootCertificates } from 'node:tls'
 import { ToolCallId, type ContentBlock } from '@deepseek-ai/dsh-llm'
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool, projectToolSchema } from '@deepseek-ai/dsh-tools'
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 import type {
   CreateMcpServerInput,
@@ -638,7 +638,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
                 name: 'r_files',
                 arguments: { action: 'download_workspace', source: 'project', project_id: values.project_id, remote_path: remotePath, local_path: localPath },
                 parent: exec.token,
-                toolSet: exec.toolSet,
+                toolStep: exec.toolStep,
                 agent: exec.agent,
               })
               if (downloaded.isError) {
@@ -1004,7 +1004,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
           name: 'r_files',
           arguments: { action: args.download_all ? 'download_job_manifest' : 'download_workspace', ...args },
           parent: exec.token,
-                toolSet: exec.toolSet,
+                toolStep: exec.toolStep,
           agent: exec.agent,
         })
         if (nested.isError) {
@@ -1118,7 +1118,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
    */
   private liveToolNames(serverName: string, candidates?: readonly string[]): string[] {
     const prefix = `mcp__${serverName}__`
-    const live = new Set(this.ctx.tools.schemas().map(schema => schema.name))
+    const live = new Set(this.ctx.tools.getAll().map(tool => projectToolSchema(tool, false)).map(schema => schema.name))
     const source = candidates ?? this.toolNames(serverName)
     return [...new Set(source)]
       .filter(name => name.startsWith(prefix) && name !== RETIRED_R_PROJECT_TOOL && live.has(name))
@@ -1140,7 +1140,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
         name: catalogTool,
         arguments: { action, arguments: actionArguments },
         parent: exec.token,
-                toolSet: exec.toolSet,
+                toolStep: exec.toolStep,
         rootCallId: exec.rootCallId ?? exec.callId,
         agent: exec.agent,
       })
@@ -1237,7 +1237,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
           arguments: argumentsValue,
           agent: exec.agent,
           parent: exec.token,
-                toolSet: exec.toolSet,
+                toolStep: exec.toolStep,
           rootCallId: exec.rootCallId ?? exec.callId,
           signal: exec.signal,
         })
@@ -1354,7 +1354,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
           arguments: request.arguments,
           agent: exec.agent,
           parent: exec.token,
-                toolSet: exec.toolSet,
+                toolStep: exec.toolStep,
           rootCallId: exec.rootCallId ?? exec.callId,
           signal: exec.signal,
         })
@@ -1450,7 +1450,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
         arguments: argumentsValue,
         agent: exec.agent,
         parent: exec.token,
-                toolSet: exec.toolSet,
+                toolStep: exec.toolStep,
         rootCallId: exec.rootCallId ?? exec.callId,
         signal: exec.signal,
       })
@@ -2137,7 +2137,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
 
   private indexMcpTools(serverName: string, names: string[]): void {
     const visibleNames = names.filter(name => name !== RETIRED_R_PROJECT_TOOL)
-    const schemas = new Map(this.ctx.tools.schemas().filter(schema => visibleNames.includes(schema.name)).map(schema => [schema.name, schema]))
+    const schemas = new Map(this.ctx.tools.getAll().map(tool => projectToolSchema(tool, false)).filter(schema => visibleNames.includes(schema.name)).map(schema => [schema.name, schema]))
     for (const name of visibleNames) {
       const schema = schemas.get(name)
       const description = typeof schema?.description === 'string' ? schema.description.slice(0, 400) : name.replace(`mcp__${serverName}__`, '').replaceAll('_', ' ')
@@ -2174,7 +2174,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
   }
 
   private async cacheMcpServer(record: McpServerRecord): Promise<void> {
-    const schemas = this.ctx.tools.schemas().filter(schema => schema.name.startsWith(`mcp__${record.serverName}__`) && schema.name !== RETIRED_R_PROJECT_TOOL)
+    const schemas = this.ctx.tools.getAll().map(tool => projectToolSchema(tool, false)).filter(schema => schema.name.startsWith(`mcp__${record.serverName}__`) && schema.name !== RETIRED_R_PROJECT_TOOL)
       .sort((left, right) => left.name.localeCompare(right.name))
     const tools = schemas.map(schema => ({ name: schema.name, description: (schema.description ?? '').slice(0, 400) }))
     const signature = this.cacheSignature(record)
@@ -2199,7 +2199,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
 
   private toolNames(serverName: string): string[] {
     const prefix = `mcp__${serverName}__`
-    return this.ctx.tools.schemas()
+    return this.ctx.tools.getAll().map(tool => projectToolSchema(tool, false))
       .map(schema => schema.name)
       .filter(name => name.startsWith(prefix) && name !== RETIRED_R_PROJECT_TOOL)
       .sort((left, right) => left.localeCompare(right))
@@ -2207,7 +2207,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
 
   private toolDetails(serverName: string, names: string[]): McpToolDetail[] {
     const allowed = new Set(names)
-    return this.ctx.tools.schemas()
+    return this.ctx.tools.getAll().map(tool => projectToolSchema(tool, false))
       .filter(schema => allowed.has(schema.name) && schema.name.startsWith(`mcp__${serverName}__`))
       .sort((left, right) => left.name.localeCompare(right.name))
       .map(schema => {

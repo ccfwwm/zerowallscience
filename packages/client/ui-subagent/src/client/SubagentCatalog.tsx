@@ -1,5 +1,5 @@
-/** Subagent catalog tree shared by the Session panel section and the breadcrumb switcher. */
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+/** Subagent catalog tree for the breadcrumb switcher and flat activity projection for the Session panel. */
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import type {
   SessionListState, SessionProjectionMap, SessionProjectionSnapshot, SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -7,10 +7,10 @@ import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-s
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
-  HoverCard, IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconRefreshOutlineRegular, StateDot, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PanelDetailsProps } from '@deepseek-ai/dsh-client-ui-session-panel/client'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+  IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconRefreshOutlineRegular, StateDot, Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { SessionPanelActivityItem } from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-token-meter/client'
 import css from './SubagentCatalog.module.css'
@@ -46,7 +46,6 @@ interface CatalogRowsProps {
   refreshProjection: (parentSessionId: SessionId) => void
   toggleBranch: (childSessionId: SessionId) => void
   closeCatalog: () => void
-  panelDetails: CatalogTreeProps['panelDetails']
 }
 
 /**
@@ -187,42 +186,68 @@ function canExpandCatalog(entry: SubagentCatalogSnapshot['entries'][number], cat
  * @param entry - catalog entry.
  * @returns the entry's display name.
  */
-export function entryName(entry: SubagentCatalogSnapshot['entries'][number]): string {
+export function entryName(entry: SessionProjectionMap['subagentCatalog'][number]): string {
   return entry.mode === 'continuable' || entry.mode === 'external' ? entry.name ?? entry.id : entry.id
+}
+
+/** Whether the child Session's last turn closed and completed normally. */
+function lastTurnCompleted(summary: SessionSummary | undefined): boolean {
+  return summary?.projectionValues?.subagentTiming?.lastTurnCompleted === true
 }
 
 /** Only a local child's last closed, normally completed turn receives the completed marker. */
 function completedEntry(entry: SubagentCatalogSnapshot['entries'][number], summary: SessionSummary | undefined): boolean {
-  return entry.mode !== 'external' && entry.activity === 'inactive'
-    && summary?.projectionValues?.subagentTiming?.lastTurnCompleted === true
+  return entry.mode !== 'external' && entry.activity === 'inactive' && lastTurnCompleted(summary)
 }
 
-/** Count direct catalog members without treating external or other inactive entries as completed. */
-function catalogProgress(entries: SubagentCatalogSnapshot['entries'], summaries: CatalogRowsProps['summaries'], t: TranslateNS<typeof NS>): string {
-  let completed = 0
-  let active = 0
-  let inactive = 0
-  let external = 0
-  for (const entry of entries) {
-    if (entry.mode === 'external') external++
-    else if (entry.activity === 'running') active++
-    else if (completedEntry(entry, summaries[entry.id])) completed++
-    else inactive++
+/**
+ * Resolve the display labels and mode phrase shared by the tree rows, the flat activity rows, and their controls.
+ * @param entry - catalog entry.
+ * @param summary - the child's Session list row, when the Client has one.
+ * @param t - subagent dictionary translator.
+ * @returns the row's primary label, the agent name shown beside a description, and the mode phrase.
+ */
+export function describeCatalogEntry(
+  entry: SessionProjectionMap['subagentCatalog'][number],
+  summary: SessionSummary | undefined,
+  t: TranslateNS<typeof NS>,
+): {
+  readonly primaryLabel: string
+  readonly secondaryLabel: string | undefined
+  readonly modeLabel: string
+} {
+  const description = entry.label || summary?.title
+  const name = entryName(entry)
+  let modeLabel: string
+  if (entry.mode === 'external') modeLabel = t('mode.external')
+  else if (entry.mode === 'unknown') modeLabel = t('mode.unknown')
+  else if (entry.mode === 'one-shot') modeLabel = t('mode.oneShot')
+  else modeLabel = t('mode.continuable')
+  return {
+    primaryLabel: description || name,
+    secondaryLabel: description ? name : undefined,
+    modeLabel,
   }
-  return [
-    ...completed > 0 ? [t('progress.completed', { count: completed })] : [],
-    ...active > 0 ? [t('progress.active', { count: active })] : [],
-    ...inactive > 0 ? [t('progress.inactive', { count: inactive })] : [],
-    ...external > 0 ? [t('progress.external', { count: external })] : [],
-  ].join('\u2002·\u2002')
+}
+
+/** Resolve the localized activity label for a subagent row. */
+function entryActivityLabel(
+  external: boolean,
+  running: boolean,
+  completed: boolean,
+  t: TranslateNS<typeof NS>,
+): string | undefined {
+  if (external) return undefined
+  if (running) return t('activity.running')
+  if (completed) return t('activity.completed')
+  return t('activity.inactive')
 }
 
 /** Render one catalog level and recurse only through explicitly expanded rows. */
 function CatalogRows({
   parentSessionId, currentSessionId, catalog, catalogs, summaries, expanded, level,
-  openChild, openChildAside, refreshProjection, toggleBranch, closeCatalog, panelDetails, t,
+  openChild, openChildAside, refreshProjection, toggleBranch, closeCatalog, t,
 }: CatalogRowsProps & { t: TranslateNS<typeof NS> }) {
-  const dense = panelDetails !== undefined
   const [now, setNow] = useState(() => Date.now())
   const running = catalog.entries.some(entry => entry.activity === 'running')
   useEffect(() => {
@@ -262,18 +287,9 @@ function CatalogRows({
         const canExpand = canExpandCatalog(entry, catalogs, summaries)
         const isExpanded = canExpand && expanded.has(entry.id)
         const summary = summaries[entry.id]
-        const description = entry.label || summary?.title
-        const name = entryName(entry)
-        const primaryLabel = description || name
-        const secondaryLabel = description ? name : undefined
-        const mode = external ? t('mode.external') : entry.mode === 'unknown' ? t('mode.unknown')
-          : entry.mode === 'one-shot' ? t('mode.oneShot') : t('mode.continuable')
+        const { primaryLabel, secondaryLabel, modeLabel: mode } = describeCatalogEntry(entry, summary, t)
         const completed = completedEntry(entry, summary)
-        const activity = external ? undefined : entry.activity === 'running'
-          ? t('activity.running')
-          : completed
-            ? t('activity.completed')
-            : t('activity.inactive')
+        const activity = entryActivityLabel(external, entry.activity === 'running', completed, t)
         const secondary = [secondaryLabel, mode, activity]
           .filter(value => value !== undefined)
           .join(' · ')
@@ -358,20 +374,18 @@ function CatalogRows({
               </span>
               <span className={css.content}>
                 <span className={`${css.label} ${isCurrent ? css.currentLabel : ''}`}>{primaryLabel}</span>
-                {!dense && secondaryLabel !== undefined && (
+                {secondaryLabel !== undefined && (
                   <span className={css.secondaryLabel}>{secondaryLabel}</span>
                 )}
               </span>
-              {dense
-                ? durationMetric !== undefined && <span className={css.duration}>{durationMetric.compact}</span>
-                : metrics !== '' && (
-                  <span className={css.metrics}>
-                    {tokenMetric !== undefined && <span className={css.metricToken}>{tokenMetric}</span>}
-                    {durationMetric !== undefined && (
-                      <span className={css.metricDuration}>{durationMetric.compact}</span>
-                    )}
-                  </span>
-                )}
+              {metrics !== '' && (
+                <span className={css.metrics}>
+                  {tokenMetric !== undefined && <span className={css.metricToken}>{tokenMetric}</span>}
+                  {durationMetric !== undefined && (
+                    <span className={css.metricDuration}>{durationMetric.compact}</span>
+                  )}
+                </span>
+              )}
               {isCurrent
                 ? (
                   <span className={`${css.sidebarSpace} ${css.currentCheck}`} aria-hidden data-subagent-current>
@@ -399,19 +413,9 @@ function CatalogRows({
             </div>
           </div>
         )
-        const details = panelDetails?.({
-          title: primaryLabel,
-          lines: secondaryLabel === undefined ? [] : [t('hover.owner', { name: secondaryLabel })],
-          status: { state: dotState, label: [activity, mode].filter(value => value !== undefined).join(' · ') },
-          facts: [
-            ...tokenMetric === undefined ? [] : [{ kind: 'tokens' as const, label: tokenMetric }],
-            ...durationMetric === undefined ? [] : [{ kind: 'duration' as const, label: durationMetric.exact }],
-          ],
-        })
-
         return (
           <div key={entry.id} className={css.node}>
-            {dense ? <HoverCard grouped anchor={row} content={details} /> : row}
+            {row}
             {!isExpanded && !external && !requiresOpening && childCatalog?.state === 'error' && (
               <div className={css.error} role="alert">
                 <span>{t('load.error')}</span>
@@ -436,7 +440,6 @@ function CatalogRows({
                   refreshProjection={refreshProjection}
                   toggleBranch={toggleBranch}
                   closeCatalog={closeCatalog}
-                  panelDetails={panelDetails}
                   t={t}
                 />
               </div>
@@ -446,6 +449,108 @@ function CatalogRows({
       })}
     </>
   )
+}
+
+/**
+ * Whether one catalog entry's Session runs now, by its live status or, without
+ * one, its Session-list row.
+ * @param summaries - Session list rows by id.
+ * @param statuses - live Session statuses.
+ * @param id - Session the catalog entry names.
+ * @returns whether that Session runs.
+ */
+function isRunning(summaries: SessionListState['byId'], statuses: SessionStatusSnapshot, id: SessionId): boolean {
+  return (statuses.get(id)?.running ?? summaries[id]?.running) === true
+}
+
+/**
+ * List every reachable subagent descendant of one Session as flat Session
+ * activities, by the rules the catalog marks them with: one that runs is
+ * `running`, one whose last turn completed is `done`, and any other is
+ * `inactive`. Walks already-held descendant catalogs in pre-order (stopping at
+ * `external` leaves, `migration-required` branches, and cycles), keeps each
+ * descendant's immediate `parentSessionId` for navigation, and marks lineage
+ * via `From:` in hover details.
+ * @param projections - projection snapshots by Session.
+ * @param summaries - Session list rows by id.
+ * @param statuses - live Session statuses.
+ * @param sessionId - Session whose subagent descendants are listed; external tasks are included as static `inactive` items.
+ * @param options - click handler resolver and translator for hover details.
+ * @returns one flat activity per reachable descendant subagent, in pre-order catalog traversal.
+ */
+export function subagentActivities(
+  projections: SessionListState['projectionsBySession'],
+  summaries: SessionListState['byId'],
+  statuses: SessionStatusSnapshot,
+  sessionId: SessionId,
+  options: {
+    readonly openHandler: (address: SubagentAddress) => () => void
+    readonly t: TranslateNS<typeof NS>
+  },
+): SessionPanelActivityItem[] {
+  const { openHandler, t } = options
+  const items: SessionPanelActivityItem[] = []
+  const visited = new Set<SessionId>([sessionId])
+
+  const visit = (parentSessionId: SessionId, ancestors: readonly string[]): void => {
+    const entries = projections[parentSessionId]?.values.subagentCatalog ?? []
+    for (const entry of entries) {
+      if (visited.has(entry.id)) continue
+      visited.add(entry.id)
+      const external = entry.mode === 'external'
+      const summary = summaries[entry.id]
+      const running = !external && isRunning(summaries, statuses, entry.id)
+      const timing = external ? undefined : summary?.projectionValues?.subagentTiming
+      let status: SessionPanelActivityItem['status'] = 'inactive'
+      let time: number
+      if (running) {
+        status = 'running'
+        time = timing?.active?.since ?? entry.createdAt
+      } else if (!external && summary !== undefined && lastTurnCompleted(summary)) {
+        status = 'done'
+        time = timing?.lastTurnEndedAt ?? summary.updatedAt
+      } else {
+        time = timing?.lastTurnEndedAt ?? Math.max(summary?.updatedAt ?? 0, entry.createdAt)
+      }
+      const { primaryLabel, secondaryLabel, modeLabel } = describeCatalogEntry(entry, summary, t)
+      const activityLabel = entryActivityLabel(external, running, status === 'done', t)
+      let stoppedDurationMs: number | undefined
+      if (!running && timing !== undefined) {
+        stoppedDurationMs = timing.active === undefined
+          ? timing.settledMs
+          : timing.settledMs + Math.max(0, timing.active.through - timing.active.since)
+      }
+      const totalTokens = external ? undefined : tokenTotal(summary?.projectionValues?.tokenUsage)
+      const hasUsage = totalTokens !== undefined || stoppedDurationMs !== undefined
+      const description: string[] = []
+      if (secondaryLabel !== undefined) description.push(t('hover.name', { name: secondaryLabel }))
+      if (ancestors.length > 0) description.push(t('hover.from', { path: ancestors.join(' / ') }))
+      items.push({
+        id: entry.id,
+        status,
+        text: primaryLabel,
+        time,
+        action: external
+          ? undefined
+          : { kind: 'goto', onClick: openHandler({ parentSessionId, childSessionId: entry.id, mode: entry.mode }) },
+        details: {
+          title: primaryLabel,
+          statusText: [activityLabel, modeLabel].filter(value => value !== undefined).join(' · '),
+          description: description.length > 0 ? description : undefined,
+          usage: hasUsage ? { tokens: totalTokens, durationMs: stoppedDurationMs } : undefined,
+        },
+      })
+      const requiresMigration = summary?.formatStatus === 'migration-required'
+        || projections[entry.id]?.state === 'migration-required'
+      if (!external && !requiresMigration) {
+        const ancestorLabel = entry.mode === 'continuable' && entry.name !== undefined ? entry.name : primaryLabel
+        visit(entry.id, [...ancestors, ancestorLabel])
+      }
+    }
+  }
+
+  visit(sessionId, [])
+  return items
 }
 
 /**
@@ -470,22 +575,10 @@ export function deriveCatalogs(
       error: snapshot.error,
       entries: (projected ?? []).map(entry => ({
         ...entry,
-        activity: (statuses.get(entry.id)?.running ?? summaries[entry.id]?.running) === true
-          ? 'running' as const : 'inactive' as const,
+        activity: isRunning(summaries, statuses, entry.id) ? 'running' as const : 'inactive' as const,
       })),
     } satisfies SubagentCatalogSnapshot]
   }))
-}
-
-/**
- * The direct subagents of `catalog`'s Session plus progress, as one phrase such as "2 of 3 done".
- * @param catalog - catalog whose entries are counted.
- * @param summaries - Session list rows by id.
- * @param t - subagent copy.
- * @returns the progress phrase, or an empty string without entries.
- */
-export function progressOf(catalog: SubagentCatalogSnapshot, summaries: CatalogRowsProps['summaries'], t: TranslateNS<typeof NS>): string {
-  return catalogProgress(catalog.entries, summaries, t)
 }
 
 /**
@@ -519,12 +612,6 @@ export interface CatalogTreeProps {
   onOpened: () => void
   /** Focus the first row on mount, as a keyboard-opened popover does. */
   focusFirst?: boolean
-  /**
-   * Renders the Session panel's row details. With it the tree lists one-line
-   * rows, as the Session panel does, and each row shows its name, owner,
-   * state, and measures in a hover card.
-   */
-  panelDetails?: ((details: PanelDetailsProps) => ReactNode) | undefined
   t: TranslateNS<typeof NS>
 }
 
@@ -537,7 +624,7 @@ export interface CatalogTreeProps {
  */
 export function CatalogTree({
   rootSessionId, currentSessionId, catalog, catalogs, summaries,
-  openChild, openChildAside, prepareLevel, onOpened, focusFirst = false, panelDetails, t,
+  openChild, openChildAside, prepareLevel, onOpened, focusFirst = false, t,
 }: CatalogTreeProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<SessionId>>(() => new Set())
   const treeRef = useRef<HTMLDivElement>(null)
@@ -546,7 +633,7 @@ export function CatalogTree({
     if (focusFirst) treeItems(treeRef.current as HTMLDivElement)[0]?.focus()
   }, [focusFirst])
 
-  const closeBranch = (root: SessionId): void => {
+  const closeBranch = useCallback((root: SessionId): void => {
     const closing = new Set<SessionId>()
     const visit = (parentSessionId: SessionId): void => {
       if (closing.has(parentSessionId) || !expanded.has(parentSessionId)) return
@@ -555,16 +642,16 @@ export function CatalogTree({
     }
     visit(root)
     setExpanded(current => new Set([...current].filter(id => !closing.has(id))))
-  }
+  }, [catalogs, expanded])
 
-  const toggleBranch = (childSessionId: SessionId): void => {
+  const toggleBranch = useCallback((childSessionId: SessionId): void => {
     if (expanded.has(childSessionId)) {
       closeBranch(childSessionId)
       return
     }
     setExpanded(current => new Set(current).add(childSessionId))
     prepareLevel(childSessionId)
-  }
+  }, [closeBranch, expanded, prepareLevel])
 
   const navigate = (event: KeyboardEvent<HTMLDivElement>): void => {
     const items = treeItems(event.currentTarget)
@@ -594,7 +681,6 @@ export function CatalogTree({
         refreshProjection={prepareLevel}
         toggleBranch={toggleBranch}
         closeCatalog={onOpened}
-        panelDetails={panelDetails}
         t={t}
       />
     </div>

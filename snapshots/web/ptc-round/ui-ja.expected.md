@@ -17,7 +17,8 @@
 - button "コンテキスト注入 skill-catalog"
 - button "コンテキスト注入 time-context"
 - 'button "思考 The user wants me to write a single `run_code` program that:"'
-- button "コード Run bash echo and catch missing file read"
+- button "ツール呼び出し ×2 Run bash echo and catch missing file read" [expanded]
+- button "ソースコード"
 - button "Bash Echo CODE_ROUND_OK" [expanded]
 - text: 完了 workspace echo CODE_ROUND_OK
 - button "コピー"

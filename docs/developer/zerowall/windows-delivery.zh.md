@@ -117,7 +117,7 @@ Windows 交付负责人在干净 Windows x64 虚拟机，或使用独立 profile
 
 使用 PowerShell `Get-FileHash -LiteralPath <absolute-installer-path> -Algorithm SHA256` 计算安装包摘要。可执行文件、临时消费者项目、个人路径、凭据和账户原始诊断不进入源码提交。源码推送、未签名测试包交付、GitHub Release 和签名稳定目录分别记录。
 
-本地验收完成后，按[发布说明](../../../apps/desktop/publishing/README.zh.md)和[已安装应用更新验收](../../../apps/desktop/tests/installed-update/README.zh.md)完成签名发布。preview 签名资源目录仍需单独验收签名、归档摘要、不兼容拒绝、升级失败恢复和稳定晋升。
+使用 [ZeroWall Science 工作流](../../../.github/workflows/zerowall-release.yml) 构建四个平台的版本。申请正式发布前，验证应用安装、启动和故障恢复。
 
 <a id="dev-note"></a>
 

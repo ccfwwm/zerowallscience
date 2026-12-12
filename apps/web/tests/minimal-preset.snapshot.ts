@@ -14,6 +14,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-system-prompt'
+import { projectToolSchema } from '@deepseek-ai/dsh-tools'
 import {
   acknowledgeReloadConnectionLoss,
   assertFixtureInventory,
@@ -145,8 +146,9 @@ describe('minimal agent preset', () => {
     `)
     const requestedTools = new Set(requestHeader.tools?.map(tool => tool.name))
     expect(requestHeader.tools?.toSorted((left, right) => left.name.localeCompare(right.name)))
-      .toEqual(scaffold.ctx.tools.schemas(agentHandle.agent)
+      .toEqual(scaffold.ctx.tools.getAll(agentHandle.agent)
         .filter(tool => requestedTools.has(tool.name))
+        .map(tool => projectToolSchema(tool, true))
         .toSorted((left, right) => left.name.localeCompare(right.name)))
   })
 
@@ -176,7 +178,8 @@ describe('minimal agent preset', () => {
     const groupControl = group.locator('[data-process-activity]')
     await groupControl.waitFor({ timeout: 15_000 })
     await expect.poll(() => groupControl.getAttribute('aria-expanded')).toBe('false')
-    const row = group.locator('[data-sample="bash"]').first()
+    const call = group.locator('[data-sample="bash"]').first()
+    const row = call.locator('[data-disclosure-row]')
     expect(await row.isVisible()).toBe(false)
     await groupControl.click()
     await expect.poll(() => groupControl.getAttribute('aria-expanded')).toBe('true')
@@ -185,7 +188,6 @@ describe('minimal agent preset', () => {
     await row.click()
 
     await expect.poll(() => row.getAttribute('aria-expanded')).toBe('true')
-    const call = row.locator('xpath=..')
     await call.getByText('IN', { exact: true }).waitFor()
     await call.getByText('OUT', { exact: true }).waitFor()
     await call.getByText('MINIMAL_BASH_CARD_OK\n[Command finished with exit code 0]', { exact: true }).waitFor()

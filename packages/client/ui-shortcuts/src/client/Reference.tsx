@@ -1,8 +1,8 @@
 /** Searchable editable shortcut reference and its General Settings row. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, IconCloseOutlineRegular, IconRefreshOutlineRegular, Modal, ShortcutKeys, Tooltip, Toast, focusWithoutRing, isBehindModal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconCloseOutlineRegular, IconRefreshOutlineRegular, Modal, ShortcutKeys, Tooltip, Toast, focusWithoutRing, isBehindModal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ObservableSnapshot, PropsStore } from '@deepseek-ai/dsh-client-store'
 import type { ShortcutCatalogEntry, ShortcutPlatform, Shortcuts } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { ShortcutEditor } from './Editor.tsx'
@@ -52,7 +52,7 @@ const coreActionOrder = new Map<string, number>([
  * @param props - shared dialog action and localized labels.
  * @returns the settings row.
  */
-export function ShortcutsRow({ actions, t, useCatalog }: PropsRuntime<'settings.general.item'> & Store & Locale & InjectFace<ReferenceInjected>) {
+export function ShortcutsRow({ actions, t, useCatalog }: PropsRuntime<'settings.general.group.interaction.item'> & Store & Locale & InjectFace<ReferenceInjected>) {
   const shortcut = useCatalog(rows => rows.find(row => row.id === 'shortcuts.open'))
   return <div className={css.setting}>
     <div className={css.settingText}>
@@ -96,27 +96,27 @@ export function ShortcutReference({
   useEffect(() => {
     if (open && config.status === 'unreadable') notify(shortcutReadFailure(config, runtime, t), true)
   }, [open, config, runtime, notify, t])
-  const closeEditor = (): void => {
+  const closeEditor = useCallback((): void => {
     setTarget(null)
     const dialog = search.current?.closest<HTMLElement>('[role="dialog"]')
     /* v8 ignore next -- Editor callbacks run while its reference dialog and search input are mounted. */
     if (dialog != null) focusWithoutRing(dialog, { preventScroll: true })
-  }
-  const closeReference = (): void => {
+  }, [])
+  const closeReference = useCallback((): void => {
     if (busy) return
     /* v8 ignore next -- The confirmation modal blocks the reference's close control. */
     if (resetRevision !== null) setResetRevision(null)
     else if (target !== null) closeEditor()
     else actions.close()
-  }
+  }, [actions, busy, closeEditor, resetRevision, target])
   useEffect(() => { if (!open) setResetRevision(null) }, [open])
-  const persist: typeof edit = async (...args) => {
+  const persist = useCallback<typeof edit>(async (...args) => {
     setBusy(true)
     const result = await edit(...args)
     if (mounted.current) setBusy(false)
     return result
-  }
-  const resetAll = async (): Promise<void> => {
+  }, [edit])
+  const resetAll = useCallback(async (): Promise<void> => {
     /* v8 ignore next -- The reset control is accessible only while its confirmation is open. */
     if (resetRevision === null) return
     const result = await persist({ type: 'reset-all' }, resetRevision)
@@ -124,7 +124,12 @@ export function ShortcutReference({
     if (result.status === 'saved' || result.status === 'stale') setResetRevision(null)
     notify(result.status === 'saved' ? t('reset-saved')
       : result.status === 'write-failed' ? t('reset-failed') : shortcutFailure(result, catalog, t, runtime), result.status !== 'saved')
-  }
+  }, [catalog, notify, persist, resetRevision, runtime, t])
+  const closeResetConfirmation = useCallback((): void => {
+    if (!busy) setResetRevision(null)
+  }, [busy])
+  const cancelReset = useCallback((): void => { setResetRevision(null) }, [])
+  const confirmReset = useCallback((): void => { void resetAll() }, [resetAll])
   const editorProps = { useCatalog, useConfig, useFixedCatalog, platform, runtime, edit: persist, recording, describeBinding, t,
     onClose: closeEditor,
     onSaved: () => { notify(t('saved')); closeEditor() },
@@ -155,7 +160,9 @@ export function ShortcutReference({
   return <><Modal open={open} onClose={closeReference} title={t('title')} headless
     shortcutModal="shortcuts" className={css.dialog as string}>
     <div className={css.contents} onPointerDownCapture={(event) => {
-      if (target === null || busy || !(event.target instanceof Element) || event.target.closest('button, input, a, [contenteditable="true"], [role="group"]') !== null) return
+      // A text target has no `closest`, so it keeps the editor open like a control does.
+      if (target === null || busy
+        || (event.target as Partial<Element>).closest?.('button, input, a, [contenteditable="true"], [role="group"]') !== null) return
       event.preventDefault()
       closeEditor()
     }}>
@@ -213,10 +220,10 @@ export function ShortcutReference({
     </div>
   </Modal>
   <Modal open={open && resetRevision !== null} title={t('reset-title')} description={t('reset-description')}
-    closeLabel={t('close-confirmation')} onClose={() => { if (!busy) setResetRevision(null) }}
+    closeLabel={t('close-confirmation')} onClose={closeResetConfirmation}
     footer={<>
-      <Button data-modal-autofocus disabled={busy} onClick={() => { setResetRevision(null) }}>{t('cancel')}</Button>
-      <Button variant="primary" disabled={busy || config.status !== 'ready'} onClick={() => { void resetAll() }}>{t('reset')}</Button>
+      <Button data-modal-autofocus disabled={busy} onClick={cancelReset}>{t('cancel')}</Button>
+      <Button variant="primary" disabled={busy || config.status !== 'ready'} onClick={confirmReset}>{t('reset')}</Button>
     </>} />
   {toast !== null && <Toast key={toast.seq} text={toast.text} onDone={dismissToast}
     icon={<ShortcutIcon kind={toast.error ? 'error' : 'success'} className={toast.error ? css.toastError : css.toastSuccess} />} />}

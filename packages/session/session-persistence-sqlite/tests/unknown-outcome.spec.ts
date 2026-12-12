@@ -6,7 +6,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { SESSION_FORMAT_VERSION, SessionId, SessionSeq, SessionStore } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionStore } from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import * as persistence from '../src/index.ts'
 import { SqliteSessionHandle } from '../src/sqlite.ts'
@@ -19,11 +21,12 @@ it.each(['commit', 'rollback'] as const)('isolates every SQLite handle after an 
   const ctx = new Context()
   onTestFinished(async () => { try { await ctx.fiber.dispose() } finally { await rm(root, { recursive: true, force: true }) } })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(persistence, { root, compression: 'none' })
-  const session = ctx.sessions.create(SessionId('unknown'))
+  const session = await createLiveSession(ctx, { id: SessionId('unknown') })
   const source = await ctx.sessionPersistence.create(session.header)
   await source.flush()
-  const cached = ctx.sessions.create(SessionId('cached'))
+  const cached = await createLiveSession(ctx, { id: SessionId('cached') })
   const first = await ctx.sessionPersistence.create(cached.header)
   cached.append('turn/start', { turn: 1 })
   await ctx.sessions.flush(cached)
@@ -35,7 +38,7 @@ it.each(['commit', 'rollback'] as const)('isolates every SQLite handle after an 
   const pendingReader = await ctx.sessionPersistence.open(pendingId, 'read')
   if (operation === 'rollback') {
     const db = new DatabaseSync(join(root, '.segments', 'sessions.sqlite'))
-    try { db.exec("CREATE TRIGGER refuse_append BEFORE INSERT ON frames BEGIN SELECT RAISE(ABORT, 'append refused'); END") }
+    try { db.exec("CREATE TRIGGER refuse_append BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'append refused'); END") }
     finally { db.close() }
   }
   // oxlint-disable-next-line typescript/unbound-method -- Called with the intercepted database as receiver below.
@@ -129,7 +132,7 @@ it('refuses a queued second Session before its transaction begins and rejects fl
   expect(two).toBe(one)
   expect(laterTransactions).toBe(0)
   const db = new DatabaseSync(path)
-  try { expect(db.prepare('SELECT payload FROM frames').all()).toEqual([]) } finally { db.close() }
+  try { expect(db.prepare('SELECT seq FROM events').all()).toEqual([]) } finally { db.close() }
   await first.close(); await second.close()
   await expect(logs.flush()).rejects.toBe(one)
 })

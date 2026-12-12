@@ -652,6 +652,31 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
     }
   })
 
+  it.each([
+    { args: ['--version'], code: 0 },
+    { args: ['--help'], code: 0 },
+    { args: ['plugin', '--help'], code: 0 },
+    { args: ['--bogus'], code: 1 },
+    { args: ['plugin', '--profile', 'web', 'version-exemptions'], code: 0 },
+    { args: ['plugin', '--profile', 'web', 'version-exemptions', 'extra'], code: 1 },
+  ])('drains the event loop through beforeExit for $args', async ({ args, code }) => {
+    const home = mkdtempSync(join(tmpdir(), 'dsh-before-exit-'))
+    const hook = `data:text/javascript,${encodeURIComponent("process.once('beforeExit', (exitCode) => { process.stderr.write(`[beforeExit:${String(exitCode)}]`) })")}`
+    try {
+      const result = await execa(process.execPath, ['--import', hook, dshBin, ...args], {
+        input: '',
+        timeout: SPAWN_TIMEOUT_MS,
+        killSignal: 'SIGKILL',
+        reject: false,
+        env: { ...process.env, DSH_HOME: home },
+      })
+      expect(result.exitCode).toBe(code)
+      expect(result.stderr).toContain(`[beforeExit:${String(code)}]`)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
   it.skipIf(process.platform === 'win32')('runs through an installed-style symlink', async () => {
     const installation = mkdtempSync(join(tmpdir(), 'dsh-bin-link-'))
     const installedBin = join(installation, 'dsh')
@@ -1207,7 +1232,6 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
       expect(code).toBe(0)
       expect(stderr).toBe('')
       expect(stdout).toContain("name: '@deepseek-ai/dsh-agent-loop'")
-      expect(stdout).toContain('agents: []')
       expect(stdout).toContain('# == @deepseek-ai/dsh-base')
       expect(stdout).toContain("name: '@deepseek-ai/dsh-host-webserver'")
       expect(existsSync(join(home, 'profiles', 'node_modules'))).toBe(false)
@@ -1270,6 +1294,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
         ['attachment-local', '@deepseek-ai/dsh-attachment-local'],
         ['tool-fs', '@deepseek-ai/dsh-tool-fs'],
         ['working-directory', '@deepseek-ai/dsh-working-directory'],
+        ['working-directory-context', '@deepseek-ai/dsh-working-directory-context'],
         ['session-projection', '@deepseek-ai/dsh-session-projection'],
         ['token-meter', '@deepseek-ai/dsh-token-meter'],
         ['compaction-basic', '@deepseek-ai/dsh-compaction-basic'],
@@ -1281,11 +1306,11 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
         ['terminal-pwsh', '@deepseek-ai/dsh-terminal-bash'],
         ['timer', '@deepseek-ai/cordis-plugin-timer'],
         ['llm', '@deepseek-ai/dsh-llm'],
-        ['session', '@deepseek-ai/dsh-session'],
+        ['session', '@deepseek-ai/dsh-session-store'],
         ['session-title', '@deepseek-ai/dsh-session-title'],
         ['system-prompt', '@deepseek-ai/dsh-system-prompt'],
         ['tools', '@deepseek-ai/dsh-tools'],
-        ['tool-executor-native', '@deepseek-ai/dsh-tool-executor-native'],
+        ['tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'],
         ['mcp-resources', '@deepseek-ai/dsh-mcp-resources'],
         ['agent', '@deepseek-ai/dsh-agent'],
         ['llm-retry', '@deepseek-ai/dsh-llm-retry'],
@@ -1294,6 +1319,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
         ['persistent-bash', '@deepseek-ai/dsh-tool-bash-persistent'],
         ['persistent-pwsh', '@deepseek-ai/dsh-tool-pwsh-persistent'],
         ['sessions', '@deepseek-ai/dsh-session-persistence-jsonl'],
+        ['session-data-persisted', '@deepseek-ai/dsh-session-data-persisted'],
         ['session-checkpoint-policy', '@deepseek-ai/dsh-session-checkpoint-policy'],
       ])
       expect(stdout).toContain('# == @deepseek-ai/dsh-sdk-minimal')
@@ -1309,10 +1335,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
       writeFileSync(profilePatch, [
         '- id: agent-loop',
         '  config:',
-        '    agents:',
-        '      - id: personal',
-        '        provider: personal-provider',
-        '        model: personal-model',
+        '    maxParallelToolCalls: 4',
         '- id: absent-row',
         '  config:',
         '    x: 1',
@@ -1322,10 +1345,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
       writeFileSync(overlay, [
         '- id: agent-loop',
         '  config:',
-        '    agents:',
-        '      - id: configured',
-        '        provider: configured-provider',
-        '        model: configured-model',
+        '    maxParallelToolCalls: 7',
         '',
       ].join('\n'))
       const { stdout, code, stderr } = await runBuiltBin(
@@ -1333,8 +1353,8 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
         { DSH_HOME: home },
       )
       expect(code).toBe(0)
-      expect(stdout).toContain('provider: configured-provider')
-      expect(stdout).not.toContain('personal-provider')
+      expect(stdout).toContain('maxParallelToolCalls: 7')
+      expect(stdout).not.toContain('maxParallelToolCalls: 4')
       // Both layers patched the row; the comment lists them in application order.
       expect(stdout).toContain(`patched by ${profilePatch}, ${overlay}`)
       expect(stderr).toContain('patch: entry "absent-row" not found')

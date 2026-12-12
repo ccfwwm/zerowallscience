@@ -1,6 +1,6 @@
 /**
  * Keyless snapshot coverage for the TypeScript SDK path: each scenario spawns
- * the real `dsh --profile sdk` or `sdk-minimal` runtime through
+ * the real `dsh --profile sdk`, `sdk-preset` or `sdk-minimal` runtime through
  * `@deepseek-ai/dsh-sdk-client`, drives recorded turns and standalone commands over stdio JSON-RPC,
  * and pins the SDK `RunResult`, the complete notification stream, and the
  * persisted session logs. Replay serves recorded model
@@ -66,6 +66,7 @@ import {
 } from '@deepseek-ai/dsh-sdk-client'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import { deriveReplayScript, parseSessionLog } from '@deepseek-ai/dsh-llm-replay'
+import { startHttpMcpFixture } from '../../packages/mcp/mcp-client/tests/http-fixture.ts'
 
 const corpusRoot = fileURLToPath(new URL('../', import.meta.url))
 
@@ -139,9 +140,37 @@ interface SdkAssertions {
   expectedToolDescriptions?: Readonly<Record<string, string>>
   /** Expected runtime-context state in the real assembled request. */
   runtimeContext?: false | { includes: readonly string[]; excludes: readonly string[] }
+  /**
+   * Close the runtime after each completed turn and resume the Session in a fresh process before the next turn.
+   * Replay serves each process the recorded responses of its own turn only.
+   */
+  resume?: {
+    /** Model the resuming process initializes with; defaults to the recorded route's model. */
+    model?: string
+    /** Permission preset persisted before resumed execution; omission keeps the saved permissions. */
+    permissionMode?: string
+    /** Profile patch only the replayed composition needs. */
+    replayPatch?: string
+  }
+  /** An HTTP MCP fixture at `DSH_MCP_DEMO_URL`; the first prompt follows `initialize` without waiting for it. */
+  mcpDemo?: {
+    /** OAuth credential keys whose grants for the fixture URL are saved before the runtime starts. */
+    oauthCredentialKeys: readonly string[]
+    /** Tool calls the fixture serves during the run. */
+    calls: readonly string[]
+  }
 }
 
 const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
+  'session-resume': {
+    resume: {
+      model: 'deepseek-v4-pro',
+      permissionMode: 'read-only',
+      // Switching models on resume requires known capacity for the destination route.
+      replayPatch: fileURLToPath(new URL('./session-resume/replay.cordis.yml', import.meta.url)),
+    },
+  },
+  'preset-session-resume': { resume: {} },
   'team-default-enabled': {
     expectedFinalResponse: 'TEAM_CONFIG_OK',
     patches: [
@@ -221,6 +250,10 @@ const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
   'session-title-stability': { waitForProviderTitle: true },
   'dynamic-tool-updates': {
     expectedFinalResponse: 'DONE',
+  },
+  'mcp-manager': {
+    expectedFinalResponse: 'MCP_MANAGER_OK',
+    mcpDemo: { oauthCredentialKeys: ['mcp-client/linear'], calls: ['ping', 'ping'] },
   },
   'tool-scheduler-recovery': {
     patches: [fileURLToPath(new URL('./tool-scheduler-recovery/runtime.cordis.yml', import.meta.url))],
@@ -336,10 +369,13 @@ async function collectCorpus(): Promise<CorpusScenario[]> {
   return scenarios
 }
 
+/** The shipped profiles that serve the SDK protocol. */
+const SDK_PROFILES: ReadonlySet<string> = new Set(['sdk', 'sdk-preset', 'sdk-minimal'])
+
 const corpus = await collectCorpus()
 const scenarioByKey = new Map(corpus.map(scenario => [scenario.key, scenario]))
 const sdkScenarios = corpus
-  .filter(scenario => scenario.manifest.profile === 'sdk' || scenario.manifest.profile === 'sdk-minimal')
+  .filter(scenario => SDK_PROFILES.has(scenario.manifest.profile))
   .sort((left, right) => left.name.localeCompare(right.name))
 const compositionOwners = new Map<string, CorpusScenario>()
 const headerPins = new Map<string, CorpusScenario>()
@@ -693,6 +729,22 @@ async function waitForRootEvent(
   }
 }
 
+/**
+ * Save an OAuth grant for each credential key in the managed credential document of one DSH home.
+ * @param dshHome - the runtime's DSH home.
+ * @param url - the MCP server URL each grant is bound to.
+ * @param keys - the OAuth credential keys to grant.
+ */
+async function seedMcpGrants(dshHome: string, url: string, keys: readonly string[]): Promise<void> {
+  await mkdir(dshHome, { recursive: true })
+  const records = Object.fromEntries(keys.map((key, index) => [key, { kind: 'grant', payload: {
+    version: 1, type: 'mcp-oauth-grant', id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    serverUrl: url, issuer: new URL(url).origin, clientKey: `${key}-client`, clientId: 'snapshot-client',
+    tokens: { access_token: 'snapshot-mcp-access-token', token_type: 'Bearer' },
+  } }]))
+  await writeFile(join(dshHome, '.credentials.yaml'), JSON.stringify({ version: 1, records }) + '\n', { mode: 0o600 })
+}
+
 /** Command lifecycle notifications precede the RPC result on the same ordered transport. */
 function collectCommandNotifications(
   subscription: NotificationSubscription,
@@ -809,7 +861,7 @@ async function runScenario(scenario: CorpusScenario): Promise<{
     ...legacySdkCompositions.has(scenario.manifest.composition) ? [legacySdkContextPatch] : [],
     ...authoredPatches(scenario, !recording),
     ...assertions.patches ?? [],
-    ...scenario.name === 'session-resume' && !recording ? [join(scenario.dir, 'replay.cordis.yml')] : [],
+    ...assertions.resume?.replayPatch !== undefined && !recording ? [assertions.resume.replayPatch] : [],
   ]
     .map((patch, index) => materializeProfilePatch(patch, cwd, scenario.manifest.profile, patchRoot, index))
   let childSessionsRoot: string | undefined
@@ -839,7 +891,7 @@ async function runScenario(scenario: CorpusScenario): Promise<{
   const actions = scenario.name === 'serial-created'
     ? recordedActions.filter(action => action.kind === 'turn' && action.content !== undefined)
     : recordedActions
-  const resumeReplayFile = scenario.name === 'session-resume' && !recording
+  const resumeReplayFile = assertions.resume !== undefined && !recording
     ? join(patchRoot, 'resume-replay.json') : undefined
   const prepareTurnReplay = async (turn: number): Promise<void> => {
     if (resumeReplayFile === undefined || parentFixture === undefined) return
@@ -849,6 +901,8 @@ async function runScenario(scenario: CorpusScenario): Promise<{
   }
   const firstTurn = actions.find(action => action.kind === 'turn')
   if (firstTurn !== undefined) await prepareTurnReplay(firstTurn.turn)
+  const mcpDemo = assertions.mcpDemo === undefined ? undefined : await startHttpMcpFixture()
+  if (mcpDemo !== undefined) await seedMcpGrants(dshHome, mcpDemo.url, assertions.mcpDemo!.oauthCredentialKeys)
   const env: Record<string, string> = {
     ...Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== undefined)) as Record<string, string>,
     ...recording ? {} : REPLAY_CREDENTIAL_ENV,
@@ -870,6 +924,7 @@ async function runScenario(scenario: CorpusScenario): Promise<{
     ...scenario.manifest.environment,
     ...assertions.environment,
     ...childEnvironment,
+    ...mcpDemo === undefined ? {} : { DSH_MCP_DEMO_URL: mcpDemo.url },
     ...resumeReplayFile === undefined ? {} : { DSH_SNAPSHOT_OVERRIDE: resumeReplayFile },
   }
 
@@ -976,15 +1031,16 @@ async function runScenario(scenario: CorpusScenario): Promise<{
           )
           continue
         }
-        if (scenario.name === 'session-resume' && results.length > 0) {
+        if (assertions.resume !== undefined && results.length > 0) {
+          const { model, permissionMode } = assertions.resume
           subscription.close()
           await harness.close()
           await prepareTurnReplay(action.turn)
-          harness = createHarness('deepseek-v4-pro')
+          harness = createHarness(model)
           await harness.start()
           subscription = harness.client.subscribeSessionTree(sessionId)
           await expect(harness.resumeSession('missing-session')).rejects.toThrow()
-          session = await harness.resumeSession(sessionId, { permissionMode: 'read-only' })
+          session = await harness.resumeSession(sessionId, permissionMode === undefined ? {} : { permissionMode })
           expect(session.id).toBe(sessionId)
         }
         let result: RunResult | undefined
@@ -1083,10 +1139,17 @@ async function runScenario(scenario: CorpusScenario): Promise<{
     const modelRequests = assertions.modelRequestsFile !== undefined
       ? records(await readFile(join(dshHome, assertions.modelRequestsFile), 'utf8'))
       : []
+    if (scenario.name === 'cua-run-code') {
+      const expected = new URL('../../packages/experimental/app-cast/tests/expected/cua-run-code-window.json', import.meta.url)
+      expect(JSON.parse(await readFile(join(dshHome, 'window-target.json'), 'utf8')))
+        .toEqual(JSON.parse(await readFile(expected, 'utf8')))
+    }
     if (planReviews !== undefined) expect(planReviews).toEqual([])
+    if (mcpDemo !== undefined) expect(mcpDemo.calls).toEqual(assertions.mcpDemo!.calls)
     return { results, notifications, observedMethods, logs, initialWorkspace, finalWorkspace, cwd, modelRequests }
   } finally {
     await harness.close()
+    await mcpDemo?.close()
     await rm(cwd, { recursive: true, force: true })
   }
 }
@@ -1282,6 +1345,19 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
           expect((request.tools as JsonObject[]).map(tool => tool.name)).toContain('team_task_list')
           expect(JSON.stringify(request.messages)).toContain('Agent Teams is available in this session.')
         }
+      }
+      if (scenario.name === 'preset-session-resume') {
+        const parent = ordered[0]
+        if (parent === undefined) throw new Error('preset session resume has no persisted Session')
+        // The created Session records the registry default, and the resuming process composes the same preset.
+        expect(parent.header.agentPreset).toBe('standard')
+        const events = parseSessionLog(parent.content)
+        expect(events.filter(event => event.type === 'request/header').map(event => event.data.reason)).toEqual(['initial', 'resume'])
+        const [created, resumed] = normalizedToolSchemas(parent.content, actualContext)
+        expect(resumed, 'tools of the resumed process').toEqual(created)
+        // The `sdk` profile's Host rows do not offer this tool; the standard preset's subagent row does.
+        expect(JSON.stringify(created)).toContain('"list_subagent_models"')
+        expect(events.filter(event => event.type === 'tool/result').map(event => event.data.message.isError)).toEqual([false])
       }
       if (scenario.name === 'command-attachments') {
         const parent = ordered[0]
@@ -1499,7 +1575,7 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
         expect(continuationMessages[0]?.id).not.toBe(initialMessages[0]?.id)
         expect(summaryMessages.slice(0, -1)).toEqual(initialMessages)
         expect(summaryMessages.at(-1)).toMatchObject({ role: 'user', content: [{
-          type: 'text', text: expect.stringContaining('You are now acting as a compaction engine'),
+          type: 'text', text: expect.stringContaining('CONTEXT CHECKPOINT COMPACTION'),
         }] })
         const continuationBlocks = continuationMessages.flatMap(message => message.content as JsonObject[])
         expect(continuationBlocks).toEqual(expect.arrayContaining(summary.data.summary))
@@ -1615,6 +1691,12 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
         expect(events.filter(event => event.type === 'tool/result').at(-1)).toMatchObject({ data: { message: {
           toolCallId: 'call_dynamic_ping', isError: false, content: [{ type: 'text', text: 'pong' }],
         } } })
+      }
+      if (scenario.name === 'mcp-manager') {
+        // The configured server and the Linear connector's registered server both reach the first request.
+        const header = records(ordered[0]!.content).find(event => event.type === 'request/header')
+        const names = ((header?.data as { header: { tools: LoggedTool[] } } | undefined)?.header.tools ?? []).map(tool => tool.name)
+        expect(names).toEqual(expect.arrayContaining(['mcp__configured__ping', 'mcp__linear__ping']))
       }
       if (scenario.name === 'tool-scheduler-recovery') {
         expect(results).toHaveLength(2)

@@ -1,15 +1,17 @@
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import ToolRegistry from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -17,6 +19,7 @@ import { FILE_REFERENCE_PROMPT } from '@deepseek-ai/dsh-file-reference'
 import LocalFileReferenceService from '../src/index.ts'
 import { WorkspaceFileSearch } from '../src/search.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
 
@@ -28,10 +31,11 @@ afterEach(async () => {
 async function harness(): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(ToolRegistry)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(LocalFileSystem)
   await ctx.plugin(WorkingDirectory)
@@ -46,7 +50,7 @@ async function stubAgent(
   const root = await mkdtemp(join(tmpdir(), 'dsh-file-reference-service-'))
   roots.push(root)
   await writeFile(join(root, 'README.md'), 'readme')
-  const session = ctx.sessions.create(brandString<SessionId>(id), { meta: includeCwd ? { cwd: root } : {} })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(id), meta: includeCwd ? { cwd: root } : {} })
   const agent = {
     id: session.id,
     options: {},
@@ -69,6 +73,7 @@ describe('LocalFileReferenceService', () => {
   it('defers guidance until optional prompt and tool services become available', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     ctx.provide('workingDirectory', { ensure: vi.fn<WorkingDirectory['ensure']>() })
@@ -79,7 +84,7 @@ describe('LocalFileReferenceService', () => {
       expect(ctx.agents.get(agent.id)).toBe(agent)
       await ctx.plugin(SystemPrompt, { personaPrefix: '' })
       await ctx.plugin(ToolRegistry)
-      await ctx.plugin(NativeToolExecutor)
+      await ctx.plugin(NativeToolRegistry)
       ctx.tools.register(defineContentToolFixture({
         name: 'read', description: 'read a file', parameters: {}, execute: () => Promise.resolve([]),
       }))
@@ -89,7 +94,7 @@ describe('LocalFileReferenceService', () => {
     }
   })
 
-  it('serves the addressed workspace and installs read-tool guidance for existing agents', async () => {
+  it('serves the addressed workspace and installs file-reference guidance for existing agents', async () => {
     const ctx = await harness()
     const { agent } = await stubAgent(ctx)
     const fiber = ctx.plugin(LocalFileReferenceService, {
@@ -100,14 +105,8 @@ describe('LocalFileReferenceService', () => {
     await fiber
     await expect(ctx.fileReferences.list(agent, 'README', new AbortController().signal))
       .resolves.toEqual([{ path: 'README.md', kind: 'file' }])
-    expect(renderPrompt(await ctx.systemPrompt.assemble())).not.toContain(FILE_REFERENCE_PROMPT)
-
-    ctx.tools.register(defineContentToolFixture({
-      name: 'read',
-      description: 'read a file',
-      parameters: {},
-      execute: () => Promise.resolve([]),
-    }))
+    // The guidance mentions the read tool whether or not a read tool is registered.
+    expect(ctx.tools.get('read')).toBeUndefined()
     expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain(FILE_REFERENCE_PROMPT)
     await fiber.dispose()
     expect(renderPrompt(await ctx.systemPrompt.assemble())).not.toContain(FILE_REFERENCE_PROMPT)
@@ -144,7 +143,7 @@ describe('LocalFileReferenceService', () => {
     expect(invalidate).toHaveBeenCalledOnce()
     ctx.emit('session/event', agent.session, { type: 'assistant/message', seq: 0, data: {} } as never)
     expect(invalidate).toHaveBeenCalledOnce()
-    const orphan = ctx.sessions.create(brandString<SessionId>('file-reference-orphan'))
+    const orphan = await createLiveSession(ctx, { id: brandString<SessionId>('file-reference-orphan') })
     ctx.emit('session/event', orphan, { type: 'tool/result', seq: 0, data: {} } as never)
     expect(invalidate).toHaveBeenCalledOnce()
 

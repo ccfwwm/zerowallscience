@@ -4,6 +4,24 @@ import AppKit
 import Dispatch
 import Darwin
 
+/// A client may cancel after the worker publishes a snapshot, even while the success reply is in flight.
+struct AXReadDelivery {
+    let id: String
+    let scope: SnapshotScope
+    let control: NativeRequestControl
+    var refused = false
+
+    init?(_ request: NativeRequest?, control: NativeRequestControl) {
+        guard let request, request.method == "getState", let params = try? RequestParameters(request),
+              let app = try? params.string("appHandle") else { return nil }
+        id = request.id
+        scope = SnapshotScope(appHandle: app, windowID: try? params.optionalWindowID())
+        self.control = control
+    }
+
+    var scopeToDiscard: SnapshotScope? { refused || control.failure != nil ? scope : nil }
+}
+
 @MainActor final class RequestCoordinator {
     private let configuration: HelperConfiguration
     private let cancellation: CancellationLatch
@@ -12,7 +30,7 @@ import Darwin
     private let permissions: SystemPermissions
     private let connectionID: UUID
     private let activity: RecentActivity
-    private let inputMonitor: ExternalInputMonitor
+    private let desktopInput: DesktopInputActivity
     private let clipboard = ClipboardPaste()
     private let input: JSONLInput
     private let writer: JSONLWriter
@@ -23,8 +41,11 @@ import Darwin
     private var deadline: NativeDeadline?
     private var active: UUID?
     private var operation: Task<Void, Never>?
+    private var companion: CompanionLaunch?
+    private let operationPrepare = OperationPrepare()
     private var stopping = false
     private var requestControl: NativeRequestControl?
+    private var lastRead: AXReadDelivery?
     private var activeRequestID: String?
     private var replying = false
     private var nextFrame: Data?
@@ -32,16 +53,19 @@ import Darwin
 
     init(configuration: HelperConfiguration, capture: WindowCapture, channel: SharedSocket,
          cancellation: CancellationLatch, scheduler: RequestScheduler, writer: JSONLWriter, permissions: SystemPermissions, connectionID: UUID,
-         activity: RecentActivity, inputMonitor: ExternalInputMonitor,
+         activity: RecentActivity,
          onClose: @escaping @MainActor @Sendable () -> Void,
          onFatal: @escaping @Sendable (NativeFailure, Double) -> Void) {
         self.configuration = configuration
         self.capture = capture
         self.permissions = permissions
         self.connectionID = connectionID
+        let systemEvents = scheduler.heldInputs.systemEvents
+        self.desktopInput = DesktopInputActivity(configuration: configuration, sample: systemEvents.idleTime)
         self.activity = activity
-        self.inputMonitor = inputMonitor
-        if let lookback = configuration.recentActivityWindowMs { activity.connect(connectionID, lookbackMs: lookback) }
+        if let duration = configuration.recentActivityWindowMs {
+            activity.connect(connectionID, durationMs: duration, readKey: configuration.activityReadKey)
+        }
         self.cancellation = cancellation
         self.channel = channel
         self.scheduler = scheduler
@@ -68,7 +92,13 @@ import Darwin
     private func receive(_ data: Data) {
         guard !stopping else { return }
         if let control = try? JSONDecoder().decode(JSONValue.self, from: data).object,
-           Set(control.keys) == ["type", "id"], control["type"] == .string("cancel"), let id = control["id"]?.string {
+           Set(control.keys) == ["type", "id"], let type = control["type"]?.string, ["cancel", "dispatch"].contains(type),
+           let id = control["id"]?.string {
+            if type == "dispatch" {
+                if id == activeRequestID { operationPrepare.dispatch() }
+                return
+            }
+            if lastRead?.id == id { lastRead?.refused = true }
             if id == activeRequestID { cancelRequest(NativeFailure(code: "NATIVE_CANCELLED", message: "Native operation cancelled")) }
             if let nextFrame, (try? NativeRequest(data: nextFrame).id) == id { nextCancelled = true }
             return
@@ -80,11 +110,13 @@ import Darwin
         let parsed = try? NativeRequest(data: data)
         activeRequestID = parsed?.id
         let control = NativeRequestControl()
+        let discard = lastRead?.scopeToDiscard
+        lastRead = AXReadDelivery(parsed, control: control)
         requestControl = control
         let trace: ScreenshotTrace?
         if let parsed, parsed.method == "screenshot" {
             let writer = self.writer
-            trace = ScreenshotTrace(requestID: parsed.id, report: { writer.diagnostic($0) })
+            trace = ScreenshotTrace(requestID: parsed.id, report: { writer.interim($0) })
             trace?.mark("helper.received")
         } else { trace = nil }
         let seconds = parsed?.method == "screenshot"
@@ -93,6 +125,7 @@ import Darwin
         let axTimeout = Double(configuration.axTimeoutSeconds)
         let onFatal = self.onFatal
         let channel = self.channel
+        let requestDeadline = ContinuousClock.now + .seconds(seconds)
         deadline = NativeDeadline(seconds: seconds) {
             trace?.mark("helper.deadline", errorCode: "NATIVE_TIMEOUT")
             control.cancel(NativeFailure(code: "NATIVE_TIMEOUT", message: "Native operation exceeded its deadline"), grace: grace, axTimeout: axTimeout,
@@ -103,32 +136,47 @@ import Darwin
         operation = Task { [weak self] in
             guard let self else { return }
             defer { control.finish() }
+            if let discard { await self.worker.discardSnapshot(discard) }
             var requestID: JSONValue = .null
             let response: JSONValue
             do {
                 let request = try NativeRequest(data: data)
                 requestID = .string(request.id)
+                let params = try RequestParameters(request)
                 if request.method == "screenshot" { try self.capture.requireAvailable() }
                 let result: JSONValue
-                if request.method == "takeWindowActivity" || request.method == "clearWindowActivity" {
-                    // This query reads in-memory history and must not wait for another client's desktop operation.
+                if request.method == "takeWindowActivity" {
+                    let key = try params.optionalString("readKey")
+                    if let key, UUID(uuidString: key) == nil { throw RequestParameters.invalid("Invalid window activity read key") }
+                    result = .array(activity.take(owner: connectionID, readKey: key.flatMap(UUID.init(uuidString:))))
+                } else if request.method == "startCompanion" {
+                    // Starting a child touches no desktop state, so it does not wait for another client's operation.
                     let params = try RequestParameters(request)
-                    if request.method == "takeWindowActivity" {
-                        guard let values = params.values["observations"]?.object else { throw RequestParameters.invalid("Missing window observations") }
-                        let observations = try values.mapValues { value in
-                            guard let time = value.string.flatMap(UInt64.init) else { throw RequestParameters.invalid("Invalid observation time") }
-                            return time
-                        }
-                        result = .array(activity.take(owner: connectionID, handle: try params.string("appHandle"), observations: observations))
-                    } else {
-                        activity.clear(connectionID)
-                        result = .null
+                    guard companion == nil else { throw RequestParameters.invalid("This connection already started its companion") }
+                    let child = try CompanionLaunch.start(kind: params.string("kind"), socket: params.string("socket"))
+                    companion = child
+                    do { try await child.waitUntilReady() }
+                    catch {
+                        await child.stop()
+                        throw error
                     }
-                    if !activity.hasInterests { inputMonitor.stop() }
+                    result = .object(["ready": .bool(true)])
                 } else {
-                    result = try await self.scheduler.perform(cancellation: self.cancellation) {
-                        control.startOperation()
-                        return try await self.execute(request, trace: trace)
+                    let protection = DesktopInputActivity.protection(request.method, params: params)
+                    let turn = DesktopTurn(scheduler)
+                    let admit: @MainActor () async throws -> Void = {
+                        try await self.desktopInput.admit(turn, method: request.method, protection: protection, cancellation: self.cancellation)
+                    }
+                    try await admit()
+                    defer { turn.leave() }
+                    control.startOperation()
+                    // The wait for the client's answer to a prepare frame runs without the desktop slot, so that other
+                    // connections' requests proceed. The request then passes the same admission again: other requests
+                    // and the user may have acted during the wait.
+                    result = try await self.execute(request, params: params, deadline: requestDeadline, trace: trace) { wait in
+                        turn.leave()
+                        await wait()
+                        try await admit()
                     }
                 }
                 if let failure = control.failure { throw failure }
@@ -143,6 +191,7 @@ import Darwin
                 response = .object(["id": requestID, "error": .object([
                     "code": .string(failure.code), "message": .string(failure.message)])])
             }
+            if response["error"] != .null { self.lastRead?.refused = true }
             control.finishOperation()
             guard !self.stopping, self.active == token else { return }
             self.replying = true
@@ -178,6 +227,18 @@ import Darwin
         if let operation { control.attach(operation) }
     }
 
+    /// Tells the client that the active request is about to act. Given an instant, waits through `outside` for the
+    /// client's answer until then.
+    private func sendPrepare(_ target: PointerTarget?, until latest: ContinuousClock.Instant?,
+                             outside: OperationPrepare.Outside) async throws {
+        guard let id = activeRequestID else { return }
+        let writer = self.writer
+        let frame = OperationPrepare.frame(requestID: id, target: target, wait: latest != nil)
+        guard let latest else { writer.interim(frame); return }
+        let operationPrepare = self.operationPrepare
+        try await outside { await operationPrepare.wait(until: latest) { writer.interim(frame) } }
+    }
+
     private func cancelRequest(_ failure: NativeFailure) {
         let grace = configuration.shutdownGraceSeconds
         let onFatal = self.onFatal
@@ -186,8 +247,8 @@ import Darwin
             onFatal(NativeFailure(code: "NATIVE_UNRESPONSIVE", message: "Native operation did not stop after cancellation"), grace)
         }, blockedReply: { channel.shutdown() })
     }
-    private func execute(_ request: NativeRequest, trace: ScreenshotTrace?) async throws -> JSONValue {
-        let params = try RequestParameters(request)
+    private func execute(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?,
+                         outside: @escaping OperationPrepare.Outside) async throws -> JSONValue {
         try cancellation.check()
         if request.method == "getHeldInputs" {
             return try scheduler.heldInputs.held(connection: connectionID)
@@ -197,30 +258,48 @@ import Darwin
         }
         if request.method == "screenshot" { try capture.requireAvailable() }
         // A dispatched action can invalidate the snapshot that identifies its window.
-        let target = configuration.recentActivityWindowMs != nil && params.contains("appHandle")
-            ? await worker.activityTarget(params) : nil
+        let track = configuration.recentActivityWindowMs != nil || activity.hasInterests
+        let target = track && !params.usesAppKeyboard && params.contains("appHandle") ? await worker.activityTarget(params) : nil
+        let keyboardActivity: KeyboardActivity?
+        if track && params.usesAppKeyboard {
+            let systemRelease = request.method == "sendKeyEvent" && params.values["direction"] == .string("up")
+                && params.values["useSystemInput"] == .bool(true)
+            let duration = configuration.recentActivityWindowMs.map { UInt64($0) * 1_000_000 } ?? UInt64.max
+            keyboardActivity = KeyboardActivity(watchedProcesses: systemRelease ? activity.watchedProcesses : [],
+                                                duration: duration) { [activity, connectionID] target, handle, typing in
+                DispatchQueue.main.async { activity.dispatched(target, handle: handle, owner: connectionID, typing: typing) }
+            }
+        } else { keyboardActivity = nil }
         if let target, request.method == "getState" || request.method == "screenshot" {
-            inputMonitor.start()
-            defer { if !activity.hasInterests { inputMonitor.stop() } }
             return try await activity.withObservation(target, handle: params.string("appHandle"), owner: connectionID) {
-                try await self.dispatch(request, params: params, trace: trace)
+                try await self.dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: nil, outside: outside)
             }
         }
-        let result = try await dispatch(request, params: params, trace: trace)
+        let didDispatch = target.map { activity.beginAction($0, owner: connectionID) }
+        let result = try await dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: keyboardActivity,
+                                        pointerDown: didDispatch, outside: outside)
         if let target, result["dispatched"] == .bool(true) {
-            activity.record(target, owner: connectionID)
-            if activity.hasInterests { inputMonitor.start() }
+            didDispatch?()
+            activity.arm(target, handle: try params.string("appHandle"), owner: connectionID)
         }
         return result
     }
-    private func dispatch(_ request: NativeRequest, params: RequestParameters, trace: ScreenshotTrace?) async throws -> JSONValue {
+    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivity?, pointerDown: (@MainActor @Sendable () -> Void)? = nil,
+                          outside: @escaping OperationPrepare.Outside) async throws -> JSONValue {
         let requiresCatalog = ["getApp", "launchApp", "listApps", "findApps", "typeText", "pressKey", "sendKeyEvent", "click"].contains(request.method)
         let catalog = requiresCatalog ? ApplicationCatalog.snapshot() : ApplicationCatalogSnapshot(applications: [], frontPID: nil)
         let result: JSONValue
+        var send: OperationPrepare.Send?
+        if request.prepare { send = { [weak self] target, latest in try await self?.sendPrepare(target, until: latest, outside: outside) } }
         if request.method == "toggleMouse", try params.string("direction") == "up" {
-            let dispatched = try scheduler.heldInputs.pointerUp(owner: .init(connection: connectionID,
-                app: params.string("appHandle")), window: params.windowID(), button: WindowPointerInput.button(params.string("mouseButton")))
-            return .object(["dispatched": .bool(dispatched)])
+            let owner = HeldInputs.Owner(connection: connectionID, app: try params.string("appHandle"))
+            let window = try params.windowID()
+            let button = try WindowPointerInput.button(params.string("mouseButton"))
+            // A release must reach its button, so nothing more refuses it here.
+            let held = scheduler.heldInputs
+            return try await OperationPrepare.execute(sendPrepare: send) {
+                .object(["dispatched": .bool(try held.pointerUp(owner: owner, window: window, button: button))])
+            }
         }
         if request.method == "permissionStatus" {
             result = permissions.status()
@@ -240,8 +319,13 @@ import Darwin
         } else if request.method == "openPermissionSettings" {
             result = try permissions.openSettings(params.string("permission"), failureMessage: params.string("settingsMessage"))
         } else if request.method == "findApps" {
-            result = .array(try ApplicationDiscovery.applications(matching: params.string("query"), exact: false,
-                limit: params.integer("maxAppMatches", in: 1...1000), cancellation: cancellation).map { $0.json(catalog: catalog) })
+            let query = try (params.values["query"] == .null ? "" : params.string("query"))
+            let limit = try params.integer("maxAppMatches", in: 1...1000)
+            let cancellation = self.cancellation
+            result = try await OperationPrepare.execute(sendPrepare: send) {
+                .array(try ApplicationDiscovery.applications(matching: query, exact: false, limit: limit,
+                                                             cancellation: cancellation).map { $0.json(catalog: catalog) })
+            }
         } else {
             var installed: InstalledApplication?
             if request.method == "getApp" {
@@ -252,19 +336,22 @@ import Darwin
                 }
             }
             trace?.mark("worker.begin")
-            let outcome = try await worker.execute(request.method, params: params, catalog: catalog, installed: installed, trace: trace)
+            let outcome = try await worker.execute(request.method, deadline: deadline, params: params, catalog: catalog, installed: installed, trace: trace, keyboardActivity: keyboardActivity, pointerDown: pointerDown, sendPrepare: send)
             trace?.mark("worker.end")
             switch outcome {
             case .result(let value):
                 if request.method == "getApp", var fields = value.object {
-                    let path = installed?.path ?? catalog.applications.first { Double($0.pid) == value["pid"].number }?.path
-                    if let path, let icon = ApplicationCatalog.icon(at: path) { fields["applicationIcon"] = .string(icon) }
+                    let running = catalog.applications.first { Double($0.pid) == value["pid"].number }
+                    if let icon = ApplicationCatalog.icon(candidates: [installed?.path, running?.path, running?.executablePath,
+                                                                       fields["authorization"]?["executablePath"].string]) {
+                        fields["applicationIcon"] = .string(icon)
+                    }
                     result = .object(fields)
                 } else { result = value }
             case .capture(let target):
                 let image = try await capture.capture(target, cancellation: cancellation, trace: trace)
                 result = try await worker.finishCapture(target, image: image, trace: trace)
-            case .foreground(let plan): result = try await performForeground(plan, requestID: request.id)
+            case .foreground(let plan): result = try await performForeground(plan, requestID: request.id, deadline: deadline)
             case .mouseMove(let route, let point):
                 let latch = cancellation
                 let owner = HeldInputs.Owner(connection: connectionID, app: try params.string("appHandle"))
@@ -275,33 +362,57 @@ import Darwin
                                                  checkCancellation: { try cancellation.check() })
                 result = AXWorker.actionResult
             case .paste(let plan):
+                var destination: ActivityTarget?
                 try await clipboard.perform(text: plan.text, format: plan.format, maxBytes: plan.maxBytes, readTimeout: plan.readTimeout,
                     checkCancellation: { try cancellation.check() }) { requireClipboard in
-                    try await worker.performPaste(plan, beforeDispatch: requireClipboard)
+                    destination = try await worker.performPaste(plan, observeWindow: keyboardActivity != nil, beforeDispatch: requireClipboard)
                 }
+                if let destination { keyboardActivity?.report(destination, plan.handle, nil) }
                 result = AXWorker.actionResult
             case .launch(let plan):
-                let pid = try await ApplicationDiscovery.launch(plan.application, cancellation: cancellation)
+                if plan.source != nil {
+                    try ApplicationAuthorization.requireLaunchSelection(plan.authorization, application: plan.application)
+                }
+                let pid = try await ApplicationDiscovery.launch(plan.application, newInstance: plan.source != nil, cancellation: cancellation)
                 result = try await worker.finishLaunch(plan, pid: pid, catalog: ApplicationCatalog.snapshot())
             }
         }
         return result
     }
-    private func performForeground(_ plan: ForegroundPlan, requestID: String) async throws -> JSONValue {
+    private func performForeground(_ plan: ForegroundPlan, requestID: String, deadline: ContinuousClock.Instant) async throws -> JSONValue {
         let before = try await worker.foregroundObservation(plan)
-        var activationRequested = false
-        if before.frontPID != plan.identity.pid {
+        let activationRequested = before.frontPID != plan.identity.pid
+        if activationRequested {
             try cancellation.check()
             try ApplicationCatalog.activate(plan.identity)
-            activationRequested = true
+            try await settleActivation(plan, deadline: deadline)
         }
         let after = try await worker.foregroundObservation(plan)
         let changed = ForegroundObservation.change(beforePID: before.frontPID, beforeWindow: before.frontWindowID,
                                                    afterPID: after.frontPID, afterWindow: after.frontWindowID)
-        return .object(["dispatched": .bool(true), "foregroundChanged": changed, "foreground": .object([
+        return .object(["dispatched": .bool(activationRequested), "foregroundChanged": changed,
+                        "windowId": after.frontWindow(of: plan.identity.pid), "foreground": .object([
             "requestId": .string(requestID), "targetPid": .number(Double(plan.identity.pid)),
             "before": before.json, "after": after.json, "activationRequested": .bool(activationRequested),
         ])])
+    }
+    /// Wait for the front app, its frontmost window and every display's Space to settle, reading WindowServer only.
+    /// The wait ends after four animation durations or one animation duration before the request deadline; the reply
+    /// then uses the last sample.
+    private func settleActivation(_ plan: ForegroundPlan, deadline: ContinuousClock.Instant) async throws {
+        let animation = Duration.seconds(ApplicationCatalog.animationDuration)
+        let start = ContinuousClock.now
+        let bound = min(start + animation * 4, deadline - animation)
+        var settlement = ActivationSettlement(targetPID: plan.identity.pid, animation: animation, start: start)
+        let spaces = WindowSpaces()
+        while true {
+            try cancellation.check()
+            let front = NativePlatform.foregroundAppWindow()
+            let sample = ActivationSettlement.Sample(frontPID: front.pid, frontWindowID: front.windowID, spaces: spaces.currentSpaces())
+            let now = ContinuousClock.now
+            if settlement.settled(after: sample, at: now) || now >= bound { return }
+            try await Task.sleep(for: .milliseconds(16))
+        }
     }
     private func transportFailed(_ failure: NativeFailure) {
         if let bytes = "\(failure.code): \(failure.message)\n".data(using: .utf8) { try? FileHandle.standardError.write(contentsOf: bytes) }
@@ -326,6 +437,7 @@ import Darwin
         pending?.cancel()
         Task { [self] in
             await pending?.value
+            await companion?.stop()
             deadline?.cancel()
             deadline = nil
             do { try scheduler.heldInputs.release(connection: connectionID) }

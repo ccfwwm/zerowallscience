@@ -3,7 +3,7 @@
  * authorization, and entry boundaries contain registrant failures.
  */
 import {
-  Component, createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore,
+  Component, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore,
   type FC, type ReactNode,
 } from 'react'
 import {
@@ -13,7 +13,7 @@ import {
   type ScopedStandardSourceBinding, type SessionAreaProps, type SessionProviderComponent, type SlotRenderer,
   type SlotEntryDef, type SlotRendererHost, type SlotScope, type SlotScopeAdapter, type SlotSpec, type StandardSourceBinding,
   type StoredEntry, type StoredFactory, type Translate,
-} from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   HostContext, RootStandardProvider, ScopeBindingProvider, ScopeProvider,
   keyedObservableHook, maybeObservableHook, observableHook, useHost, useRootBinding,
@@ -84,7 +84,7 @@ function boundRenderSlot(host: SlotRendererHost, entry: StoredEntry): RenderSlot
       if (declared.kind === 'chain') {
         throw new SlotOwnershipError(`slot '${key}' is declared 'chain' — use renderSlotChain`)
       }
-      return <SlotOutlet slotKey={key} ownerProps={owner} opts={opts} declaredInline={declared.inline === true} />
+      return <SlotOutlet slotKey={key} ownerProps={owner} opts={opts} declaredInline={declared.inline === true} moduleName={entry.module ?? ''} />
     }
     renderSlotCache.set(entry, binding)
   }
@@ -113,48 +113,70 @@ function boundRenderSlotChain(host: SlotRendererHost, entry: StoredEntry): Rende
       if (declared.kind !== 'chain') {
         throw new SlotOwnershipError(`slot '${key}' is declared '${declared.kind}', not 'chain' — use renderSlot`)
       }
-      return <SlotOutlet slotKey={key} ownerProps={owner} opts={opts} declaredInline={declared.inline === true} />
+      return <SlotOutlet slotKey={key} ownerProps={owner} opts={opts} declaredInline={declared.inline === true} moduleName={entry.module ?? ''} />
     }
     renderSlotChainCache.set(entry, binding)
   }
   return binding
 }
 
-const factoryRenderSlotCache = new WeakMap<StoredFactory, RenderSlotBinding>()
-const factoryRenderSlotChainCache = new WeakMap<StoredFactory, RenderSlotChainBinding>()
-
-function boundFactoryRenderSlot(host: SlotRendererHost, definition: StoredFactory): RenderSlotBinding {
-  let binding = factoryRenderSlotCache.get(definition)
-  if (binding !== undefined) return binding
-  binding = (key, owner, opts) => {
-    if (!host.isFactoryLive(definition)) {
-      throw new StaleAuthorizationError(`renderSlot('${key}') from a disposed Factory`)
-    }
-    const declared = definition.children?.[key]
-    if (declared === undefined) throw new SlotOwnershipError(`slot '${key}' is not declared by this Factory`)
-    if (declared.kind === 'chain') throw new SlotOwnershipError(`slot '${key}' is declared 'chain' — use renderSlotChain`)
-    return <SlotOutlet slotKey={key} ownerProps={owner} opts={opts} declaredInline={declared.inline === true} />
-  }
-  factoryRenderSlotCache.set(definition, binding)
-  return binding
+/** A Factory's child-slot methods: `renderSlot`, and `renderSlotChain` when it declares a chain child. */
+interface FactoryChildKit {
+  renderSlot: RenderSlotBinding
+  renderSlotChain?: RenderSlotBinding
 }
 
-function boundFactoryRenderSlotChain(host: SlotRendererHost, definition: StoredFactory): RenderSlotChainBinding {
-  let binding = factoryRenderSlotChainCache.get(definition)
-  if (binding !== undefined) return binding
-  binding = (key, owner, opts) => {
-    if (!host.isFactoryLive(definition)) {
-      throw new StaleAuthorizationError(`renderSlotChain('${key}') from a disposed Factory`)
-    }
-    const declared = definition.children?.[key]
-    if (declared === undefined) throw new SlotOwnershipError(`slot '${key}' is not declared by this Factory`)
-    if (declared.kind !== 'chain') {
-      throw new SlotOwnershipError(`slot '${key}' is declared '${declared.kind}', not 'chain' — use renderSlot`)
-    }
-    return <SlotOutlet slotKey={key} ownerProps={owner} opts={opts} declaredInline={declared.inline === true} />
+/**
+ * By Factory, then by the Factory or caller registration that supplies the Components calling the methods.
+ * `chain` records once per Factory whether it declares a chain child.
+ */
+const factoryChildKits = new WeakMap<StoredFactory, {
+  chain: boolean
+  bySupplier: WeakMap<FactoryRenderOwner, FactoryChildKit>
+}>()
+
+/**
+ * Child-slot methods for the Components `supplier` provides to a Factory: the Factory for its own Component
+ * and fallback locals, an occurrence's caller for a local it selected. The Factory's declarations authorize
+ * each call; the fallback and children a call passes belong to `supplier` wherever the outlet renders.
+ */
+function factoryChildKit(host: SlotRendererHost, definition: StoredFactory, supplier: FactoryRenderOwner): FactoryChildKit | undefined {
+  const children = definition.children
+  if (children === undefined) return undefined
+  let cached = factoryChildKits.get(definition)
+  if (cached === undefined) {
+    cached = { chain: Object.values(children).some(spec => spec.kind === 'chain'), bySupplier: new WeakMap() }
+    factoryChildKits.set(definition, cached)
   }
-  factoryRenderSlotChainCache.set(definition, binding)
-  return binding
+  let kit = cached.bySupplier.get(supplier)
+  if (kit !== undefined) return kit
+  const moduleName = supplier.module ?? ''
+  kit = {
+    renderSlot: (key, owner, opts) => {
+      if (!host.isFactoryLive(definition)) {
+        throw new StaleAuthorizationError(`renderSlot('${key}') from a disposed Factory`)
+      }
+      const declared = children[key]
+      if (declared === undefined) throw new SlotOwnershipError(`slot '${key}' is not declared by this Factory`)
+      if (declared.kind === 'chain') throw new SlotOwnershipError(`slot '${key}' is declared 'chain' — use renderSlotChain`)
+      return <SlotOutlet slotKey={key} ownerProps={owner} opts={opts} declaredInline={declared.inline === true} moduleName={moduleName} />
+    },
+  }
+  if (cached.chain) {
+    kit.renderSlotChain = (key, owner, opts) => {
+      if (!host.isFactoryLive(definition)) {
+        throw new StaleAuthorizationError(`renderSlotChain('${key}') from a disposed Factory`)
+      }
+      const declared = children[key]
+      if (declared === undefined) throw new SlotOwnershipError(`slot '${key}' is not declared by this Factory`)
+      if (declared.kind !== 'chain') {
+        throw new SlotOwnershipError(`slot '${key}' is declared '${declared.kind}', not 'chain' — use renderSlot`)
+      }
+      return <SlotOutlet slotKey={key} ownerProps={owner} opts={opts} declaredInline={declared.inline === true} moduleName={moduleName} />
+    }
+  }
+  cached.bySupplier.set(supplier, kit)
+  return kit
 }
 
 /**
@@ -462,7 +484,7 @@ class SlotErrorBoundary extends Component<
   override render(): ReactNode {
     const Anchor = this.props.anchor ?? 'div'
     if (this.state.failed) {
-      return this.props.crashed === undefined ? <Anchor data-slot-error={this.props.slotKey} /> : this.props.crashed
+      return this.props.crashed === undefined ? <Anchor data-plugin="" data-slot-error={this.props.slotKey} /> : this.props.crashed
     }
     return this.props.children
   }
@@ -471,7 +493,7 @@ class SlotErrorBoundary extends Component<
 /** Contain one Factory occurrence without retiring the shared definition. */
 /* jscpd:ignore-start */
 class FactoryErrorBoundary extends Component<
-  { name: string; onEntryError: (error: unknown) => void; children: ReactNode }, { failed: boolean }
+  { name: string; anchor: SlotAnchorTag; onEntryError: (error: unknown) => void; children: ReactNode }, { failed: boolean }
 > {
   override state = { failed: false }
   static getDerivedStateFromError(error: unknown): { failed: boolean } {
@@ -483,8 +505,8 @@ class FactoryErrorBoundary extends Component<
     this.props.onEntryError(error)
   }
   override render(): ReactNode {
-    if (this.state.failed) return <div data-factory-error={this.props.name} />
-    return this.props.children
+    const { anchor: Anchor, name, children } = this.props
+    return this.state.failed ? <Anchor data-plugin="" data-factory-error={name} /> : children
   }
 }
 /* jscpd:ignore-end */
@@ -846,7 +868,9 @@ function useFactorySlotRuntime(name: string, fallback: FC<InjectedProps>): FC<In
   const Selected = selected ?? fallback
   const usesFallback = selected === undefined
   const { definition, host } = occurrence
+  const Anchor = declared.inline ? 'span' : 'div'
   return useMemo(function bindFactoryLocalComponent() {
+    const localSlotKey = `${definition.name}:${name}`
     return function BoundFactoryLocalComponent(localProps: InjectedProps): ReactNode {
       const current = useContext(FactoryOccurrenceContext)
       const localScopeBinding = useScopeBinding()
@@ -870,22 +894,30 @@ function useFactorySlotRuntime(name: string, fallback: FC<InjectedProps>): FC<In
       const localStandard = standardProps(declared.scope, current.rootBinding, localScopeBinding)
       const localRegistrationKit = {
         ...current.registrationKit,
+        // The Factory authorizes its child slots; whoever supplied this local wrote what it passes to them.
+        ...factoryChildKit(host, definition, localOwner),
         renderFactorySlot: boundRenderFactorySlot(localOwner),
       }
       assertNoPropOverlap(`factory '${definition.name}' local slot '${name}'`, localRegistrationKit, localStandard)
       const provided = { ...localRegistrationKit, ...localStandard }
       assertNoPropOverlap(`factory '${definition.name}' local slot '${name}'`, provided, localProps)
-      return (
+      const onEntryError = useCallback((error: unknown): void => {
+        host.reportFactoryError(definition.name, localOwner, error)
+      }, [definition.name, host, localOwner])
+      const content = (
         <FactoryErrorBoundary
-          key={`${definition.name}:${name}:${localScopeIdentity}`}
-          name={`${definition.name}:${name}`}
-          onEntryError={(error) => { host.reportFactoryError(definition.name, localOwner, error) }}
+          key={`${localSlotKey}:${localScopeIdentity}`}
+          name={localSlotKey}
+          anchor={Anchor}
+          onEntryError={onEntryError}
         >
           <Selected {...provided} {...localProps} />
         </FactoryErrorBoundary>
       )
+      if (usesFallback) return content
+      return <Anchor data-plugin={localOwner.module ?? ''} data-slot-factory-children={localSlotKey} style={ANCHOR_STYLE}>{content}</Anchor>
     }
-  }, [Selected, declared.scope, definition, host, name, usesFallback])
+  }, [Anchor, Selected, declared.scope, definition, host, name, usesFallback])
 }
 
 function assertNoPropOverlap(owner: string, provided: InjectedProps, received: object): void {
@@ -919,11 +951,12 @@ function factoryKit(
     registrationKit['useStore'] = observableHook(store)
     registrationKit['actions'] = store.actions
   }
+  const childKit = factoryChildKit(host, definition, definition)
+  if (childKit !== undefined) {
+    registrationKit['renderSlot'] = childKit.renderSlot
+    if (childKit.renderSlotChain !== undefined) registrationKit['renderSlotChain'] = childKit.renderSlotChain
+  }
   if (definition.children !== undefined) {
-    registrationKit['renderSlot'] = boundFactoryRenderSlot(host, definition)
-    if (Object.values(definition.children).some(spec => spec.kind === 'chain')) {
-      registrationKit['renderSlotChain'] = boundFactoryRenderSlotChain(host, definition)
-    }
     if (Object.values(definition.children).some(spec => spec.scope !== 'root')) {
       const sessionAdapter = host.scope('session')
       if (sessionAdapter === undefined) {
@@ -1045,12 +1078,34 @@ function FactoryOutlet({ name, inputProps, slots: selected = EMPTY_FACTORY_SELEC
         ? 'session:absent'
         : `session:${sessionGenerationKeyOf(binding as ScopedStandardSourceBinding)}`
       : `session-maybe:${maybeEpoch}`
+  const Anchor = definition.inline ? 'span' : 'div'
   return (
-    <FactoryErrorBoundary
-      key={`${name}:${version}:${scopeIdentity}`}
-      name={name}
-      onEntryError={(error) => { host.reportFactoryError(name, definition, error) }}
-    >
+    <Anchor data-plugin={definition.module ?? ''} data-slot-factory={name} style={ANCHOR_STYLE}>
+      <FactoryOutletBody key={`${name}:${version}:${scopeIdentity}`} name={name} definition={definition}
+        inputProps={inputProps} selected={selected} caller={caller} binding={binding} maybeEpoch={maybeEpoch}
+        nextAncestors={nextAncestors} anchor={Anchor} />
+    </Anchor>
+  )
+}
+
+/** The resolved factory occurrence inside its crash boundary; its own component keeps the error callback stable. */
+function FactoryOutletBody({ name, definition, inputProps, selected, caller, binding, maybeEpoch, nextAncestors, anchor }: {
+  readonly name: string
+  readonly definition: StoredFactory
+  readonly inputProps: object
+  readonly selected: Readonly<Record<string, FC<InjectedProps>>>
+  readonly caller: FactoryRenderOwner
+  readonly binding: StandardSourceBinding
+  readonly maybeEpoch: number
+  readonly nextAncestors: ReadonlySet<string>
+  readonly anchor: SlotAnchorTag
+}) {
+  const host = useHost()
+  const onEntryError = useCallback((error: unknown): void => {
+    host.reportFactoryError(name, definition, error)
+  }, [definition, host, name])
+  return (
+    <FactoryErrorBoundary name={name} anchor={anchor} onEntryError={onEntryError}>
       <FactoryAncestryContext.Provider value={nextAncestors}>
         <FactoryOccurrence
           definition={definition}
@@ -1115,6 +1170,23 @@ type RenderHocInner = (owner: object, children: ReactNode) => ReactNode
 const renderHocContent: RenderHocInner = (_owner, children) => children
 
 /**
+ * Report one hoc layer's failure to the registry host without retiring the layer's registration.
+ * @param host - registry host owning the ledger.
+ * @param slotKey - the hoc slot.
+ * @param entry - the layer's registration.
+ * @returns the error callback for that layer's boundary.
+ */
+function useHocEntryError(
+  host: SlotRendererHost,
+  slotKey: string,
+  entry: StoredEntry,
+): (error: unknown) => void {
+  return useCallback((error: unknown): void => {
+    host.reportEntryError(slotKey, entry, error, { abdicate: false })
+  }, [entry, host, slotKey])
+}
+
+/**
  * Build one hoc layer Component. Scope, entry, and crash reporting are fixed
  * here; a render passes only the owner share and the next inner layer. A
  * crashed layer renders that inner content for the rest of that occurrence's
@@ -1133,20 +1205,21 @@ function hocLayer(
   entry: StoredEntry,
   renderInner: RenderHocInner,
 ): FC<HocLayerProps> {
-  const anchor: SlotAnchorTag = spec.inline === true ? 'span' : 'div'
+  const Anchor: SlotAnchorTag = spec.inline === true ? 'span' : 'div'
   const slotInjected = cachedSlotInject(spec.inject)
+  const forwardChildren: RenderHocInner = (owner, children) => (
+    <HocContentBoundary>{renderInner(owner, children)}</HocContentBoundary>
+  )
   // A layer's failure belongs to the occurrence it rendered; retiring it would strip every other occurrence too.
-  const onEntryError = (error: unknown): void => {
-    host.reportEntryError(slotKey, entry, error, { abdicate: false })
-  }
   let Layer: FC<HocLayerProps>
   switch (spec.scope) {
     case 'session':
       Layer = ({ owner, children }) => {
-        const inner = <HocContentBoundary>{renderInner(owner, children)}</HocContentBoundary>
+        const inner = forwardChildren(owner, children)
+        const onEntryError = useHocEntryError(host, slotKey, entry)
         return (
           <StrictSessionEntry
-            slotKey={slotKey} anchor={anchor} crashed={inner} onEntryError={onEntryError}
+            slotKey={slotKey} anchor={Anchor} crashed={inner} onEntryError={onEntryError}
             entry={entry} ownerProps={owner} slotInjected={slotInjected} hookContext={undefined} hasHookContext={false}
           >
             {inner}
@@ -1156,9 +1229,10 @@ function hocLayer(
       break
     case 'session-maybe':
       Layer = ({ owner, children }) => {
-        const inner = <HocContentBoundary>{renderInner(owner, children)}</HocContentBoundary>
+        const inner = forwardChildren(owner, children)
+        const onEntryError = useHocEntryError(host, slotKey, entry)
         return (
-          <SlotErrorBoundary slotKey={slotKey} anchor={anchor} crashed={inner} onEntryError={onEntryError}>
+          <SlotErrorBoundary slotKey={slotKey} anchor={Anchor} crashed={inner} onEntryError={onEntryError}>
             <SessionMaybeEntry
               entry={entry} ownerProps={owner} slotKey={slotKey} slotInjected={slotInjected} hookContext={undefined} hasHookContext={false}
             >
@@ -1170,9 +1244,10 @@ function hocLayer(
       break
     case 'root':
       Layer = ({ owner, children }) => {
-        const inner = <HocContentBoundary>{renderInner(owner, children)}</HocContentBoundary>
+        const inner = forwardChildren(owner, children)
+        const onEntryError = useHocEntryError(host, slotKey, entry)
         return (
-          <SlotErrorBoundary slotKey={slotKey} anchor={anchor} crashed={inner} onEntryError={onEntryError}>
+          <SlotErrorBoundary slotKey={slotKey} anchor={Anchor} crashed={inner} onEntryError={onEntryError}>
             <RootEntry
               entry={entry} ownerProps={owner} slotKey={slotKey} slotInjected={slotInjected} hookContext={undefined} hasHookContext={false}
             >
@@ -1221,9 +1296,13 @@ function composeHocLayers(
   spec: SlotSpec<SlotEntryDef>,
   layers: readonly StoredEntry[],
 ): RenderHocInner {
-  return layers.reduceRight<RenderHocInner>((renderInner, entry) => {
+  const Anchor = spec.inline ? 'span' : 'div'
+  return layers.reduceRight<RenderHocInner>((renderInner, entry, index) => {
     const Layer = hocLayer(host, slotKey, spec, entry, renderInner)
-    return (owner, children) => <Layer owner={owner}>{children}</Layer>
+    return (owner, children) => {
+      const body = <Layer owner={owner}>{children}</Layer>
+      return index === 0 ? body : <Anchor data-plugin={entry.module ?? ''} data-slot-children={slotKey} style={ANCHOR_STYLE}>{body}</Anchor>
+    }
   }, renderHocContent)
 }
 
@@ -1237,13 +1316,11 @@ interface CompiledHoc {
   readonly render: RenderHocInner
 }
 
-/**
- * Compiled hoc chains per host, live declaration, and dispatch key. Every
- * outlet dispatching the same key shares one chain, so its layer Components,
- * the remount boundary of the content inside them, are created once; a
- * redeclared slot gets a new spec object and therefore an empty cache.
- */
-const hocChains = new WeakMap<SlotRendererHost, WeakMap<SlotSpec<SlotEntryDef>, Map<string, CompiledHoc>>>()
+/** Dispatch chains by slot name; distinct slots can share the same spec object but have independent ledger versions. */
+type HocChainsBySlot = Map<string, Map<string | undefined, CompiledHoc>>
+
+/** Outlets of one named slot and dispatch key share layer Component identities without retaining replaced specs. */
+const hocChains = new WeakMap<SlotRendererHost, WeakMap<SlotSpec<SlotEntryDef>, HocChainsBySlot>>()
 
 /**
  * Whether two layer lists hold the same entries in the same order.
@@ -1263,49 +1340,48 @@ function sameLayers(a: readonly StoredEntry[], b: readonly StoredEntry[]): boole
  * @param slotKey - the hoc slot.
  * @param spec - its live declaration.
  * @param entryKey - the dispatch key, or undefined for wildcard-only dispatch.
- * @returns the chain's render function.
+ * @returns the ordered layers and their shared render function.
  */
 function hocChainFor(
   host: SlotRendererHost,
   slotKey: string,
   spec: SlotSpec<SlotEntryDef>,
   entryKey: string | undefined,
-): RenderHocInner {
+): CompiledHoc {
   let bySpec = hocChains.get(host)
   if (bySpec === undefined) {
     bySpec = new WeakMap()
     hocChains.set(host, bySpec)
   }
-  let chains = bySpec.get(spec)
+  let bySlot = bySpec.get(spec)
+  if (bySlot === undefined) {
+    bySlot = new Map()
+    bySpec.set(spec, bySlot)
+  }
+  let chains = bySlot.get(slotKey)
   if (chains === undefined) {
     chains = new Map()
-    bySpec.set(spec, chains)
+    bySlot.set(slotKey, chains)
   }
-  // Key dispatches carry a prefix so none shares the wildcard dispatch's entry.
-  const cacheKey = entryKey === undefined ? '' : `=${entryKey}`
   const version = host.getVersion(slotKey)
-  const cached = chains.get(cacheKey)
-  if (cached !== undefined && cached.version === version) return cached.render
+  const cached = chains.get(entryKey)
+  if (cached !== undefined && cached.version === version) return cached
   const layers = hocLayersFor(host.entriesOfSlot(slotKey), entryKey)
   if (cached !== undefined && sameLayers(cached.layers, layers)) {
     cached.version = version
-    return cached.render
+    return cached
   }
-  const render = layers.length === 0 ? renderHocContent : composeHocLayers(host, slotKey, spec, layers)
-  chains.set(cacheKey, { version, layers, render })
-  return render
+  const chain = { version, layers, render: layers.length === 0 ? renderHocContent : composeHocLayers(host, slotKey, spec, layers) }
+  chains.set(entryKey, chain)
+  return chain
 }
 
 /** Hoc dispatch over the shared per-key chain; the enclosing outlet re-renders on every ledger version. */
-function HocOutlet({ slotKey, spec, ownerProps, entryKey, children }: {
-  slotKey: string
-  spec: SlotSpec<SlotEntryDef>
+function HocOutlet({ ownerProps, renderLayers, children }: {
   ownerProps: object
-  entryKey: string | undefined
+  renderLayers: RenderHocInner
   children: ReactNode
 }) {
-  const host = useHost()
-  const renderLayers = hocChainFor(host, slotKey, spec, entryKey)
   if (renderLayers === renderHocContent) return children
   return <HocOutletBoundary>{renderLayers(ownerProps, children)}</HocOutletBoundary>
 }
@@ -1318,11 +1394,12 @@ function HocOutlet({ slotKey, spec, ownerProps, entryKey, children }: {
  */
 const ANCHOR_STYLE = { display: 'contents' } as const
 
-function SlotOutlet({ slotKey, ownerProps, opts, declaredInline }: {
+function SlotOutlet({ slotKey, ownerProps, opts, declaredInline, moduleName }: {
   slotKey: string
   ownerProps: object
   opts?: OutletOpts | undefined
   declaredInline: boolean
+  moduleName: string
 }) {
   const host = useHost()
   // Version tick drives entries() re-read; the host batches per microtask.
@@ -1337,18 +1414,17 @@ function SlotOutlet({ slotKey, ownerProps, opts, declaredInline }: {
   const spec = host.specOf(slotKey)
   // Retained elements keep their declaration's anchor after unload, but never
   // use that declaration to dispatch entries while the live spec is absent.
-  const Anchor = (spec === undefined ? declaredInline : spec.inline === true) ? 'span' : 'div'
   // Anchor contract: every slot render site exposes a stable
   // `[data-slot="<key>"]` wrapper — the addressable seam dynamic styles
   // target — and `display:contents` keeps it layout-neutral. The wrapper
   // rides the outlet, not the dispatch outcome: fallback, crash-face, and
   // undeclared-empty states all render inside it, so the anchor's presence
   // never flickers with registration churn.
-  return (
-    <Anchor data-slot={slotKey} style={ANCHOR_STYLE}>
-      {spec === undefined ? null : renderOutletContent(host, slotKey, ownerProps, opts, scopeBinding, spec)}
-    </Anchor>
-  )
+  if (spec === undefined) {
+    const Anchor = declaredInline ? 'span' : 'div'
+    return <Anchor data-slot={slotKey} style={ANCHOR_STYLE} />
+  }
+  return renderOutletContent(host, slotKey, ownerProps, opts, scopeBinding, spec, moduleName)
 }
 
 /** Kind dispatch behind the outlet anchor (single/keyed/list/chain/hoc, fallbacks, crash faces). */
@@ -1359,19 +1435,26 @@ function renderOutletContent(
   opts: OutletOpts | undefined,
   scopeBinding: StandardSourceBinding,
   spec: SlotSpec<SlotEntryDef>,
+  moduleName: string,
 ): ReactNode {
   const Anchor = spec.inline === true ? 'span' : 'div'
+  const outlet = (content: ReactNode, rootModule?: string) => (
+    <Anchor data-plugin={rootModule} data-slot={slotKey} style={ANCHOR_STYLE}>{content}</Anchor>
+  )
   if (spec.kind === 'chain' && opts?.fallbackOnly === true) {
-    return renderChainResult(slotKey, null, opts, Anchor)
+    return outlet(renderChainResult(slotKey, null, opts, Anchor, moduleName), moduleName)
   }
   if (spec.scope === 'session' && scopeBinding.key === undefined) {
     throw new SlotAssemblyError(`strict session slot '${slotKey}' rendered without a scope binding`)
   }
   if (spec.kind === 'hoc') {
-    return (
-      <HocOutlet slotKey={slotKey} spec={spec} ownerProps={ownerProps} entryKey={opts?.entryKey}>
-        {opts?.children ?? null}
-      </HocOutlet>
+    const { render, layers } = hocChainFor(host, slotKey, spec, opts?.entryKey)
+    const outer = layers[0]
+    const children = outer === undefined ? opts?.children
+      : <Anchor data-plugin={moduleName} data-slot-children={slotKey} style={ANCHOR_STYLE}>{opts?.children}</Anchor>
+    return outlet(
+      <HocOutlet ownerProps={ownerProps} renderLayers={render}>{children}</HocOutlet>,
+      outer === undefined ? moduleName : outer.module ?? '',
     )
   }
   const entries = host.entriesOf(slotKey)
@@ -1380,73 +1463,41 @@ function renderOutletContent(
   // The boundary must wrap the Entry ELEMENT, not live inside it: inject
   // factories and kit synthesis run in the Entry body and must land in the
   // per-entry fallback rather than escaping to the tree above.
-  const guarded = (entry: StoredEntry, key?: string | number, owner: object = ownerProps) => {
-    const hasHookContext = opts !== undefined && Object.hasOwn(opts, 'hookContext')
-    const hookContext = opts?.hookContext
-    // Shadowing kinds abdicate on crash (the cell falls to its next
-    // survivor); chain reports without abdicating — election alternatives
-    // resolve at select time, and retiring a crashed elected entry would
-    // change the static crash face.
-    const onEntryError = (error: unknown) => {
-      host.reportEntryError(slotKey, entry, error, { abdicate: spec.kind !== 'chain' })
-    }
-    return spec.scope === 'session'
-      ? (
-        <StrictSessionEntry
-          slotKey={slotKey}
-          anchor={Anchor}
-          entry={entry}
-          ownerProps={owner}
-          slotInjected={slotInjected}
-          hookContext={hookContext}
-          hasHookContext={hasHookContext}
-          onEntryError={onEntryError}
-          key={key}
-        />
-      )
-      : (
-        <SlotErrorBoundary slotKey={slotKey} anchor={Anchor} key={key} onEntryError={onEntryError}>
-          {spec.scope === 'session-maybe'
-            ? (
-              <SessionMaybeEntry
-                entry={entry}
-                ownerProps={owner}
-                slotKey={slotKey}
-                slotInjected={slotInjected}
-                hookContext={hookContext}
-                hasHookContext={hasHookContext}
-              />
-            )
-            : (
-              <RootEntry
-                entry={entry}
-                ownerProps={owner}
-                slotKey={slotKey}
-                slotInjected={slotInjected}
-                hookContext={hookContext}
-                hasHookContext={hasHookContext}
-              />
-            )}
-        </SlotErrorBoundary>
-      )
-  }
+  const guarded = (entry: StoredEntry, key?: string | number, owner: object = ownerProps) => (
+    <GuardedEntry
+      key={key}
+      slotKey={slotKey}
+      anchor={Anchor}
+      entry={entry}
+      owner={owner}
+      slotInjected={slotInjected}
+      hasHookContext={opts !== undefined && Object.hasOwn(opts, 'hookContext')}
+      hookContext={opts?.hookContext}
+      // Shadowing kinds abdicate on crash (the cell falls to its next
+      // survivor); chain reports without abdicating — election alternatives
+      // resolve at select time, and retiring a crashed elected entry would
+      // change the static crash face.
+      abdicate={spec.kind !== 'chain'}
+      scope={spec.scope}
+    />
+  )
   // A cell whose every registration abdicated keeps the crash face: the
   // shadowing collapse ran out of survivors, which is a failure state, not
   // the owner's natural-empty fallback.
-  const deadCell = () => <Anchor data-slot-error={slotKey} />
+  const deadCell = () => outlet(<Anchor data-plugin="" data-slot-error={slotKey} />)
 
   if (spec.kind === 'single') {
     const entry = host.entriesOfSlot(slotKey)[0]
-    if (!entry) return entries.length > 0 ? deadCell() : <>{opts?.fallback ?? null}</>
-    return guarded(entry, entryKeyOf(entry))
+    if (!entry) return entries.length > 0 ? deadCell() : outlet(opts?.fallback, moduleName)
+    return outlet(guarded(entry, entryKeyOf(entry)), entry.module ?? '')
   }
   if (spec.kind === 'keyed') {
     const entry = host.entriesOfSlot(slotKey).find(e => e.options.key === opts?.entryKey)
     if (!entry) {
       const occupied = entries.some(e => e.options.key === opts?.entryKey)
-      return occupied ? deadCell() : <>{opts?.fallback ?? null}</>
+      return occupied ? deadCell() : outlet(opts?.fallback, moduleName)
     }
-    return guarded(entry, entryKeyOf(entry))
+    return outlet(guarded(entry, entryKeyOf(entry)), entry.module ?? '')
   }
   if (spec.kind === 'chain') {
     // Entries arrive priority-sorted from the ledger (the core orders at
@@ -1455,6 +1506,7 @@ function renderOutletContent(
     // pass runs per render with zero mount side effects: the first non-null
     // election renders, decliners never mount.
     let elected: ReactNode = null
+    let electedModule = moduleName
     for (const entry of entries) {
       let matched: unknown
       try {
@@ -1472,11 +1524,12 @@ function renderOutletContent(
         continue
       }
       if (matched !== null) {
+        electedModule = entry.module ?? ''
         elected = guarded(entry, entryKeyOf(entry), { ...ownerProps, matched })
         break
       }
     }
-    return renderChainResult(slotKey, elected, opts, Anchor)
+    return outlet(renderChainResult(slotKey, elected, opts, Anchor, moduleName), electedModule)
   }
   // list: one row per id cell — the cell's shadowing winner, or the crash
   // face once every entry of the cell abdicated (a dry cell must not
@@ -1497,15 +1550,76 @@ function renderOutletContent(
   }
   let list = [...rows].sort((a, b) => a.order - b.order)
   if (opts?.only !== undefined) list = list.filter(item => item.id === opts.only)
-  if (list.length === 0) return <>{opts?.fallback ?? null}</>
+  if (list.length === 0) return outlet(opts?.fallback, moduleName)
   // Winner rows key by entry identity (see entryKeyOf); dry-cell rows key by
   // id — the disjoint prefixes keep the two namespaces from colliding.
-  return (
+  return outlet(
     <>
       {list.map((item, i) => item.entry !== undefined
-        ? guarded(item.entry, `e${entryKeyOf(item.entry)}`)
-        : <Anchor data-slot-error={slotKey} key={`x${item.id ?? i}`} />)}
-    </>
+        ? (
+          <Anchor data-plugin={item.entry.module ?? ''} data-slot-item="" style={ANCHOR_STYLE} key={`e${entryKeyOf(item.entry)}`}>
+            {guarded(item.entry)}
+          </Anchor>
+        )
+        : <Anchor data-plugin="" data-slot-error={slotKey} key={`x${item.id ?? i}`} />)}
+    </>,
+  )
+}
+
+/** One entry element inside the crash boundary its scope requires; its own component keeps the error callback stable. */
+function GuardedEntry({ slotKey, anchor, entry, owner, slotInjected, hookContext, hasHookContext, abdicate, scope }: {
+  readonly slotKey: string
+  readonly anchor: SlotAnchorTag
+  readonly entry: StoredEntry
+  readonly owner: object
+  readonly slotInjected: BoundSlotInject
+  readonly hookContext: unknown
+  readonly hasHookContext: boolean
+  readonly abdicate: boolean
+  readonly scope: SlotScope
+}) {
+  const host = useHost()
+  const onEntryError = useCallback((error: unknown): void => {
+    host.reportEntryError(slotKey, entry, error, { abdicate })
+  }, [abdicate, entry, host, slotKey])
+  if (scope === 'session') {
+    return (
+      <StrictSessionEntry
+        slotKey={slotKey}
+        anchor={anchor}
+        entry={entry}
+        ownerProps={owner}
+        slotInjected={slotInjected}
+        hookContext={hookContext}
+        hasHookContext={hasHookContext}
+        onEntryError={onEntryError}
+      />
+    )
+  }
+  return (
+    <SlotErrorBoundary slotKey={slotKey} anchor={anchor} onEntryError={onEntryError}>
+      {scope === 'session-maybe'
+        ? (
+          <SessionMaybeEntry
+            entry={entry}
+            ownerProps={owner}
+            slotKey={slotKey}
+            slotInjected={slotInjected}
+            hookContext={hookContext}
+            hasHookContext={hasHookContext}
+          />
+        )
+        : (
+          <RootEntry
+            entry={entry}
+            ownerProps={owner}
+            slotKey={slotKey}
+            slotInjected={slotInjected}
+            hookContext={hookContext}
+            hasHookContext={hasHookContext}
+          />
+        )}
+    </SlotErrorBoundary>
   )
 }
 
@@ -1515,11 +1629,13 @@ function renderChainResult(
   elected: ReactNode,
   opts: (RenderOpts & ChainRenderOpts) | undefined,
   Anchor: SlotAnchorTag,
+  moduleName: string,
 ): ReactNode {
   if (!opts?.overlay) return elected ?? <>{opts?.fallback ?? null}</>
   return (
     <>
       <Anchor
+        data-plugin={moduleName}
         data-chain-overlay-fallback={slotKey}
         style={{ display: elected === null ? 'contents' : 'none' }}
       >
@@ -1543,28 +1659,38 @@ function RootOutlet({ ownerProps }: { ownerProps: object }) {
     // Registrations exist but every one abdicated: the shadowing collapse ran
     // dry, so the crash face replaces the tree (registered-but-broken is a
     // crash, not the boot-order assembly failure below).
-    if (host.entriesOf('root').length > 0) return <div data-slot-error="root" />
+    if (host.entriesOf('root').length > 0) return <div data-plugin="" data-slot-error="root" />
     throw new SlotAssemblyError("renderSlot('root') before any 'root' registration (boot order)")
   }
   // Same anchor contract as SlotOutlet: 'root' is a slot like any other, and
   // display:contents keeps the wrapper out of the shell's layout.
   return (
-    <div data-slot="root" style={ANCHOR_STYLE}>
-      <SlotErrorBoundary
-        slotKey="root"
-        key={entryKeyOf(entry)}
-        onEntryError={(error) => { host.reportEntryError('root', entry, error, { abdicate: true }) }}
-      >
-        <RootEntry
-          entry={entry}
-          ownerProps={ownerProps}
-          slotKey="root"
-          slotInjected={EMPTY_SLOT_INJECT}
-          hookContext={undefined}
-          hasHookContext={false}
-        />
-      </SlotErrorBoundary>
+    <div data-plugin={entry.module ?? ''} data-slot="root" style={ANCHOR_STYLE}>
+      <RootEntryOutlet key={entryKeyOf(entry)} entry={entry} ownerProps={ownerProps} />
     </div>
+  )
+}
+
+/** The registered 'root' entry inside its crash boundary; its own component keeps the error callback stable. */
+function RootEntryOutlet({ entry, ownerProps }: {
+  readonly entry: StoredEntry
+  readonly ownerProps: object
+}) {
+  const host = useHost()
+  const onEntryError = useCallback((error: unknown): void => {
+    host.reportEntryError('root', entry, error, { abdicate: true })
+  }, [entry, host])
+  return (
+    <SlotErrorBoundary slotKey="root" onEntryError={onEntryError}>
+      <RootEntry
+        entry={entry}
+        ownerProps={ownerProps}
+        slotKey="root"
+        slotInjected={EMPTY_SLOT_INJECT}
+        hookContext={undefined}
+        hasHookContext={false}
+      />
+    </SlotErrorBoundary>
   )
 }
 

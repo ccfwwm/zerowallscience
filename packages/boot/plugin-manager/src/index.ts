@@ -28,7 +28,8 @@ import {
 } from '@deepseek-ai/dsh-app-boot'
 import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS, RETIRED_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import type {} from '@deepseek-ai/dsh-hmr'
-import type { ProfileContext, ProfileManifest } from '@deepseek-ai/dsh-app-boot'
+import type { ProfileContext, ProfileManifest, RuntimeResolution } from '@deepseek-ai/dsh-app-boot'
+import type { PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
 import { bundleManifest, readProfileRegistry, registryArguments, runProfilePnpm, saveManifest, viewProfilePackage } from './operations.ts'
 import { classifyInstallFailure } from './install-failure.ts'
 import { officialBundleInstallTarget } from './official-install-target.ts'
@@ -37,6 +38,7 @@ import { attributeFailure, normalizeRegistry, NPMMIRROR_REGISTRY, registryPlan }
 import { flatten, writePluginEnabled } from './patch.ts'
 import { incompatiblePlugin, ManagementFailure } from './failure.ts'
 import { PluginManagerError, readProfileState } from './error.ts'
+import { installPluginReference } from './plugin-reference.ts'
 import { approveBuilds, recordPendingBuilds } from './build-approval.ts'
 import { checkGitConnection, checkGithubConnection, type GithubConnectionFailure } from './github-connection.ts'
 import { chooseGitTransport, sshGitSpec } from './git-transport.ts'
@@ -44,7 +46,8 @@ import { PluginUpdateIndex } from './update-index.ts'
 import { newerVersions, VERSION_FIELDS, VERSION_LIST_FIELDS, versionFacts } from './versions.ts'
 import { configureBusinessRuntime, validateBusinessRuntime } from './business-runtime.ts'
 import type {
-  BundleDetail, BundleInfo, BundleRowInfo, ChangeResult, InspectOptions, InstallBundleOptions, ListVersionsOptions, ManagementError,
+  BundleDetail, BundleInfo, BundleRowInfo, ChangeResult, InspectOptions, InstallBundleOptions, ListBundlesOptions, ListVersionsOptions,
+  ManagementError,
   PackageResult, PluginChange, PluginEntryId, PluginInfo, PluginInstallCancellation, PluginInstallProgress, PluginInstallRequestId,
   PluginRegistries, PluginSpecInspection, PluginUpdateResult, PluginUpdateStep, PluginVersion, PluginVersionList, Registry,
   RegistryAttempt, UpdateBundleOptions,
@@ -119,7 +122,7 @@ function messageOf(error: unknown): string { return error instanceof Error ? err
 
 /** An expected refusal keeps its code; anything else becomes an operation error carrying its exact diagnostic. */
 function managementError(error: unknown): ManagementError {
-  if (error instanceof UnsupportedBundlePlatformError) return { code: 'unsupported-platform' }
+  if (error instanceof UnsupportedBundlePlatformError) return { code: 'unsupported-platform', platforms: [...error.platforms] }
   if (!(error instanceof ManagementFailure)) return { code: 'operation-error', diagnostic: messageOf(error) }
   return { code: error.code, ...error.incompatible === undefined ? {} : { incompatible: error.incompatible } }
 }
@@ -384,6 +387,13 @@ export class PluginManager extends TypertRemoteService {
   /** Installations by request id, from their call until it settles. */
   private readonly installs = new Map<PluginInstallRequestId, InstallControl>()
   private readonly detail: BundleDetailOptions
+  /**
+   * Display metadata by module specifier and resolution base, for the runtime resolution in {@link metasResolution}.
+   * Every change and every newly published resolution clears it, so a reinstall that keeps the version is reread; a
+   * diagnostic is never kept.
+   */
+  private readonly metas = new Map<string, PluginLocalizedMeta | undefined>()
+  private metasResolution: RuntimeResolution | undefined
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'pluginManager')
@@ -415,6 +425,15 @@ export class PluginManager extends TypertRemoteService {
       this.abort.abort()
       await Promise.allSettled([...this.packageOperations])
     }, 'plugin-manager: package cancellation')
+    ctx.effect(() => installPluginReference(
+      ctx,
+      {
+        listBundles: names => this.listBundles({ names }),
+        readInventory: () => readPluginInventory(ctx, (specifier, parentURL) => this.metaOf(specifier, parentURL)),
+        bundleDir: name => resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir),
+        profile: this.profile,
+      },
+    ), 'plugin-manager: plugin references')
     ctx.inject(['connection'], (scope) => {
       scope.effect(() => scope.connection.fetch.register({
         path: DETAIL_FILE_PATH, methods: ['GET'], requestBody: 'buffered', fetch: request => this.serveDetailFile(request),
@@ -440,7 +459,7 @@ export class PluginManager extends TypertRemoteService {
   }
 
   private async listedBundle(name: string): Promise<BundleInfo> {
-    const bundle = (await this.listBundles()).find(candidate => candidate.name === name)
+    const [bundle] = await this.listBundles({ names: [name] })
     if (bundle === undefined) throw new RemoteError('plugin-manager/unknown-bundle', `No such bundle: ${name}`, { name })
     return bundle
   }
@@ -503,7 +522,7 @@ export class PluginManager extends TypertRemoteService {
   @Remote
   async listPlugins(): Promise<PluginInfo[]> {
     const rows = readProfileState(() => flatten(composeEntries([readProfilePatches('dsh', this.profile)])))
-    const snapshot = await readPluginInventory(this.ctx)
+    const snapshot = await readPluginInventory(this.ctx, (specifier, parentURL) => this.metaOf(specifier, parentURL))
     return snapshot.entries.map((entry) => {
       const actual = [...this.ctx.loader.entries()].find(row => row.id === entry.entryId)
       const candidates = rows.filter(row => row.id === actual?.options.id)
@@ -521,21 +540,49 @@ export class PluginManager extends TypertRemoteService {
 
   /** Read installed, installation-provided, and offline Official catalog bundles, plus selected non-bundle names.
    * A dependency without a bundle patch is listed, as a `not-bundle` problem, only while it is selected.
+   * @param options - `names` limits the listing to those packages; absent, every bundle.
    * @returns Package versions, manifest descriptions, the installable spec of profile dependencies, rows, optional
    * display metadata, activation selections, whether the installation offers the bundle, and removal availability.
    * @throws {PluginManagerError} `PLUGIN_MANAGER_PROFILE_READ_FAILED` to in-process callers when a profile or
    *   installation manifest cannot be read; Remote callers receive `gateway/internal`.
    */
   @Remote
-  listBundles(): Promise<BundleInfo[]> {
-    return Promise.resolve(this.readBundles().map((bundle) => {
-      const target = updateRefusal(bundle, bundle.name)
-      return typeof target === 'string' ? bundle : { ...bundle, update: target.kind }
-    }))
+  listBundles(options?: ListBundlesOptions): Promise<BundleInfo[]> {
+    // The profile reads throw synchronously; starting from a resolved promise reports that as a rejection.
+    return Promise.resolve().then(() => this.listing(options?.names === undefined ? undefined : new Set(options.names)))
   }
 
-  /** The bundle inventory before update eligibility, which is derived from each listed bundle. */
-  private readBundles(): Omit<BundleInfo, 'update'>[] {
+  /** The `listBundles()` records, limited to `only` when given; each named record equals its full-listing record. */
+  private listing(only?: ReadonlySet<string>): BundleInfo[] {
+    return this.readBundles(only).map((bundle) => {
+      const target = updateRefusal(bundle, bundle.name)
+      return typeof target === 'string' ? bundle : { ...bundle, update: target.kind }
+    })
+  }
+
+  /**
+   * Read display metadata through {@link metas}.
+   * @param specifier - configured plugin module or bundle package name.
+   * @param parentURL - resolution base of the Loader tree or bundle that names it.
+   * @returns the display metadata or its diagnostic; undefined without `ctx.pluginPackages`, for a request that names
+   *   no package, or when the package declares none.
+   */
+  private metaOf(specifier: string, parentURL: string): PluginLocalizedMeta | undefined {
+    const packages = this.ctx.get('pluginPackages')
+    if (packages === undefined) return undefined
+    if (packages.resolution !== this.metasResolution) {
+      this.metas.clear()
+      this.metasResolution = packages.resolution
+    }
+    const key = JSON.stringify([specifier, parentURL])
+    if (this.metas.has(key)) return this.metas.get(key)
+    const meta = packages.metaOf(specifier, parentURL)
+    if (meta?.error === undefined) this.metas.set(key, meta)
+    return meta
+  }
+
+  /** The bundle inventory before update eligibility; each name is read independently of the others. */
+  private readBundles(only?: ReadonlySet<string>): Omit<BundleInfo, 'update'>[] {
     const { manifest, exemptions, installation } = readProfileState(() => ({
       manifest: readProfileManifest('dsh', this.profile.dir),
       exemptions: readProfileVersionExemptions(this.profile.dir),
@@ -551,6 +598,7 @@ export class PluginManager extends TypertRemoteService {
       if (installationPackageDir(this.profile.installAnchor, name) !== undefined) shippedPackages.add(name)
     }
     const names = [...new Set([...selected, ...dependencies, ...shippedPackages, ...catalog.keys()])]
+      .filter(name => only?.has(name) ?? true)
     const bundles: Omit<BundleInfo, 'update'>[] = []
     const runtimeVersion = getDshRuntimeVersion()
     for (const name of names) {
@@ -615,7 +663,9 @@ export class PluginManager extends TypertRemoteService {
         if (compatibility !== undefined && !compatibility.exempted) throw new ManagementFailure('incompatible-version',
           [incompatiblePlugin(compatibility)])
         const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
-        const read: BundleInfo['meta'] = offered?.meta ?? readPluginMeta(info.name ?? name, pathToFileURL(join(dir, 'package.json')).href)
+        const [metaName, metaBase] = [info.name ?? name, pathToFileURL(join(dir, 'package.json')).href]
+        const read: BundleInfo['meta'] = offered?.meta
+          ?? (this.ctx.get('pluginPackages') === undefined ? readPluginMeta(metaName, metaBase) : this.metaOf(metaName, metaBase))
         const meta = listingDiagnostic === undefined
           ? read
           : { ...read, error: read?.error === undefined ? listingDiagnostic : `${read.error}; ${listingDiagnostic}` }
@@ -741,7 +791,7 @@ export class PluginManager extends TypertRemoteService {
    */
   @Remote
   async listVersions(name: string, options?: ListVersionsOptions, signal?: AbortSignal): Promise<PluginVersionList> {
-    const target = updateRefusal((await this.listBundles()).find(bundle => bundle.name === name), name)
+    const target = updateRefusal(this.listing(new Set([name])).find(bundle => bundle.name === name), name)
     if (typeof target === 'string') return { status: 'refused', problem: 'not-updatable', reason: target, attempts: [] }
     if (target.kind === 'git') return { status: 'refused', problem: 'not-updatable', reason: `${name} is installed from Git, which lists no versions`, attempts: [] }
     if (this.updateIndex !== undefined && options?.registry === undefined) {
@@ -817,8 +867,8 @@ export class PluginManager extends TypertRemoteService {
    * @param name Installed profile dependency name.
    * @param version Exact version newer than the installed one.
    * @param options The registry asked first, as for `listVersions`; the Git spec of `version`, required for and accepted
-   * only by a bundle `listBundles` lists with `update: 'git'`; and the request id naming the progress and the target
-   * installation's logs and cancellation.
+   * only by a bundle `listBundles` lists with `update: 'git'`; the request id naming the progress and the target
+   * installation's logs and cancellation; and the pending build scripts to allow, saved before anything is removed.
    * @returns The versions, the last step that ran with its result, and the reinstallation when one ran.
    */
   @Remote
@@ -828,7 +878,7 @@ export class PluginManager extends TypertRemoteService {
       if (requestId !== undefined) this.ownerContext.emit('plugin-manager/update-state', { requestId, step })
     }
     announce('checking')
-    const target = updateRefusal((await this.listBundles()).find(item => item.name === name), name)
+    const target = updateRefusal(this.listing(new Set([name])).find(item => item.name === name), name)
     const from = typeof target === 'string' ? '' : target.installed
     const refusedBefore = (error: ManagementError): PluginUpdateResult => ({
       from, to: version, step: 'check',
@@ -845,15 +895,34 @@ export class PluginManager extends TypertRemoteService {
     if ('code' in planned) return refusedBefore(planned)
     const { spec, registry, saveExact } = planned
     const { enabled } = bundle
+    const approved = options?.approvedBuilds
+    // The approval is saved before anything is removed: `pnpm remove` drops the undecided entries it would decide.
+    const approve = async (): Promise<ManagementError | undefined> => {
+      if (approved === undefined) return undefined
+      try {
+        await withFileLock(join(this.profile.dir, 'package.json'), async () => {
+          // A manager disposed while the update was checked writes nothing.
+          this.abort.signal.throwIfAborted()
+          await approveBuilds(this.profile.dir, approved)
+        }, { waitMs: this.lockWaitMs })
+      }
+      catch (error) { return managementError(error) }
+      return undefined
+    }
     // A lock timeout or disposal rejects instead of reporting; it reads as the failed step it is.
     const settled = (stage: ChangeResult['stage'], target: string, operation: Promise<ChangeResult>): Promise<ChangeResult> =>
       operation.catch((error: unknown) => ({ changed: false, application: 'failed', stage, target, error: managementError(error) }))
-    const installTarget = (): Promise<ChangeResult> => settled('install', spec, this.installBundle(spec, {
-      saveExact, enabled, expected: { name, version },
-      ...registry === undefined ? {} : { registry }, ...requestId === undefined ? {} : { requestId },
-    }))
+    const installTarget = async (): Promise<ChangeResult> => {
+      const result = await settled('install', spec, this.installBundle(spec, {
+        saveExact, enabled, expected: { name, version },
+        ...registry === undefined ? {} : { registry }, ...requestId === undefined ? {} : { requestId },
+      }))
+      return approved === undefined ? result : { ...result, approvedBuilds: approved }
+    }
     if (bundle.profileOverrideAllowed === true) return this.prepareBusinessUpdate([{ name, version }], registry ?? null, options)
     if (this.ownerContext.get('hmr') === undefined) {
+      const refusal = await approve()
+      if (refusal !== undefined) return refusedBefore(refusal)
       announce('installing')
       return { from, to: version, step: 'install', result: await installTarget() }
     }
@@ -868,6 +937,8 @@ export class PluginManager extends TypertRemoteService {
         },
       }
     }
+    const refusal = await approve()
+    if (refusal !== undefined) return refusedBefore(refusal)
     // The removed version is installed again where it came from, else over the configured plan, as its removal asks.
     const previousRegistry = this.installedFrom.get(name)
     announce('removing')
@@ -1390,7 +1461,7 @@ export class PluginManager extends TypertRemoteService {
   removeBundle(name: string): Promise<ChangeResult> {
     return this.change(async (result) => {
       const installed = await this.configure(async () => {
-        const bundle = (await this.listBundles()).find(item => item.name === name)
+        const bundle = this.listing(new Set([name])).find(item => item.name === name)
         if (bundle === undefined || !bundle.removable) throw new ManagementFailure('not-removable')
         if (this.ownerContext.get('hmr') === undefined && (this.profile.startedBundles.includes(name)
           || (bundle.error === undefined && this.bundleRows(name).some(row => [...this.ctx.loader.entries()]
@@ -1437,14 +1508,13 @@ export class PluginManager extends TypertRemoteService {
       })
     }
     const rows: BundleRowInfo[] = []
-    const packages = this.ctx.get('pluginPackages')
     for (const row of flatten(composeEntries([patches.filter(item => item.insert !== undefined)]))) {
       // Group rows are containers without a plugin inventory entry; their children carry the switches.
       if (typeof row.id !== 'string' || typeof row.name !== 'string' || row.group === true) continue
       const active = live.get(row.id)
       const entryId = active?.entryId
       const base = active?.baseUrl ?? pathToFileURL(join(dir, 'package.json')).href
-      const meta = packages?.metaOf(row.name, base)
+      const meta = this.metaOf(row.name, base)
       rows.push({ rowId: row.id, moduleName: row.name,
         ...entryId === undefined ? {} : { entryId }, ...meta === undefined ? {} : { meta } })
     }
@@ -1648,6 +1718,7 @@ export class PluginManager extends TypertRemoteService {
         }
         if (result.application !== 'restart-required') delete result.restartReason
         result.changed = before !== this.diskState()
+        this.metas.clear()
         this.ownerContext.emit('plugin-manager/changed', { reason })
         return result
       }, { waitMs: this.lockWaitMs })

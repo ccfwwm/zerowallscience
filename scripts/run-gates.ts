@@ -106,8 +106,11 @@ type ResultObserver = (result: GateResult) => void
 /** Worker cap of the documentation and hygiene aggregates, locally and in CI, whose leaves each build a full ts.Program. */
 const PROGRAM_MODE_CAP = 8
 
-/** CI pins this minor in .github/workflows/ci.yml; its compatibility leg owns the built CLI smoke. */
-export const BUILD_BACKED_NODE_COMPAT_VERSION = '24.9'
+/**
+ * CI pins this supported-floor release in .github/workflows/ci.yml. Its compatibility leg owns the built CLI smoke and
+ * requests it with `DSH_NODE_COMPAT_BUILD=1`; the primary lanes can run this same release and stay source-only.
+ */
+export const BUILD_BACKED_NODE_COMPAT_VERSION = '24.22.3'
 
 const root = resolve(import.meta.dirname, '..')
 if (import.meta.main) {
@@ -448,10 +451,16 @@ function sharedHygieneGates(): Gate[] {
     pnpmScript('client-ui-i18n', 'verify-client-ui-i18n', { label: 'client UI i18n' }),
     pnpmScript('client-route-resolution', 'verify-client-route-resolution', { label: 'client route resolution' }),
     pnpmScript('no-bare-dispatcher', 'verify-no-bare-dispatcher', { label: 'proxy-aware dispatchers' }),
+    pnpmScript('typescript-compiler', 'verify-typescript-compiler', { label: 'TypeScript compiler entry and versions' }),
     pnpmScript('plugin-record-callers', 'verify-plugin-record-callers', { label: 'plugin record callers' }),
+    pnpmScript('exec-host-functions', 'verify-exec-host-functions', { label: 'self-contained exec-host functions' }),
     pnpmScript('no-unknown-casts', 'verify-no-unknown-casts', { label: 'no new unknown casts' }),
+    pnpmScript('no-new-deprecated-api-uses', 'verify-no-new-deprecated-api-uses', { label: 'no new deprecated API uses' }),
+    pnpmScript('no-nested-ternary', 'verify-no-nested-ternary', { label: 'no new nested conditionals' }),
     pnpmScript('empty-catch', 'verify-empty-catch', { label: 'no new silent catches' }),
+    pnpmScript('typed-errors', 'verify-typed-errors', { label: 'typed errors' }),
     pnpmScript('css-selectors', 'verify-css-selectors', { label: 'bucketed CSS selectors' }),
+    pnpmScript('theme-attributes', 'verify-theme-attributes', { label: 'no theme attributes in feature plugins' }),
     pnpmScript('cordis-root', 'verify-cordis-root', { label: 'no new Cordis root reads' }),
     pnpmScript('no-top-level-await', 'verify-no-top-level-await', { label: 'no module-scope await' }),
     pnpmScript('plugin-entry-exports', 'verify-plugin-entry-exports', { label: 'plugin entry exports' }),
@@ -490,8 +499,11 @@ function nodeCompatGates(): Gate[] {
   const typecheck = flagEnabled('DSH_NODE_COMPAT_SKIP_TYPECHECK')
     ? []
     : [pnpmScript('typecheck', 'typecheck')]
-  if (!process.versions.node.startsWith(`${BUILD_BACKED_NODE_COMPAT_VERSION}.`)) {
+  if (!flagEnabled('DSH_NODE_COMPAT_BUILD')) {
     return [...typecheck, ...nodeCompatSmokeGates()]
+  }
+  if (process.versions.node !== BUILD_BACKED_NODE_COMPAT_VERSION) {
+    throw new Error(`run-gates: DSH_NODE_COMPAT_BUILD requires Node ${BUILD_BACKED_NODE_COMPAT_VERSION}, got ${process.versions.node}.`)
   }
   return [
     ...typecheck,
@@ -880,7 +892,8 @@ function coverageExemptHeavyGate(workerArgs: readonly string[]): Gate {
 // One CI file shard of the instrumented inventory (DSH_COVERAGE_SHARD); the
 // coordinator writes coverage/shard/ and the report job merges and applies
 // thresholds. The first shard also runs the uninstrumented heavy suites with
-// the coverage lane's usual worker split. Sharding needs the partition
+// the coverage lane's usual worker split. Native Windows shards provision the
+// Electron binary their instrumented suites load. Sharding needs the partition
 // coordinator, so a missing count is a misconfiguration rather than a
 // whole-inventory fallback.
 function coverageShardGates(): Gate[] {
@@ -892,9 +905,14 @@ function coverageShardGates(): Gate[] {
   if (partitions === undefined) {
     throw new Error(`run-gates: ci-coverage-shard requires ${COVERAGE_PARTITIONS_ENV} or a coverage worker budget of at least 2.`)
   }
+  const electron = process.platform === 'win32' ? [electronInstallGate()] : []
   return [
     pnpmScript('native-system', 'build:native-system'),
-    { ...partitionedCoverageGate(partitions), needs: ['native-system'] },
+    ...electron,
+    {
+      ...partitionedCoverageGate(partitions),
+      needs: ['native-system', ...electron.map(gate => gate.id)],
+    },
     ...shard.index === 1 ? [coverageExemptHeavyGate(coverageWorkerArgs().exempt)] : [],
   ]
 }
@@ -970,6 +988,10 @@ function hygieneLeafGates(options: { artifactNeeds?: string[] } = {}): Gate[] {
       label: 'node-next types',
       ...artifactOptions,
     }),
+    pnpmScript('client-package-consumer-types', 'verify-client-package-consumer-types', {
+      label: 'Client package consumer types',
+      ...artifactOptions,
+    }),
     ...sharedHygieneGates(),
   ]
 }
@@ -1022,6 +1044,7 @@ function docSyncLeafGates(options: {
     pnpmScript('subsystem-pages', 'verify-subsystem-pages', { label: 'subsystem pages' }),
     pnpmScript('package-paths', 'verify-package-paths', { label: 'package paths' }),
     pnpmScript('tsconfig-paths', 'verify-tsconfig-paths', { label: 'tsconfig paths' }),
+    pnpmScript('sdk-preset-patches', 'verify-sdk-preset-patches', { label: 'SDK preset patches', quick: true }),
     pnpmScript('config-source-ownership', 'verify-config-source-ownership', { label: 'config source ownership' }),
     pnpmScript('package-readme-summaries', 'verify-package-readme-summaries', { label: 'package README Summaries', quick: true }),
     pnpmScript('package-readme-model-experience', 'verify-package-readme-model-experience', { label: 'package README model experience', quick: true }),

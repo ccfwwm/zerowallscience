@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const { values } = parseArgs({ options: { python: { type: 'string' }, target: { type: 'string', default: 'win-x64' }, output: { type: 'string' }, 'download-wheels': { type: 'boolean', default: false }, 'refresh-lock': { type: 'boolean', default: false } } })
 const python = values.python ?? process.env.DSH_PYTHON_EXECUTABLE
 if (!python) throw new Error('Supply --python with the target DSH interpreter; system Python is not selected automatically.')
-const targets = { 'win-x64': { platform: 'win32', arch: 'x64', tag: 'win_amd64' }, 'mac-arm64': { platform: 'darwin', arch: 'arm64', tag: 'macosx_11_0_arm64' }, 'mac-x64': { platform: 'darwin', arch: 'x64', tag: 'macosx_10_12_x86_64' } }
+const targets = { 'linux-x64': { platform: 'linux', arch: 'x64', tag: 'manylinux_2_17_x86_64.manylinux2014_x86_64' }, 'win-x64': { platform: 'win32', arch: 'x64', tag: 'win_amd64' }, 'mac-arm64': { platform: 'darwin', arch: 'arm64', tag: 'macosx_11_0_arm64' }, 'mac-x64': { platform: 'darwin', arch: 'x64', tag: 'macosx_10_12_x86_64' } }
 const target = targets[values.target]
 if (!target) throw new Error('Unsupported Python resource target.')
 const output = resolve(values.output ?? join(root, 'distribution/plugins/dsh-plugin-python/resources/runtime'))

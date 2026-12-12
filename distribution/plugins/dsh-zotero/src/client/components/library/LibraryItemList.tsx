@@ -6,8 +6,8 @@
  */
 
 import clsx from 'clsx'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { isPdfContentType } from '../../../media-types.ts'
 import { pageRangeOf, type LibraryListState, type LibrarySelection } from './library-model.ts'
 import { LibraryPager } from './LibraryPager.tsx'

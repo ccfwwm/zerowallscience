@@ -1,6 +1,9 @@
 import { Context } from '@deepseek-ai/cordis'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderContextSections } from '@deepseek-ai/dsh-system-prompt'
+import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
+import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { cliPathContextText, registerCliPathContext, type CliPathContext } from '../src/context.ts'
 
@@ -13,14 +16,15 @@ const WINDOWS_RUN = 'Fixture CLI: run `fixture-cli` by its absolute path with th
 async function requiredContextOnly(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { includeRuntimeContext: false })
   return ctx
 }
 
 /** Register the context from its own plugin, so disposing that plugin removes it. */
-async function register(ctx: Context, cli: CliPathContext) {
-  return await ctx.plugin(Object.assign((inner: Context) => { registerCliPathContext(inner, 'fixture:cli', cli) }, { inject: ['systemPrompt'] }))
+async function register(ctx: Context, cli: CliPathContext, ready?: () => boolean) {
+  return await ctx.plugin(Object.assign((inner: Context) => { registerCliPathContext(inner, 'fixture:cli', cli, ready) }, { inject: ['systemPrompt'] }))
 }
 
 async function rendered(ctx: Context) {
@@ -66,10 +70,34 @@ describe('registerCliPathContext', () => {
     expect((await rendered(ctx))[0]?.text).toContain('/opt/{{tools}}/fixture-cli')
   })
 
-  it('contributes nothing while the executable is not ready', async () => {
+  it.each([
+    ['the model cannot switch hosts', false, false],
+    ['the model can switch hosts', true, true],
+    ['no tool-exec-host service reports the mode', undefined, true],
+  ] as const)('names the executable to an Agent on a selected execution host unless that host is its only machine (%s)', async (_name, allowHostSwitch, shown) => {
+    const ctx = await requiredContextOnly()
+    const selected = new Set<object>()
+    if (allowHostSwitch !== undefined) ctx.provide('toolExecHosts', { allowHostSwitch } satisfies Pick<ToolExecHostService, 'allowHostSwitch'>)
+    ctx.provide('workingDirectory', {
+      host: (session: object) => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined,
+    } satisfies Pick<WorkingDirectoryService, 'host'>)
+    await register(ctx, CLI)
+    const session = {}
+    // The context reads only the Agent's Session.
+    const agent = { session } as never
+    const forAgent = async () => renderContextSections(await ctx.systemPrompt.assemble({ agent }))
+    const text = [{ name: 'fixture:cli', text: cliPathContextText(CLI, process.platform) }]
+
+    expect(await forAgent()).toEqual(text)
+    selected.add(session)
+    expect(await forAgent()).toEqual(shown ? text : [])
+    expect(await rendered(ctx)).toEqual(text)
+  })
+
+  it('contributes nothing while the CLI is not ready', async () => {
     const ctx = await requiredContextOnly()
     let ready = false
-    await register(ctx, { ...CLI, scripts: true, ready: () => ready })
+    await register(ctx, { ...CLI, scripts: true }, () => ready)
 
     expect(await rendered(ctx)).toEqual([])
     ready = true

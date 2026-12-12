@@ -75,6 +75,25 @@
         "science-uv",
         "science-workflow-skill-creator"
       ]
+    },
+    {
+      "id": "zerowall-cellgemma",
+      "version": "1.0.8",
+      "title": {
+        "en": "CellGemma",
+        "zh": "CellGemma 细胞扰动预测"
+      },
+      "description": {
+        "zh": "按 GPU 配置并行运行 CellGemma 批次，重试失败或截断靶点，并下载按基因命名的结果与图表。",
+        "en": "Run CellGemma batches across GPUs, retry failed or truncated targets, and download gene-named results and plots."
+      },
+      "url": "https://zerowall.chengxunkeji.cn/stable/catalog/skills/zerowall-cellgemma/1.0.8.zip",
+      "bytes": 3029,
+      "sha256": "bfcd884041114c7882c95f8b6c4865708d70502fc90e8abd00f727ac592de6c3",
+      "names": [
+        "zerowall-cellgemma"
+      ],
+      "includeInUpdates": true
     }
   ]
 }

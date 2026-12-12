@@ -1,4 +1,4 @@
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import { executeTool } from '../helpers/execute-tool.js'
 /**
  * Loader composition test: boots the REAL bundle patch (`cordis.patch.yml`)

@@ -16,10 +16,13 @@ import type {
   OwnerIdentityStatus,
   OwnerRelayState,
   OwnerShareList,
+  ReconnectShareRequest,
   RelayConnectivityView,
   RelayPublishView,
+  RemoveShareSessionsRequest,
   SetRelayRequest,
   SetShareCapabilitiesRequest,
+  SetSharePrimarySessionRequest,
   ShareAudit,
   ShareAuditRequest,
   ShareCapabilities,
@@ -69,11 +72,39 @@ export class LiveshareShares extends TypertRemoteService {
   }
 
   /**
+   * Remove source Sessions from one share this host already publishes.
+   * @param request - Share and the Sessions to remove.
+   * @returns The source Sessions the share still serves.
+   */
+  @Remote('removeSessions')
+  removeSessions(request: RemoveShareSessionsRequest): Promise<ShareSessions> {
+    return this.operations.removeSessions(request)
+  }
+
+  /**
+   * Make one existing source Session the share's primary Session.
+   * @param request - Share and the Session to move to the front.
+   * @returns The source Sessions in their new primary-first order.
+   */
+  @Remote('setPrimarySession')
+  setPrimarySession(request: SetSharePrimarySessionRequest): Promise<ShareSessions> {
+    return this.operations.setPrimarySession(request)
+  }
+
+  /**
    * List this host's shares, refreshing titles and Liveshare server authority when this host owns the state.
    * @returns Every share this host publishes.
    */
   @Remote('list')
   list(): Promise<OwnerShareList> { return this.operations.list() }
+
+  /**
+   * Reconnect an unexpired owner share at its original address. An online share needs no registration.
+   * @param request - Share whose existing link is to be reconnected.
+   * @returns Completion when connected; rejects if the share is gone, expired, or cannot reconnect.
+   */
+  @Remote('reconnect')
+  reconnect(request: ReconnectShareRequest): Promise<void> { return this.operations.reconnect(request) }
 
   /**
    * Stop one share locally, revoke its forks, and delete its row on the Liveshare server when reachable.
@@ -151,8 +182,8 @@ export class LiveshareShares extends TypertRemoteService {
   testRelay(): Promise<RelayConnectivityView> { return this.operations.testRelay() }
 
   /**
-   * Register one throwaway share to check whether this host may publish.
-   * @param request - Session the throwaway registration names.
+   * Ask the Liveshare server whether this host may publish one Session's share.
+   * @param request - Session the check names.
    * @returns The Liveshare server's decision about this host's credential.
    */
   @Remote('testPublish')

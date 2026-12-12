@@ -3,7 +3,7 @@
       name: '@deepseek-ai/dsh-plugin-market'
       config:
         indexes:
-          - https://zerowall.chengxunkeji.cn/stable/catalog/plugins.json
+          - https://zerowall.chengxunkeji.cn/stable/catalog/dsh-0.3/plugins.json
     - id: ui-plugin-market
       name: '@deepseek-ai/dsh-client-ui-plugin-market'
     - id: zerowall-windows-computer-use-migration
@@ -23,7 +23,7 @@
     preference: light
 - id: plugin-manager
   config:
-    updateIndexUrl: https://zerowall.chengxunkeji.cn/stable/catalog/plugins.json
+    updateIndexUrl: https://zerowall.chengxunkeji.cn/stable/catalog/dsh-0.3/plugins.json
 - id: sandbox-policy
   config:
     mode: danger-full-access

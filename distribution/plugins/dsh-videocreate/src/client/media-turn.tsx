@@ -1,5 +1,5 @@
 import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { MediaAsset, MediaJob } from '@zerowall/dsh-plugin-ai-cloud/types'
 import { MediaToolRow } from './media-tool.js'
 import type { Call } from './components.js'

@@ -12,7 +12,7 @@
  * @module dsh-zotero/client/components/workspace/SourceEvidence
  */
 
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EvidencePassage, SourceItem } from '../../sources/model.ts'
 import {
   availabilityLineOf,

@@ -14,22 +14,25 @@
  * that would empty the list is refused.
  *
  * A provider that cannot be interrogated (an unreachable endpoint, a protocol
- * with no readable listing) is not a dead end: the failure is shown next to the
- * rows the user can still fill in by hand.
+ * with no readable listing) is not a dead end: the failure is shown under the
+ * section heading, beside the action that asked and whether or not the list is
+ * folded, above the rows the user can still fill in by hand.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-api-remotes/client'
-import { AnimatedRows, Button, IconPlusOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { AnimatedRows, Button, IconPlusOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
-import { formatCapacity, parseCapacity } from './DeepSeekModelsEditor.tsx'
+import { formatCapacity, modelRowFailures, parseCapacity } from './DeepSeekModelsEditor.tsx'
 import type { ModelsOperations } from './operations.ts'
-import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
+import type { DeepSeekModelDraft, ModelRowFailures } from './DeepSeekModelsEditor.tsx'
+import { FoldSection } from './FoldSection.tsx'
 import type { en } from './locales.ts'
 import { ModelRow } from './ModelRow.tsx'
-import { useModelRows } from './useModelRows.ts'
-import type { CapacityField } from './useModelRows.ts'
+import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
+import { shownFailures, useModelRows } from './useModelRows.ts'
+import type { CapacityField, ModelRowField, ModelRowOrder } from './useModelRows.ts'
 import styles from './ModelsSection.module.css'
 
 /**
@@ -85,6 +88,12 @@ export interface ModelListEditorProps {
   defaultInput?: readonly string[] | undefined
   /** Whether the user layer currently owns the whole array; absent on a create. */
   overridden?: boolean
+  /** Whether the heading folds the list; a card that requires a model passes `false`. */
+  collapsible?: boolean
+  /** Count of the card's refused saves; each one marks the fields that fail on their rows. */
+  attempt: number
+  /** What the card's last save refused about the list as a whole, shown under the heading. */
+  listFailure?: string | undefined
   /** Replace the drafted rows. */
   onChange: (models: ModelDraft[]) => void
   /** Remove the user-owned array and return to inheritance; absent on a create. */
@@ -148,6 +157,77 @@ function adopt(candidate: LlmDiscoveredModel): ModelDraft {
   }
 }
 
+/** One drafted row of the list, with its edits bound to that row's position. */
+function ModelRowItem({
+  index, model, rowKey, order, expanded, failures, inputFallback, inputLoading,
+  reasoningLevels, reasoningLevelsOnly, disabled, t, models, onChange, patch, rowState,
+}: {
+  readonly index: number
+  readonly model: ModelDraft
+  readonly rowKey: number
+  readonly order: ModelRowOrder
+  readonly expanded: boolean
+  /** The row's failures the last refused save marked. */
+  readonly failures: ModelRowFailures
+  readonly inputFallback: readonly string[] | undefined
+  readonly inputLoading: boolean
+  readonly reasoningLevels: readonly string[] | undefined
+  readonly reasoningLevelsOnly: boolean | undefined
+  readonly disabled: boolean
+  readonly t: (key: keyof typeof en) => string
+  /** The drafted rows this row writes into. */
+  readonly models: readonly ModelDraft[]
+  /** Replace the drafted rows. */
+  readonly onChange: (models: ModelDraft[]) => void
+  /** Replace fields of this row. */
+  readonly patch: (index: number, next: Record<string, string | number | undefined>) => void
+  /** Row identities, disclosures, and capacity text. */
+  readonly rowState: ReturnType<typeof useModelRows>
+}) {
+  const capacity = (field: CapacityField): { value: string; placeholder: string; onChange: (text: string) => void } => ({
+    value: rowState.rows[index]?.editing.get(field) ?? capacitySpelling(numberOf(model, field)),
+    placeholder: CAPACITY_HINT[field],
+    onChange: (text: string) => {
+      rowState.edit(index, field, text)
+      patch(index, { [field]: parseCapacity(text) })
+    },
+  })
+  const changeField = useCallback((field: 'id' | 'name', value: string | undefined): void => {
+    patch(index, { [field]: value })
+  }, [index, patch])
+  const changeModel = useCallback((next: ModelDraft): void => {
+    onChange(models.map((row, at) => at === index ? next : row))
+  }, [index, models, onChange])
+  const toggleRow = useCallback((): void => { rowState.toggle(index) }, [index, rowState])
+  const removeRow = useCallback((): void => {
+    onChange(models.filter((_model, at) => at !== index))
+    rowState.forget(new Set([index]))
+  }, [index, models, onChange, rowState])
+  return (
+    <ModelRow
+      rowKey={rowKey}
+      order={order}
+      model={model}
+      position={index + 1}
+      inputField="input"
+      inputFallback={inputFallback}
+      inputLoading={inputLoading}
+      reasoningLevels={reasoningLevels}
+      reasoningLevelsOnly={reasoningLevelsOnly}
+      expanded={expanded}
+      failures={failures}
+      disabled={disabled}
+      t={t}
+      contextWindow={capacity('contextWindow')}
+      maxTokens={capacity('maxTokens')}
+      onFieldChange={changeField}
+      onChange={changeModel}
+      onToggle={toggleRow}
+      onRemove={removeRow}
+    />
+  )
+}
+
 /**
  * Render the model list with its fetch action.
  * @param props - the drafted rows, probe target, wire face, and copy.
@@ -181,17 +261,18 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   // flight opens checked rather than being removed by a stale selection.
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set())
   const [candidateQuery, setCandidateQuery] = useState('')
-  const rowState = useModelRows(models, onChange, disabled)
+  const failures = modelRowFailures(models)
+  // A row whose reasoning levels the adapter refuses explains itself in its own
+  // control, so a refused save only has to unfold it.
+  const reasoningOnly = props.reasoningLevelsOnly === true ? props.reasoningLevels : undefined
+  const failing = failures.map((row, index): ReadonlySet<ModelRowField> => {
+    const reasoningFails = props.reasoningLevels !== undefined && props.reasoningLevels.length > 0
+      && validateReasoningEfforts([models[index]], reasoningOnly) !== undefined
+    return new Set<ModelRowField>([...row.keys(), ...reasoningFails ? ['reasoning' as const] : []])
+  })
+  const rowState = useModelRows(models, onChange, disabled, { attempt: props.attempt, failing })
 
-  const editCapacity = (index: number, field: CapacityField, text: string): void => {
-    rowState.edit(index, field, text)
-    patch(index, { [field]: parseCapacity(text) })
-  }
-
-  const capacityText = (model: ModelDraft, index: number, field: CapacityField): string =>
-    rowState.rows[index]?.editing.get(field) ?? capacitySpelling(numberOf(model, field))
-
-  const patch = (index: number, next: Record<string, string | number | undefined>): void => {
+  const patch = useCallback((index: number, next: Record<string, string | number | undefined>): void => {
     onChange(models.map((model, at) => {
       if (at !== index) return model
       // Rebuilt rather than spread over: an emptied optional field has to leave
@@ -206,9 +287,9 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         Object.entries({ ...model, ...next }).filter(([key]) => !cleared.has(key)),
       )
     }))
-  }
+  }, [models, onChange])
 
-  const fetchModels = async (): Promise<void> => {
+  const fetchModels = useCallback(async (): Promise<void> => {
     setBusy(true)
     setFailure(undefined)
     try {
@@ -235,13 +316,15 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     } finally {
       setBusy(false)
     }
-  }
+  }, [catalogProvider, operations, probe, t])
 
-  const closePicker = (): void => {
+  const onFetch = useCallback((): void => { void fetchModels() }, [fetchModels])
+
+  const closePicker = useCallback((): void => {
     setCandidates(undefined)
     setFlipped(new Set())
     setCandidateQuery('')
-  }
+  }, [])
 
   // The picker opens on the current list so a few models can be added or
   // removed in one place. A list with no identified model serves the whole
@@ -273,11 +356,11 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   // would restore every model instead of removing the unchecked ones.
   const emptiesList = models.length > 0 && keptRows.length === 0 && addedRows.length === 0
 
-  const adoptPicked = (): void => {
+  const adoptPicked = useCallback((): void => {
     onChange([...keptRows, ...addedRows])
     rowState.forget(removedRows)
     closePicker()
-  }
+  }, [addedRows, closePicker, keptRows, onChange, removedRows, rowState])
 
   const toggle = (id: string): void => {
     setFlipped((current) => {
@@ -291,7 +374,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const allVisibleCandidatesPicked = visibleCandidates.length > 0
     && visibleCandidates.every(candidate => isPicked(candidate.id))
 
-  const toggleVisibleCandidates = (): void => {
+  const toggleVisibleCandidates = useCallback((): void => {
     // Only visible candidates change: a hidden checked one may be a configured
     // model, and clearing it would remove that model unseen.
     const target = !allVisibleCandidatesPicked
@@ -303,82 +386,78 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
       }
       return next
     })
-  }
+  }, [allVisibleCandidatesPicked, pickedByDefault, visibleCandidates])
 
   // A route the adapter already describes answers without an endpoint; only a
   // draft with neither has nothing to ask about.
   const askable = probe.provider !== undefined || (probe.baseURL !== undefined && probe.baseURL.length > 0)
   return (
-    <section className={styles['modelCatalog']} aria-label={t('models')}>
-      <div className={styles['modelListHead']}>
-        <div className={styles['modelCatalogHeading']}>
-          <span className={styles['modelCatalogTitle']}>{t('models')}</span>
-          {props.overridden === undefined
-            ? null
-            : (
-              <span className={styles['modelCatalogMeta']}>
-                {props.overridden ? t('modelsCustomized') : t('modelsInherited')}
-              </span>
-            )}
-        </div>
-        {props.overridden === true && props.onReset !== undefined
-          ? (
+    <FoldSection
+      title={t('models')}
+      open={rowState.listOpen}
+      onToggle={rowState.setListOpen}
+      {...props.collapsible === false ? { collapsible: false } : {}}
+      status={props.overridden === true && props.onReset !== undefined
+        ? (
+          <>
+            <span className={styles['foldMeta']}>{t('modelsCustomized')}</span>
             <button
               type="button"
-              className={styles['linkButton']}
+              className={styles['textAction']}
               disabled={disabled}
               onClick={() => { rowState.reset(); props.onReset?.() }}
             >
               {t('resetModels')}
             </button>
-          )
-          : null}
-        <button
-          type="button"
-          className={styles['linkButton']}
+          </>
+        )
+        : undefined}
+      actions={(
+        <Button
+          variant="outline"
+          size="sm"
           disabled={disabled || busy || !askable || props.probeBlocked !== undefined}
           title={props.probeBlocked !== undefined
             ? t(props.probeBlocked)
             : askable ? undefined : t('fetchNeedsBaseUrl')}
-          onClick={() => { void fetchModels() }}
+          onClick={onFetch}
         >
           {busy ? t('fetching') : t('fetchModels')}
-        </button>
-      </div>
-      {models.length === 0 ? <p className={styles['modelEmpty']}>{t('modelsEmpty')}</p> : null}
+        </Button>
+      )}
+      notice={(
+        <>
+          {props.listFailure === undefined ? null : <p className={styles['error']}>{props.listFailure}</p>}
+          {failure === undefined ? null : <p className={styles['error']}>{failure}</p>}
+        </>
+      )}
+    >
+      {/* An installed catalog route with no list of its own serves the whole
+          catalog; a route the adapter does not ship has nothing to inherit,
+          and its card names the missing model beside its actions. */}
+      {models.length === 0 && catalogProvider !== undefined
+        ? <p className={styles['modelEmpty']}>{t('modelsInherited')}</p>
+        : null}
       <AnimatedRows className={styles['modelList'] as string} rowKeys={rowState.rows.map(row => String(row.key))} ready resetKey="">
-        {rowState.rows.map(({ model, key, expanded, order }, index) => (
-          <ModelRow
+        {rowState.rows.map(({ model, key, expanded, order, marked }, index) => (
+          <ModelRowItem
             key={key}
+            index={index}
+            model={model}
             rowKey={key}
             order={order}
-            model={model}
-            position={index + 1}
-            inputField="input"
+            expanded={expanded}
+            failures={shownFailures(marked, failures[index] as ModelRowFailures)}
             inputFallback={inputDefaults.get(textOf(model, 'id')) ?? props.defaultInput}
             inputLoading={catalogProvider !== undefined && catalog === undefined}
             reasoningLevels={props.reasoningLevels}
             reasoningLevelsOnly={props.reasoningLevelsOnly}
-            expanded={expanded}
             disabled={disabled}
             t={t}
-            contextWindow={{
-              value: capacityText(model, index, 'contextWindow'),
-              placeholder: CAPACITY_HINT.contextWindow,
-              onChange: (text) => { editCapacity(index, 'contextWindow', text) },
-            }}
-            maxTokens={{
-              value: capacityText(model, index, 'maxTokens'),
-              placeholder: CAPACITY_HINT.maxTokens,
-              onChange: (text) => { editCapacity(index, 'maxTokens', text) },
-            }}
-            onFieldChange={(field, value) => { patch(index, { [field]: value }) }}
-            onChange={(next) => { onChange(models.map((row, at) => at === index ? next : row)) }}
-            onToggle={() => { rowState.toggle(index) }}
-            onRemove={() => {
-              onChange(models.filter((_model, at) => at !== index))
-              rowState.forget(new Set([index]))
-            }}
+            models={models}
+            onChange={onChange}
+            patch={patch}
+            rowState={rowState}
           />
         ))}
       </AnimatedRows>
@@ -391,7 +470,6 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         <IconPlusOutlineRegular size={14} />
         {t('addModel')}
       </button>
-      {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}
       <Modal
         open={candidates !== undefined}
         onClose={closePicker}
@@ -452,6 +530,6 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
             </ul>
           )}
       </Modal>
-    </section>
+    </FoldSection>
   )
 }

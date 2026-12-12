@@ -43,15 +43,65 @@ kind: "package-reference"
 
 在 Desktop 中，账户行更新控件显示可用版本、进度、验证、就绪和持久重试反馈。它与连接指示器共用 28px 高度、8px 圆角、14px 图标占位、4px 图文间距，以及 12px 中等字重文字和 18px 行高；更新状态的边框、填充和文字颜色独立定义。重试文字及其圆点与其他更新文案使用相同的品牌蓝色；数字下载进度不带省略号。预加载仅传递语义化阶段、版本、进度和失败类别；组件从当前 `settings` locale 解析全部可见与无障碍文案，并在应用内语言变化后同步更新。选择更新打开设置 → 更新；桌面操作请求后台准备，重启仍由外壳检查运行任务。侧栏收起时，其顶部展开按钮以品牌蓝色圆点显示相同状态，包括失败状态。连接反馈通常优先展示，但壳报告正在安装时，预期的后端断开不能遮盖更新状态；失败后恢复连接反馈。两个控件共用一次载体订阅；浏览器代码不能选择安装包或授权安装。[Desktop 更新](../../../apps/desktop/README.zh.md)负责发布流程。检查中、校验中和准备重启状态的悬浮提示只显示已提供的版本号；没有版本号时保留状态文案。桌面更新提示完整保留版本号及预发布后缀，不额外添加 v 或 V；错误提示与桌面升级弹窗保持一致，包括全屏切换超时后退出全屏并重试的指引。
 
-设置的可见状态和分区选择由 shell owner store 保存。外壳将设置命令的有效绑定传给入口贡献，用于菜单键帽和 `aria-keyshortcuts`；回退按钮使用相同绑定提供悬停、键盘聚焦提示和 `aria-keyshortcuts`。设置位于最前方或没有模态弹窗时，设置命令（Desktop 为 `Mod+,`，Windows/macOS Web 为 `Mod+Alt+,`）切换设置弹窗的开关；侧栏控件打开同一弹窗。快捷键速查或其他模态弹窗位于前方时，该命令不能打开或关闭设置。长按产生的重复按键不执行操作。账号菜单打开通用设置；关闭弹窗会清空分区选择。引导流程可以打开指定分区。初始焦点落在导航中选中的分区；没有可用分区时落在标题上，均不绘制焦点外轮廓线。Tab 顺序中，分区按钮先于头部操作和关闭按钮。Tab 和方向键导航保留可见焦点提示。`Mod+/` 可在设置上方打开快捷键速查；`Escape` 关闭最上层弹窗，焦点返回触发该弹窗的控件。通过快捷键、Esc 或鼠标关闭后的回焦均不绘制外轮廓线。
+设置的可见状态和分区选择由 shell owner store 保存。外壳将设置命令的有效绑定传给入口贡献，用于菜单键帽和 `aria-keyshortcuts`；回退按钮使用相同绑定提供悬停、键盘聚焦提示和 `aria-keyshortcuts`。设置位于最前方或没有模态弹窗时，设置命令（Desktop 为 `Mod+,`，Windows/macOS Web 为 `Mod+Alt+,`）切换设置弹窗的开关；侧栏控件打开同一弹窗。快捷键速查或其他模态弹窗位于前方时，该命令不能打开或关闭设置。长按产生的重复按键不执行操作。账号菜单打开通用设置；关闭弹窗会清空分区选择。没有指定分区就打开时，弹窗显示第一个分区，并在这次打开期间一直显示它，即使有其他分区注册到它前面也是如此，例如登录完成后出现的账号分区。引导流程可以打开指定分区。初始焦点落在导航中选中的分区；没有可用分区时落在标题上，均不绘制焦点外轮廓线。Tab 顺序中，分区按钮先于头部操作和关闭按钮。Tab 和方向键导航保留可见焦点提示。`Mod+/` 可在设置上方打开快捷键速查；`Escape` 关闭最上层弹窗，焦点返回触发该弹窗的控件。通过快捷键、Esc 或鼠标关闭后的回焦均不绘制外轮廓线。
 
+<a id="the-general-section"></a>
 ### 「通用」分区
 
-Web 与桌面端的通用设置底部显示当前发布版本，使用构建注入的 `DSH_CLIENT_VERSION` 元数据和当前语言。缺少版本元数据的局部构建不显示该行。
+Web 与桌面端的通用设置底部显示当前发布版本，使用构建注入的 `DSH_CLIENT_VERSION` 元数据和当前语言；缺少版本元数据的局部构建不显示该行。在桌面端且每日构建尚未解锁时，连续点击五次**当前版本**会弹出风险确认对话框（初始焦点位于**取消**），确认后解锁**每日构建**选项并立即切换至 `nightly`。
 
 代码工作工具开关控制 [ui-settings](../ui-settings/README.zh.md#use-this-package) 定义的共享偏好 `ui-settings.enabled`。Web 和桌面端均提供此开关，立即跟随已接受的变更，并在写入完成前禁用重复输入。写入失败时显示本地化的重试提示。在桌面端，通过此开关做出的变更会经可选的[产品埋点](../product-analytics/README.zh.md)服务报告携带新值的 `code_work_view_toggle`，时间戳取点击时刻。只有改变已知值、且写入后偏好等于所请求值的写入才会报告；请求当前值、原值未知、写入失败以及在其他位置修改偏好均不报告。
 
-「通用」分区承载内置的代码工作工具行与当前版本行，以及功能包注册进 `settings.general.item` 的行。每个注册方拥有自己的行文案与行为。例如「外观」行位于 ui-theme。
+「通用」页面渲染 `settings.general.group` 列表，并统一提供标题、适配主题的卡片和间距。分组注册项提供唯一的 `id`、本地化的 `label`（字符串或跟随语言的函数）以及升序排列的 `order`。分组 outlet 或设置行子 outlet 为空时隐藏卡片，但不阻止后续贡献；条件渲染的空行不留下分隔线。每项功能拥有自己的设置行文案、控件和设置写入。
+
+分组组件直接渲染设置行子 outlet 时，页面在每个设置行注册项的最后一个 DOM 根元素上绘制分割线，并清除最后一个非空注册项的底线。返回 `null` 的注册项不产生分割线。插件负责同一注册项内部的布局和分割线，包括 Fragment 的多个根元素；需要自动分割线时应返回元素根节点，而不是纯文本或仅有 portal 的内容。
+
+注册到已有分组的设置行 slot 即可选择位置：
+
+| 分组 ID | 顺序 | 设置行 slot |
+|---|---|---|
+| `general` | 10 | `settings.general.item` |
+| `display` | 20 | `settings.general.group.display.item` |
+| `interaction` | 30 | `settings.general.group.interaction.item` |
+| `notifications` | 40 | `settings.general.group.notifications.item` |
+| `data` | 50 | `settings.general.group.data.item` |
+| `updates` | 60 | `settings.general.group.updates.item` |
+
+默认「常规」分组保留语言、外观、字体，以及通过 `settings.general.item` 添加的贡献。「会话偏好」依次包含会话默认权限、工作步骤的三项偏好（工作步骤展示、工作步骤收起时机和收起后显示的回复）、个性化推荐、显示代码工作视图，以及性能与用量；「交互与快捷键」包含繁忙时发送、链接打开方式和快捷键。「数据管理」包含会话日志偏好。「通知」分组在插件提供设置行前保持隐藏。设置行的 `id` 与 `order` 仅作用于所选 slot；无需 `groupId` 选项。
+
+自定义分组通过声明合并把确切的设置行 key 加入 `SlotMap`，注册自己的组件，并在 `children` 中声明该设置行 slot 的运行时类型。组件通过 `PropsRenderSlots` 渲染子 outlet；页面提供外层标题和卡片。已有插件 `apply` 中的 `ctx`、绑定命名空间的 `t` 和模块级 `AcmeRow` 组件时，可这样注册：
+
+```tsx ignore-check
+import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SettingsGeneralItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings/client'
+
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface SlotMap {
+    'settings.general.group.acme.item': {
+      kind: 'list'; scope: 'root'; owner: SettingsGeneralItemOwnerProps
+    }
+  }
+}
+
+type AcmeItemSlot = 'settings.general.group.acme.item'
+
+function AcmeGroup({ renderSlot }:
+  PropsRuntime<'settings.general.group'> & PropsRenderSlots<AcmeItemSlot>) {
+  return renderSlot('settings.general.group.acme.item', {})
+}
+
+ctx.slots.inject('settings.general.group', () => ctx.slots.register({
+  name: 'settings.general.group', id: 'acme', order: 45,
+  label: () => t('settings.groupTitle'),
+  children: { 'settings.general.group.acme.item': { kind: 'list', scope: 'root' } },
+}, AcmeGroup))
+
+ctx.slots.inject('settings.general.group.acme.item', () => ctx.slots.register({
+  name: 'settings.general.group.acme.item', id: 'acme-preference', order: 0,
+}, AcmeRow))
+```
+
+`ctx.slots.inject` 等待每次声明，在声明折叠时移除其贡献，并在重新声明后恢复。卸载分组会一起移除其子声明和设置行；卸载贡献插件会移除它自己的注册项。
 
 ### 打开配置文件
 
@@ -65,7 +115,7 @@ Web 与桌面端的通用设置底部显示当前发布版本，使用构建注�
 
 -----
 
-当预加载提供渠道 API 时，桌面版还会在通用设置中提供**更新渠道**。重复选择当前正常渠道不会保存、提示或影响下载与待安装更新。选择其他渠道直接调用 Electron，等待期间显示所选项和加载指示；返回后按实际运行状态确定选项，失败则回滚。由 shell 持有的 toast 显示成功或简短保存失败，关闭设置后仍可见。启动配置错误使用可查看详情的十秒 toast；提示消失不会清除错误。持续的更新暂停保留在更新入口；保存失败本身不会产生暂停。普通浏览器不显示该行。文件归属和重启规则见[本地桌面设置](../../../apps/desktop/README.zh.md#local-desktop-settings)。
+当预加载提供渠道 API 时，桌面版还会在通用设置中注册**更新渠道**，始终提供**正式版**（`stable`）和**开发版**（`develop`），`unlocked` 为 `true` 时另提供**每日构建**（`nightly`）。公开渠道切换保留有效解锁资格，只有独立的风险确认才授予新资格。重复选择当前正常渠道不会保存、提示或影响下载与待安装更新。选择其他渠道直接调用 Electron，等待期间显示所选项和加载指示；返回后按实际运行状态确定选项，失败则回滚。由 shell 持有的 toast 显示成功或简短保存失败，关闭设置后仍可见。启动配置错误使用可查看详情的十秒 toast；提示消失不会清除错误。持续的更新暂停保留在更新入口；保存失败本身不会产生暂停。普通浏览器不显示该行。文件归属和重启规则见[本地桌面设置](../../../apps/desktop/README.zh.md#local-desktop-settings)。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
@@ -80,6 +130,8 @@ Web 与桌面端的通用设置底部显示当前发布版本，使用构建注�
 ### 账本投影
 
 导航是 `settings.section` 账本的投影；导航 label 可以是跟随语言的 thunk，经 `resolveSlotLabel` 解析，并在分区账本更新或 locale revision 变化时重新渲染（`ctx.get('locale')` 可选读取，无硬 locale 依赖）。每行渲染匹配的 `settings.section.icon` 贡献；没有贡献时，已知内置分区使用各自的图标，其他 id 使用设置齿轮。引导账本按升序投影；当前注册方会收到该条目的 id、`complete()` 与 `openSection(id)` 回调，完成或跳过当前步骤后，所有权转交给下一项。
+
+「通用」页面按注册的 `order` 投影 `settings.general.group` 获选条目，并在分组账本或语言变化时解析标题。分组组件拥有自己的子 outlet；页面不按设置行 ID 分类，也不导入功能控件。
 
 ### 连接恢复
 

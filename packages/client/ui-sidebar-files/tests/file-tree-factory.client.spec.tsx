@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 /** Real Factory composition, local Component identity, locale, and missing-definition fallback. */
 import { useState } from 'react'
-import { act, fireEvent, render } from '@testing-library/react'
+import { act, fireEvent } from '@testing-library/react'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { makeTranslate, SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
-import type { FactoryLocalComponentPropsOf, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
-import { TreeFixture } from './tree-fixture.client.tsx'
+import type { FactoryLocalComponentPropsOf, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { FileTree } from '../src/client/FileTree.tsx'
 import type { FileTreeInput } from '../src/client/FileTree.tsx'
 import { en } from '../src/client/locales.ts'
@@ -45,9 +44,11 @@ it('composes independent local accessories and preserves their state across inpu
   fireEvent.click(view.getByRole('button', { name: 'pr/a: 0' }))
   expect(view.getByRole('button', { name: 'pr/a: 1' })).toBeTruthy()
   expect(onOpen).not.toHaveBeenCalled()
-  for (const variant of ['default', 'empty']) {
-    expect(view.container.querySelector(`[data-case="${variant}"] [data-files-path] button`)?.nextElementSibling?.childNodes).toHaveLength(0)
-  }
+  const accessory = (variant: string) => view.container.querySelector(`[data-case="${variant}"] [data-files-path] button`)?.nextElementSibling
+  expect(accessory('default')?.childNodes).toHaveLength(0)
+  const empty = accessory('empty')
+  expect(empty?.childNodes).toHaveLength(1)
+  expect(empty?.firstElementChild?.matches('[data-slot-factory-children="sidebar.files.tree:accessory"]:empty')).toBe(true)
   input = { ...input, entries: [{ path: 'pr/a', name: 'renamed' }] }
   act(() => { rerender() })
   expect(view.getByRole('button', { name: 'pr/a: 1' })).toBeTruthy()
@@ -60,16 +61,26 @@ it('composes independent local accessories and preserves their state across inpu
 })
 
 
-it('drags a file without a viewer while keeping directory clicks and file opening separate', () => {
+it('drags a file without a viewer while keeping directory clicks and file opening separate', async () => {
   const finish = vi.fn(() => true)
   const onDragFile = vi.fn(() => finish)
   const onOpen = vi.fn()
   const onToggle = vi.fn()
-  const view = render(<TreeFixture root="" entries={[
+  const runtime = await SlotTestRuntime.create()
+  onTestFinished(() => runtime.dispose())
+  const revision = { revision: 0 }
+  runtime.slots.installLocale({ getSnapshot: () => revision, subscribe: () => () => {}, bind: () => makeTranslate(en) })
+  runtime.slots.registerFactory({
+    name: 'sidebar.files.tree', scope: 'root', locale: 'sidebarFiles', slots: { accessory: { scope: 'root' } },
+  }, FileTree)
+  const input: FileTreeInput = { root: '', entries: [
     { path: 'notes.bin', name: 'notes.bin', meta: { kind: 'file' } },
     { path: 'folder', name: 'folder', meta: { kind: 'directory' } },
-  ]} expanded={[]} canOpen={() => false} onOpen={onOpen} onToggle={onToggle} onDragFile={onDragFile} />)
-  onTestFinished(() => { view.unmount() })
+  ], expanded: [], canOpen: () => false, onOpen, onToggle, onDragFile }
+  await runtime.root.declare({}, function Root({ renderFactorySlot }: PropsRenderFactories) {
+    return renderFactorySlot('sidebar.files.tree', input)
+  })
+  const view = runtime.renderRoot()
   const file = view.container.querySelector('[data-files-entry="file"]') as HTMLElement
   const directory = view.container.querySelector('[data-files-entry="directory"]') as HTMLElement
   expect(file.draggable).toBe(true)

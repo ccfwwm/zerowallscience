@@ -1,10 +1,10 @@
-# ZeroWall Science 9.0
+# ZeroWall Science 9.2
 
 [English](README.md) | 中文
 
 连接模型、文献、Skills、MCP 工具及本地与远程计算的科研桌面工作空间。基于 DeepSeek Harness 与 Cordis，使用 ZeroWall 业务插件组织科研工作。
 
-[官方网站](https://zerowallscience.org/) · [使用文档](https://zerowallscience.org/docs/) · [Windows 下载](https://github.com/ccfwwm/zerowallscience/releases) · [问题反馈](https://github.com/ccfwwm/zerowallscience/issues)
+[官方网站](https://zerowallscience.org/) · [使用文档](https://zerowallscience.org/docs/) · [版本下载](https://github.com/ccfwwm/zerowallscience/releases) · [问题反馈](https://github.com/ccfwwm/zerowallscience/issues)
 
 ## 一个工作区，连接科研步骤
 
@@ -24,20 +24,11 @@
 
 ## 安装与升级
 
-从 [Releases](https://github.com/ccfwwm/zerowallscience/releases) 下载 Windows x64 安装包。Windows 发行目标为 Windows 10/11，正式应用沿用 8.x 安装身份与稳定更新渠道。
-
-1. 关闭旧版应用，安装 9.0。
-2. 查看自动导入结果，原会话、设置与凭据源文件仍保留。迁移失败不会阻止启动，可用项目先导入，未完成项在下次启动重试。
-3. 打开导入会话并检查模型；Windows 无法解锁保存凭据时重新登录。
-4. 打开**设置 → 更新**刷新桌面和插件版本。点击后下载，桌面安装需单独确认重启。
-
-Windows 9.0 沿用已批准的 8.x 未签名分发方式。SHA-256 与 Ed25519 资源签名校验产物，不等同于 Windows Authenticode。无更新源的 newui 预览安装需手动安装一次。
-
-移除旧数据前，请阅读 [9.0 迁移指南](docs/upgrade-guide/v0.2.2-rc.1/zerowall-v9/guide.zh.md)。
+请从 [Releases](https://github.com/ccfwwm/zerowallscience/releases) 选择与系统及架构匹配的完整安装包。9.2 候选版用于测试，macOS 暂未公证。Windows 沿用原安装身份和 Ed25519 资源签名，EXE 暂未使用 Authenticode 签名。升级前请阅读 [9.2 迁移和恢复指南](docs/upgrade-guide/v0.3.0-rc.1/zerowall-science/guide.zh.md)。
 
 ## 数据与凭据
 
-Windows 正式应用使用 `%APPDATA%/zerowall-science/harness-v9`。首次启动导入默认 newui 配置和正式 8.x 会话、设置、Skills 与研究数据库。会话目录保留原始日志代际，冲突副本保留在迁移目录中。
+Windows 正式应用使用 `%APPDATA%/zerowall-science/harness`。首次启动导入默认 newui 配置和正式 8.x 会话、设置、Skills 与研究数据库。会话目录保留原始日志代际，冲突副本保留在迁移目录中。
 
 记住的 ZeroWall 凭据使用 Windows 加密机制保存在 `credentials/vault-v9.json`，通过桌面私有 IPC 访问。导入失败时保留源文件并提示重新登录。显式设置 `DSH_HOME` 时跳过自动导入。
 

@@ -1,15 +1,15 @@
 {
   "name": "@zerowall/dsh-plugin-mcp",
-  "version": "0.1.4",
-  "applicationVersion": "0.2.2-rc.1",
+  "version": "0.2.0",
+  "applicationVersion": "9.2.0",
   "restartRequired": true,
   "desktop": {
-    "min": "0.2.2-rc.1"
+    "min": "9.2.0"
   },
   "rollbackSupported": true,
   "remote": "./lib/typert.remote-client.js",
   "dsh": {
-    "min": "0.2.2-rc.1"
+    "min": "0.3.0-rc.1"
   },
   "host": "./lib/index.js",
   "client": "./lib/client.js",

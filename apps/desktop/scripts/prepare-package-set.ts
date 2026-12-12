@@ -199,13 +199,14 @@ function main(): void {
     if (values.from === undefined) {
       // Package the external plugins selected by the Desktop Host lockfile.
       const hostDir = join(APP_ROOT, '..', 'desktop-host')
-      const host = JSON.parse(readFileSync(join(hostDir, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }
+      const host = JSON.parse(readFileSync(join(hostDir, 'package.json'), 'utf8')) as { dependencies: Record<string, string>; optionalDependencies?: Record<string, string> }
       const externalRoot = join(buildPaths.packageSet, '..')
       mkdirSync(externalRoot, { recursive: true })
       const external = mkdtempSync(join(externalRoot, 'zerowall-plugin-archives-'))
       temporaryInputs.push(external)
       const [command, ...prefix] = pnpmCommand()
-      for (const name of Object.keys(host.dependencies)) {
+      const optional = resolveDesktopBuildTarget() === 'win-x64' ? host.optionalDependencies : {}
+      for (const name of Object.keys({ ...host.dependencies, ...optional })) {
         if (name.startsWith('@deepseek-ai/') || name === 'koffi') continue
         const installed = JSON.parse(readFileSync(join(hostDir, 'node_modules', name, 'package.json'), 'utf8')) as { version: string }
         // Runtime patching needs the original archive, rather than an already patched installed copy.

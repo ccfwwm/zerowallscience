@@ -10,6 +10,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { NativeClient, type NativeClientConfig } from '@deepseek-ai/dsh-cua/native-client'
 import { WindowsNativeRuntime } from '../src/native-runtime.ts'
+import { InputGapConfig } from '../src/input-gap.ts'
 
 interface Frame { type?: string; id?: string; method?: string; runtimeKey?: string; config?: Record<string, unknown> }
 interface FixtureOptions {
@@ -145,14 +146,16 @@ async function fixture(options: FixtureOptions = {}) {
       terminate: () => { void stop() }, waitForExit: async () => { await exited.promise; await options.cleanupGate; if (options.processCleanup === 'reject') throw new Error('cleanup failed'); return options.processCleanup !== false } }
   })
   const owner = { subprocess: { spawn } }
-  const runtime = new WindowsNativeRuntime(owner, 25, 750, options.transport)
+  const runtime = new WindowsNativeRuntime(owner, 25, options.transport)
   resources.runtime = runtime
   const activeRuntime = runtime
-  const config: NativeClientConfig = { helperPath, cwd: directory, timeoutMs: 30_000, connectTimeoutMs: 5000,
+  const config = { inputGap: InputGapConfig({}), helperPath, cwd: directory, timeoutMs: 30_000, connectTimeoutMs: 5000,
     screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1_048_576, maxResponseBytes: 1_048_576,
-    graceMs: 3000, textEventIntervalMs: 0, maxClickHoldMs: 10_000 }
-  const client = () => {
-    const value = new NativeClient(owner, config, (_owner, native) => activeRuntime.connect(native))
+    graceMs: 3000, textEventIntervalMs: 0, maxClickHoldMs: 10_000,
+  } satisfies NativeClientConfig & { inputGap: ReturnType<typeof InputGapConfig> }
+  const client = (maxDiffNotifications?: number) => {
+    const value = new NativeClient(owner, config,
+      (_owner, native) => activeRuntime.connect({ ...native, inputGap: config.inputGap, maxDiffNotifications }))
     clients.push(value)
     return value
   }
@@ -161,12 +164,16 @@ async function fixture(options: FixtureOptions = {}) {
 
 it('shares one Host helper while closing only the selected Agent connection', async () => {
   const f = await fixture({ split: true })
-  const a = f.client(), b = f.client(), signal = new AbortController().signal
+  const a = f.client(7), signal = new AbortController().signal
   expect(await a.request('one', {}, signal)).toMatchObject({ connection: 1, pid: 100 })
+  const b = f.client()
   expect(await b.request('two', {}, signal)).toMatchObject({ connection: 2, pid: 100 })
   expect(f.spawn).toHaveBeenCalledOnce()
   expect(f.generations[0]!.received[0]?.config?.pollIntervalMs).toBe(25)
-  expect(f.generations[0]!.received[0]?.config?.launchWaitMs).toBe(750)
+  const hellos = f.generations[0]!.received.filter(frame => frame.type === 'hello')
+  expect(hellos[0]?.config?.maxDiffNotifications).toBe(7)
+  expect(hellos[0]?.config?.inputGap).toEqual(InputGapConfig({}))
+  expect(hellos[1]?.config).not.toHaveProperty('maxDiffNotifications')
   await a.dispose()
   expect(await b.request('after-close', {}, signal)).toMatchObject({ connection: 2 })
   await b.dispose()
@@ -427,6 +434,15 @@ it('recognizes fragmented cleanup controls without buffering operation payloads'
   await channel.waitForClose()
 })
 
+it.each([
+  { transport: 'pipe', owner: ['--host-pid', String(process.pid)] },
+  { transport: 'stdio', owner: [] },
+] as const)('names this process as the service lifetime owner only on Windows ($transport)', async ({ transport, owner }) => {
+  const f = await fixture({ transport })
+  await f.client().request('ready', {}, new AbortController().signal)
+  const { argv } = f.spawn.mock.calls.find(([spec]) => spec.argv.includes('--serve'))![0]
+  expect(argv.slice(argv.indexOf('--grace-ms') + 2)).toEqual(owner)
+})
 
 it('joins WSL bridge EOF after cleanup while keeping other Agents usable', async () => {
   const f = await fixture({ transport: 'stdio', split: true })

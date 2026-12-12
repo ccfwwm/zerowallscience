@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Button,
@@ -10,8 +10,8 @@ import {
   IconQueueOutlineRegular,
   Menu,
   Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { priorities } from '../records.ts'
 import type { Annotation, Priority, Task, Tree } from '../records.ts'
 import { CONTROL_WAIT_MS, latestControl, pendingControl } from '../controls.ts'
@@ -71,7 +71,7 @@ export function TaskActions({
   const retry = unconfirmed || control?.outcome?.status === 'answered'
   const available =
     status !== 'done' && status !== 'retired' && tree.tasks.some(task => task.status !== 'retired')
-  const perform = async (operation: () => Promise<void>, priority = false) => {
+  const perform = useCallback(async (operation: () => Promise<void>, priority = false) => {
     if (sending.current) return
     sending.current = true
     setBusy(true)
@@ -84,7 +84,7 @@ export function TaskActions({
       sending.current = false
       setBusy(false)
     }
-  }
+  }, [])
   const action = retry ? control.action : status === 'active' ? 'pause' : 'resume'
   const requesting = status !== 'done' && !waiting && !retry
   const text =
@@ -95,27 +95,43 @@ export function TaskActions({
         : retry
           ? t(action === 'pause' ? 'retryPause' : 'retryResume')
           : t(action === 'pause' ? 'pauseTask' : 'resumeTask')
-  // The whole-tree button keeps short visible text; its accessible name also names the tree.
   const label = wholePlan && requesting ? t(action === 'pause' ? 'pausePlan' : 'resumePlan') : text
+  const runTask = useCallback(() => {
+    void perform(() => request({ action, tree, ...(task === undefined ? {} : { task }) }))
+  }, [action, perform, request, task, tree])
+  const closeMenu = useCallback((): void => { setMenu(false) }, [])
+  const toggleMenu = useCallback((): void => { setMenu(!menu) }, [menu])
+  const selectPriority = useCallback((id: string): void => {
+    setMenu(false)
+    const chosen = priorities.find(item => item === id) ?? null
+    /* v8 ignore next -- the priority menu renders only for a single task */
+    if (task === undefined) return
+    if (chosen !== task.priority && setPriority !== undefined) void perform(() => setPriority(chosen), true)
+  }, [perform, setPriority, task])
   const playbackButton = (
     <Button
       className={wholePlan ? 'timeline-playback' : 'timeline-task-action'}
       data-action={status === 'done' ? 'done' : action}
       data-pending={waiting}
+      data-retry={retry || undefined}
       aria-label={label}
       disabled={busy || !available || waiting}
-      onClick={() => {
-        void perform(() => request({ action, tree, ...(task === undefined ? {} : { task }) }))
-      }}
+      onClick={runTask}
     >
-      {status === 'done' ? (
+      {wholePlan && waiting ? (
+        <span className="timeline-playback-pending" aria-hidden="true">…</span>
+      ) : status === 'done' ? (
         <IconCheckOutlineRegular size={18} />
       ) : action === 'pause' ? (
         <IconPauseOutlineRegular size={18} />
       ) : (
         <IconPlayOutlineRegular size={18} />
       )}
-      <span>{text}</span>
+      {wholePlan ? (
+        retry && !waiting ? <span className="timeline-playback-retry" aria-hidden="true" /> : null
+      ) : (
+        <span>{text}</span>
+      )}
     </Button>
   )
   const playbackControl = (
@@ -144,7 +160,7 @@ export function TaskActions({
   )
   return (
     <div className={wholePlan ? 'timeline-plan-controls' : 'timeline-task-controls'}>
-      {wholePlan ? (
+      {wholePlan && (
         <div
           className="timeline-overall"
           role={available ? 'group' : undefined}
@@ -154,7 +170,8 @@ export function TaskActions({
           {available ? playbackControl : null}
           {children}
         </div>
-      ) : (
+      )}
+      {!wholePlan && (
         <div
           className="timeline-task-grid"
           role="group"
@@ -163,7 +180,7 @@ export function TaskActions({
         >
           <Menu
             open={menu}
-            onClose={() => { setMenu(false) }}
+            onClose={closeMenu}
             side="top"
             portal
             compact
@@ -178,7 +195,7 @@ export function TaskActions({
                 aria-haspopup="menu"
                 aria-expanded={menu}
                 disabled={busy || status === 'retired'}
-                onClick={() => { setMenu(!menu) }}
+                onClick={toggleMenu}
               >
                 <IconQueueOutlineRegular size={16} />
                 <span className="timeline-priority-title">{t('priority')}:</span>
@@ -206,12 +223,7 @@ export function TaskActions({
                   parentPriority === null ? t('noPriority') : `${t('inheritedPriority')}: ${parentPriority}`,
               },
             ]}
-            onSelect={(value) => {
-              setMenu(false)
-              const priority = priorities.find(item => item === value) ?? null
-              if (priority !== task.priority && setPriority !== undefined)
-                void perform(() => setPriority(priority), true)
-            }}
+            onSelect={selectPriority}
           />
           {playbackControl}
           <Button

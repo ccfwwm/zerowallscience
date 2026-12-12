@@ -30,6 +30,9 @@
       "path": "../../sandbox/sandbox-policy"
     },
     {
+      "path": "../sandbox-policy-git"
+    },
+    {
       "path": "../../subprocess/subprocess"
     },
     {
@@ -42,10 +45,10 @@
       "path": "../../core/session"
     },
     {
-      "path": "../../session/session-projection"
+      "path": "../../core/session-store"
     },
     {
-      "path": "../../session/session-projection-cache"
+      "path": "../../session/session-projection"
     },
     {
       "path": "../../session-query/session-query"

@@ -27,7 +27,9 @@ export async function pluginRuntimeAssets(sourceRoot) {
     const required = manifest.zerowall?.asarUnpack === true ? manifest.zerowall.runtimeFiles : undefined
     if (required !== undefined || manifest.zerowall?.asarUnpack === true) {
       if (!Array.isArray(required) || required.length === 0) throw new Error(`Plugin ${manifest.name}: runtimeFiles must declare required resources.`)
-      for (const file of required) {
+      for (const entry of required) {
+        const file = manifest.name === '@zerowall/dsh-plugin-python' && entry === 'resources/runtime/uv.exe' && process.platform !== 'win32'
+          ? 'resources/runtime/uv' : entry
         if (typeof file !== 'string' || isAbsolute(file) || file.includes('\\') || file.includes(':')
           || file.split('/').some(part => part === '' || part === '.' || part === '..')) {
           throw new Error(`Plugin ${manifest.name}: invalid runtimeFiles entry.`)

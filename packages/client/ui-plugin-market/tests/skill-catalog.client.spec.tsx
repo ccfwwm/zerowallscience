@@ -41,11 +41,15 @@ it('shows initial loading and asks for confirmation before first installation', 
 
 it('shows newly published skills alongside installed updates and preserves failure details', () => {
   const update = { ...row, status: 'update' as const, installedVersion: '1.0.0' }
-  const f = setup({ available: true, fetchedAt: '', entries: [row, { ...update, id: 'installed' }], error: { code: 'partial', diagnostic: 'Enablement failed' } })
+  const f = setup({ available: true, fetchedAt: '', entries: [{ ...row, includeInUpdates: true }, { ...update, id: 'installed' },
+    { ...row, id: 'optional', title: { en: 'Optional skill' } }], error: { code: 'partial', diagnostic: 'Enablement failed' } })
   render(<SkillCatalogUpdates {...f.props} />)
   expect(screen.getByRole('button', { name: 'Install' })).toBeTruthy()
   expect(screen.getByRole('alert').textContent).toContain('Enablement failed')
   expect(screen.getByRole('region', { name: 'Skill updates' }).textContent).toContain('Example skill')
+  expect(screen.queryByText('Optional skill')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Update all skills' }))
+  expect(f.props.update).toHaveBeenCalledOnce()
   fireEvent.click(screen.getByRole('button', { name: 'Update' }))
   expect(f.install).toHaveBeenCalledWith([{ ...update, id: 'installed' }])
 })

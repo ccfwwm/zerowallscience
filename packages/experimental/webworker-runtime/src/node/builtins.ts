@@ -49,10 +49,12 @@ import * as nodeNet from './builtin_modules/mock/net.ts'
 import * as nodeSqlite from './builtin_modules/mock/sqlite.ts'
 import * as nodeVm from './builtin_modules/mock/vm.ts'
 import * as nodeRepl from './builtin_modules/mock/repl.ts'
+import * as nodeV8 from './builtin_modules/mock/v8.ts'
 import * as nodeWorkerThreads from './builtin_modules/mock/worker_threads.ts'
 import * as systemFlock from './external_packages/node-addon-system-flock.ts'
 import * as koffi from './external_packages/koffi.ts'
 import * as libreofficeKit from './external_packages/libreoffice-kit.ts'
+import * as libreofficeEditor from './external_packages/libreoffice-kit-editor.ts'
 import * as nodePty from './external_packages/node-pty.ts'
 import * as execa from './external_packages/execa.ts'
 import * as got from './external_packages/got.ts'
@@ -94,6 +96,7 @@ const BUILTINS: Record<string, StaticModuleFactory> = {
   url: () => nodeUrl,
   util: () => nodeUtil,
   'util/types': () => nodeUtilTypes,
+  v8: () => nodeV8,
   vm: () => nodeVm,
   worker_threads: () => nodeWorkerThreads,
   zlib: () => nodeZlib,
@@ -102,6 +105,7 @@ const BUILTINS: Record<string, StaticModuleFactory> = {
 /** Exact package or subpath specifiers served by worker stubs and fakes. */
 const EXTERNALS: Record<string, StaticModuleFactory> = {
   '@deepseek-ai/libreoffice-kit': () => libreofficeKit,
+  '@deepseek-ai/libreoffice-kit/editor': () => libreofficeEditor,
   '@deepseek-ai/node-addon-system/flock': () => systemFlock,
   'koffi': () => koffi,
   'sharp': () => sharp,

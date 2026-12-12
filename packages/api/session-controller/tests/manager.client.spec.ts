@@ -754,6 +754,30 @@ describe('Host Remote event routing', () => {
     expect(session.getSnapshot().removed).toBe(true)
     expect(manager.get(S1)).toBe(session) // resident-instance rule survives removal
   })
+
+  it('clears removal when the Host lists the Session again', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    manager.handleSessionAdded(summary(S1))
+    const session = manager.get(S1)
+
+    manager.handleSessionRemoved(S1)
+    manager.handleSessionAdded(summary(S1))
+    expect(session.getSnapshot().removed).toBe(false)
+
+    manager.handleSessionRemoved(S1)
+    remote.session.list.mockResolvedValueOnce(ok({ items: [summary(S1)] }))
+    await manager.refreshList()
+    expect(session.getSnapshot().removed).toBe(false)
+
+    const response = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.list>>>()
+    remote.session.list.mockReturnValueOnce(response.promise)
+    const refresh = manager.refreshList()
+    manager.handleSessionRemoved(S1)
+    response.resolve(ok({ items: [summary(S1)] }))
+    await refresh
+    expect(session.getSnapshot().removed).toBe(true)
+  })
 })
 
 describe('subagent catalogs', () => {
@@ -1251,6 +1275,17 @@ describe('remaining branches', () => {
     expect(remote.session.follow).not.toHaveBeenCalled()
     expect(manager.getListSnapshot().items[0]).toMatchObject({ sessionId: S2 })
     expect(manager.getListSnapshot().items[0]).not.toHaveProperty('parentSessionId')
+  })
+
+  it('forwards a side origin and records it on the fork placeholder', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    remote.session.fork.mockResolvedValueOnce(ok({ sessionId: S2 }))
+
+    await expect(manager.fork({ sessionId: S1, origin: 'side' })).resolves.toEqual(ok({ sessionId: S2 }))
+
+    expect(remote.session.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: S1, origin: 'side' })
+    expect(manager.getListSnapshot().items[0]).toMatchObject({ sessionId: S2, origin: 'side', parentSessionId: S1, blank: true })
   })
 
   it('reconciles a fork child published before workspace attachment fails', async ({ mock, remote }) => {

@@ -232,6 +232,6 @@ export const en = {
 
 export type ClaudeLocaleKey = keyof typeof zh
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { 'zerowall.claude-code': ClaudeLocaleKey }
 }

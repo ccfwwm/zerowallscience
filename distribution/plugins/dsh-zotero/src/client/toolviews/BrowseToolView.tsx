@@ -8,8 +8,8 @@ import { useMemo, type ReactNode } from 'react'
 import {
   IconBrowseOutlineRegular,
   IconRefreshOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { browseMetaOf } from '../sources/decoders.ts'
 import {
   changesMetaOf,

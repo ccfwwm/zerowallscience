@@ -45,6 +45,14 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     ptcRuntime: PtcRuntime
   }
+  interface Events {
+    /**
+     * A previously usable retained environment is permanently closed to further runs. Emitted once per environment.
+     * @mode emit
+     * @param loss - Provider instance and the exact state owner of the closed environment.
+     */
+    'ptc-runtime/state-lost'(loss: { runtime: PtcRuntime; owner: object }): void
+  }
 }
 
 /**
@@ -52,7 +60,8 @@ declare module '@deepseek-ai/cordis' {
  * - `PTC_RUNTIME_UNAVAILABLE`: the runtime was disposed, or a retained environment's cleanup is
  *   incomplete; release the owner or reload the runtime before running more programs.
  * - `PTC_RUNTIME_CONFLICT`: a program is already running for the same state owner, or the owner's
- *   retained environment was launched under a different sandbox policy; wait, or release the owner.
+ *   retained environment belongs to another Session; wait, or release the owner. Changing mode or
+ *   workspace root retires the previous environment, starts a fresh one, and emits `ptc-runtime/state-lost`.
  * - `PTC_RUNTIME_INVALID_ARGUMENT`: the consumer passed a request or spec that violates this contract,
  *   such as a relative `cwd` or an unresolved spec.
  */
@@ -89,7 +98,7 @@ export abstract class PtcRuntime extends Service {
    * lowercase identifier. Informational, not gating — a consumer that
    * generates language-specific presentation (typed SDK stubs, usage
    * instructions) switches on it and fails loud on a language it cannot
-   * present. The shipped Node backend and `dsh-tool-executor-ptc` support
+   * present. The shipped Node backend and `dsh-tool-registry-ptc` support
    * `'typescript'`. Other languages require their own consumers.
    */
   abstract readonly language: string
@@ -107,6 +116,14 @@ export abstract class PtcRuntime extends Service {
 
   /** Whether this provider retains program memory across runs for the same stateOwner. */
   get retainsState(): boolean { return false }
+
+  /**
+   * Emit state loss with this provider's identity, including when called through a Cordis service proxy.
+   * @param owner - Exact state owner of the closed environment.
+   */
+  protected readonly reportStateLoss = (owner: object): void => {
+    this.ctx.emit('ptc-runtime/state-lost', { runtime: this, owner })
+  }
 
   /**
    * Release an owner's retained environment and await its execution resources.

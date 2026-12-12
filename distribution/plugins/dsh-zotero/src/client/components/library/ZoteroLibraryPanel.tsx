@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { InputActions } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
@@ -30,7 +30,7 @@ import {
   StateDot,
   Tooltip,
   type MenuEntry,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'

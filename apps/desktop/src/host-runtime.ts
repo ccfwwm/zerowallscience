@@ -26,8 +26,8 @@ export interface HostRuntimeCompatibility {
   readonly libreOfficeKitVersion: string
   readonly pnpmVersion: string
   readonly pythonVersion: string
-  readonly platform: 'win32'
-  readonly arch: 'x64'
+  readonly platform: 'win32' | 'linux' | 'darwin'
+  readonly arch: 'x64' | 'arm64'
 }
 
 /** Signed descriptor for one immutable Host Runtime directory. */
@@ -99,7 +99,8 @@ export function parseHostRuntimeManifest(value: unknown): HostRuntimeManifest {
   if (!record(value) || value.schemaVersion !== HOST_RUNTIME_SCHEMA_VERSION || value.product !== 'zerowall-science'
     || !nonEmptyString(value.runtimeVersion) || valid(value.runtimeVersion) === null
     || !nonEmptyString(value.productVersion) || valid(value.productVersion) === null
-    || value.platform !== 'win32' || value.arch !== 'x64'
+    || (value.platform !== 'win32' && value.platform !== 'darwin' && value.platform !== 'linux')
+    || (value.arch !== 'x64' && !(value.platform === 'darwin' && value.arch === 'arm64'))
     || !nonEmptyString(value.dshVersion) || valid(value.dshVersion) === null
     || !nonEmptyString(value.hostProtocolVersion) || !nonEmptyString(value.electronVersion)
     || !nonEmptyString(value.nodeAbi) || !nonEmptyString(value.libreOfficeKitVersion)
@@ -115,8 +116,8 @@ export function parseHostRuntimeManifest(value: unknown): HostRuntimeManifest {
     product: 'zerowall-science',
     runtimeVersion: safeVersion(value.runtimeVersion, 'runtimeVersion'),
     productVersion: safeVersion(value.productVersion, 'productVersion'),
-    platform: 'win32',
-    arch: 'x64',
+    platform: value.platform,
+    arch: value.arch,
     dshVersion: safeVersion(value.dshVersion, 'dshVersion'),
     hostProtocolVersion: value.hostProtocolVersion,
     electronVersion: value.electronVersion,

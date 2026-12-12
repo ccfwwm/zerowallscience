@@ -2,7 +2,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { AX_TRAVERSAL_MAX } from '../src/ax-limits.ts'
-import { NativeResourceParameters } from '@deepseek-ai/dsh-cua/protocol'
 import { nativeProtocol } from '@deepseek-ai/dsh-cua/native-schema'
 import { PermissionGuideParameters, PermissionSettingsParameters } from '../src/permission-guide.ts'
 
@@ -11,25 +10,19 @@ import { PermissionGuideParameters, PermissionSettingsParameters } from '../src/
  * @returns Native JSON Schema and Swift field/enum tables, including private continuations.
  */
 export function renderNativeProtocol(): { json: string; swift: string } {
-  const traversal = {
+  const traversal = z.object({
     maxElements: z.number().int().min(1).max(AX_TRAVERSAL_MAX.maxElements),
     maxDepth: z.number().int().min(1).max(AX_TRAVERSAL_MAX.maxDepth),
-  }
-  const systemInput = { useSystemInput: z.boolean().optional() }
+  })
   const { fields, enums, json } = nativeProtocol({
-    getState: NativeResourceParameters.getState.extend(traversal),
-    paste: NativeResourceParameters.paste.extend(traversal),
-    sendKeyEvent: z.object(systemInput),
-    pressKey: z.object(systemInput),
-    click: z.object(systemInput),
-    mouseMove: z.object(systemInput),
-    toggleMouse: z.object(systemInput),
-    drag: NativeResourceParameters.drag.extend(systemInput),
+    getState: traversal,
+    paste: traversal,
     requestPermission: PermissionGuideParameters, openPermissionSettings: PermissionSettingsParameters,
   }, [
-    z.object({ method: z.literal('takeWindowActivity'), params: z.object({ appHandle: z.string(),
-      observations: z.record(z.string(), z.string().regex(/^[0-9]{1,20}$/)) }).strict() }).strict(),
-    z.object({ method: z.literal('clearWindowActivity'), params: z.object({}).strict() }).strict(),
+    z.object({ method: z.literal('takeWindowActivity'), params: z.object({ readKey: z.string().regex(/^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/).optional() }).strict() }).strict(),
+    z.object({ method: z.literal('startCompanion'), params: z.object({
+      kind: z.literal('app-cast'), socket: z.string().min(1),
+    }).strict() }).strict(),
   ])
   const quoted = (values: Iterable<string>) => [...values].sort().map(value => JSON.stringify(value)).join(', ')
   const swift = [

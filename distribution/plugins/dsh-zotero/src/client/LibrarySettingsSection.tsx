@@ -5,8 +5,8 @@
  */
 
 import { useMemo, type ReactNode } from 'react'
-import { SettingsForm } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { SettingsForm } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { LibrarySettingsForm } from './LibrarySettingsForm.tsx'
 import type { LibraryCardFace } from './library-form-controller.ts'
 import { formLabels } from './ZoteroSettingsSection.tsx'

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createSkillCatalogController } from '../src/client/skill-catalog-store.ts'
+import { createSkillCatalogController, pendingSkillReleases } from '../src/client/skill-catalog-store.ts'
 import type { MarketSkillCatalog } from '@deepseek-ai/dsh-plugin-market/types'
 
 const snapshot: MarketSkillCatalog = { available: true, fetchedAt: '2026-11-15', entries: [{
@@ -7,7 +7,7 @@ const snapshot: MarketSkillCatalog = { available: true, fetchedAt: '2026-11-15',
   url: 'https://catalog.test/example.zip', bytes: 1, sha256: 'a'.repeat(64), names: ['example'],
 }] }
 
-it('updates only installed newer skills, stops on failure, and retains rows and diagnostics', async () => {
+it('stops on a failed update and retains rows and diagnostics', async () => {
   const install = vi.fn(async () => ({ ...snapshot, error: { code: 'partial' as const, diagnostic: 'Inspect Skills' } }))
   const controller = createSkillCatalogController({ read: async () => snapshot, install })
   expect(await controller.read()).toBe(true)
@@ -15,6 +15,22 @@ it('updates only installed newer skills, stops on failure, and retains rows and 
   expect(install).toHaveBeenCalledWith('example', '1.1.0')
   expect(controller.store.getSnapshot().catalog).toMatchObject({ entries: snapshot.entries, error: { code: 'partial' } })
   expect(controller.store.getSnapshot().busy).toBe(false)
+  controller.dispose()
+})
+
+it('applies a marked first release and an installed update in one operation', async () => {
+  const base = snapshot.entries[0]!
+  const added = { ...base, id: 'new', version: '1.0.0', status: 'available' as const, includeInUpdates: true }
+  delete added.installedVersion
+  const catalog = { ...snapshot, entries: [added, base, { ...added, id: 'optional', includeInUpdates: false },
+    { ...added, id: 'removed', installedVersion: '1.0.0' }] }
+  const install = vi.fn(async () => catalog)
+  const controller = createSkillCatalogController({ read: async () => catalog, install })
+  expect(await controller.read()).toBe(true)
+  expect(install).not.toHaveBeenCalled()
+  expect(pendingSkillReleases(catalog).map(row => row.id)).toEqual(['new', 'example'])
+  expect(await controller.update()).toBe(true)
+  expect(install.mock.calls).toEqual([['new', '1.0.0'], ['example', '1.1.0']])
   controller.dispose()
 })
 
@@ -28,6 +44,21 @@ it('joins duplicate clicks and ignores results after disposal', async () => {
   pending.resolve(snapshot)
   expect(await first).toBe(false)
   expect(controller.store.getSnapshot()).toBe(state)
+})
+
+it('refreshes after an open page starts a cached read and joins duplicate refresh requests', async () => {
+  const pending = Promise.withResolvers<MarketSkillCatalog>()
+  const read = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(snapshot)
+  const controller = createSkillCatalogController({ read, install: vi.fn() })
+  const opening = controller.read(false)
+  const checking = controller.read(true)
+  expect(controller.read(true)).toBe(checking)
+  pending.resolve({ ...snapshot, entries: [] })
+  await opening
+  expect(await checking).toBe(true)
+  expect(read.mock.calls).toEqual([[false], [true]])
+  expect(controller.store.getSnapshot().catalog).toEqual(snapshot)
+  controller.dispose()
 })
 
 it('runs an install requested during a read instead of treating the read as installation', async () => {

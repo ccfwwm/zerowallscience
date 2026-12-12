@@ -117,7 +117,7 @@ Keep this acceptance record beside the retained build artifacts, outside the pub
 
 Compute the installer digest with PowerShell `Get-FileHash -LiteralPath <absolute-installer-path> -Algorithm SHA256`. Keep executables, temporary consumer projects, personal paths, credentials, and raw account diagnostics out of source commits. Source pushes, unsigned test delivery, GitHub Releases, and signed stable catalogs are distinct milestones.
 
-After local acceptance, follow [publishing](../../../apps/desktop/publishing/README.md) and [installed-update qualification](../../../apps/desktop/tests/installed-update/README.md) for a signed release. The preview signed catalog still requires its own signature, archive digest, compatibility rejection, update-failure recovery, and stable-promotion acceptance.
+Use the [ZeroWall Science workflow](../../../.github/workflows/zerowall-release.yml) to build the four targets. Verify the installed application and recovery before requesting promotion.
 
 <a id="dev-note"></a>
 

@@ -14,13 +14,13 @@
  */
 
 import { useEffect, useState } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   Button,
   IconChevronDownOutlineRegular,
   Menu,
   MenuItemButton,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   ZoteroItemDetailView,
   ZoteroLibraryExportFormatView,

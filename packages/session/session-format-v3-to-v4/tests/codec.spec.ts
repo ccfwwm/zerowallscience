@@ -35,6 +35,16 @@ describe('V4 framing and restoration', () => {
     expect(restoreReleasedV4Artifact(artifact, types)).toBe(artifact)
   })
 
+  it.each(['side', 'rewind'] as const)('round trips the V4 %s origin without admitting it to the released V2 codec', (origin) => {
+    const header4 = { ...header, origin }
+    const physical = releasedV4SessionFormatCodec.encodeHeader(header4, 0)
+    expect(physical).toEqual({ type: 'session', ...header4 })
+    expect(releasedV4SessionFormatCodec.decodeHeader(physical)).toEqual(header4)
+    expect(releasedV4SessionFormatCodec.createDecoder(physical, 'strict').header).toEqual(header4)
+    expect(sessionFormatCatalog.readHeader(physical)).toMatchObject({ status: 'current', header: header4 })
+    expect(() => releasedV2SessionFormatCodec.decodeHeader({ ...physical, version: 2 })).toThrow('origin must be "subagent"')
+  })
+
   it('rejects mismatched versions and malformed logical and physical metadata', () => {
     expect(() => { assertReleasedV4Header({ ...header, version: 3 }) }).toThrow('v4 header')
     expect(() => { assertReleasedV4Header({ ...header, createdAt: -1 }) }).toThrow('createdAt')
@@ -54,7 +64,7 @@ describe('V4 framing and restoration', () => {
       [{ ...header, cwd: 7 }, 'cwd must be absolute'],
       [{ ...header, parentSession: 7 }, 'parentSession must be a string'],
       [{ ...header, agentPreset: 7 }, 'agentPreset must be a string'],
-      [{ ...header, origin: 'parent' }, 'origin must be "subagent"'],
+      [{ ...header, origin: 'parent' }, 'origin must be "subagent", "side", or "rewind"'],
     ] as const
     for (const [value, message] of malformed) {
       expect(() => { assertReleasedV4Header(value) }).toThrow(message)

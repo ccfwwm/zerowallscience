@@ -25,6 +25,7 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 
 interface Evaluation {
   settled: boolean
+  controller: AbortController
   completion: Promise<ReturnType<typeof readProgramResult>> | undefined
   data: ProgramBootData
   spec: PtcRunSpec
@@ -67,16 +68,18 @@ export class ProgramWorker {
    * @param policy - Authority retained for the lifetime of this process.
    * @param processes - Session policy invalidation and cleanup coordination.
    * @param mode - Evaluator syntax and TypeScript erasure.
-   * @param retainsState - Whether this process belongs to an owner and survives completed evaluations.
+   * @param stateLost - Report invalidation to the retained owner. Temporary processes have no owner.
    * @param pendingInitialization - Type-erased setup source, or undefined when no initialization is required.
    */
   constructor(
     private readonly ctx: Context, private readonly config: ResolvedConfig,
     readonly policy: SandboxExecutionPolicy, processes: PolicyProcesses, private readonly mode: ExecutionMode,
-    private readonly retainsState: boolean, private pendingInitialization: string | undefined,
+    private readonly stateLost: (() => void) | undefined, private pendingInitialization: string | undefined,
   ) {
     this.unregister = processes.register(policy, () => this.dispose())
   }
+
+  private get retainsState(): boolean { return this.stateLost !== undefined }
 
   /** Reject reuse until the previous evaluation and required cleanup settle. */
   assertIdle(): void {
@@ -132,18 +135,20 @@ export class ProgramWorker {
     }
     const evaluation: Evaluation = {
       settled: false,
+      controller: new AbortController(),
       completion: undefined,
       data: {
         code: '', programFormat: this.mode.format, retainsState: this.retainsState,
         ...this.pendingInitialization === undefined ? {} : { initialization: this.pendingInitialization },
         maxOutputBytes: this.config.maxOutputBytes,
         discardCompletion: spec.discardCompletion === true,
+        ...this.config.disableNodeApi ? { disableNodeApi: true } : {},
         namespaces: [...bindings.values()].map(binding => ({
           global: binding.global, names: Object.keys(binding.functions), ...binding.errorClass ? { errorClass: binding.errorClass } : {},
         })),
       },
       spec, bindings, pending: 0, pendingBytes: 0,
-      invoke: AsyncLocalStorage.bind((binding, args) => invokeBinding(binding, args, image => this.registerImage(image))),
+      invoke: AsyncLocalStorage.bind((binding, args, signal) => invokeBinding(binding, args, signal, image => this.registerImage(image))),
       truncateOutput: () => {
         ledger.truncated = true
         const channel = this.channel
@@ -163,6 +168,7 @@ export class ProgramWorker {
         evaluation.settled = true
         clearTimeout(timer)
         spec.signal?.removeEventListener('abort', onAbort)
+        evaluation.controller.abort(error?.message ?? 'evaluation settled')
         const initializationIncomplete = this.pendingInitialization !== undefined
         if (initializationIncomplete && error?.kind === 'exception') error = { ...error, message: this.message(error.message) }
         const cleanup = async (): Promise<PtcRunResult> => {
@@ -236,6 +242,7 @@ export class ProgramWorker {
   /** Terminate the process; resolve to whether its output pipes drained cleanly. */
   private terminate(): Promise<boolean> {
     if (this.termination) return this.termination
+    const notify = !this.closed && this.ready && this.pendingInitialization === undefined ? this.stateLost : undefined
     this.closed = true
     this.images.clear()
     this.cleanupPending = true
@@ -253,6 +260,7 @@ export class ProgramWorker {
       if (!drained) this.ctx.logger.warn('Node process exited but its output did not drain cleanly')
       return drained
     }, (error: unknown) => { this.termination = undefined; throw error })
+    notify?.()
     return this.termination
   }
 
@@ -260,7 +268,7 @@ export class ProgramWorker {
     if (this.active) this.active.finish({ kind, message: this.message(message) }, undefined, true)
     else {
       if (!this.closed) this.ctx.logger.warn(message)
-      void this.terminate().catch((error: unknown) => { this.ctx.logger.warn(messageOf(error)) })
+      void this.dispose().catch((error: unknown) => { this.ctx.logger.warn(messageOf(error)) })
     }
   }
 
@@ -377,7 +385,7 @@ export class ProgramWorker {
         evaluation.pendingBytes += bytes
         let value
         try {
-          value = await evaluation.invoke(fn, args)
+          value = await evaluation.invoke(fn, args, evaluation.controller.signal)
         } catch (error) {
           // oxlint-disable-next-line typescript/no-unnecessary-condition -- The evaluation may settle while the binding is pending.
           if (evaluation.settled) throw new Error('PTC evaluation ended before the binding completed')

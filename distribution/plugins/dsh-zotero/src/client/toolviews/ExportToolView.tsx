@@ -5,8 +5,8 @@
  */
 
 import { useMemo } from 'react'
-import { IconCopyOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconCopyOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { exportMetaOf } from '../sources/export-decoder.ts'
 import { jobArmOf, jobSummaryKeyOf } from '../sources/sync-decoder.ts'
 import { ZoteroLocateActions } from '../components/open/ZoteroLocateActions.tsx'

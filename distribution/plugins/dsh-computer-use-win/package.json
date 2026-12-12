@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-computer-use-win",
-  "version": "0.6.6",
+  "version": "0.2.0",
   "description": "Windows computer use for ZeroWall Science and DeepSeek Harness.",
   "type": "module",
   "bin": {
@@ -101,15 +101,15 @@
   },
   "homepage": "https://github.com/ccfwwm/zerowallscience/tree/main/distribution/plugins/dsh-computer-use-win",
   "engines": {
-    "node": ">=22",
-    "dsh": ">=0.2.3-alpha.1"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": ">=0.3.0-rc.1"
   },
   "os": [
     "win32"
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@deepseek-ai/dsh-mcp-client": ">=0.2.3-alpha.1",
+    "@deepseek-ai/dsh-mcp-client": ">=0.3.0-rc.1",
     "@deepseek-ai/schemastery": ">=3.18.1"
   },
   "peerDependenciesMeta": {

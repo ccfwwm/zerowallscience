@@ -70,7 +70,7 @@ const licenseRecords = []
 await mkdir(root, { recursive: true })
 await mkdir(join(root, 'skills'), { recursive: true })
 // Integrity execution code and report schemas are maintained in this package.
-const maintainedSkills = new Set(['zerowall-image-dup', 'research-integrity'])
+const maintainedSkills = new Set(['zerowall-image-dup', 'research-integrity', 'zerowall-cellgemma'])
 for (const entry of await readdir(join(root, 'skills'))) {
   if (!maintainedSkills.has(entry)) await rm(join(root, 'skills', entry), { recursive: true, force: true })
 }
@@ -216,6 +216,11 @@ catalog.push({
   topic: 'research-integrity', core: true, license: 'Apache-2.0', capabilityId: 'skill-integrity-report', requirements: [],
   source: 'zerowall-native', sourceHash: 'native', sha256: createHash('sha256').update(await readFile(integrityPath)).digest('hex'),
 })
+
+const cellgemmaPath = 'skills/zerowall-cellgemma/SKILL.md'
+const cellgemma = frontmatter(await readFile(join(root, cellgemmaPath), 'utf8')).metadata
+catalog.push({ name: cellgemma.name, path: cellgemmaPath, description: cellgemma.description, topic: 'remote-research',
+  core: false, license: 'MIT', capabilityId: 'skill-zerowall-cellgemma', requirements: [], source: 'zerowall-native', sourceHash: 'native' })
 
 for (const { source: sourceId, name: from, target: to } of audit.filter(row => row.disposition === 'merged')) {
   if (from === 'paper-download-pdf-cascade') continue

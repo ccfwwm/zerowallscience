@@ -46,6 +46,7 @@ it.each(['accepted', 'refused', 'disconnected', 'pending'] as const)('initialize
         return () => {}
       },
     },
+    reflect: { provide: () => () => {} },
     remoteAccess: {
       whenAccess: (_action: string, install: () => (() => void) | Iterable<() => void> | undefined) => {
         const effect = install()
@@ -56,7 +57,7 @@ it.each(['accepted', 'refused', 'disconnected', 'pending'] as const)('initialize
     },
     remote: {
       $on: () => () => {},
-      session: { initializeDefaultModel },
+      models: { initializeDefaultModel },
       account: { getProfile: async () => ({ ok: true, value: null }), getBalance: async () => ({ ok: true, value: null }),
         getNotifications },
       $stream: () => ({

@@ -1,7 +1,7 @@
 /** Refresh failures and update outcomes hosted outside the Plugins panel's lifetime. */
-import { useState, type ReactNode } from 'react'
-import { IconWarningOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { useCallback, useState, type ReactNode } from 'react'
+import { IconWarningOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PluginManagerFace } from './manager-store.ts'
 import { noticeText } from './presentation.ts'
 import { updateOutcomeText } from './versions.tsx'
@@ -29,13 +29,14 @@ export function PluginRefreshToast({
   const [dismissed, setDismissed] = useState<string>()
   const notice = state.notice
   const update = state.update
+  const dismissUpdate = useCallback(() => { setDismissed(update?.requestId) }, [update?.requestId])
   if (notice?.kind !== 'refresh-failed') {
     if (update?.phase !== 'done' || state.updatePreparing || update.requestId === undefined || dismissed === update.requestId) return null
     const successful = update.result !== null && ['applied', 'restart-required'].includes(update.result.result.application)
     return <><Toast key={update.requestId} text={updateOutcomeText(update, t)}
       {...successful ? { tone: 'success' } : {}} icon={<IconWarningOutlineRegular />}
       {...openUpdateDetails === undefined ? {} : { actions: [{ label: t('featuresDetails'), onClick: openUpdateDetails }] }}
-      onDone={() => { setDismissed(update.requestId) }} /></>
+      onDone={dismissUpdate} /></>
   }
   return (
     <><Toast

@@ -8,7 +8,7 @@
 /** Every locale key the plugin renders: English is the source of the key set. */
 export type ZoteroLocaleKey = keyof typeof en
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Zotero plugin copy. */
     zotero: ZoteroLocaleKey

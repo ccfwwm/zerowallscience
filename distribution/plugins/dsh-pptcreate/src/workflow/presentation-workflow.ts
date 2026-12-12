@@ -337,7 +337,7 @@ export async function installPresentationWorkflow(ctx: Context): Promise<void> {
     const callId = `presentation-${randomUUID()}` as any
     if (internal) bypass.add(String(callId))
     try {
-      const result = await executeNestedTool(ctx, { callId, name, arguments: args, ...(exec.agent ? { agent: exec.agent } : {}), parent: exec.token, toolSet: exec.toolSet, signal: exec.signal, rootCallId: exec.rootCallId })
+      const result = await executeNestedTool(ctx, { callId, name, arguments: args, ...(exec.agent ? { agent: exec.agent } : {}), parent: exec.token, toolStep: exec.toolStep, signal: exec.signal, rootCallId: exec.rootCallId })
       if (result.isError) throw new Error(`${name}: ${result.error.message}`)
       const value: any = result.value
       if (value?.ok === false) throw new Error(`${name}: ${value.error?.message ?? 'tool returned failure'}`)

@@ -16,24 +16,27 @@ import LlmRuntime, { createUserMessage, LlmAdapter, type ToolCallId } from '@dee
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import NodeRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
-import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import SandboxPolicy, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import * as PtcToolExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
-import type {} from '@deepseek-ai/dsh-tool-executor-ptc/types'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import { createNativeFixture, png } from '../../../../snapshots/session/cua-run-code/native-channel.mjs'
 import { CuaConfig, installCua } from '../src/index.ts'
-import { COMMON_GUIDANCE } from '../src/guidance.ts'
+import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '../src/guidance.ts'
 import { Request } from '../src/protocol.ts'
 import { NativeClient } from '../src/native-client.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const programs = [
   'globalThis.visits = 1; var initialCua = cua; var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); await win.getAccessibilityTree(); await win.click("0"); var screenshot = await win.getScreenshot(); inspect(JSON.stringify({ visits, bindings: Object.keys(tools), app: app.appHandle, window: win.windowId, pid: process.pid })); inspect(screenshot)',
@@ -79,11 +82,12 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
   const native = createNativeFixture(selectorPid)
   const guarded: string[] = []
   const modules = {
-    llm: LlmRuntime, sessions: SessionStore, projections: SessionProjectionRegistry, systemPrompt: SystemPrompt,
+    llm: LlmRuntime, sessions: SessionStore, sessionData: PersistedSessionDataService, projections: SessionProjectionRegistry,
+    systemPrompt: SystemPrompt,
     tools: ToolRuntime, agents: AgentRegistry, agentLoop: AgentLoop, agentPresets: AgentPresets,
     fs: FileSystem, workingDirectory: WorkingDirectory, subprocess: Subprocess,
     sandbox: Sandbox, sandboxPolicy: SandboxPolicy, sharedRuntime: NodeRuntime,
-    attachments: LocalAttachmentStore, computerUse: ComputerUseRegistry, native: NativeToolExecutor,
+    attachments: LocalAttachmentStore, computerUse: ComputerUseRegistry, native: NativeToolRegistry,
     standard: {
       inject: ['agentPresets'],
       async * apply(owner: Context) {
@@ -109,10 +113,10 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
       inject: ['computerUse', 'subprocess', 'tools', 'systemPrompt', 'agents'], Config: CuaConfig,
       apply(owner: Context, config: CuaConfig) {
         installCua(owner, config, { helperPath: process.execPath, createChannel: native.createChannel,
-          getGuidance: () => COMMON_GUIDANCE,
+          getGuidance: () => COMMON_GUIDANCE.replace(PLATFORM_INPUT_NOTES, ''),
           acceptsPidSelector: selectorPid !== undefined, heldInputState,
           ...disposeNative ? { disposeNative: () => disposeNative(native.state) } : {},
-          capabilities: { platform, methods: ['getCapabilities', 'listApps', 'getApp', 'getState', 'click', 'screenshot', 'sendKeyEvent', 'toggleMouse'],
+          capabilities: { platform, methods: ['getCapabilities', 'listApps', 'findApps', 'getApp', 'getState', 'click', 'screenshot', 'sendKeyEvent', 'toggleMouse'],
             appLevelAccessibility: platform !== 'windows', keyboard: platform === 'windows' ? ['window'] : ['app'], browser: false, coordinateSpace: 'screenshot-pixels' },
           permissionParameters: (_method, permission, locale) => ({ permission, locale }),
         })
@@ -200,11 +204,39 @@ it('presents the object API, retains raw bindings and CUA objects, and preserves
   expect(JSON.stringify(agent.session.deriveMessages())).not.toContain(png)
 
   await provider.dispose()
-  expect(ctx.tools.schemas(agent).map(tool => tool.name)).toEqual(['outside_cua'])
+  expect(ctx.tools.getAll(agent).map(tool => tool.name)).toEqual(['outside_cua'])
   expect((await ctx.systemPrompt.assemble({ scope: agent })).sections.some(section => section.name === 'computer-use:dsh-cua')).toBe(false)
   expect(native.state).toEqual({ count: 2, openedChannels: 1, closedChannels: 1 })
   expect(() => process.kill(first.pid, 0)).toThrow()
   expect(ctx.ptcRuntime.retainsState).toBe(false)
+})
+
+it.each(['direct', 'binding'] as const)('reacquires CUA handles in a fork through a %s entry while the parent retains its handles', async (entry) => {
+  const { ctx, agent, model, run } = await setup(['var app = await cua.getApp("test.fixture")'])
+  await run()
+  const { agent: child } = await ctx.agents.create({
+    sessionId: brandString<SessionId>('cua-child'), seed: agent.session.snapshotEvents(),
+    inheritedEventCount: agent.session.seq, meta: { isSeeded: true, cwd: agent.session.header.cwd! },
+    setup: async (owner) => {
+      if (entry === 'direct') await ctx.agentPresets.mount(owner, 'standard')
+      else await owner.plugin(PtcToolRegistry)
+    },
+  })
+  model.toolName = entry === 'binding' ? 'run_code' : 'cua_run_code'
+  model.restart([entry === 'binding'
+    ? 'inspect(await tools.cua_run_code({ code: "inspect(typeof app)", description: "Check the child handle" }))'
+    : 'inspect(typeof app)'])
+  child.followup(createUserMessage({ content: [{ type: 'text', text: 'Check the application handle.' }], source: { kind: 'user' } }))
+  await child.whenIdle()
+  const first = model.requests[0]!.messages.filter(message => message.role === 'user' && message.source?.kind === 'ptc-mode')
+  expect(first).toHaveLength(1)
+  expect(first[0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `cua_run_code`'))
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('undefined')
+  model.toolName = 'cua_run_code'
+  model.restart(['inspect(typeof app)'])
+  await run()
+  expect(model.requests[0]!.messages.some(message => message.role === 'user' && message.source?.kind === 'ptc-mode')).toBe(false)
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('object')
 })
 
 it('runs cua_run_code programs for an Agent in a composition without presets', async () => {
@@ -220,6 +252,47 @@ it('runs cua_run_code programs for an Agent in a composition without presets', a
     .toMatchObject({ visits: 2, sameCua: true, app: 'fixture-app', window: '7' })
   expect(native.state.count).toBe(2)
   expect(agent.session.snapshotEvents().some(event => event.type === 'agent-preset/selected')).toBe(false)
+})
+
+it('warns the first model request after a sandbox change clears a standalone CUA environment', async () => {
+  const { agent, model, run } = await setup(['var app = await cua.getApp("test.fixture"); inspect(typeof app)'])
+  await run()
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('object')
+  setSandboxMode(agent.session, 'read-only')
+  model.restart(['inspect(typeof app)'])
+  await run()
+  const notices = model.requests[0]!.messages.filter(message => message.role === 'user' && message.source?.kind === 'ptc-mode')
+  expect(notices).toHaveLength(1)
+  expect(notices[0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `cua_run_code`'))
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('undefined')
+})
+
+it.each([
+  { plugin: 'cua', used: true, lost: true },
+  { plugin: 'cua', used: false, lost: false },
+  { plugin: 'workingDirectory', used: true, lost: false },
+])('reminds a live Agent after $plugin reload only if its CUA environment was lost (used: $used)', async ({ plugin, used, lost }) => {
+  const { ctx, agent, model, run } = await setup(used ? ['var saved = 37; inspect(saved)'] : [])
+  const notices = () => model.requests.map(request => request.messages.filter(
+    message => message.role === 'user' && message.source?.kind === 'ptc-mode'))
+  await run()
+  if (used) expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('37')
+  const entry = [...ctx.loader.entries()].find(entry => entry.options.id === plugin)!
+  await entry.update({ disabled: true })
+  expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
+  model.restart([])
+  await run()
+  expect(notices()).toEqual([[]])
+
+  await entry.update({ disabled: false })
+  await ctx.loader.await()
+  await entry.fiber?.await()
+  expect(ctx.tools.get('cua_run_code', agent)).toBeDefined()
+  model.restart(['inspect(typeof saved === "undefined" ? "absent" : saved)'])
+  await run()
+  expect(notices().map(messages => messages.length)).toEqual(lost ? [1, 1] : [0, 0])
+  if (lost) expect(notices()[0]![0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `cua_run_code`'))
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain(used && !lost ? '37' : 'absent')
 })
 
 it('releases one Agent program environment through ctx.cuaPrograms while keeping its application access', async () => {
@@ -244,6 +317,9 @@ it('releases one Agent program environment through ctx.cuaPrograms while keeping
   const results = agent.session.deriveMessages().filter(message => message.role === 'tool')
   expect(results.map(result => result.isError)).toEqual([false, false])
   const text = (index: number) => JSON.parse(results[index]!.content.filter(block => block.type === 'text').map(block => block.text).join('\n')) as Record<string, unknown>
+  const reminders = model.requests.at(-1)!.messages.filter(message => message.role === 'user' && message.source?.kind === 'ptc-mode')
+  expect(reminders).toHaveLength(1)
+  expect(reminders[0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `cua_run_code`'))
   const firstPid = z.number().int().positive().parse(text(0))
   const second = text(1)
   expect(second).toMatchObject({ fresh: true, visits: null })
@@ -282,12 +358,14 @@ it('fails a running program as aborted when its environment is released and star
 })
 
 it('recreates the automatic facade when its environment is rebuilt', async () => {
-  const { agent, run } = await setup([
+  const { agent, model, run } = await setup([
     'var previousCua = cua; inspect("created")',
     'process.exit(0)',
     'inspect(JSON.stringify({ ready: typeof cua.getApp === "function", previous: typeof previousCua }))',
   ])
   await run()
+  expect(model.requests.map(request => request.messages.filter(message =>
+    message.role === 'user' && message.source?.kind === 'ptc-mode').length)).toEqual([0, 0, 1, 1])
   const results = agent.session.deriveMessages().filter(message => message.role === 'tool')
   expect(results.map(result => result.isError), JSON.stringify(results)).toEqual([false, true, false])
   expect(JSON.parse(results[2]!.content.filter(block => block.type === 'text').map(block => block.text).join('\n')))
@@ -358,8 +436,20 @@ it.each([
   const result = agent.session.deriveMessages().find(message => message.role === 'tool')
   expect(result?.isError).toBe(false)
   expect(JSON.parse(result!.content.filter(block => block.type === 'text').map(block => block.text).join('')))
-    .toEqual([{ id: 'test.fixture', displayName: 'Fixture', isRunning: true, ...expectedProcess }])
+    .toEqual([{ id: 'test.fixture', displayName: 'Fixture', identity: null, isRunning: true, ...expectedProcess }])
   expect(native.calls.filter(call => call.method === 'getApp').map(call => call.params.selector)).toEqual([selector])
+})
+
+it('uses the running application list for the top-level state summary', async () => {
+  const { agent, run, native } = await setup(['inspect(JSON.stringify(await cua.getState()))'])
+  await run()
+  const result = agent.session.deriveMessages().find(message => message.role === 'tool')
+  expect(result?.isError).toBe(false)
+  expect(JSON.parse(result!.content.filter(block => block.type === 'text').map(block => block.text).join(''))).toEqual({
+    apps: [{ id: 'test.fixture', displayName: 'Fixture', identity: null, isRunning: true }], browsers: [],
+  })
+  expect(native.calls.map(({ method, params }) => ({ method, params })))
+    .toEqual([{ method: 'listApps', params: {} }])
 })
 
 it('forwards per-read accessibility limits to the Windows backend', async () => {
@@ -412,7 +502,7 @@ it.each([
   const program = (code: string) => tool === 'run_code'
     ? `await tools.cua_run_code({ code: ${JSON.stringify(code)}, description: "Use the fixture" })` : code
   const f = await setup([program(holdProgram)], 'macos', undefined, true, true)
-  if (tool === 'run_code') await f.agent.ctx.plugin(PtcToolExecutor)
+  if (tool === 'run_code') await f.agent.ctx.plugin(PtcToolRegistry)
   f.model.toolName = tool
   const removePolicy = f.ctx.on('tools/post-execute', async (exec, _result, next) => exec.name === tool
     ? { kind: 'block', feedback: [{ type: 'text', text: 'Policy rejected output' }], info: { name: 'HookError', code: 'HOOK_BLOCKED' } }
@@ -474,7 +564,7 @@ it.each([
 it('cleans up a rejected nested program even when its enclosing run_code handles the failure', async () => {
   const f = await setup([`try { await tools.cua_run_code({ code: ${JSON.stringify(holdProgram)}, description: "Hold W" }) } catch { inspect("handled") }`],
     'macos', undefined, true, true)
-  await f.agent.ctx.plugin(PtcToolExecutor)
+  await f.agent.ctx.plugin(PtcToolRegistry)
   f.model.toolName = 'run_code'
   f.ctx.on('tools/post-execute', async (exec, _result, next) => exec.name === 'cua_run_code' && exec.parent
     ? { kind: 'block', feedback: [{ type: 'text', text: 'Nested policy refusal' }] } : next())
@@ -804,7 +894,7 @@ it('waits and reports cleanup refusal when user stop arrives as the program retu
 
 it('emits only the final outer reminder for a nested CUA program', async () => {
   const f = await setup([`await tools.cua_run_code({ code: ${JSON.stringify(holdProgram)}, description: "Hold W" })`], 'macos', undefined, true, true)
-  await f.agent.ctx.plugin(PtcToolExecutor)
+  await f.agent.ctx.plugin(PtcToolRegistry)
   f.model.toolName = 'run_code'
   await f.run()
   expect(reminders(f.agent)).toHaveLength(1)
@@ -815,7 +905,7 @@ it('emits only the final outer reminder for a nested CUA program', async () => {
 it('ignores turn endings from Sessions without an Agent', async () => {
   const f = await setup([holdProgram], 'macos', undefined, true, true)
   await f.run()
-  const session = f.ctx.sessions.create(brandString<SessionId>('unattached-input-session'))
+  const session = await createLiveSession(f.ctx, { id: brandString<SessionId>('unattached-input-session') })
   session.append('turn/start', { turn: 1 })
   session.append('turn/end', { turn: 1, reason: { kind: 'error', error: { code: 'UNKNOWN', message: 'Unrelated failure' } } })
   expect(f.native.held.map(press => press.key)).toEqual(['w'])

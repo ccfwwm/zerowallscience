@@ -14,7 +14,7 @@ const selection = values.packages ? new Set(values.packages.split(/[,\s]+/u).fil
 const manager = process.env.npm_execpath
 if (!manager?.includes('pnpm')) throw new Error('Run this script with pnpm run zerowall:pack')
 await mkdir(destination, { recursive: true })
-const directories = [...(await readdir(join(root, 'distribution/plugins'))).map(name => join(root, 'distribution/plugins', name)), join(root, 'distribution/science')]
+const directories = [...(await readdir(join(root, 'distribution/plugins'))).filter(name => name !== 'dsh-plugin-online-catalog').map(name => join(root, 'distribution/plugins', name)), join(root, 'distribution/science')]
 const records = []
 const sources = new Map()
 for (const directory of directories) {

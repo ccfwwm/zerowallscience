@@ -2,7 +2,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { mountSystemPrompt } from './runtime.js'
 import Tools, { defineTool } from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { afterEach, expect, it } from 'vitest'
 import { executeNestedTool } from '../src/host/tool-dispatch.js'
@@ -34,7 +34,7 @@ it('routes a Host workflow to R tools discovered after admission, retaining guar
         }))
       }
       const result = await executeNestedTool(ctx, { name: target, arguments: { action: args.operation },
-        callId: ToolCallId(`${exec.callId}:runtime`), parent: exec.token, toolSet: exec.toolSet,
+        callId: ToolCallId(`${exec.callId}:runtime`), parent: exec.token, toolStep: exec.toolStep,
         agent: exec.agent, signal: exec.signal, rootCallId: exec.callId,
       })
       if (result.isError) throw new Error(result.content.map(block => block.type === 'text' ? block.text : '').join(''))

@@ -5,7 +5,7 @@
  * @module dsh-zotero/client/components/library/ZoteroLibraryIcon
  */
 
-import { IconFolderOpenOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconFolderOpenOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 export interface ZoteroLibraryIconProps {
   readonly size?: number

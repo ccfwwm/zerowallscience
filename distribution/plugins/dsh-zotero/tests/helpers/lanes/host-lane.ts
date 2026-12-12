@@ -27,7 +27,7 @@ import { Context, Service, type Fiber } from '@deepseek-ai/cordis'
 import { createVolatile, updateVolatile, volatileEntries } from '@deepseek-ai/cosmokit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, {
   type ToolDefinition,
   type ToolExecutionFailure,

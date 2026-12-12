@@ -25,6 +25,10 @@ defaults:
   run:
     working-directory: native/system
 
+env:
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
 jobs:
   matrix:
     name: Matrix
@@ -53,7 +57,7 @@ jobs:
 
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24
+          node-version: '^24.22.3'
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
@@ -100,7 +104,7 @@ jobs:
 
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24
+          node-version: '^24.22.3'
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
@@ -163,7 +167,7 @@ jobs:
 
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24
+          node-version: '^24.22.3'
           registry-url: https://registry.npmjs.org
 
       - name: Download npm tarballs

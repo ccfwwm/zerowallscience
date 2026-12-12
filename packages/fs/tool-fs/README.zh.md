@@ -55,7 +55,7 @@ kind: "package-reference"
 
 ### 配置
 
-所有键均为可选。`read`、`readImage`、`write` 和 `edit` 开关默认为 `true`；将开关设为 `false` 可省略对应工具及其指导文本。`applyPatch` 默认为 `false`；[`dsh-base`](../../bundle/base/cordis.patch.yml) 与 Web 的 `standard` preset 在各自的 `tool-fs` 行上开启它，而 Web 的 `ptc`、`cordis` preset 显式写出 `applyPatch: false`，改这一行即可在 `edit` 旁加入或去掉该工具。允许关闭全部五个工具。启用 `readImage` 仍需要附件存储和支持图片输入的模型。关闭 `read` 时仍会校验读取上限。
+所有键均为可选。`read`、`readImage`、`write` 和 `edit` 开关默认为 `true`；将开关设为 `false` 可省略对应工具及其指导文本。`applyPatch` 默认取解析后的 `edit` 值，因此保留 `edit` 的行也会提供 `apply_patch`；设为 `false` 可在 `edit` 旁去掉它，设为 `true` 可在没有 `edit` 时保留它。允许关闭全部五个工具。启用 `readImage` 仍需要附件存储和支持图片输入的模型。关闭 `read` 时仍会校验读取上限。
 
 | 键 | 默认值 | 含义 |
 |---|---|---|
@@ -63,7 +63,7 @@ kind: "package-reference"
 | `readImage` | `true` | 附件存储挂载时注册 `read_image` |
 | `write` | `true` | 注册 `write` 及其指导文本 |
 | `edit` | `true` | 注册 `edit` 及其指导文本 |
-| `applyPatch` | `false` | 注册 `apply_patch` 及其提示 |
+| `applyPatch` | `edit` 的值 | 注册 `apply_patch` 及其提示 |
 | `readLimit` | `2000` | 一次 `read` 调用返回的默认和最大行数 |
 | `readMaxLineLength` | `2000` | 每行截断前保留的字符数 |
 | `readMaxBytes` | `51200` | 一次 `read` 调用所选行的字节上限；溢出时以「已达上限」footer 结束窗口 |
@@ -77,7 +77,11 @@ kind: "package-reference"
 
 `read` 与 `read_image` 的路径授权完全由 `ctx.fs` 负责；媒体类型声明和文件签名只决定 `read_image` 是否接受该后端返回的字节。
 
-挂载策略插件后，`write` 与 `edit` 从 `fs/*` 意图槽位取得防护，因此未读目标或陈旧观察会以 `FS_NOT_OBSERVED` 或 `FS_STALE_VERSION` 及恢复指令失败。使用施加沙箱限制的后端（`fs-sandbox`）时，`write`/`edit` 还会公开 `sandbox_permissions` 与 `justification`；被拒绝的变更返回 `[sandbox: file access denied under <mode> mode]` 标记与同轮次升级提示，获批的重试可以在该次调用中加盖严格更宽的模式。省略 `sandbox_permissions` 或重复当前调用的生效模式时，`justification` 可以省略、为空字符串或仅含空白，且不会请求审批。不同模式仍需非空理由，升权还需审批。没有模式却提供非空理由会被拒绝。这些例外不会绕过观察检查或文件系统拒绝。理由字段提示模型使用用户当前提问的语言。
+挂载策略插件后，`write` 与 `edit` 从 `fs/*` 意图槽位取得防护，因此未读目标或陈旧观察会以 `FS_NOT_OBSERVED` 或 `FS_STALE_VERSION` 及恢复指令失败。使用施加沙箱限制的后端（`fs-sandbox`）时，`write`/`edit` 还会公开 `sandbox_permissions` 与 `justification`；被拒绝的变更返回 `[sandbox: file access denied under <mode> mode]` 标记与同轮次升级提示，获批的重试可以在该次调用中加盖严格更宽的模式。省略 `sandbox_permissions` 或重复当前调用的生效模式时，`justification` 可以省略、为空字符串或仅含空白，且不会请求审批。不同模式仍需非空理由，升权还需审批。更弱的模式是空操作：沙箱永远不会收窄一次调用，因此变更无需审批即以生效模式执行。没有模式却提供非空理由会被拒绝。这些例外不会绕过观察检查或文件系统拒绝。理由字段提示模型使用用户当前提问的语言。
+
+### 工具执行主机
+
+`read`、`read_image`、`write`、`edit` 与 `apply_patch` 声明 `host: 'bound'`。主机样式将其中某次调用绑定到非本地执行主机时，工具通过可选的 `ctx.execHosts` 服务（`@deepseek-ai/dsh-exec-host`，本包仅以类型导入的开发依赖，安装本包不会安装它）在该执行主机上执行每个文件操作，相对路径按调用目标指定的目录解析，未指定时按该执行主机的默认目录解析；不使用 `ctx.fs` 与 Session 目录。这些操作是 `@deepseek-ai/dsh-fs-exec-host` 中的 [`ExecHostFiles`](../fs-exec-host/README.zh.md)：每个操作都在文件所在机器上运行 `LocalFileSystem` 在本地运行的同一函数，因此解析、版本令牌、原子发布、字面量编辑、CRLF 保留、二进制与 UTF-8 检查以及 `FsError` 错误码完全相同；`apply_patch` 在本进程中应用 hunk，前后分别是一次加载和一次以加载版本为防护的存储。目标键是执行主机句柄与远端 realpath 以 NUL 分隔的组合，因此仍在本进程中运行的 `fs/*` 观察与意图事件不会让一个执行主机上的观察授权另一个执行主机上的变更；结果报告远端 realpath。约束与本地路径一样随每次变更传递：变更工具把 `ctx.sandboxPolicy` 为该 Session 解析出的策略作为该次变更的 `sandboxPolicy` 传入，映射到那台机器自己的工作区根（调用目标的目录，否则是该执行主机的默认目录），由执行主机在发生任何文件效果之前用自己的路径施加。`read` 与 `read_image` 不传递策略，因为没有任何模式限制读取。与本地路径一致：挂载的 `ctx.fs` 不声明约束时不解析任何模式，没有挂载 `sandboxPolicy` 服务时同样不解析。变更工具的升权方式与本地调用相同：`sandbox_permissions` 与 `justification` 在该调用于那边运行之前经本机的 `ctx.approval` 请求审批，审批提示指明执行主机以及调用运行所在的目录，并且只有该次调用的运行携带获批的模式。执行主机上的拒绝报告与本地拒绝相同的 `[sandbox: …]` 标记与升级提示。执行主机本身的失败（不可达、连接断开）为 `FS_IO_ERROR`，取消为 `FS_ABORTED`；没有 `execHosts` 服务时，非本地调用以 `HOST_UNAVAILABLE` 失败。
 
 ### 失败与恢复
 
@@ -121,6 +125,7 @@ kind: "package-reference"
 | [`src/sandbox.ts`](src/sandbox.ts) | 各变更工具共享的升权 API：策略解析与拒绝标记映射 |
 | [`src/error.ts`](src/error.ts) | 防护变更失败的稳定模型侧诊断 |
 | [`src/mutation-result.ts`](src/mutation-result.ts) | 成功变更的观察记录与规范化结果路径 |
+| [`src/exec-host.ts`](src/exec-host.ts) | 逐调用文件选择：本地使用 `ctx.fs`，否则使用目标执行主机的文件 |
 
 ### 各工具流程
 
@@ -161,7 +166,7 @@ kind: "package-reference"
 
 #### 模型看到的内容
 
-组装时，每个指导段落通过 `ctx.tools.get(name, scope)` 检查对应工具，仅在该 agent 可见时输出。write 段落仅在 edit 可见时推荐 edit。三个工具都可用时，下方原文保持不变；限制的施加、解除和工具注册变化在下次组装时生效。同一检查适用于直接限制 agent 和从历史 descriptor 恢复的 subagent 过滤器，也适用于通过 `run_code` 暴露的 PTC 能力。 write/edit 中的先读后改句子描述观察策略，并非要求调用名为 `read` 的工具。隐藏 `read` 时仍保留这些句子：策略继续保护修改操作，其他产生观察记录的操作（例如 `str_replace_editor` 的 `command: view`）也能建立同一文件观察记录。工具可见性不会禁用该前置条件。
+每个使用指引段落都是该工具的 `guidance`，因此会在每个可以调用该工具的作用域中渲染，包括通过 `run_code` 暴露的 PTC 能力。直接施加于 agent 的限制，或从 descriptor 恢复的历史 subagent 过滤器，会隐藏工具及其段落。插件配置启用 edit 时，write 段落推荐 edit。write/edit 中的先读后改句子描述观察策略，并非要求调用名为 `read` 的工具。隐藏 `read` 时仍保留这些句子：策略继续保护修改操作，其他产生观察记录的操作（例如 `str_replace_editor` 的 `command: view`）也能建立同一文件观察记录。工具可见性不会禁用该前置条件。
 
 ##### Read 指导
 
@@ -183,11 +188,11 @@ Read a file before editing it unless you just created or edited it in this sessi
 
 #### Token 影响
 
-指导成本取决于可见工具及其适用的跨工具推荐。
+使用指引成本取决于 Agent 可以调用的工具和该插件的跨工具推荐；限制会移除受限工具的段。
 
 #### KV Cache 影响
 
-可见工具集合、插件作用域和指导文本不变时，前缀保持稳定。限制或插件生命周期变化可能从首个变化的段落开始使复用失效。
+已注册的工具、插件作用域、限制和使用指引文本不变时，前缀保持稳定；限制会移除被限制工具的段落。插件生命周期变化可能从首个变化的段落开始使复用失效。
 
 ### 工具 schema
 
@@ -314,6 +319,7 @@ Patch rejected before any change (1 problems):
 - **对象路径重新走源准入**：对规范化附件对象调用 `read_image` 会把其字节作为新来源重新准入，因此把 `maxImageBytes`/`maxMessageImageBytes` 配置得低于规范化图片字节预算的部署可能拒绝 `ctx.attachments.readImage` 仍可读取的对象路径；默认配置下规范化预算（4 MiB）远低于源上限（50 MiB）。
 - **内嵌图像预览依赖 UI 组合**：工具结果卡片经由浏览器的 `tool.call.images` 槽位渲染图像，由附件呈现插件填充；未组合该插件的 UI 改为显示结果的信封文本。
 - **没有附件区域工具**：agent 在拥有文件系统路径时可以通过其他可用工具裁剪图片；没有路径的粘贴或拖入图片无法按更高分辨率重新读取。
+- **远端操作在多次运行之间不加锁**：版本防护在执行主机上紧邻发布前检查，但检查与重命名之间该执行主机上的其他写入方不会被发现；`apply_patch` 的更新或移动在加载与存储之间文件发生变化时会以 `FS_STALE_VERSION` 失败。每个操作至少一次往返，因此一个补丁每个文件需要多次往返。文本或字节超出连接消息上限的文件以 `FS_TOO_LARGE` 失败，且不展开 `~`。
 - **没有超时接口**：`read`/`write`/`edit` 不接受超时参数，也不声明超时预算；取消只通过 `exec.signal` 传递（见[提供方理由](../README.zh.md)）。
 
 <a id="dev-note"></a>

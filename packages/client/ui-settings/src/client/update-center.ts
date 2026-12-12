@@ -1,7 +1,7 @@
 /** Shared update discovery and preparation; installation and restart remain source-owned. */
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Independently delivered update groups, prepared before Desktop can restart the process. */
 export type UpdateGroup = 'plugins' | 'skills' | 'runtime' | 'desktop'
@@ -9,6 +9,8 @@ export type UpdateGroup = 'plugins' | 'skills' | 'runtime' | 'desktop'
 /** One updater's current facts; failed checks retain their last available count. */
 export interface UpdateStatus {
   available: number
+  /** Identity of the available releases when a count alone cannot distinguish them. */
+  revision?: string
   ready: boolean
   busy: boolean
   failed: boolean

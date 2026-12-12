@@ -18,28 +18,35 @@
 }
 
 /* Whether the Conversation body's largest end reserve covers the docked
-   panel's gutter: 1px when it does, otherwise 0. The body's maximum is not
-   inherited and changes on every resize, so this step derives on the body
-   itself, and as a registered length it reaches the dock probe only when the
-   decision flips. */
+   panel's gutter: 1px when it does, otherwise 0. The dock probe is its only
+   reader, so the step is derived on the probe itself. */
 @property --dsh-session-panel-reserve-room {
   syntax: '<length>';
-  inherits: true;
+  inherits: false;
   initial-value: 0px;
 }
 
-:global([data-conversation-content]) {
+/* The body's reserve maximum (ui-conversation ConversationRoot.module.css) is
+   the viewport width it publishes less the content width, the composer side
+   clearance, and 16px. That width counts the scrollport's end padding. The
+   probe sits in the Chat aside layer, its nearest inline-size query
+   container: at rest the layer is as wide as the scrollport's clientWidth
+   before DOM rounding, and during the entrance and exit its negative end
+   margin grows exactly as the frame's end padding shrinks, so the layer keeps
+   that width. 100cqw is therefore the scrollport's clientWidth before DOM
+   rounding; rounding it to the nearest whole pixel matches the value the
+   body publishes as scroller.clientWidth, including at a halfway fraction.
+   Mirroring the maximum here keeps each flip of the step off the transcript:
+   published as an inherited registered value on the Conversation body, a
+   flip from 1px to 0px made Chromium recalculate that whole subtree. Only a
+   main Conversation occurrence can make room; an embedded one, and a Chat
+   View outside a Conversation, keep the registered initial 0px. */
+:global([data-conversation-content]:not([data-conversation-variant='embedded'])) .dockProbe {
   --dsh-session-panel-reserve-room: clamp(
     0px,
-    calc((var(--dsh-chat-end-reserve-max, 0px) - var(--panel-clear) - var(--panel-edge) - var(--panel-min-width)) * 10000000 + 1px),
+    calc((round(nearest, 100cqw, 1px) - var(--dsh-chat-content-width, 0px) - var(--dsh-composer-side-clearance, 16px) - 16px - var(--panel-clear) - var(--panel-edge) - var(--panel-min-width)) * 10000000 + 1px),
     1px
   );
-}
-
-/* The dock probe lives in the aside, not the message flow. Crossing its
-   threshold must not change the inherited style of every message. */
-:global([data-slot='conversation.chat.flow']) {
-  --dsh-session-panel-reserve-room: initial;
 }
 
 /* While the docking preference is on, the dock probe carries a mark, and
@@ -85,6 +92,15 @@
   pointer-events: auto;
 }
 
+/* The panel box reads the scrollport's published heights in its own
+   max-height. Its sections read none of the lengths the Conversation
+   publishes, so they reset the heights and the end inset. */
+.panel > .section {
+  --dsh-composer-height: initial;
+  --dsh-conversation-viewport-height: initial;
+  --dsh-chat-end-inset: initial;
+}
+
 /* A press that shows or hides the panel plays its entrance or exit: it
    slides from or to the scrollport's end edge, across its own edge inset,
    and fades. A longer slide would put the panel past that edge and give the
@@ -99,12 +115,6 @@
 .panel[data-session-panel-motion='exit'] {
   animation: dsh-session-panel-exit 160ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
   pointer-events: none;
-}
-
-/* While the entrance or exit plays, the Conversation body moves the
-   transcript into or out of the panel's room over the same time and curve. */
-:global([data-conversation-content]):has(.dockProbe[data-session-panel-moving]) {
-  --dsh-chat-end-reserve-transition: 160ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* Over the transcript the panel is narrower than docked, so it covers less of
@@ -142,10 +152,15 @@
 .section {
   position: relative;
   padding: 4px 0 6px;
-  /* What its title row offers: nothing, unless the reader can move the section (see the rule before `.head`). */
-  --section-head-cursor: auto;
+  /* What its drag handle offers: nothing, unless the reader can move the section (see the rule before `.titleHeading`). */
+  --section-grip-cursor: auto;
   --section-grip-opacity: 0;
+  --section-grip-pointer-events: none;
   --section-trailing-visibility: visible;
+}
+
+.section[data-section-collapsed] > .body {
+  display: none;
 }
 
 /* Reordering. The dragged section dims, and the section the pointer is over
@@ -180,53 +195,164 @@
   background: var(--dsw-alias-bg-layer-1);
 }
 
-/* An empty body hides its section: a plain section renders into one outlet
-   anchor, and a shared section renders its own row outlet inside it. */
-.section:has(> .body > [data-slot]:empty),
-.section:has(> .body > [data-slot] > [data-slot]:only-child:empty) {
+/* Only the body outlet counts, not the title's actions. A winner may be
+   plain text; an empty item is not content, but a direct error marker is.
+   A shared section forwards its row outlet as its only element. An
+   activity-backed section mounts only while non-empty and marks its list
+   with `data-session-panel-activities`. */
+.section:not(:has(> .body > [data-session-panel-activities])):not(:has(> .body > [data-slot] > :not([data-slot-item]:empty))),
+.section:has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
+.section:has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty))) {
   display: none;
 }
 
-.section:not(:has(> .body > [data-slot]:empty), :has(> .body > [data-slot] > [data-slot]:only-child:empty))
-  ~ .section:not(:has(> .body > [data-slot]:empty), :has(> .body > [data-slot] > [data-slot]:only-child:empty)) {
+.section:nth-child(n + 2 of .section:is(
+  :has(> .body > [data-session-panel-activities]),
+  :has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
+    :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
+    :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
+  )
+)) {
   margin-top: 2px;
   padding-top: 8px;
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
-/* The box a title row's drag handle is placed in; the row of a section the reader can move shows the grab cursor. */
+/* Title row: clicking anywhere outside the drag handle or trailing action
+   buttons collapses/expands the section; dragging starts only on `.grip`. */
 .head {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 24px;
   padding: 0 6px;
-  cursor: var(--section-head-cursor);
+  border-radius: var(--dsw-radius-sm);
+  --section-fold-opacity: 0;
 }
 
-/* A section the reader can move: one with a drag handle that shows, beside
-   at least one other. A lone one stays where it is, since a section always
-   lands after Environment, so its title row offers no drag: no grab cursor
-   and no handle. "Shows" is the negation of the empty-body rule above, and
-   the two selectors match a section with such a section before it and one
-   with such a section after it. */
-.section:nth-child(
-  n + 2 of .section:has(> .head > .grip):not(:has(> .body > [data-slot]:empty), :has(> .body > [data-slot] > [data-slot]:only-child:empty))
-),
-.section:nth-last-child(
-  n + 2 of .section:has(> .head > .grip):not(:has(> .body > [data-slot]:empty), :has(> .body > [data-slot] > [data-slot]:only-child:empty))
-) {
-  --section-head-cursor: grab;
+.titleHeading {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+}
+
+.headToggle {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.headToggle::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: '';
+}
+
+.headToggle:focus-visible {
+  outline: none;
+}
+
+.head:has(> .titleHeading > .headToggle:focus-visible) {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+  --section-fold-opacity: 1;
+}
+
+.headFoldIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  opacity: var(--section-fold-opacity);
+  pointer-events: none;
+}
+
+.section[data-section-collapsed] > .head > .headFoldIcon {
+  opacity: 1;
+}
+
+/* Compact total count badge beside an activity section title. */
+.badges {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  corner-shape: round;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
+.badgeTotal {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A drag changes the order only with another shown, movable section before
+   or after this one. Environment's title never has a handle. */
+.section:nth-child(n + 2 of .section:has(> .head > .grip):is(
+  :has(> .body > [data-session-panel-activities]),
+  :has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
+    :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
+    :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
+  )
+)),
+.section:nth-last-child(n + 2 of .section:has(> .head > .grip):is(
+  :has(> .body > [data-session-panel-activities]),
+  :has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
+    :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
+    :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
+  )
+)) {
+  --section-grip-cursor: grab;
   --section-grip-opacity: 1;
+  --section-grip-pointer-events: auto;
   --section-trailing-visibility: hidden;
 }
 
 /* Secondary ink at medium weight: apart from the primary rows below and the tertiary counts beside it. */
 .title {
-  flex: 0 1 auto;
   min-width: 0;
-  margin: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxs-12);
@@ -246,31 +372,35 @@
   overflow: hidden;
 }
 
+.actions :where(button, a, [role='button']) {
+  position: relative;
+  z-index: 1;
+}
+
 .actions:has(> [data-slot]:empty) {
   display: none;
 }
 
 /* The drag handle lies over the end of a draggable title row, in the column
    of the rows' More buttons: a 24px box whose center is 14px from the row's
-   end. It is a mark, not a control: the whole title row is the drag source,
-   and the mark passes pointer events through to it and, at rest, to the
-   trailing content under it. It takes no room in the row, so the title's
-   trailing content runs to the row's end as it does without the handle. The
-   row's end shows one of the two: the trailing content at rest, and the
-   handle in its place while the pointer is over the title row and during a
-   drag. The hidden content keeps its box, so the title does not move. */
+   end. Only the handle itself is draggable; when two or more movable sections
+   show, it takes pointer events above the title toggle with the grab cursor
+   and fades in while the pointer is over the title row or during a drag. */
 .grip {
   position: absolute;
   top: 0;
   right: 2px;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 24px;
   height: 24px;
+  border-radius: var(--dsw-radius-xs);
   color: var(--dsw-alias-label-tertiary);
   opacity: 0;
-  pointer-events: none;
+  cursor: var(--section-grip-cursor);
+  pointer-events: var(--section-grip-pointer-events);
 }
 
 .section[data-dragging] .grip {
@@ -288,6 +418,14 @@
 
   .head:hover:has(> .grip) > .actions {
     visibility: var(--section-trailing-visibility);
+  }
+
+  .grip:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+
+  .head:hover:not(:has(> .grip:hover)):not(:has(> .actions :where(button, a, [role='button']):hover)) {
+    --section-fold-opacity: 1;
   }
 }
 
@@ -322,8 +460,15 @@
    or a menu highlights as a whole; the trailing part and the menu sit above
    the action's press area. A menu part that renders nothing counts as
    absent: it takes no room and does not make the row highlight. A rule for
-   a part has the specificity of one class, so a row's own class adjusts it. */
-.panel :where([data-session-panel-row]) {
+   a part has the specificity of one class, so a row's own class adjusts it.
+
+   The fold control renders inside the `conversation.session.panel.fold`
+   Factory, which a section of another package calls, so `.panel` can lie
+   outside this package's style scope. The control therefore carries its own
+   class, `.fold`, and each rule it needs names it beside the `.panel` form
+   at the same specificity. */
+.panel :where([data-session-panel-row]),
+.fold {
   position: relative;
   display: flex;
   align-items: center;
@@ -337,7 +482,8 @@
   font: var(--dsw-font-xs-13);
 }
 
-.panel :where([data-session-panel-row] > [data-row-part='body']) {
+.panel :where([data-session-panel-row] > [data-row-part='body']),
+.fold > :where([data-row-part='body']) {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
@@ -346,7 +492,8 @@
   height: 28px;
 }
 
-.panel :where([data-session-panel-row] > button[data-row-part='body']) {
+.panel :where([data-session-panel-row] > button[data-row-part='body']),
+.fold > :where(button[data-row-part='body']) {
   margin: 0;
   padding: 0;
   border: 0;
@@ -357,23 +504,27 @@
   cursor: pointer;
 }
 
-.panel :where([data-session-panel-row] > button[data-row-part='body'])::after {
+.panel :where([data-session-panel-row] > button[data-row-part='body'])::after,
+.fold > :where(button[data-row-part='body'])::after {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   content: '';
 }
 
-.panel :where([data-session-panel-row] > button[data-row-part='body']:focus-visible) {
+.panel :where([data-session-panel-row] > button[data-row-part='body']:focus-visible),
+.fold > :where(button[data-row-part='body']:focus-visible) {
   outline: none;
 }
 
-.panel :where([data-session-panel-row]:has(> button[data-row-part='body']:focus-visible)) {
+.panel :where([data-session-panel-row]:has(> button[data-row-part='body']:focus-visible)),
+.fold:where(:has(> button[data-row-part='body']:focus-visible)) {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }
 
-.panel :where([data-session-panel-row] [data-row-part='icon']) {
+.panel :where([data-session-panel-row] [data-row-part='icon']),
+.fold :where([data-row-part='icon']) {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -387,7 +538,8 @@
   height: 16px;
 }
 
-.panel :where([data-session-panel-row] [data-row-part='content']) {
+.panel :where([data-session-panel-row] [data-row-part='content']),
+.fold :where([data-row-part='content']) {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -445,7 +597,7 @@
 }
 
 /* A shared menu button renders nothing while its target has no menu entries. */
-.panel :where([data-session-panel-row] > [data-row-part='menu']:empty) {
+.panel :where([data-session-panel-row] > [data-row-part='menu']:is(:empty, :has(> [data-slot-factory]:only-child:empty))) {
   display: none;
 }
 
@@ -471,7 +623,11 @@
 }
 
 @media (hover: hover) {
-  .panel :where([data-session-panel-row]:has(> button[data-row-part='body'], > [data-row-part='menu']:not(:empty)):hover) {
+  .panel :where([data-session-panel-row]:hover:is(
+    :has(> button[data-row-part='body']),
+    :has(> [data-row-part='menu']:not(:empty)):not(:has(> [data-row-part='menu'] > [data-slot-factory]:only-child:empty))
+  )),
+  .fold:where(:hover) {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 
@@ -504,7 +660,8 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.panel :where([data-session-panel-row]:has(> button[data-row-part='body']:active)) {
+.panel :where([data-session-panel-row]:has(> button[data-row-part='body']:active)),
+.fold:where(:has(> button[data-row-part='body']:active)) {
   background: var(--dsw-alias-interactive-bg-active);
 }
 
@@ -514,23 +671,23 @@
    section titles, with a 14px chevron in the icon column and the text where
    the row names start. These rules follow the row rules they adjust, since
    every rule for a part has the same specificity. */
-.panel :where([data-session-panel-row='fold']) {
+.fold {
   color: var(--dsw-alias-label-tertiary);
   font: var(--dsw-font-xxs-12);
   font-variant-numeric: tabular-nums;
 }
 
-.panel :where([data-session-panel-row='fold'] [data-row-part='icon']) svg {
+.fold :where([data-row-part='icon']) svg {
   width: 14px;
   height: 14px;
 }
 
-.panel :where([data-session-panel-row='fold']:has(> button:focus-visible)) {
+.fold:where(:has(> button:focus-visible)) {
   color: var(--dsw-alias-label-secondary);
 }
 
 @media (hover: hover) {
-  .panel :where([data-session-panel-row='fold']:hover) {
+  .fold:where(:hover) {
     color: var(--dsw-alias-label-secondary);
   }
 }

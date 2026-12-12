@@ -8,7 +8,7 @@
 
 import clsx from 'clsx'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   IconChevronRightOutlineMedium,
   IconDeliverDocMedium,
@@ -17,7 +17,7 @@ import {
   IconSearchOutlineMedium,
   IconTrashOutlineMedium,
   IconUserOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   FlatCollectionRow,
   LibraryLaneState,

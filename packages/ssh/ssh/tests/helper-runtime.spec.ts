@@ -6,7 +6,7 @@ import { SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
 import { z } from 'zod'
 import { createHelperHarness as helper } from './fixtures/helper.ts'
-import { hunkSchema, moveOptionsSchema, moveResultSchema, deleteResultSchema, targetSchema, writeResultSchema, editResultSchema, infoSchema, entriesSchema } from '../src/schemas.ts'
+import { hunkSchema, moveOptionsSchema, moveResultSchema, deleteResultSchema, targetSchema, writeBytesResultSchema, writeResultSchema, editResultSchema, infoSchema, entriesSchema } from '../src/schemas.ts'
 
 
 const policy = (workspaceRoot: string) => ({ mode: 'workspace-write', workspaceRoot })
@@ -42,6 +42,27 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
       await test.client.request('fs.edit', { target, edit: { oldString: 'third', newString: 'fourth', replaceAll: false }, policy: policy(test.root) }, editResultSchema)
       expect(await test.client.request('fs.readText', { target }, z.string())).toBe('fourth text')
       await expect(test.client.request('fs.write', { target, content: 'denied', policy: { mode: 'read-only', workspaceRoot: test.root } }, writeResultSchema)).rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
+    } finally { await test.close() }
+  })
+
+  it('writes exact bytes and refuses one above its frame budget', async () => {
+    const test = await helper()
+    try {
+      const target = await test.client.request('fs.resolve', { path: 'blob.bin' }, targetSchema)
+      const data = Buffer.from([0x00, 0xff, 0x0a, 0x89])
+      const created = await test.client.request('fs.writeBytes', {
+        target, data: data.toString('base64'), policy: policy(test.root), expected: { kind: 'createIfAbsent' },
+      }, writeBytesResultSchema)
+      expect(created).toMatchObject({ operation: 'create' })
+      expect(await readFile(`${test.root}/blob.bin`)).toEqual(data)
+      await expect(test.client.request('fs.writeBytes', {
+        target, data: data.toString('base64'), policy: { mode: 'read-only', workspaceRoot: test.root },
+      }, writeBytesResultSchema)).rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
+      // One byte past the helper's 8 MiB limit for a single byte write.
+      const oversized = Buffer.alloc(8 * 1024 * 1024 + 1, 0x41).toString('base64')
+      await expect(test.client.request('fs.writeBytes', {
+        target, data: oversized, policy: policy(test.root),
+      }, writeBytesResultSchema)).rejects.toMatchObject({ code: 'FS_TOO_LARGE' })
     } finally { await test.close() }
   })
 
@@ -92,6 +113,7 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
       argv: ['confined', ...argv], enforcement: 'full', denialSignatures: [], runnerFailureRules: [],
     }))
     const resolveExecutable = vi.spyOn(LocalSubprocessRuntime.prototype, 'resolveExecutable')
+    const describe = vi.spyOn(LocalSandboxProvider.prototype, 'describe').mockResolvedValue({ runner: 'seatbelt', enforcement: 'full' })
     try {
       await expect(test.client.request('sandbox', { argv: ['true'], policy: { mode: 'danger-full-access', workspaceRoot: test.root } }, z.unknown())).rejects.toThrow('does not need')
       expect(await test.client.request('executable', { command: process.execPath, env: { REMOVED: null } }, z.string())).toBe(process.execPath)
@@ -104,10 +126,21 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
       resolveExecutable.mockRejectedValueOnce(missing)
       await expect(test.client.request('executable', { command: 'foreign-missing' }, z.string()))
         .rejects.toMatchObject({ code: 'SUBPROCESS_EXECUTABLE_NOT_FOUND', message: 'absent module copy' })
-      const wrapped = await test.client.request('sandbox', { argv: ['true'], policy: policy(test.root) }, z.looseObject({ argv: z.array(z.string()), enforcement: z.enum(['full', 'partial']) }))
+      const factsSchema = z.looseObject({
+        argv: z.array(z.string()),
+        enforcement: z.enum(['full', 'partial']),
+        backend: z.looseObject({ runner: z.string(), enforcement: z.enum(['full', 'partial']) }).nullable(),
+      })
+      const wrapped = await test.client.request('sandbox', { argv: ['true'], policy: policy(test.root) }, factsSchema)
       expect(wrapped.argv).toEqual(['confined', 'true'])
+      expect(wrapped.backend).toEqual({ runner: 'seatbelt', enforcement: 'full' })
       expect(confine).toHaveBeenCalledWith(['true'], policy(test.root), expect.any(AbortSignal))
-    } finally { resolveExecutable.mockRestore(); confine.mockRestore(); await test.close() }
+      expect(describe).toHaveBeenCalledWith(expect.any(AbortSignal))
+      describe.mockResolvedValueOnce(undefined)
+      expect((await test.client.request('sandbox', { argv: ['true'], policy: policy(test.root) }, factsSchema)).backend).toBeNull()
+      describe.mockRejectedValueOnce(new Error('description unavailable'))
+      expect((await test.client.request('sandbox', { argv: ['true'], policy: policy(test.root) }, factsSchema)).backend).toBeNull()
+    } finally { resolveExecutable.mockRestore(); confine.mockRestore(); describe.mockRestore(); await test.close() }
   })
 })
 

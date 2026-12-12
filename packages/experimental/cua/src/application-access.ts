@@ -1,25 +1,30 @@
 /** Application consent checked before native observations and input. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { isDeepStrictEqual } from 'node:util'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import type {} from '@deepseek-ai/dsh-subagent'
 import { UserQuestionError, type AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
 import { z } from 'zod'
-import { applicationAccessDisplay } from './locales.ts'
+import { applicationAccessDisplay, sessionApplicationAccessDisplay } from './locales.ts'
 import { NativeError, type NativeClient } from './native-client.ts'
 import type { CuaAppHandle } from './types.ts'
 import type { CuaApplicationGrant, CuaApplicationId } from './application-types.ts'
 import type { CuaApplicationState } from './access-types.ts'
 import { CuaPermissionStore, type ApplicationPermission, type PermissionTransaction } from './permission-store.ts'
+import { ApplicationAttributes, applicationAttributes, matchingApplications, type ApplicationIdentity } from './application-identity.ts'
 
 /** Native identity admission occurs before any application observation or input. */
 export const ApplicationAuthorizationResult = z.object({
   id: z.string().regex(/^[a-f0-9]{64}$/).transform(value => value as CuaApplicationId),
-  name: z.string(), executablePath: z.string().min(1).optional(), persistable: z.boolean(),
+  name: z.string(), executablePath: z.string().min(1).optional(),
+  iconPath: z.string().min(1).optional(),
+  attributes: ApplicationAttributes.refine(attributes => !Object.hasOwn(attributes, 'cua.id'), 'cua.id is assigned by the Host').optional(),
 })
 /** Application consent uses one profile store, including conversation-scoped decisions. */
 export interface AccessOptions { store: CuaPermissionStore }
 interface Selection {
   identity: CuaApplicationGrant
-  scope: 'session' | 'persistent'
   sessionId: Agent['id']
   revoked: number
   revision: number
@@ -28,6 +33,11 @@ interface Selection {
 interface ClientSelections {
   agent: Agent
   handles: Map<CuaAppHandle, Selection>
+  offFailed: () => void
+}
+interface PendingSelection {
+  attributes: z.infer<typeof ApplicationAttributes>
+  done: Promise<void>
 }
 interface ActiveOperation {
   agent: Agent
@@ -37,12 +47,13 @@ interface ActiveOperation {
   done: PromiseWithResolvers<void>
 }
 
-/** Owns application consent and cancels operations when saved access is removed. */
+/** Owns application consent and enforces saved allow/deny decisions across sessions. */
 export class ApplicationAccess {
   private readonly clients = new Map<NativeClient, ClientSelections>()
   private readonly active = new Set<ActiveOperation>()
-  private readonly selections = new Map<Agent['id'], Map<CuaApplicationId, Promise<void>>>()
+  private readonly selections = new Map<Agent['id'], Map<CuaApplicationId, PendingSelection>>()
   private readonly lifetime = new AbortController()
+  private readonly handleListeners = new Set<() => void>()
   private disposal: Promise<void> | undefined
 
   /** @param ctx Host context owning this provider. @param options Live saved grants and profile persistence. */
@@ -58,6 +69,7 @@ export class ApplicationAccess {
     return this.disposal ??= (async () => {
       this.lifetime.abort()
       await Promise.allSettled([this.options.store.drain(), ...[...this.active].map(operation => operation.done.promise)])
+      for (const state of this.clients.values()) state.offFailed()
       this.clients.clear()
     })()
   }
@@ -69,11 +81,21 @@ export class ApplicationAccess {
   async status(): Promise<CuaApplicationState> {
     return this.options.store.withState(this.lifetime.signal, ({ state }) => {
       const allowedApps: CuaApplicationGrant[] = [], blockedApps: CuaApplicationGrant[] = []
-      for (const app of Object.values(state.applications)) {
-        if (app.always) allowedApps.push(app.always)
+      const seen = new Set<CuaApplicationId>()
+      for (const key of Object.keys(state.applications)) {
+        const id = key as CuaApplicationId
+        if (seen.has(id)) continue
+        const group = matchingApplications(state.applications, { id })
+        for (const [member] of group) seen.add(member)
+        const alwaysDenied = group.find(([, app]) => app.alwaysDeny)?.[1].alwaysDeny
+        if (alwaysDenied) blockedApps.push(alwaysDenied)
         else {
-          const denied = Object.values(app.sessions).find(session => session.decision === 'deny')
-          if (denied) blockedApps.push(denied.identity)
+          const saved = group.find(([, app]) => app.always)?.[1].always
+          if (saved) allowedApps.push(saved)
+          else {
+            const denied = group.flatMap(([, app]) => Object.values(app.sessions)).find(session => session.decision === 'deny')
+            if (denied) blockedApps.push(denied.identity)
+          }
         }
       }
       return { allowedApps, blockedApps, persistentAvailable: this.options.store.persistent }
@@ -81,148 +103,263 @@ export class ApplicationAccess {
   }
 
   /**
-   * Remove saved and session consent and join affected native operations.
+   * Read the native icon lookup target of one application from the decision a Session holds for it.
+   * @param sessionId Session whose decision to read.
+   * @param id Application the decision is stored by.
+   * @returns Icon target, or else executable path; undefined without a decision or when it recorded neither.
+   */
+  sessionIconTarget(sessionId: Agent['id'], id: CuaApplicationId): Promise<string | undefined> {
+    id = ApplicationAuthorizationResult.shape.id.parse(id)
+    return this.options.store.withState(this.lifetime.signal, ({ state }) => {
+      const identity = state.applications[id]?.sessions[sessionId]?.identity
+      return identity?.iconPath ?? identity?.executablePath
+    })
+  }
+
+  /**
+   * Observe changes to live native application handles on this Host.
+   * @param listener Called after a handle is selected, forgotten, or invalidated.
+   * @returns Disposer removing the listener.
+   */
+  onHandlesChanged(listener: () => void): () => void {
+    this.handleListeners.add(listener)
+    return () => { this.handleListeners.delete(listener) }
+  }
+
+  /**
+   * Whether any listed live Session currently holds an active application handle for `appId`.
+   * @param sessionIds Sessions whose open native handles to inspect.
+   * @param appId Application identity.
+   * @returns true while at least one unaborted handle exists on an open native client.
+   */
+  hasActiveHandle(sessionIds: ReadonlySet<Agent['id']>, appId: CuaApplicationId): boolean {
+    for (const [client, state] of this.clients) {
+      if (client.disposed || !sessionIds.has(state.agent.id)) continue
+      for (const selection of state.handles.values()) {
+        if (selection.identity.id === appId && !selection.lifetime.signal.aborted) return true
+      }
+    }
+    return false
+  }
+
+  /**
+   * Remove saved always-allow decisions so future sessions ask again without interrupting active sessions.
    * @param id Application identity shown in the permission page.
-   * @returns Completion after persistence and cancellation, including other processes' admitted operations.
+   * @returns Completion after the saved decision is removed.
    */
   async revoke(id: CuaApplicationId): Promise<void> {
     this.lifetime.signal.throwIfAborted()
     id = ApplicationAuthorizationResult.shape.id.parse(id)
-    const clients = this.invalidate(id)
-    await this.options.store.withApplication(id, this.lifetime.signal, () =>
-      this.options.store.withState(this.lifetime.signal, async (transaction) => {
-        const app = transaction.state.applications[id] ?? this.empty()
-        if (app.always && !this.options.store.persistent) throw new Error('Application permissions cannot be saved in this composition')
-        await this.save(transaction, id, { revoked: app.revoked + 1, sessions: Object.fromEntries(
-          Object.entries(app.sessions).map(([sessionId, session]) => [sessionId, { ...session, decision: 'deny' as const, revision: session.revision + 1 }]),
-        ) })
-      }),
-    )
-    const results = await Promise.allSettled([
-      ...clients.map(client => client.dispose()),
-      ...[...this.active].filter(operation => operation.identity.id === id).map(operation => operation.done.promise),
-    ])
-    const errors: unknown[] = []
-    for (const result of results) if (result.status === 'rejected') errors.push(result.reason)
-    if (errors.length) throw new AggregateError(errors, 'Application access was revoked, but helper cleanup failed')
+    await this.options.store.withState(this.lifetime.signal, async (transaction) => {
+      const applications = { ...transaction.state.applications }
+      let changed = false
+      for (const [member, app] of matchingApplications(applications, { id })) {
+        if (app.always === undefined) continue
+        if (!this.options.store.persistent) {
+          throw new NativeError('APP_PERMISSION_NOT_PERSISTENT', 'Application permissions cannot be saved in this composition')
+        }
+        changed = true
+        const { always: _always, ...rest } = app
+        applications[member] = rest
+      }
+      if (changed) await transaction.save({ ...transaction.state, applications })
+    })
   }
 
-  /** Clear refusals without granting access or restoring old handles.
+  /** Clear persistent denials and session refusals without granting access or restoring old handles.
    * @param id Application selected by the human.
    * @returns Completion after the new asking policy is durable.
    */
   async retryApproval(id: CuaApplicationId): Promise<void> {
     id = ApplicationAuthorizationResult.shape.id.parse(id)
     await this.options.store.withState(this.lifetime.signal, async (transaction) => {
-      const app = transaction.state.applications[id]
-      if (!app || !Object.values(app.sessions).some(session => session.decision === 'deny')) return
-      await this.save(transaction, id, { ...app, sessions: Object.fromEntries(Object.entries(app.sessions).map(([sessionId, session]) => [
-        sessionId, session.decision === 'deny' ? { ...session, decision: 'ask' as const, revision: session.revision + 1 } : session,
-      ])) })
+      const applications = { ...transaction.state.applications }
+      let changed = false
+      for (const [member, app] of matchingApplications(applications, { id })) {
+        const hasSessionDeny = Object.values(app.sessions).some(session => session.decision === 'deny')
+        if (app.alwaysDeny === undefined && !hasSessionDeny) continue
+        if (app.alwaysDeny !== undefined && !this.options.store.persistent) {
+          throw new NativeError('APP_PERMISSION_NOT_PERSISTENT', 'Application permissions cannot be saved in this composition')
+        }
+        changed = true
+        const { alwaysDeny: _alwaysDeny, ...rest } = app
+        const sessions = hasSessionDeny
+          ? Object.fromEntries(Object.entries(app.sessions).map(([sessionId, session]) => {
+            if (session.decision !== 'deny') return [sessionId, session]
+            return [sessionId, { ...session, decision: 'ask' as const, revision: session.revision + 1 }]
+          }))
+          : app.sessions
+        applications[member] = { ...rest, sessions }
+      }
+      if (changed) await transaction.save({ ...transaction.state, applications })
     })
   }
 
   /**
    * Obtain consent for a freshly selected native handle. Free text never grants access.
-   * @param agent Live agent whose session owns the decision.
+   * @param agent Live agent requesting the application; a delegated agent shares its root Session's decision.
    * @param client Helper that issued the handle.
    * @param handle Helper handle for a running instance or an approved pending launch.
-   * @param identity Platform-provided application or process-instance identity.
+   * @param identity Native application identity and presentation.
    * @param signal Calling tool lifetime.
    * @param icon Native application icon for the permission card; never saved as an identity.
-   * @returns Completion after consent; refusals reject before launch, AX, screenshots, or input.
+   * @param legacyPersistable Older helpers return false to exclude saved grants for this selection.
+   * @returns Completion after consent. Concurrent selections under a saved grant reuse one session revision.
+   * Refusals reject before launch, AX, screenshots, or input.
    */
   async select(agent: Agent, client: NativeClient, handle: CuaAppHandle,
-    identity: CuaApplicationGrant & { persistable: boolean }, signal: AbortSignal, icon?: string): Promise<void> {
-    await this.withOperation(agent, client, identity, signal, signal => this.selectInOrder(agent, identity.id, async () => {
+    identity: z.infer<typeof ApplicationAuthorizationResult>, signal: AbortSignal, icon?: string,
+    legacyPersistable?: boolean): Promise<void> {
+    const allowSavedGrants = legacyPersistable !== false
+    const observation = identity
+    const sessionId = this.consentSession(agent)
+    identity = { ...identity }
+    const selection = () => this.withOperation(agent, client, identity, signal, async (signal, op) => {
       signal.throwIfAborted()
-      const observed = await this.read(identity.id, signal)
-      const existing = this.clients.get(client)?.handles.get(handle)
-      if (!client.disposed && existing) {
-        if (this.permitted(existing, observed)) return
+      const existing = client.disposed ? undefined : this.clients.get(client)?.handles.get(handle)
+      if (existing) {
+        identity.id = existing.identity.id
+        const permitted = await this.options.store.withState(signal, async (transaction) => {
+          const app = transaction.state.applications[identity.id]
+          if (!this.permitted(existing, app)) return false
+          await this.save(transaction, identity.id, app, observation)
+          return true
+        })
+        if (permitted) return
         this.invalidate(identity.id, agent)
         throw new NativeError('APP_ACCESS_REVOKED', 'Application access changed; acquire a fresh application handle after consent')
       }
-      const saved = identity.persistable && observed.always !== undefined
-      const decision = observed.sessions[agent.id]
-      let scope: Selection['scope'] = saved ? 'persistent' : 'session'
-      if (!saved && decision?.decision === 'deny') throw this.denied(identity)
-      if (client.disposed) throw new NativeError('NATIVE_CLOSED', 'Helper is closed; acquire fresh application handles')
-      if (!saved && decision?.decision !== 'allow') {
+      const requireOpenClient = () => {
+        if (client.disposed) throw new NativeError('NATIVE_CLOSED', 'Helper is closed; acquire fresh application handles')
+      }
+      const grantSession = async (transaction: PermissionTransaction, app: ApplicationPermission, remember: boolean) => {
+        const revision = (app.sessions[sessionId]?.revision ?? 0) + 1
+        const { attributes: _attributes, ...grant } = identity
+        await this.save(transaction, identity.id, { ...app,
+          ...(remember ? { always: grant } : {}),
+          sessions: { ...app.sessions, [sessionId]: { identity: grant, decision: 'allow', revision } },
+        }, observation)
+        return { revoked: app.revoked, revision }
+      }
+      const observed = await this.options.store.withState(signal, async (transaction) => {
+        signal.throwIfAborted()
+        const matches = matchingApplications(transaction.state.applications, observation)
+        const resolved = matches.find(([, app]) => app.alwaysDeny)
+          ?? matches.find(([, app]) => allowSavedGrants && app.always)
+          ?? matches.find(([, app]) => app.sessions[sessionId]?.decision === 'deny')
+          ?? matches.find(([, app]) => app.sessions[sessionId]?.decision === 'allow')
+          ?? matches[0]
+        if (resolved) identity.id = resolved[0]
+        const app = resolved?.[1] ?? this.empty()
+        if (app.alwaysDeny !== undefined) {
+          const merged = applicationAttributes(observation,
+            ...matches.map(([id, permission]) => ({ id, attributes: permission.attributes })))
+          return { syncDeny: matches.some(([, permission]) => !isDeepStrictEqual(permission.attributes, merged)
+            || permission.always !== undefined
+            || Object.values(permission.sessions).some(session => session.decision === 'allow')) }
+        }
+        const saved = allowSavedGrants && app.always !== undefined
+        const decision = app.sessions[sessionId]
+        if (!saved && decision?.decision === 'deny') throw this.denied(identity)
+        if (!saved && decision?.decision !== 'allow') {
+          return {
+            revision: decision?.revision,
+            revoked: new Map(matches.map(([member, permission]) => [member, permission.revoked])),
+          }
+        }
+        requireOpenClient()
+        if (decision?.decision === 'allow') {
+          await this.save(transaction, identity.id, app, observation)
+          return { authorized: { revoked: app.revoked, revision: decision.revision } }
+        }
+        return { authorized: await grantSession(transaction, app, true) }
+      })
+      if (observed.syncDeny !== undefined) {
+        if (observed.syncDeny) await this.denyAlways(identity, observation, signal, op, false)
+        throw this.deniedAlways(identity)
+      }
+      let authorized: Pick<Selection, 'revoked' | 'revision'>
+      if (observed.authorized !== undefined) {
+        authorized = observed.authorized
+      } else {
+        requireOpenClient()
         const questions = this.ctx.get('userQuestions')
         if (!questions) throw new NativeError('APP_APPROVAL_UNAVAILABLE', 'No human answerer is available for application access')
         const options = [{ label: 'Allow for this session' }, { label: 'Deny' }]
-        if (identity.persistable && this.options.store.persistent) options.push({ label: 'Always allow' })
+        const offerRemember = allowSavedGrants && this.options.store.persistent
+        if (offerRemember) options.push({ label: 'Always allow' }, { label: 'Always deny' })
+        const display = offerRemember ? applicationAccessDisplay : sessionApplicationAccessDisplay
         let result: AskUserQuestionAnswer
         try {
           result = await questions.ask({ agent, signal, questions: [{ id: 'cua-app-access',
             question: `Allow computer use to launch if needed, read, capture, and control ${identity.name}?`,
-            detail: applicationAccessDisplay.detail.en,
+            detail: display.detail.en,
             options, intent: {
               kind: 'approval', approve: 'Allow for this session', reject: 'Deny',
-              ...(identity.persistable && this.options.store.persistent ? { always: 'Always allow' } : {}),
+              ...(offerRemember ? { remember: { approve: 'Always allow', reject: 'Always deny' } } : {}),
               subject: { name: identity.name, ...(icon === undefined ? {} : { icon }) },
-              display: applicationAccessDisplay,
+              display,
             } }] })
         } catch (error) {
           if (error instanceof UserQuestionError && error.code === 'ASK_CANCELLED') {
-            this.invalidate(identity.id, agent)
-            if (!this.lifetime.signal.aborted) await this.decide(agent.id, identity, 'deny')
             throw this.denied(identity)
           }
           if (error instanceof UserQuestionError && error.code === 'DELEGATED_CALLER') {
-            throw new NativeError('APP_APPROVAL_UNAVAILABLE', 'Application approval is unavailable in delegated tasks; ask the main task to perform this operation')
+            throw new NativeError('APP_APPROVAL_UNAVAILABLE', `Application approval is unavailable in delegated tasks; use send_message to ask the root agent to approve ${identity.name} for this session, then retry`)
           }
           throw error
         }
         signal.throwIfAborted()
         const answer = result.answers.find(answer => answer.id === 'cua-app-access')
         const chosen = answer && !answer.custom?.trim() && answer.selected.length === 1 ? answer.selected[0] : undefined
+        let scope: 'session' | 'persistent'
         if (chosen === 'Allow for this session') scope = 'session'
-        else if (chosen === 'Always allow' && identity.persistable && this.options.store.persistent) scope = 'persistent'
-        else {
-          await this.decide(agent.id, identity, 'deny')
-          this.invalidate(identity.id, agent)
+        else if (chosen === 'Always allow' && offerRemember && this.options.store.persistent) scope = 'persistent'
+        else if (chosen === 'Always deny' && offerRemember && this.options.store.persistent) {
+          await this.denyAlways(identity, observation, signal, op)
+          throw this.deniedAlways(identity)
+        } else {
           throw this.denied(identity)
         }
+        requireOpenClient()
+        authorized = await this.options.store.withState(signal, (transaction) => {
+          signal.throwIfAborted()
+          const matches = matchingApplications(transaction.state.applications, { ...observation, id: identity.id })
+          const app = transaction.state.applications[identity.id] ?? this.empty()
+          if (matches.some(([member, permission]) =>
+            permission.alwaysDeny !== undefined || permission.revoked !== (observed.revoked.get(member) ?? 0))
+            || app.sessions[sessionId]?.revision !== observed.revision) {
+            throw new NativeError('APP_ACCESS_REVOKED', 'Application consent changed while awaiting approval; select the application again')
+          }
+          if (scope === 'persistent' && !this.options.store.persistent) throw this.denied(identity)
+          return grantSession(transaction, app, scope === 'persistent')
+        })
       }
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- Awaiting approval can close the native client.
-      if (client.disposed) throw new NativeError('NATIVE_CLOSED', 'Helper is closed; acquire fresh application handles')
-      const authorized = await this.options.store.withState(signal, async (transaction) => {
-        signal.throwIfAborted()
-        const app = transaction.state.applications[identity.id] ?? this.empty()
-        if (app.revoked !== observed.revoked
-          || app.sessions[agent.id]?.revision !== observed.sessions[agent.id]?.revision) {
-          throw new NativeError('APP_ACCESS_REVOKED', 'Application consent changed while awaiting approval; select the application again')
-        }
-        if (scope === 'persistent' && !saved && !this.options.store.persistent) throw this.denied(identity)
-        const { persistable: _persistable, ...grant } = identity
-        const previous = app.sessions[agent.id]
-        if (previous?.decision === 'allow' && (scope === 'session' || app.always)) {
-          return { revoked: app.revoked, revision: previous.revision }
-        }
-        const revision = (previous?.revision ?? 0) + 1
-        const next = { ...app,
-          ...(scope === 'persistent' ? { always: grant } : {}),
-          sessions: { ...app.sessions, [agent.id]: { identity: grant, decision: 'allow' as const,
-            revision } },
-        }
-        await this.save(transaction, identity.id, next)
-        return { revoked: next.revoked, revision }
-      })
       signal.throwIfAborted()
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- Persisting consent can close the native client.
-      if (client.disposed) throw new NativeError('NATIVE_CLOSED', 'Helper is closed; acquire fresh application handles')
-      const state = this.clients.get(client) ?? { agent, handles: new Map<CuaAppHandle, Selection>() }
-      const { persistable: _persistable, ...grant } = identity
+      requireOpenClient()
+      let state = this.clients.get(client)
+      if (state === undefined) {
+        state = {
+          agent,
+          handles: new Map<CuaAppHandle, Selection>(),
+          offFailed: client.onFailed(() => { this.notifyHandlesChanged() }),
+        }
+        this.clients.set(client, state)
+      }
+      const { attributes: _attributes, ...grant } = identity
+      let replaced = false
       for (const [previous, previousState] of this.clients) if (previousState.agent === agent && previous !== client) {
         for (const selected of previousState.handles.values()) selected.lifetime.abort()
+        previousState.offFailed()
         this.clients.delete(previous)
+        replaced = true
       }
-      state.handles.set(handle, { identity: grant, scope, sessionId: agent.id, revoked: authorized.revoked,
+      if (replaced) this.notifyHandlesChanged()
+      state.handles.set(handle, { identity: grant, sessionId, revoked: authorized.revoked,
         revision: authorized.revision, lifetime: new AbortController() })
-      this.clients.set(client, state)
-    }))
+      this.notifyHandlesChanged()
+    })
+    await this.selectInOrder(agent, observation, selection)
   }
 
   /**
@@ -267,6 +404,17 @@ export class ApplicationAccess {
     })
   }
 
+  /**
+   * Read the consented application behind a selected handle without checking saved access.
+   * @param client Helper that issued the handle.
+   * @param handle Selected application.
+   * @returns Identity and name from the authorization that admitted the selection, or undefined when this
+   * connection holds no selection for the handle.
+   */
+  selectedApplication(client: NativeClient, handle: CuaAppHandle): CuaApplicationGrant | undefined {
+    return this.clients.get(client)?.handles.get(handle)?.identity
+  }
+
   private authorizedHandle(client: NativeClient, handle: CuaAppHandle, signal: AbortSignal) {
     const state = this.clients.get(client)
     const selected = state?.handles.get(handle)
@@ -275,7 +423,7 @@ export class ApplicationAccess {
     const lifetime = AbortSignal.any([signal, this.lifetime.signal, selected.lifetime.signal])
     const requireAccess = async () => {
       const permitted = await this.options.store.withState(lifetime, ({ state: permissions }) =>
-        this.permitted(selected, permissions.applications[selected.identity.id] ?? this.empty()))
+        this.permitted(selected, permissions.applications[selected.identity.id]))
       if (!permitted) {
         this.invalidate(selected.identity.id, state.agent)
         throw new NativeError('APP_ACCESS_REVOKED', 'Application access was revoked; stop using this application')
@@ -285,25 +433,49 @@ export class ApplicationAccess {
     return { agent: state.agent, selected, lifetime, requireAccess }
   }
 
-  private async selectInOrder(agent: Agent, id: CuaApplicationId, select: () => Promise<void>): Promise<void> {
-    const selections = this.selections.get(agent.id) ?? new Map<CuaApplicationId, Promise<void>>()
+  /**
+   * Resolve the Session whose application decision governs this Agent. A
+   * delegated Agent uses its live subagent tree root; ordinary, forked, and
+   * side Sessions keep their own. Without the subagents service or an active
+   * runtime owner, the Agent's own Session applies.
+   * @param agent Agent requesting the application.
+   * @returns the Session identity whose decision applies.
+   */
+  private consentSession(agent: Agent): Agent['id'] {
+    const subagents = this.ctx.get('subagents')
+    if (subagents === undefined) return agent.id
+    try {
+      return subagents.rootOf(agent).session.id
+    } catch (error) {
+      if (error instanceof HarnessError && error.code === 'UNAUTHORIZED') return agent.id
+      throw error
+    }
+  }
+
+  private async selectInOrder(agent: Agent, identity: ApplicationIdentity,
+    select: () => Promise<void>): Promise<void> {
+    const selections = this.selections.get(agent.id) ?? new Map<CuaApplicationId, PendingSelection>()
     this.selections.set(agent.id, selections)
-    const operation = (selections.get(id) ?? Promise.resolve()).then(select, select)
-    selections.set(id, operation)
+    const matches = matchingApplications(Object.fromEntries(selections), identity)
+    const id = matches[0]?.[0] ?? identity.id
+    const attributes = applicationAttributes(identity, ...matches.map(([id, pending]) => ({ id, attributes: pending.attributes })))
+    const operation = Promise.allSettled(matches.map(([, pending]) => pending.done)).then(select)
+    const pending = { attributes, done: operation }
+    selections.set(id, pending)
     try { await operation } finally {
-      if (selections.get(id) === operation) selections.delete(id)
+      if (selections.get(id) === pending) selections.delete(id)
       if (selections.size === 0) this.selections.delete(agent.id)
     }
   }
 
   private async withOperation<T>(agent: Agent, client: NativeClient, identity: CuaApplicationGrant, signal: AbortSignal,
-    dispatch: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    dispatch: (signal: AbortSignal, operation: ActiveOperation) => Promise<T>): Promise<T> {
     const operation = { agent, client, identity, controller: new AbortController(), done: Promise.withResolvers<void>() }
     this.active.add(operation)
     const lifetime = AbortSignal.any([signal, this.lifetime.signal, operation.controller.signal])
     try {
       lifetime.throwIfAborted()
-      const result = await dispatch(lifetime)
+      const result = await dispatch(lifetime, operation)
       lifetime.throwIfAborted()
       return result
     } catch (error) {
@@ -320,46 +492,140 @@ export class ApplicationAccess {
    * @param agent Disposed agent whose selected handles are released.
    */
   forget(agent: Agent): void {
-    for (const [client, state] of this.clients) if (state.agent === agent) this.clients.delete(client)
+    let removed = false
+    for (const [client, state] of this.clients) if (state.agent === agent) {
+      state.offFailed()
+      this.clients.delete(client)
+      removed = true
+    }
+    if (removed) this.notifyHandlesChanged()
   }
 
-  private permitted(selection: Selection, app: ApplicationPermission): boolean {
+  private permitted(selection: Selection, app: ApplicationPermission | undefined): app is ApplicationPermission {
+    if (app === undefined || app.alwaysDeny !== undefined) return false
     const session = app.sessions[selection.sessionId]
     return !selection.lifetime.signal.aborted && app.revoked === selection.revoked
-      && (selection.scope === 'persistent' ? app.always !== undefined
-        : session?.decision === 'allow' && session.revision === selection.revision)
+      && session?.decision === 'allow' && session.revision === selection.revision
   }
   private denied(identity: CuaApplicationGrant): NativeError {
-    return new NativeError('APP_ACCESS_DENIED', `The user denied access to ${identity.name}. Do not retry or use another tool to bypass this decision.`)
+    return new NativeError('APP_ACCESS_DENIED', `User denied access to "${identity.name}". Do not use another tool to bypass this decision.`)
   }
-  private async decide(sessionId: Agent['id'], identity: CuaApplicationGrant, decision: 'allow' | 'deny'): Promise<void> {
-    await this.options.store.withState(this.lifetime.signal, async (transaction) => {
-      const app = transaction.state.applications[identity.id] ?? this.empty()
-      await this.save(transaction, identity.id, { ...app, sessions: { ...app.sessions,
-        [sessionId]: { identity: { id: identity.id, name: identity.name, executablePath: identity.executablePath }, decision,
-          revision: (app.sessions[sessionId]?.revision ?? 0) + 1 },
-      } })
-    })
+  private deniedAlways(identity: CuaApplicationGrant): NativeError {
+    return new NativeError(
+      'APP_ACCESS_DENIED',
+      `User denied this and all future access to "${identity.name}". Do not use another tool to bypass this decision.`,
+    )
   }
-  private invalidate(id: CuaApplicationId, agent?: Agent): NativeClient[] {
+  private async denyAlways(
+    identity: CuaApplicationGrant & ApplicationIdentity,
+    observation: ApplicationIdentity,
+    signal: AbortSignal,
+    currentOperation: ActiveOperation,
+    recordSelf = true,
+  ): Promise<void> {
     const clients = new Set<NativeClient>()
+    const operations = new Set<ActiveOperation>()
+    const members = new Set<CuaApplicationId>([identity.id])
+    let complete = false
+    while (!complete) {
+      await this.options.store.withState(signal, ({ state }) => {
+        for (const [member] of matchingApplications(state.applications, { ...observation, id: identity.id })) members.add(member)
+      })
+      for (const member of members) this.abortMember(member, clients, operations, undefined, currentOperation, true)
+      complete = await this.withApplications([...members].sort(), signal, () =>
+        this.options.store.withState(signal, async (transaction) => {
+          signal.throwIfAborted()
+          if (recordSelf && !this.options.store.persistent) throw this.denied(identity)
+          const applications = { ...transaction.state.applications }
+          const matches = matchingApplications(applications, { ...observation, id: identity.id })
+          if (matches.some(([member]) => !members.has(member))) return false
+          let matchedSelf = false
+          for (const [member, permission] of matches) {
+            if (member === identity.id) matchedSelf = true
+            const hasAllow = permission.always !== undefined
+              || Object.values(permission.sessions).some(session => session.decision === 'allow')
+            if (!recordSelf && !hasAllow) continue
+            const { always: _always, ...rest } = permission
+            applications[member] = {
+              ...rest,
+              revoked: permission.revoked + 1,
+              sessions: Object.fromEntries(Object.entries(permission.sessions).map(([sessionId, session]) => [
+                sessionId, session.decision === 'allow' ? { ...session, decision: 'ask' as const, revision: session.revision + 1 } : session,
+              ])),
+            }
+          }
+          if (recordSelf) {
+            const { attributes: _attributes, ...grant } = identity
+            const base = applications[identity.id] ?? this.empty()
+            applications[identity.id] = {
+              ...base,
+              revoked: matchedSelf ? base.revoked : base.revoked + 1,
+              alwaysDeny: grant,
+            }
+          }
+          const updatedMatches = matchingApplications(applications, { ...observation, id: identity.id })
+          const attributes = applicationAttributes(
+            observation,
+            ...updatedMatches.map(([id, permission]) => ({ id, attributes: permission.attributes })),
+          )
+          for (const [member, permission] of updatedMatches) applications[member] = { ...permission, attributes }
+          await transaction.save({ ...transaction.state, applications })
+          return true
+        }))
+    }
+    const results = await Promise.allSettled([
+      ...[...clients].map(client => client.dispose()),
+      ...[...operations].map(operation => operation.done.promise),
+    ])
+    for (const result of results) if (result.status === 'rejected') {
+      this.ctx.logger.error('dsh-cua helper cleanup failed after persistent denial: %s', result.reason)
+    }
+  }
+  private abortMember(
+    id: CuaApplicationId,
+    clients: Set<NativeClient>,
+    operations: Set<ActiveOperation>,
+    agent?: Agent,
+    exclude?: ActiveOperation,
+    permanent = false,
+  ): void {
     for (const [client, state] of this.clients) for (const selection of state.handles.values()) if (selection.identity.id === id
       && (agent === undefined || state.agent.id === agent.id)) {
       selection.lifetime.abort(new NativeError('APP_ACCESS_REVOKED', 'Application access was revoked; stop using this application'))
       clients.add(client)
     }
-    for (const operation of this.active) if (operation.identity.id === id && (agent === undefined || operation.agent.id === agent.id)) {
-      operation.controller.abort(this.denied(operation.identity))
+    for (const operation of this.active) if (operation !== exclude && operation.identity.id === id
+      && (agent === undefined || operation.agent.id === agent.id)) {
+      operation.controller.abort(permanent ? this.deniedAlways(operation.identity) : this.denied(operation.identity))
+      operations.add(operation)
       clients.add(operation.client)
     }
+    if (clients.size > 0) this.notifyHandlesChanged()
+  }
+  private invalidate(id: CuaApplicationId, agent: Agent): void {
+    const clients = new Set<NativeClient>()
+    this.abortMember(id, clients, new Set(), agent)
     for (const client of clients) client.invalidate()
-    return [...clients]
+  }
+  private notifyHandlesChanged(): void {
+    for (const listener of [...this.handleListeners]) {
+      try { listener() }
+      catch (error) { this.ctx.logger.warn('dsh-cua handle listener failed: %s', error) }
+    }
+  }
+  private withApplications<T>(ids: readonly CuaApplicationId[], signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
+    const [id, ...rest] = ids
+    return id === undefined ? operation()
+      : this.options.store.withApplication(id, signal, () => this.withApplications(rest, signal, operation))
   }
   private empty(): ApplicationPermission { return { revoked: 0, sessions: {} } }
-  private read(id: CuaApplicationId, signal = this.lifetime.signal): Promise<ApplicationPermission> {
-    return this.options.store.withState(signal, ({ state }) => state.applications[id] ?? this.empty())
-  }
-  private save(transaction: PermissionTransaction, id: CuaApplicationId, app: ApplicationPermission): Promise<void> {
-    return transaction.save({ ...transaction.state, applications: { ...transaction.state.applications, [id]: app } })
+  private save(transaction: PermissionTransaction, id: CuaApplicationId, app: ApplicationPermission,
+    observation: ApplicationIdentity): Promise<void> {
+    const applications = { ...transaction.state.applications, [id]: app }
+    const matches = matchingApplications(applications, { ...observation, id })
+    const attributes = applicationAttributes(observation, ...matches.map(([id, app]) => ({ id, attributes: app.attributes })))
+    for (const [member, permission] of matches) applications[member] = { ...permission, attributes }
+    return isDeepStrictEqual(transaction.state.applications, applications) ? Promise.resolve()
+      : transaction.save({ ...transaction.state, applications })
   }
 }

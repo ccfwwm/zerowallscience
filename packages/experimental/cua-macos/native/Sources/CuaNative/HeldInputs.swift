@@ -13,17 +13,28 @@ final class HeldInputs: @unchecked Sendable {
         case windowPointer(CGMouseButton, UInt32)
         case systemPointer(CGMouseButton, UInt32)
     }
-    private struct Press {
+    private final class Press {
         let owner: Owner
         let recipient: ProcessIdentity
         let mode: Mode
         let up: CGEvent
         let post: (CGEvent) -> Void
         let prepareRelease: ((CGEvent) throws -> Void)?
+
+        init(owner: Owner, recipient: ProcessIdentity, mode: Mode, up: CGEvent, post: @escaping (CGEvent) -> Void,
+             prepareRelease: ((CGEvent) throws -> Void)?) {
+            self.owner = owner
+            self.recipient = recipient
+            self.mode = mode
+            self.up = up
+            self.post = post
+            self.prepareRelease = prepareRelease
+        }
     }
     private let lock = NSLock()
     private var pressed: [Press] = []
 
+    let systemEvents = SystemInputEvents()
     private let systemFlags: () -> CGEventFlags
 
     init(systemFlags: @escaping () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) }) {
@@ -45,32 +56,81 @@ final class HeldInputs: @unchecked Sendable {
         return RequestParameters.invalid("Key '\(name)' is held for this target by \(source). No event was sent. Wait for the holder to release it before using it.")
     }
 
-    /// Repeats retain the original recipient and do not change the cleanup order.
-    func repeatIfHeld(owner: Owner, name: String, code: CGKeyCode, down: CGEvent, system: Bool = false) throws -> Bool {
-        try lock.withLock {
-            guard let key = pressed.first(where: { $0.owner == owner && $0.mode.keyCode == code }) else { return false }
-            guard key.mode.isSystem == system else { throw RequestParameters.invalid("Match useSystemInput to the held key") }
-            guard case .keyboard(_, let flag, _, _) = key.mode, flag.isEmpty, down.type == .keyDown else {
-                throw RequestParameters.invalid("Modifier '\(name)' is already held. Send 'up' to release it.")
+    /// Refuses a further down of a key that `owner` holds and that cannot repeat: one sent through the other input
+    /// route, or a modifier. Returns the recipient of the held key, or nil when `owner` does not hold the key. The
+    /// ledger is unchanged; `repeatIfHeld` makes the same checks again when it sends the repeat.
+    func validateRepeat(owner: Owner, name: String, code: CGKeyCode, down: CGEvent, system: Bool) throws -> ProcessIdentity? {
+        guard let saved = lock.withLock({ pressed.first { $0.owner == owner && $0.mode.keyCode == code } }) else { return nil }
+        guard saved.mode.isSystem == system else { throw Self.routeMismatch }
+        try Self.requireRepeatable(saved, name: name, down: down)
+        return saved.recipient
+    }
+
+    private static var routeMismatch: NativeFailure { RequestParameters.invalid("Match useSystemInput to the held key") }
+
+    private static func requireRepeatable(_ key: Press, name: String, down: CGEvent) throws {
+        guard case .keyboard(_, let flag, _, _) = key.mode, flag.isEmpty, down.type == .keyDown else {
+            throw RequestParameters.invalid("Modifier '\(name)' is already held. Send 'up' to release it.")
+        }
+    }
+
+    /// While focus is queried, cleanup may release the press and a later down may acquire the same key.
+    private func withHeldKey(owner: Owner, name: String, code: CGKeyCode, system: Bool,
+                             prepare: (Press) throws -> (() -> Void)?, dispatch: (Int, Press) throws -> Bool) throws -> Bool? {
+        guard let saved = lock.withLock({ pressed.first { $0.owner == owner && $0.mode.keyCode == code } }) else { return nil }
+        guard saved.mode.isSystem == system else { throw Self.routeMismatch }
+        let report = try prepare(saved)
+        return try lock.withLock {
+            guard let index = pressed.firstIndex(where: { $0 === saved }) else {
+                throw RequestParameters.invalid("The hold on key '\(name)' ended before dispatch. No event was sent.")
             }
+            let sent = try dispatch(index, saved)
+            if sent { report?() }
+            return sent
+        }
+    }
+
+    /// Repeats retain the original recipient and do not change the cleanup order.
+    func repeatIfHeld(owner: Owner, name: String, code: CGKeyCode, down: CGEvent, system: Bool,
+                      preparePost: (Int32) throws -> (() -> Void)?, checkCancellation: () throws -> Void) throws -> Bool {
+        try withHeldKey(owner: owner, name: name, code: code, system: system, prepare: { key in
+            try Self.requireRepeatable(key, name: name, down: down)
+            try NativePlatform.verify(key.recipient)
+            return try preparePost(key.recipient.pid)
+        }, dispatch: { _, key in
+            try checkCancellation()
             try NativePlatform.verify(key.recipient)
             down.flags = flags(for: key.recipient, system: system)
             down.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
             key.post(down)
             return true
-        }
+        }) ?? false
     }
 
     func keyDown(owner: Owner, recipient: ProcessIdentity, name: String, code: CGKeyCode, flag: CGEventFlags,
-                 down: CGEvent, up: CGEvent, system: Bool = false, post: @escaping (CGEvent) -> Void) throws {
+                 down: CGEvent, up: CGEvent, system: Bool, report: (() -> Void)?, checkCancellation: () throws -> Void,
+                 post: @escaping (CGEvent) -> Void) throws {
         try lock.withLock {
-            if let key = pressed.first(where: { $0.mode.keyCode == code && (($0.mode.isSystem && system) || $0.recipient.pid == recipient.pid) }) {
-                throw conflict(name, holder: key.owner, caller: owner)
-            }
+            try checkCancellation()
+            try checkKeyAvailable(owner: owner, recipient: recipient, name: name, code: code, system: system)
+            try NativePlatform.verify(recipient)
             pressed.append(Press(owner: owner, recipient: recipient, mode: .keyboard(code, flag, name, system: system), up: up,
                                  post: post, prepareRelease: nil))
             down.flags = flags(for: recipient, system: system)
             post(down)
+            report?()
+        }
+    }
+
+    /// Refuses a first down of a key that another owner holds for the same target, without changing the ledger;
+    /// `keyDown` makes the same check again under the lock that records the press.
+    func requireKeyAvailable(owner: Owner, recipient: ProcessIdentity, name: String, code: CGKeyCode, system: Bool) throws {
+        try lock.withLock { try checkKeyAvailable(owner: owner, recipient: recipient, name: name, code: code, system: system) }
+    }
+
+    private func checkKeyAvailable(owner: Owner, recipient: ProcessIdentity, name: String, code: CGKeyCode, system: Bool) throws {
+        if let key = pressed.first(where: { $0.mode.keyCode == code && (($0.mode.isSystem && system) || $0.recipient.pid == recipient.pid) }) {
+            throw conflict(name, holder: key.owner, caller: owner)
         }
     }
 
@@ -102,12 +162,13 @@ final class HeldInputs: @unchecked Sendable {
         return true
     }
 
-    func keyUp(owner: Owner, name: String, code: CGKeyCode, system: Bool = false, recipientIfUnheld: () throws -> ProcessIdentity) throws -> Bool {
-        let dispatched = try lock.withLock { () throws -> Bool? in
-            guard let index = pressed.firstIndex(where: { $0.owner == owner && $0.mode.keyCode == code }) else { return nil }
-            guard pressed[index].mode.isSystem == system else { throw RequestParameters.invalid("Match useSystemInput to the held key") }
-            return try release(at: index)
-        }
+    func keyUp(owner: Owner, name: String, code: CGKeyCode, system: Bool,
+               preparePost: (Int32) -> (() -> Void)?, recipientIfUnheld: () throws -> ProcessIdentity) throws -> Bool {
+        let dispatched = try withHeldKey(owner: owner, name: name, code: code, system: system, prepare: { press in
+            // A vanished process still needs its ledger entry removed; it has no window to observe.
+            guard system || (try? NativePlatform.verify(press.recipient)) != nil else { return nil }
+            return preparePost(press.recipient.pid)
+        }, dispatch: { index, _ in try release(at: index) })
         if let dispatched { return dispatched }
         let recipient = try recipientIfUnheld()
         throw lock.withLock {
@@ -118,27 +179,40 @@ final class HeldInputs: @unchecked Sendable {
         }
     }
 
+    func systemButtonsHeld(by owner: Owner, in route: WindowRoute) -> [CGMouseButton] {
+        lock.withLock {
+            pressed.compactMap { press in
+                guard press.owner == owner, press.recipient == route.owner,
+                      case .systemPointer(let button, let window) = press.mode, window == route.windowID else { return nil }
+                return button
+            }
+        }
+    }
+
     func pointerDown(owner: Owner, route: WindowRoute, button: CGMouseButton, system: Bool,
                      down: CGEvent, up: CGEvent, post: @escaping (CGEvent) -> Void,
                      prepareRelease: ((CGEvent) throws -> Void)? = nil) throws {
         try lock.withLock {
-            try checkPointerAvailable(route: route, button: button, system: system)
+            try checkPointerAvailable(route: route, button: button, system: system, owner: owner)
             pressed.append(Press(owner: owner, recipient: route.owner,
                 mode: system ? .systemPointer(button, route.windowID) : .windowPointer(button, route.windowID), up: up, post: post, prepareRelease: prepareRelease))
             post(down)
         }
     }
 
-    /// A balanced action cannot release another operation's held mouse button.
-    func requirePointerAvailable(route: WindowRoute, button: CGMouseButton, system: Bool) throws {
-        try lock.withLock { try checkPointerAvailable(route: route, button: button, system: system) }
+    /// A balanced action cannot release another operation's held mouse button. With `owner`, the check is the one
+    /// that `pointerDown` makes again under the lock that records a held press.
+    func requirePointerAvailable(route: WindowRoute, button: CGMouseButton, system: Bool, owner: Owner? = nil) throws {
+        try lock.withLock { try checkPointerAvailable(route: route, button: button, system: system, owner: owner) }
     }
 
-    private func checkPointerAvailable(route: WindowRoute, button: CGMouseButton, system: Bool) throws {
+    private func checkPointerAvailable(route: WindowRoute, button: CGMouseButton, system: Bool, owner: Owner? = nil) throws {
         if pressed.contains(where: { press in
             switch press.mode {
             case .keyboard: return false
-            case .systemPointer: return true
+            case .systemPointer(let held, let window):
+                // Only explicit system downs for the same owner and window can share a hold.
+                return !system || press.owner != owner || press.recipient != route.owner || window != route.windowID || held == button
             case .windowPointer(let held, _): return system || (held == button && press.recipient == route.owner)
             }
         }) { throw Self.pointerBusy }
@@ -157,11 +231,9 @@ final class HeldInputs: @unchecked Sendable {
     /// Create and post movement under the same lock as ownership and the saved release point.
     func moveSystem(owner: Owner, route: WindowRoute, screen: CGPoint, checkCancellation: () throws -> Void) throws {
         try lock.withLock {
-            let press = pressed.first { if case .systemPointer = $0.mode { return true }; return false }
+            let dragging = try systemPress(for: owner, route: route)
             let event: CGEvent
-            if let press {
-                guard press.owner == owner, press.recipient == route.owner, press.mode.window == route.windowID,
-                      let button = press.mode.pointer else { throw Self.pointerBusy }
+            if let (press, button) = dragging {
                 event = try SystemPointerInput.event(WindowPointerInput.dragged(button), source: nil, at: screen,
                     button: button, group: press.up.getIntegerValueField(.mouseEventNumber))
                 let previous = CGEvent(source: nil)?.location ?? press.up.location
@@ -171,9 +243,23 @@ final class HeldInputs: @unchecked Sendable {
                 event = try SystemPointerInput.event(.mouseMoved, source: nil, at: screen, button: .left, group: 0)
             }
             try checkCancellation()
-            SystemPointerInput.post(event)
-            press?.up.location = screen
+            systemEvents.post(event)
+            dragging?.press.up.location = screen
         }
+    }
+
+    /// Refuses a system pointer move while another owner, application or window holds a system button, without
+    /// changing the ledger; `moveSystem` makes the same check again under the lock that posts the move.
+    func requireSystemMoveAvailable(owner: Owner, route: WindowRoute) throws {
+        try lock.withLock { _ = try systemPress(for: owner, route: route) }
+    }
+
+    /// The system button press that a move by `owner` in `route` drags, if any; another holder refuses the move.
+    private func systemPress(for owner: Owner, route: WindowRoute) throws -> (press: Press, button: CGMouseButton)? {
+        guard let press = pressed.first(where: { if case .systemPointer = $0.mode { return true }; return false }) else { return nil }
+        guard press.owner == owner, press.recipient == route.owner, press.mode.window == route.windowID,
+              let button = press.mode.pointer else { throw Self.pointerBusy }
+        return (press, button)
     }
 
     private func record(_ press: Press) -> JSONValue {

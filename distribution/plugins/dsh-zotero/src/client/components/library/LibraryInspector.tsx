@@ -12,7 +12,7 @@
 import { useState } from 'react'
 import clsx from 'clsx'
 import type { ReactNode } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { InputActions } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
   Button,
@@ -26,7 +26,7 @@ import {
   IconQuestionOutlineRegular,
   Tag,
   type FileTypeKind,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   ZoteroAnnotationRowView,

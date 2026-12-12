@@ -15,7 +15,7 @@ import {
   SettingsSecretField,
   SettingsValueField,
   type SettingsFormActions,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ZoteroLocaleKey } from './locales.ts'
 import {
   SCHOLARLY_NUMERIC_KEYS,

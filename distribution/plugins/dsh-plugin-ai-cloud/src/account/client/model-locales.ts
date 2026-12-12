@@ -1,4 +1,4 @@
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 export const MODEL_NS = 'zerowallAccountModels'
 export const zh = {
@@ -25,7 +25,7 @@ export const en: Record<keyof typeof zh, string> = {
 }
 export type ModelText = (key: keyof typeof zh) => string
 export const defaultModelText: ModelText = key => zh[key]
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { zerowallAccountModels: keyof typeof zh }
 }
 export type ModelTranslate = TranslateNS<typeof MODEL_NS>

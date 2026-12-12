@@ -1,6 +1,6 @@
 /** Online skill copy owned by the existing market UI. */
 export const skillZh = {
-  title: '技能', description: '从在线目录添加技能；已安装项的更新统一在更新中心管理',
+  title: '技能', description: '从在线目录添加技能，也可以在更新中心获取随更新发布的技能',
   refresh: '刷新目录', install: '安装', update: '更新', installed: '已安装', empty: '暂无可用技能',
   unavailable: '请先在已安装插件中启用 Skills 管理', failed: '操作未完成，请查看详情后重试',
   partial: '技能可能已导入，但配置未完成；请先在 Skills 管理中检查，再重试',
@@ -9,7 +9,7 @@ export const skillZh = {
 }
 /** English skill catalog copy, also used by the locale fallback. */
 export const skillEn = {
-  title: 'Skills', description: 'Add skills from the online catalog. Manage installed updates in Updates.',
+  title: 'Skills', description: 'Browse the online catalog or get newly released skills in Updates.',
   refresh: 'Refresh catalog', install: 'Install', update: 'Update', installed: 'Installed', empty: 'No skills available',
   unavailable: 'Enable Skills management in Installed plugins first.', failed: 'The operation did not finish. Review the details and retry.',
   partial: 'Skills may have been imported before configuration failed. Inspect Skills management before retrying.',
@@ -17,6 +17,6 @@ export const skillEn = {
   done: 'Skill installed or updated', confirm: 'Install this skill?', trust: 'Skills can contain executable scripts. Confirm that you trust this source.', cancel: 'Cancel',
 } satisfies Record<keyof typeof skillZh, string>
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { 'pluginMarket.skills': keyof typeof skillZh }
 }

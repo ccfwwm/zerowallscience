@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import type { AiCloudAccountView, AiCloudCheckoutView, AiCloudOrderView } from './AiCloudAccountButton.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 export type AccountTab = 'overview' | 'billing' | 'models'
 export interface AccountData {

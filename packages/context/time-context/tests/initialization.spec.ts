@@ -19,7 +19,7 @@ describe('time-context activation', () => {
       await ctx.fiber.dispose()
     })
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     const adapter = new MockAdapter([textResponse('ready')])
     ctx.llm.registerAdapter(['mock'], adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('initial-time'), { provider: 'mock', model: 'mock' })
@@ -62,7 +62,7 @@ describe('time-context activation', () => {
     expect(adapter.requests).toHaveLength(outcome === 'ready' ? 1 : 0)
     if (outcome === 'ready') {
       expect(adapter.requests[0]?.messages.flatMap(message => message.content)
-        .some(block => block.type === 'text' && block.text.startsWith('Time sampled while preparing turn 1, step 1:'))).toBe(true)
+        .some(block => block.type === 'text' && block.text.startsWith('<system-reminder>\nTime sampled while preparing turn 1, step 1:'))).toBe(true)
     }
     if (outcome === 'failed') expect(errors).toContainEqual(new Error('time registration failed'))
   })

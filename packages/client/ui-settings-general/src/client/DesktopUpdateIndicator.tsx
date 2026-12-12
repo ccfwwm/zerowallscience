@@ -1,6 +1,6 @@
 /** Optional Electron status presentation; the native shell owns actions and Web owns visible copy. */
-import { IconRightUpOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconRightUpOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './DesktopUpdateIndicator.module.css'
 import type { DesktopUpdateFailureKind, DesktopUpdatePresentation, DesktopUpdateView } from '../types.ts'
 import type { SettingsRootInjected } from './shell-contract.ts'
@@ -93,8 +93,9 @@ export function DesktopUpdateBadge({ useDesktopUpdate, useConnectionState, useUp
   const pending = summary.sources.some(source => source.available > 0 || source.ready)
     || state?.phase === 'available' || state?.phase === 'ready'
   const connection = useConnectionState(value => value)
-  if (connection === 'disconnected' || connection === 'connecting' || !pending) return null
-  return <Tooltip label={t('updates.open')} side="right">
-    <span role="img" aria-label={t('updates.open')} className={css.badge}><IconRightUpOutlineRegular size={12} /></span>
+  if (connection === 'disconnected' || connection === 'connecting' || (!pending && !state?.configurationError)) return null
+  const label = t(state?.configurationError ? 'desktop.channel.unavailable' : 'updates.open')
+  return <Tooltip label={label} side="right">
+    <span role="img" aria-label={label} className={css.badge}><IconRightUpOutlineRegular size={12} /></span>
   </Tooltip>
 }

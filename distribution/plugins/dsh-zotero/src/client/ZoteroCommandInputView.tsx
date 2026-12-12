@@ -7,8 +7,8 @@
  * @module dsh-zotero/client/ZoteroCommandInputView
  */
 
-import { ReferenceChip, UserTextRun } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { ReferenceChip, UserTextRun } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { type ZoteroCommandInputData } from './zotero-command-input.ts'
 import css from './ZoteroCommandInputView.module.css'
 

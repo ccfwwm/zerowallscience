@@ -4,15 +4,22 @@
  * share of shown files the reader marked viewed. The thread list shares the segmented radio group.
  */
 
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { IconChevronDownOutlineRegular, Menu, Switch, Tooltip, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { IconChevronDownOutlineRegular, Menu, Switch, Tooltip, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChangesLens } from './changes-store.ts'
 import type { ForgePanelKey, NS } from './locales.ts'
 import css from './ReviewControls.module.css'
 
 /** Lenses in display order. */
 export const LENSES: readonly ChangesLens[] = ['all', 'interface', 'implementation', 'test']
+
+/**
+ * Inert attribute for the measuring copies. React 18 forwards `inert` only as a string, and React 19
+ * treats an empty string as false; a non-empty string sets the attribute under both. Typed `object`
+ * because React 18's DOM types omit `inert` and React 19's declare it boolean.
+ */
+const INERT: object = { inert: 'inert' }
 
 const LENS_LABEL: Record<ChangesLens, ForgePanelKey> = {
   all: 'lens.all',
@@ -154,7 +161,7 @@ export function LensControl({ lens, counts, hideTests, choose, t, need }: LensPr
   }, [key])
   return <div ref={root} className={css.lensFit}>
     <SegmentedChoice label={t('lens.aria')} value={lens} choose={choose} segments={segments} sizing="content" counted={counted} />
-    <div className={css.measures} aria-hidden="true" {...{ inert: '' }}>
+    <div className={css.measures} aria-hidden="true" {...INERT}>
       <div ref={withCounts}><SegmentedChoice label="" value={lens} choose={choose} segments={segments} sizing="content" /></div>
       <div ref={labelsOnly}><SegmentedChoice label="" value={lens} choose={choose} segments={segments} sizing="content" counted={false} /></div>
     </div>
@@ -168,6 +175,11 @@ export function LensControl({ lens, counts, hideTests, choose, t, need }: LensPr
  */
 export function LensMenu({ lens, counts, hideTests, choose, visible, t }: LensProps & { readonly visible: boolean }): ReactNode {
   const [open, setOpen] = useState(false)
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const select = useCallback((id: string): void => {
+    setOpen(false)
+    choose(id as ChangesLens)
+  }, [choose])
   const items: MenuEntry[] = LENSES.map((item) => {
     // Like the segment, a disabled lens shows no count, since hidden test files are not counted.
     const disabled = item === 'test' && hideTests
@@ -179,11 +191,8 @@ export function LensMenu({ lens, counts, hideTests, choose, visible, t }: LensPr
   })
   return (
     <Menu open={visible && open} portal dense align="start" autoFocus selectedId={lens} items={items}
-      onClose={() => { setOpen(false) }}
-      onSelect={(id) => {
-        setOpen(false)
-        choose(id as ChangesLens)
-      }}
+      onClose={close}
+      onSelect={select}
       anchor={(
         <button type="button" className={css.trigger} aria-haspopup="menu" aria-expanded={visible && open}
           aria-label={t('lens.menuAria', { lens: t(LENS_LABEL[lens]) })} data-forge-lens-menu={lens}

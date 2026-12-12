@@ -6,10 +6,17 @@ permissions:
   contents: read
 
 env:
-  PRIMARY_NODE_VERSION: '24'
+  PRIMARY_NODE_VERSION: '^24.22.3'
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
   DSH_TELEMETRY_DISABLED: '1'
+  # Experimental TypeScript compiler switch (scripts/typescript-compiler.ts),
+  # set from a repository variable. Every workflow file carries this line, so
+  # all workflows change compilers together. Unset, they compile with
+  # TypeScript 6, and the cross-check job below checks with the official
+  # TypeScript 7 compiler. Set to 1, they compile with the official
+  # TypeScript 7 compiler, and the cross-check job checks with TypeScript 6.
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 # Cancel a superseded pull-request run on a new push so a fresh head does not
 # queue a second full run behind a stale one (paid enterprise runners
@@ -21,7 +28,8 @@ concurrency:
 jobs:
   publisher-isolated:
     strategy:
-      max-parallel: 1
+      # Both platform smokes start immediately.
+      max-parallel: 2
       fail-fast: false
       matrix:
         os: [linux, macos]
@@ -40,7 +48,7 @@ jobs:
           path: publisher-isolated
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: '24'
+          node-version: '^24.22.3'
       - name: Check preflights before dependency installation
         working-directory: publisher-isolated
         run: node apps/desktop-publisher/tests/preinstall.mjs
@@ -102,6 +110,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # The pre-commit hook's whitespace check, repeated where it cannot be skipped. The three-dot range starts at the
+      # merge base, so base-branch commits merged into the pull request are not checked as its changes.
+      - name: Check whitespace in the pull request's changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git diff --check "$BASE_SHA...$HEAD_SHA"
 
       # Redirect the Node compile cache (enabled by pnpm and TypeScript) off
       # the root partition's /tmp before the first pnpm call in this lane.
@@ -170,7 +186,7 @@ jobs:
       # disposal cases in subprocess-local and bash-sandbox exceeded 5000ms on
       # the hosted image (run 34449848541) while the same commit stayed inside
       # the budget on the in-house pool; the lane is green with this value
-      # (run 34457655892). The Windows coverage lane grants the same budget for
+      # (run 34457655892). The Windows coverage shards grant the same budget for
       # the same reason.
       DSH_COVERAGE_TEST_TIMEOUT_MS: '90000'
       # A gate failure aborts the sibling gate instead of waiting out its
@@ -504,7 +520,16 @@ jobs:
             node -e 'process.dlopen({ exports: {} }, process.argv[1])' "$addon"
           fi
 
+      # Only the serial files of phase `last` drive a browser, so the CPU phase
+      # runner skips the browser install entirely. The install on this phase
+      # spent up to 13 minutes on hosted runners; the workspace install above
+      # already provides the `playwright` package itself.
+      - name: Use HTTPS for Ubuntu archives
+        if: matrix.phase == 'last'
+        run: bash scripts/prepare-ci-apt-https.sh
+
       - name: Install benchmark browser and hosted dependencies
+        if: matrix.phase == 'last'
         run: pnpm --filter @deepseek-ai/dsh-benchmarks exec playwright install --with-deps chromium
 
       - name: Run performance benchmarks
@@ -682,6 +707,68 @@ jobs:
           if-no-files-found: error
           # A re-run of this job replaces the previous attempt's output.
           overwrite: true
+
+  # A second type check, with the official compiler of the other TypeScript
+  # major than the one that builds. It starts once the build has passed and
+  # compiles a clean checkout: that compiler does not accept the incremental
+  # state of the build output.
+  node-24-typecheck-cross-check:
+    needs: node-24-build
+    if: github.event_name == 'pull_request'
+    runs-on: >-
+      ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-8vcpu-ubuntu-2404'
+          || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
+          && github.event.pull_request.user.login != 'dependabot[bot]'
+          && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
+          || 'dsh-ubuntu-24-04-16core' }}
+    name: node 24 / typecheck (other TypeScript major)
+    env:
+      # Serial steps keep the two faces' compilations apart, so a compiler never
+      # reads a shared declaration file that the other face is rewriting; a
+      # required check must not fail intermittently.
+      DSH_GATE_CONCURRENCY: '1'
+    steps:
+      # Runner cleanup owns tool caches and fixtures, including cancelled runs.
+      - name: Use runner-owned temporary storage
+        run: |
+          echo "TMPDIR=${{ runner.temp }}" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Redirect Node compile cache to runner temp
+        run: echo "NODE_COMPILE_CACHE=${{ runner.temp }}/node-compile-cache" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+
+      - name: Configure pnpm store path
+        id: pnpm-store
+        run: |
+          store_root="$HOME/.local/share/pnpm/store"
+          echo "PNPM_CONFIG_STORE_DIR=$store_root" >> "$GITHUB_ENV"
+          store_path=$(PNPM_CONFIG_STORE_DIR="$store_root" pnpm store path --silent)
+          echo "path=$store_path" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@v6.1.0
+        if: vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
+
+      - name: Install (immutable)
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check with the other TypeScript major
+        run: pnpm run typecheck:cross-check
 
   node-24-consumers:
     needs: node-24-build
@@ -930,21 +1017,7 @@ jobs:
       # ephemeral runner fetches the archive over HTTPS before Playwright's apt.
       - name: Use HTTPS for Ubuntu archives
         if: vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
-        run: |
-          sudo python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          apt = Path('/etc/apt')
-          sources = [apt / 'sources.list', apt / 'blacksmith-ubuntu-mirrors.txt',
-                     *(apt / 'sources.list.d').glob('*.list'),
-                     *(apt / 'sources.list.d').glob('*.sources')]
-          for source in sources:
-              if source.is_file():
-                  source.write_text(re.sub(
-                      r'http://(?:[a-z0-9-]+\.)*(archive|security)\.ubuntu\.com/',
-                      r'https://\1.ubuntu.com/', source.read_text()))
-          PY
+        run: bash scripts/prepare-ci-apt-https.sh
 
       # The browser install overlaps the artifact download and unpack. GitHub
       # runners keep a background process started in one step alive for the
@@ -998,7 +1071,8 @@ jobs:
         run: pnpm run check:ci:web-snapshot-prebuilt
 
   node-compat:
-    needs: publisher-isolated
+    # Both supported versions run together and independently of the publisher
+    # smokes; all-checks-passed still requires both jobs.
     if: github.event_name == 'pull_request'
     # Under the selfhosted leg this job admits only repository-owned PR code
     # to the persistent shared VM; the blacksmith branch targets ephemeral
@@ -1015,24 +1089,27 @@ jobs:
     env:
       DSH_GATE_CONCURRENCY: ${{ matrix.gate_concurrency }}
       DSH_NODE_COMPAT_SKIP_TYPECHECK: '1'
+      DSH_NODE_COMPAT_BUILD: ${{ matrix.build }}
       # A failed smoke aborts the remaining compatibility gates instead of
       # letting the build-backed legs run against an already-red aggregate.
       DSH_GATE_FAIL_FAST: '1'
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 2
       matrix:
         include:
-          # Pin the supported floor, whose internal loader is v1. Primary
-          # jobs track latest 24 and exercise v2, introduced in 24.12.0.
-          - node: '24.9'
-            name: node 24.9
+          # Pin the supported floor. Primary jobs track latest 24, which can be
+          # this same release, so only this leg requests the build-backed gates.
+          - node: '24.22.3'
+            name: node 24.22.3
             runner: ubuntu-latest
             gate_concurrency: '1'
+            build: '1'
           - node: 26
             name: node 26
             runner: ubuntu-latest
             gate_concurrency: '1'
+            build: ''
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -1131,7 +1208,7 @@ jobs:
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'ubuntu-latest' }}
-    needs: [publisher-isolated, node-24, node-24-coverage-report, node-24-lint, node-24-bench, node-24-build, node-24-consumers, node-24-web-snapshot, node-compat]
+    needs: [publisher-isolated, node-24, node-24-coverage-report, node-24-lint, node-24-bench, node-24-build, node-24-typecheck-cross-check, node-24-consumers, node-24-web-snapshot, node-compat]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     steps:
       - name: Fail if any needed job did not succeed

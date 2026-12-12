@@ -6,7 +6,7 @@
  */
 
 import type { ReactNode } from 'react'
-import type { SettingsFormActions } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { SettingsFormActions } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ZoteroLocaleKey } from './locales.ts'
 import { BooleanField } from './fields.tsx'
 import type { LibraryCardState } from './library-form-controller.ts'

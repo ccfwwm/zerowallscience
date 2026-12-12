@@ -56,6 +56,8 @@ env:
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
   DSH_TELEMETRY_DISABLED: '1'
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
   # Job-level conditions cannot inspect `matrix`, so validate target names and
@@ -191,7 +193,7 @@ jobs:
       # the Linux architectures sharing runner.os stay on separate caches.
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24
+          node-version: '^24.22.3'
           cache: pnpm
 
       - uses: actions/setup-python@v6.3.0
@@ -270,7 +272,8 @@ jobs:
         # therefore not a workflow choice.
         run: >-
           pnpm exec tsx scripts/build-exe-for-python-sdk.ts --targets=${{ matrix.target }}
-          ${{ inputs.ci && github.event_name == 'pull_request' && '--build-artifacts' || '' }}
+          ${{ inputs.ci && github.event_name == 'pull_request' && '--build-artifacts'
+              || runner.os == 'Linux' && '--serial-build' || '' }}
 
       - name: Resolve platform outputs (POSIX)
         id: runtime-posix

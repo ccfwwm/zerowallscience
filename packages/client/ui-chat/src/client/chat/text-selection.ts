@@ -14,9 +14,10 @@ function excluded(element: Element): boolean {
 }
 
 function projectedBoundary(node: Node): '\n' | '\t' | '' {
-  if (!(node instanceof Element)) return ''
-  if (PROJECTED_CELL_TAGS.has(node.tagName)) return '\t'
-  return PROJECTED_BLOCK_TAGS.has(node.tagName) ? '\n' : ''
+  // A node other than an element has no tag name, so it marks no boundary.
+  const tag = (node as Element).tagName
+  if (PROJECTED_CELL_TAGS.has(tag)) return '\t'
+  return PROJECTED_BLOCK_TAGS.has(tag) ? '\n' : ''
 }
 
 function projectedSeparator(previous: Node, current: Node): '\n' | '\t' | '' {
@@ -47,8 +48,7 @@ function projectedText(node: Text): ProjectedText {
   if (structuralWhitespace) return { text: '', offsets }
   let text = ''
   let cursor = 0
-  if (!preservesBreaks && node.previousSibling instanceof HTMLElement
-    && node.previousSibling.tagName === 'BR' && source.startsWith('\n')) {
+  if (!preservesBreaks && (node.previousSibling as Element | null)?.tagName === 'BR' && source.startsWith('\n')) {
     cursor = 1
   }
   while (cursor < source.length) {
@@ -92,11 +92,13 @@ function projectedFragment(node: Node): ProjectedFragment {
       boundaries: [],
     }
   }
-  if (!(node instanceof Element)) {
+  // Comments and other nodes that are neither text nor elements project nothing and own no offsets.
+  if (node.nodeType !== Node.ELEMENT_NODE) {
     return { text: '', spans: [], boundaries: [] }
   }
-  if (excluded(node)) return { text: '', spans: [], boundaries: [] }
-  if (node.tagName === 'BR') return { text: '\n', spans: [], boundaries: [] }
+  const element = node as Element
+  if (excluded(element)) return { text: '', spans: [], boundaries: [] }
+  if (element.tagName === 'BR') return { text: '\n', spans: [], boundaries: [] }
   let text = ''
   let previous: Node | null = null
   const spans: ProjectedTextSpan[] = []
@@ -148,20 +150,37 @@ export interface TextSelection {
 }
 
 /**
+ * End a range at its source when only whitespace text lies between the source end and the range end.
+ * Paragraph (triple-click) selection of a source's last block ends at the next element.
+ */
+function endInSource(range: Range, source: HTMLElement): Range | null {
+  if (source.contains(range.endContainer)) return range
+  const tail = range.cloneRange()
+  tail.setStart(source, source.childNodes.length)
+  if (tail.toString().trim() !== '') return null
+  const clamped = range.cloneRange()
+  clamped.setEnd(source, source.childNodes.length)
+  return clamped.collapsed ? null : clamped
+}
+
+/**
  * Find a single noncollapsed selection inside one enabled source.
+ * A range that ends after its source with only whitespace text beyond it ends at the source instead.
  * @param root - mounted interaction area.
  * @param selection - browser selection in that area's document.
  * @returns the selected source and range, or null across sources and excluded content.
  */
 export function readTextSelection(root: HTMLElement, selection: Selection | null): TextSelection | null {
   if (selection === null || selection.rangeCount !== 1 || selection.isCollapsed) return null
-  const range = selection.getRangeAt(0)
-  const sourceOf = (node: Node): HTMLElement | null =>
-    (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('[data-text-interaction-source]') ?? null
-  const source = sourceOf(range.startContainer)
-  if (source === null || source !== sourceOf(range.endContainer) || !root.contains(source)
+  // A text container has no `closest`, so its parent element answers.
+  const sourceOf = (node: Node): HTMLElement | null => (node as Partial<Element>).closest?.<HTMLElement>('[data-text-interaction-source]')
+    ?? node.parentElement?.closest<HTMLElement>('[data-text-interaction-source]') ?? null
+  const selected = selection.getRangeAt(0)
+  const source = sourceOf(selected.startContainer)
+  if (source === null || !root.contains(source)
     || source.closest('[hidden], [inert], [data-text-interaction-exclude]') !== null) return null
-  return { source, range }
+  const range = endInSource(selected, source)
+  return range === null || sourceOf(range.endContainer) !== source ? null : { source, range }
 }
 
 /**

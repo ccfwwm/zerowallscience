@@ -3,7 +3,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import type { ISessions, SessionBinding, SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
-import type { HostObservable, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only service merge for ctx.slots.
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SessionPendingInteraction } from '@deepseek-ai/dsh-client-ui-session/client'
@@ -32,7 +32,7 @@ export type SessionStatusSnapshot = ReadonlyMap<SessionId, SessionStatus>
 /** Selector hook over the unified Session UI status snapshot. */
 export type UseSessionStatus = SnapshotSelectorHook<SessionStatusSnapshot>
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface GlobalStandardProps {
     useSessionStatus: UseSessionStatus
   }
@@ -161,7 +161,7 @@ export class UiSessionStatus extends Service implements HostObservable<SessionSt
     this.releaseViewed()
     this.viewedBinding = binding
     this.viewedOpenState = binding?.session.getSnapshot().openState
-    // Session snapshots change with every streamed event; only the open state affects the table.
+    // Only the open state affects the table.
     this.releaseViewed = binding?.session.subscribe(() => {
       const openState = binding.session.getSnapshot().openState
       if (openState === this.viewedOpenState) return

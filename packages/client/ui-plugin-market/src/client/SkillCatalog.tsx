@@ -1,9 +1,9 @@
 /** Skills share the existing Plugins workspace and update center. */
-import { useEffect, useState, type ReactNode } from 'react'
-import { Button, Modal, PluginArtworkDefault, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Button, Modal, PluginArtworkDefault, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { MarketSkillCatalog } from '@deepseek-ai/dsh-plugin-market/types'
-import type { createSkillCatalogController } from './skill-catalog-store.ts'
+import { pendingSkillReleases, type createSkillCatalogController } from './skill-catalog-store.ts'
 import { ListSkeleton } from './DiscoverSection.tsx'
 import css from './DiscoverSection.module.css'
 
@@ -26,10 +26,11 @@ function Failure({ catalog, t }: { catalog: MarketSkillCatalog; t: Props['t'] })
 }
 
 function SkillRow({ row, busy, t, resolveText, select }: { row: Entry; busy: boolean; t: Props['t']; resolveText: Props['resolveText']; select: (row: Entry) => void }): ReactNode {
+  const choose = useCallback(() => { select(row) }, [select, row])
   return <li className={css.card} data-market-skill={row.id}>
     <span className={css.icon} aria-hidden="true"><PluginArtworkDefault size={36} /></span>
     <div className={css.main}><span className={css.strong}>{resolveText(row.title)}</span><span className={css.description}>{resolveText(row.description)}</span><span className={css.meta}>{row.installedVersion && row.installedVersion !== row.version ? row.installedVersion + ' → ' : ''}{row.version}</span></div>
-    <Button variant={row.status === 'update' ? 'primary' : 'outline'} size="sm" disabled={busy || row.status === 'installed'} onClick={() => { select(row) }}>{t(row.status === 'installed' ? 'installed' : row.status === 'update' ? 'update' : 'install')}</Button>
+    <Button variant={row.status === 'update' ? 'primary' : 'outline'} size="sm" disabled={busy || row.status === 'installed'} onClick={choose}>{t(row.status === 'installed' ? 'installed' : row.status === 'update' ? 'update' : 'install')}</Button>
   </li>
 }
 
@@ -41,9 +42,12 @@ function SkillRow({ row, busy, t, resolveText, select }: { row: Entry; busy: boo
 export function SkillCatalogTab({ useSkills, t, read, install, resolveText }: Props): ReactNode {
   const { catalog, busy, checked } = useSkills(value => value)
   const [selected, setSelected] = useState<Entry>()
+  const close = useCallback(() => { setSelected(undefined) }, [])
+  const refresh = useCallback(() => { void read(true) }, [read])
+  const confirm = useCallback(() => { if (selected !== undefined) { void install([selected]); close() } }, [install, selected, close])
   useEffect(() => { void read(false) }, [read])
   return <section className={css.section} aria-label={t('title')} aria-busy={busy}>
-    <div className={css.toolbar}><p className={css.muted}>{t('description')}</p><Button variant="outline" size="sm" disabled={busy} onClick={() => { void read(true) }}>{t('refresh')}</Button></div>
+    <div className={css.toolbar}><p className={css.muted}>{t('description')}</p><Button variant="outline" size="sm" disabled={busy} onClick={refresh}>{t('refresh')}</Button></div>
     <Failure catalog={catalog} t={t} />
     {!checked ? <ListSkeleton label={t('loading')} /> : null}
     {checked && !catalog.available ? <p className={css.muted}>{t('unavailable')}</p> : null}
@@ -51,9 +55,9 @@ export function SkillCatalogTab({ useSkills, t, read, install, resolveText }: Pr
     <ul className={css.cards}>{catalog.entries.map(row => (
       <SkillRow key={row.id} row={row} busy={busy} t={t} resolveText={resolveText} select={setSelected} />
     ))}</ul>
-    <Modal open={selected !== undefined} onClose={() => { setSelected(undefined) }} closeLabel={t('cancel')} title={t('confirm')}>
+    <Modal open={selected !== undefined} onClose={close} closeLabel={t('cancel')} title={t('confirm')}>
       <p>{selected === undefined ? '' : resolveText(selected.title)}</p><p>{t('trust')}</p>
-      <div className={css.toolbar}><Button variant="outline" onClick={() => { setSelected(undefined) }}>{t('cancel')}</Button><Button variant="primary" onClick={() => { if (selected !== undefined) { void install([selected]); setSelected(undefined) } }}>{t('install')}</Button></div>
+      <div className={css.toolbar}><Button variant="outline" onClick={close}>{t('cancel')}</Button><Button variant="primary" onClick={confirm}>{t('install')}</Button></div>
     </Modal>
   </section>
 }
@@ -66,14 +70,15 @@ export function SkillCatalogTab({ useSkills, t, read, install, resolveText }: Pr
 export function SkillCatalogUpdates({ useSkills, t, read, install, update, resolveText }: Props): ReactNode {
   const { catalog, busy, checked } = useSkills(value => value)
   useEffect(() => { void read(false) }, [read])
-  const updates = catalog.entries.filter(row => row.status === 'update')
-  const available = catalog.entries.filter(row => row.status !== 'installed')
+  const updateAll = useCallback(() => { void update() }, [update])
+  const installOne = useCallback((item: Entry) => { void install([item]) }, [install])
+  const updates = pendingSkillReleases(catalog)
   if (checked && !catalog.available) return null
   return <section className={css.section} aria-label={t('updates')} aria-busy={busy}>
-    <div className={css.toolbar}><span className={css.strong}>{t('updates')}</span>{updates.length ? <Button size="sm" variant="primary" disabled={busy} onClick={() => { void update() }}>{t('updateAll')}</Button> : checked ? <span className={css.muted}>{t('current')}</span> : null}</div>
+    <div className={css.toolbar}><span className={css.strong}>{t('updates')}</span>{updates.length ? <Button size="sm" variant="primary" disabled={busy} onClick={updateAll}>{t('updateAll')}</Button> : checked ? <span className={css.muted}>{t('current')}</span> : null}</div>
     <Failure catalog={catalog} t={t} />
-    <ul className={css.cards}>{available.map(row => (
-      <SkillRow key={row.id} row={row} busy={busy} t={t} resolveText={resolveText} select={(item) => { void install([item]) }} />
+    <ul className={css.cards}>{updates.map(row => (
+      <SkillRow key={row.id} row={row} busy={busy} t={t} resolveText={resolveText} select={installOne} />
     ))}</ul>
   </section>
 }

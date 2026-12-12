@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { installFileActions } from './file-actions.ts'
 import { configurationFailure, channelSaveFailure, configurationMessage } from './update-configuration.ts'
 import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-ai/dsh-client-ui-settings-general/types'
-import { DesktopUpdateSettings } from './update-settings.ts'
+import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update-settings.ts'
 import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
@@ -26,11 +26,14 @@ import {
   session,
   shell,
   safeStorage,
+  type IpcMainEvent,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
 } from 'electron'
 import { resolveDesktopPaths } from './paths.ts'
+import { backupBeforeUpgrade } from './upgrade-backup.ts'
 import { DesktopProjectManager } from './project-manager.ts'
+import { createDesktopSharedTextures } from './shared-texture/main.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DESKTOP_HOST_PROTOCOL_VERSION } from './host-protocol.ts'
 import { resolveHostRuntime, rollbackHostRuntime, writeHostRuntimeState, readHostRuntimeState, confirmHostRuntime,
@@ -48,7 +51,6 @@ import { readDeviceInfo } from './device-info.ts'
 import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
 import type { DesktopMessages } from './locale.ts'
 import { claimDesktopSingleInstance } from './single-instance.ts'
-import { desktopUpdateChannel } from './update-channel.ts'
 import { DesktopUpdateCoordinator } from './update-coordinator.ts'
 import { SignedDesktopUpdates } from './signed-update-index.ts'
 import { DesktopUpdateReminders } from './update-reminders.ts'
@@ -233,6 +235,7 @@ protocol.registerSchemesAsPrivileged([{
 }])
 
 interface RuntimeResources {
+  readonly frameReceiverPath: string
   readonly nodeBin: string
   readonly node: string
   readonly pnpm: string
@@ -248,7 +251,9 @@ function runtimeResources(): RuntimeResources {
       : join(process.resourcesPath, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))
   const dsh = (development ? process.env.DSH_DESKTOP_DSH_DIR : undefined)
     ?? (development ? join(app.getAppPath(), '.desktop-build', 'development', 'project') : join(app.getAppPath(), 'dsh'))
-  return { node, nodeBin, pnpm, dsh }
+  const nativeRoot = development ? app.getAppPath() : join(process.resourcesPath, 'app.asar.unpacked')
+  const frameReceiverPath = join(nativeRoot, 'lib', 'native', `${process.platform}-${process.arch}`, 'frame-forwarding.node')
+  return { node, nodeBin, pnpm, dsh, frameReceiverPath }
 }
 
 function hostRuntimeTrust(): string | undefined {
@@ -343,6 +348,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       // 'followWindow' washes the sidebar out behind an unfocused window.
       visualEffectState: 'active' as const,
       backgroundColor: '#00000000',
+      // A click on an inactive window also reaches the page, so one click
+      // both activates the window and performs the clicked action.
+      acceptFirstMouse: true,
     } : {}),
     webPreferences: {
       preload,
@@ -453,23 +461,25 @@ async function main(): Promise<void> {
   let migrationNoticePending = false
   let historyImportPending = false
   const prepareMigration = async (): Promise<void> => {
-    if (!migrateDefaultHome) return
+    if (!app.isPackaged) return
     const home = resolveDshHome()
+    if (!migrateDefaultHome) return
     const versionedHome = join(app.getPath('userData'), 'harness-v9')
     await prepareFixedDesktopHome(home, versionedHome)
     historyImportPending = !existsSync(join(home, '.migration', 'zerowall-v9', 'history-v1', 'fixed-home-completed.json'))
       && (existsSync(versionedHome) || existsSync(home + '.before-fixed-home'))
   }
-  const desktopSettings = readDesktopSettings(app.getPath('userData'))
+  if (app.isPackaged) await backupBeforeUpgrade(resolveDshHome(), app.getPath('userData'))
+  const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   let launchAtLogin = false
   const launchAtLoginAvailable = process.platform === 'win32' && app.isPackaged
   if (launchAtLoginAvailable) {
     try {
-      launchAtLogin = desktopSettings.startup.launchAtLogin ?? app.getLoginItemSettings().openAtLogin
-      if (desktopSettings.startup.launchAtLogin !== undefined) app.setLoginItemSettings({ openAtLogin: launchAtLogin })
+      launchAtLogin = desktopSettings.startup?.launchAtLogin ?? app.getLoginItemSettings().openAtLogin
+      if (desktopSettings.startup?.launchAtLogin !== undefined) app.setLoginItemSettings({ openAtLogin: launchAtLogin })
     } catch (error) {
       console.warn('desktop startup: could not read or apply the login-item setting', error)
-      launchAtLogin = desktopSettings.startup.launchAtLogin ?? false
+      launchAtLogin = desktopSettings.startup?.launchAtLogin ?? false
     }
   }
   void pruneCrashReports(app.getPath('logs'))
@@ -495,7 +505,7 @@ async function main(): Promise<void> {
   }
   const hostRuntimeExpected = (): HostRuntimeCompatibility => ({
     productVersion: app.getVersion(),
-    dshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : '0.2.2-rc.1',
+    dshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : '0.3.0-rc.1',
     hostProtocolVersion: String(DESKTOP_HOST_PROTOCOL_VERSION),
     electronVersion: process.versions.electron,
     nodeAbi: process.versions.modules,
@@ -682,6 +692,13 @@ async function main(): Promise<void> {
     }
     return mainWindow
   }
+  const textures = createDesktopSharedTextures(app.getAppPath(), () => mainWindow)
+  app.on('child-process-gone', (_event, details) => {
+    // A new GPU process can composite on another adapter.
+    if (details.type === 'GPU') void textures.reset({ gpuProcessGone: true }).catch((error: unknown) => {
+      console.error('Shared textures could not reset after GPU exit', error)
+    })
+  })
   let navigation: { window: BrowserWindow; url: string; promise: Promise<void> } | undefined
   const navigateMain = (url: string): Promise<void> => {
     const window = mainWindow
@@ -698,24 +715,30 @@ async function main(): Promise<void> {
     return next.promise
   }
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
-    () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin',
+    () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
     owner => isMandatory() || updateOverlays.input(owner).blocked)
   const backend = new DesktopBackendController((onFailure) => {
-    const hostInspectPort = developmentHostInspectPort(development)
     let starting = true
-    const makeHost = () => new DesktopHostProcess(resources.node, resources.dsh, activeProject,
-      hostInspectPort, {
-        ...(historyImportPending ? { DSH_DESKTOP_HOST_START_TIMEOUT_MS: '900000' } : {}),
-        ...hostEnvironment,
-        DSH_CLIENT_VERSION: desktopClientVersion(),
-      }, (error) => { if (!starting) onFailure(error) },
+    const makeHost = () => new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
+      inspectPort: developmentHostInspectPort(development),
+      environment: { ...hostEnvironment, ...(historyImportPending ? { DSH_DESKTOP_HOST_START_TIMEOUT_MS: '900000' } : {}), DSH_CLIENT_VERSION: desktopClientVersion() },
       primaryRuntime,
-      resources, (next) => { platformView.setSession(next) }, (record) => {
+      packageManager: resources,
+      frameReceiverPath: resources.frameReceiverPath,
+      channels: [textures.channel],
+      onFailure(error) {
+        void textures.dispose().catch((closeError: unknown) => { console.error('Shared texture cleanup failed', closeError) })
+        if (!starting) onFailure(error)
+      },
+      onPlatformSession: (next) => { platformView.setSession(next) },
+      onPluginOperation(record) {
         operationJournal ??= new OperationJournal(join(app.getPath('userData'), 'plugin-operations'), {
           segmentBytes: 256 * 1024, recordBytes: 4096, queuedBytes: 64 * 1024,
         })
         operationJournal.enqueue(JSON.stringify(record))
-      }, secretVault, resolveCurrentHostRuntime)
+      },
+      secretVault, resolveHostRuntime: resolveCurrentHostRuntime,
+    })
     let host = makeHost()
     return {
       start: async () => {
@@ -823,8 +846,11 @@ async function main(): Promise<void> {
         try { await host.stop(requireCleanStop) }
         catch (error) {
           if (!requireCleanStop || !(error instanceof DesktopHostUncleanExitError)) throw error
-          // Backend cleanup succeeded; installation still rejects the unsuccessful task teardown.
+          // Installation still rejects the unsuccessful task teardown after resources are released.
           updateStopFailure = error
+        } finally {
+          // A cleanup failure must not replace the stop outcome.
+          await textures.dispose().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
         }
       },
       updateTasks: (action: 'inspect' | 'lock' | 'unlock') => host.updateTasks(action),
@@ -939,13 +965,21 @@ async function main(): Promise<void> {
   }
 
   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
-  const packagedChannel = desktopUpdateChannel(manifest)
-  const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), packagedChannel)
+  const defaultChannel = typeof manifest === 'object' && manifest !== null
+    && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
+  const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), defaultChannel)
   const initialChannel = await channelSettings.load()
-  channelState = { channel: initialChannel.kind === 'ready' ? initialChannel.channel : null,
-    packagedChannel, changing: false,
-    ...(initialChannel.kind === 'error' ? { error: configurationFailure(initialChannel.error) } : {}) }
-  const updateChannel = initialChannel.kind === 'ready' ? initialChannel.channel : packagedChannel
+  let configVersion: DesktopUpdateConfigVersion = initialChannel.kind === 'ready' ? initialChannel.configVersion : '0'
+  channelState = {
+    channel: initialChannel.kind === 'ready' ? initialChannel.channel : null,
+    unlocked: initialChannel.kind === 'ready' ? initialChannel.unlocked : false,
+    changing: false,
+    ...(initialChannel.kind === 'error' ? { error: configurationFailure(initialChannel.error) } : {}),
+  }
+  const updateChannel = initialChannel.kind === 'ready' ? initialChannel.channel : 'stable'
+  let cachedBundledDshVersion: string | undefined
+  const readBundledDshVersion = (): string =>
+    cachedBundledDshVersion ??= app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion()
   let resourceTrust: ResourceUpdateTrust | undefined
   if (typeof manifest === 'object' && manifest !== null && 'zerowallOfficialUnsigned' in manifest && manifest.zerowallOfficialUnsigned === true) {
     const trust = 'zerowallResourceTrust' in manifest ? manifest.zerowallResourceTrust : undefined
@@ -953,8 +987,10 @@ async function main(): Promise<void> {
       || !('publicKey' in trust) || typeof trust.publicKey !== 'string') throw new Error('Official unsigned release is missing its embedded resource verification key')
     resourceTrust = { keyId: trust.keyId, publicKey: trust.publicKey }
   }
-  const signedUpdates = resourceTrust === undefined || process.platform !== 'win32' ? undefined
-    : new SignedDesktopUpdates(resourceTrust, join(app.getPath('userData'), 'prepared-update.json'))
+  const desktopTarget = process.platform === 'linux' ? 'linux-x64' : 'win-x64'
+  const signedUpdates = resourceTrust === undefined || !['win32', 'linux'].includes(process.platform) || process.arch !== 'x64' ? undefined
+    : new SignedDesktopUpdates(resourceTrust, join(app.getPath('userData'), 'prepared-update.json'),
+      `https://zerowall.chengxunkeji.cn/stable/updates/v2/${desktopTarget}.json`, desktopTarget)
   let installingOnLaunch = false
   const updates = new DesktopUpdateCoordinator(
     publishUpdate,
@@ -1025,11 +1061,12 @@ async function main(): Promise<void> {
       : (paths, version) => verifyResourceDownload(paths, version, resourceTrust)
       : (paths, version) => signedUpdates.prepared(paths, version),
     signedUpdates === undefined ? undefined : (updater) => { signedUpdates.configure(updater) },
-    signedUpdates === undefined ? undefined : async (version) => {
+    signedUpdates === undefined || process.platform !== 'win32' ? undefined : async (version) => {
       const installer = await signedUpdates.installer(version)
       await launchWindowsInstaller(installer, dirname(process.execPath))
       app.quit()
     },
+    () => ({ configVersion, unlocked: channelState?.unlocked ?? false, bundledDshVersion: readBundledDshVersion() }),
   )
 
   if (initialChannel.kind === 'error') updates.suspendConfiguration(initialChannel.error.path)
@@ -1240,30 +1277,58 @@ async function main(): Promise<void> {
     return channelState
   })
   let channelRequests = 0
-  ipcMain.handle(DESKTOP_IPC.updatesChannelSet, async (event, channel: unknown): Promise<DesktopChannelChangeResult> => {
-    assertProductSender(event)
+  const changeChannel = async (channel: unknown, unlock: boolean): Promise<DesktopChannelChangeResult> => {
     if (!isDesktopUpdateChannel(channel)) throw new Error('desktop update: unsupported channel')
     if (channelState === undefined) throw new Error('desktop update: settings are not initialized')
+    if (channel === 'nightly' && !channelState.unlocked && !unlock) {
+      throw new Error('desktop update: nightly requires explicit confirmation')
+    }
     channelRequests++
     publishChannel({ ...channelState, changing: true })
     try {
       const kind = await updates.switchChannel(channel, async () => {
-        try { await channelSettings.save(channel) } catch (error) {
+        try {
+          const unlocked = channelState?.unlocked === true || unlock
+          await channelSettings.save(channel, unlocked)
+          configVersion = '1'
+          if (channelState !== undefined) channelState = { ...channelState, unlocked }
+        } catch (error) {
           if (channelSaveFailure(error) === 'uncertain') {
+            configVersion = '0'
             updates.suspendConfiguration('desktop update: settings save outcome is unknown')
-            publishChannel({ channel: updates.selectedChannel, packagedChannel, changing: true, error: 'read' })
+            publishChannel({
+              channel: updates.selectedChannel,
+              unlocked: channelState?.unlocked ?? false,
+              changing: true,
+              error: 'read',
+            })
           }
           throw error
         }
       })
       if (kind === 'applied') void mandatoryPolicy?.check('channel-change', true).catch((error: unknown) => { console.error(error) })
-      return { kind, state: publishChannel({ channel: updates.selectedChannel, packagedChannel, changing: --channelRequests > 0 }) }
+      return {
+        kind,
+        state: publishChannel({
+          channel: updates.selectedChannel,
+          unlocked: channelState.unlocked,
+          changing: --channelRequests > 0,
+        }),
+      }
     } catch (error) {
       console.error('desktop update: channel change failed', error)
       const state = publishChannel({ ...channelState, changing: --channelRequests > 0,
         ...(updates.configurationFailure === 'cleanup' ? { error: 'cleanup' as const } : {}) })
       return { kind: 'failed', state, reason: channelSaveFailure(error) }
     }
+  }
+  ipcMain.handle(DESKTOP_IPC.updatesChannelSet, (event, channel: unknown) => {
+    assertProductSender(event)
+    return changeChannel(channel, false)
+  })
+  ipcMain.handle(DESKTOP_IPC.updatesChannelUnlock, (event) => {
+    assertProductSender(event)
+    return changeChannel('nightly', true)
   })
   ipcMain.handle(DESKTOP_IPC.updatesStatus, (event) => {
     assertProductSender(event)
@@ -1277,16 +1342,25 @@ async function main(): Promise<void> {
     assertProductSender(event)
     return (await readWelcomeState()).hasApiKey
   })
+  const fromProductDocument = (event: IpcMainEvent): boolean => {
+    const window = mainWindow
+    return window !== undefined && !window.isDestroyed() && event.sender === window.webContents
+      && event.senderFrame === window.webContents.mainFrame && event.senderFrame.url.startsWith(`${SCHEME}://app/`)
+  }
   ipcMain.on(DESKTOP_IPC.onboardingActive, (event, active: unknown) => {
     const window = mainWindow
-    if (window === undefined || window.isDestroyed() || event.sender !== window.webContents
-      || event.senderFrame !== window.webContents.mainFrame
-      || !event.senderFrame.url.startsWith(`${SCHEME}://app/`) || typeof active !== 'boolean') return
+    if (window === undefined || !fromProductDocument(event) || typeof active !== 'boolean') return
     window.setMinimumSize(active ? 960 : 520, 600)
     if (active) {
       const { width, height } = window.getBounds()
       if (width < 960) window.setSize(960, height)
     }
+  })
+  ipcMain.on(DESKTOP_IPC.sharedTextureImported, (event, id: unknown, result: unknown) => {
+    if (fromProductDocument(event) && typeof id === 'number') textures.rendererImported(id, result)
+  })
+  ipcMain.on(DESKTOP_IPC.sharedTextureReleased, (event, id: unknown) => {
+    if (fromProductDocument(event) && typeof id === 'number') textures.rendererReleased(id)
   })
   ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
     assertProductSender(event)
@@ -1300,12 +1374,13 @@ async function main(): Promise<void> {
     assertProductSender(event)
     if (isMandatory()) { await openUpdatePrompt(); return }
     const state = updates.state
+    if (state.phase === 'downloading' || state.phase === 'verifying') { await openUpdatePrompt(true); return }
     if (state.version === undefined || !(state.phase === 'available' || state.phase === 'error' && state.failedOperation === 'download')) return
-    await downloadUpdate(state.version)
+    await downloadUpdate(state.version, updates.revision)
   })
   ipcMain.handle(DESKTOP_IPC.updatesRestart, async (event) => {
     assertProductSender(event)
-    if (updates.state.version !== undefined) await updates.install(updates.state.version)
+    if (updates.state.version !== undefined) await updates.install(updates.state.version, updates.revision)
   })
   ipcMain.handle(DESKTOP_IPC.updatesDismiss, async (event) => {
     assertProductSender(event)
@@ -1407,11 +1482,18 @@ async function main(): Promise<void> {
               try {
                 const loaded = await channelSettings.load()
                 if (loaded.kind === 'error') {
+                  configVersion = '0'
                   publishChannel({ ...channelState, changing: true, error: configurationFailure(loaded.error) })
                   return false
                 }
+                configVersion = loaded.configVersion
+                channelState = { ...channelState, unlocked: loaded.unlocked }
                 await updates.switchChannel(loaded.channel, async () => {})
-                publishChannel({ channel: updates.selectedChannel, packagedChannel, changing: true })
+                publishChannel({
+                  channel: updates.selectedChannel,
+                  unlocked: loaded.unlocked,
+                  changing: true,
+                })
                 return true
               } catch (error) {
                 console.error('desktop update: settings reload failed', error)
@@ -1775,7 +1857,11 @@ async function main(): Promise<void> {
       window.on('focus', () => { sessionEnding = false })
       window.on('show', () => { sessionEnding = false })
     }
-    window.on('closed', () => { if (mainWindow === window) mainWindow = undefined })
+    window.on('closed', () => {
+      if (mainWindow !== window) return
+      mainWindow = undefined
+      void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
+    })
     window.webContents.on('console-message', (details) => {
       if (details.level !== 'error') return
       rendererConsole.push(`${details.sourceId}:${String(details.lineNumber)} ${details.message}`)
@@ -1788,7 +1874,13 @@ async function main(): Promise<void> {
     window.webContents.on('preload-error', (_event, _path, error) => {
       if (!quitting && !window.isDestroyed()) reportFatal(error, 'renderer')
     })
+    // Only a committed cross-document navigation replaces the document; cancelled, intercepted, and same-document
+    // navigations keep its textures.
+    window.webContents.on('did-navigate', () => {
+      void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup after navigation failed', error) })
+    })
     window.webContents.on('render-process-gone', (_event, details) => {
+      void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
       navigation = undefined
       if (!quitting && !window.isDestroyed() && details.reason !== 'clean-exit') {
         reportFatal(new Error(`Desktop renderer exited: ${details.reason}`), 'renderer')
@@ -1977,14 +2069,12 @@ async function main(): Promise<void> {
         () => mandatoryUI?.confirmationWindow ?? currentDialogWindow(),
         (event) => { console.info(`desktop policy authentication: ${event}`); updateJournal?.action(`policy-login-${event}`) })
     }
-    if (!['win32',
-      'darwin'].includes(process.platform) || !['x64',
-      'arm64'].includes(process.arch)) throw new Error('desktop policy: unsupported platform')
+    if ((process.platform !== 'win32' && process.platform !== 'darwin' && process.platform !== 'linux') || (process.arch !== 'x64' && process.arch !== 'arm64')) throw new Error('desktop policy: unsupported platform')
     let wasBlocking = false
     mandatoryPolicy = new DesktopMandatoryUpdatePolicy(policyConfig, {
-      platform: process.platform as 'win32' | 'darwin', arch: process.arch as 'x64' | 'arm64',
+      platform: process.platform, arch: process.arch,
       get channel() { return updates.selectedChannel },
-      bundledDshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion(),
+      bundledDshVersion: readBundledDshVersion(),
     }, (state) => {
       if (state.error !== 'authentication-required') policyAuthenticationQueued = false
       if (state.blocking) {

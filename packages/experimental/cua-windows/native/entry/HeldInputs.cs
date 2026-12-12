@@ -6,7 +6,7 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed class HeldInputs(Action<Win32.Input> send)
 {
-    internal readonly record struct Target(string AppHandle, nint Window, int ProcessId, long ProcessStarted);
+    internal readonly record struct Target(string AppHandle, nint Window);
     private sealed record Press(Guid Connection, Target Target, ushort Control, string Name, Win32.Input Up)
     {
         internal object Describe() => new
@@ -27,19 +27,29 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
                 throw new NativeFailure("INPUT_BUSY", "This key or button is already held; release it before a complete action uses it");
     }
 
+    /// <summary>Refuses a down that <c>Down</c> would refuse because another connection, target or name holds the
+    /// control, without recording anything. <c>Down</c> checks again under the lock that records the press.</summary>
+    internal void RequireDownAvailable(Guid connection, Target target, ushort control, string name)
+    {
+        lock (gate) Holds(connection, target, control, name);
+    }
+
+    // Whether this target already holds the control under this name; any other holder refuses the down.
+    private bool Holds(Guid connection, Target target, ushort control, string name)
+    {
+        var existing = pressed.Find(press => press.Control == control);
+        if (existing is null) return false;
+        if (existing.Connection == connection && existing.Target == target && existing.Name == name) return true;
+        throw new NativeFailure("INPUT_BUSY", "This key or button is already held by another input target");
+    }
+
     internal bool Down(Guid connection, Target target, ushort control, string name, Win32.Input down,
         Win32.Input up, CancellationToken cancellation)
     {
         lock (gate)
         {
             cancellation.ThrowIfCancellationRequested();
-            var existing = pressed.Find(press => press.Control == control);
-            if (existing is not null)
-            {
-                if (existing.Connection == connection && existing.Target == target && existing.Name == name)
-                    return false;
-                throw new NativeFailure("INPUT_BUSY", "This key or button is already held by another input target");
-            }
+            if (Holds(connection, target, control, name)) return false;
 
             var press = new Press(connection, target, control, name, up);
             pressed.Add(press);

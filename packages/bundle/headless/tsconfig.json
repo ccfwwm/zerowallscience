@@ -24,10 +24,16 @@
       "path": "../../core/agent-default-model"
     },
     {
+      "path": "../../preset/agent-preset-registry"
+    },
+    {
       "path": "../../llm/llm"
     },
     {
       "path": "../../core/session"
+    },
+    {
+      "path": "../../core/session-store"
     },
     {
       "path": "../../boot/cmdline"

@@ -23,14 +23,14 @@ import {
   SettingsForm,
   type SegmentedTab,
   type SettingsFormLabels,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-store'
 import type {
   InjectFace,
   PropsLocale,
   PropsRuntime,
   TranslateNS,
-} from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 import { ZoteroSettingsForm } from './ZoteroSettingsForm.tsx'
 import { ScholarlySettingsForm } from './ScholarlySettingsForm.tsx'
 import { SETTINGS_TABS, type SettingsTabId, type ZoteroCardFace } from './zotero-card-controller.ts'

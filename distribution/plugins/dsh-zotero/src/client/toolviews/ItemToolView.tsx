@@ -5,8 +5,8 @@
  */
 
 import { useMemo, type ReactNode } from 'react'
-import { IconDeliverDocRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconDeliverDocRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { getMetaOf, type ChildCountView, type ChildPreviewView } from '../sources/decoders.ts'
 import { PdfReadButton } from '../components/open/PdfReadButton.tsx'
 import { ZoteroLocateActions } from '../components/open/ZoteroLocateActions.tsx'

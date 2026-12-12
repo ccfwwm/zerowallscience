@@ -36,9 +36,9 @@
 import { sidebarTargetFromElement, type SidebarRightTarget } from './focus.ts'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { FloatRect, LayoutState, PaneId, TabId, TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit'
-import { activeDockPaneId, canSplit, findContentTab, findPaneContentTab, dockPaneIds, findTabPane, getPane } from '@deepseek-ai/dsh-client-ui-dockkit'
-import type { BoundActions } from '@deepseek-ai/dsh-client-ui-slots'
+import type { FloatRect, LayoutState, PaneId, TabId, TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import { activeDockPaneId, canSplit, findContentTab, findPaneContentTab, dockPaneIds, findTabPane, getPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { BoundActions } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SidebarRightNavigationParams, SidebarRightResourceParams, SidebarRightTabParamsFor, SidebarRightTabParamsMap } from './contract/params.ts'
 import { contentPrefix, pageAddress } from './contract/seed.ts'
@@ -287,6 +287,15 @@ export interface ISidebarRight {
   isExpanded(): boolean
   /** Collapse the column, or expand it and focus its active dock pane. Recorded in the sequence. */
   toggleExpanded(): void
+  /**
+   * Whether the column is currently expanded in fullscreen mode (explicitly or on a narrow viewport).
+   * @returns `true` while showing fullscreen; `false` while collapsed, docked, or without an on-screen surface.
+   */
+  isFullscreen(): boolean
+  /** Expand (if collapsed) and show fullscreen presentation for the on-screen Session. Recorded when changed. */
+  enterFullscreen(): void
+  /** Leave fullscreen presentation for the on-screen Session; collapsed and docked panels are unchanged. Recorded when changed. */
+  exitFullscreen(): void
   /**
    * Focus a tab and the pane holding it, raising a floating one. Recorded.
    * @param tabId - the tab; one that does not exist is left alone.
@@ -639,6 +648,28 @@ export class SidebarRightController implements ISidebarRight {
   }
 
   /**
+   * Whether the column is currently expanded in fullscreen mode (explicitly or on a narrow viewport).
+   * @returns `true` while showing fullscreen; `false` while collapsed, docked, or without an on-screen surface.
+   */
+  isFullscreen(): boolean {
+    const surface = this.mountedSurface()
+    if (surface === undefined || !surface.layout.expanded) return false
+    return this.host.autoFullscreen() || surface.layout.mode === 'fullscreen'
+  }
+
+  /** Expand (if collapsed) and show fullscreen presentation for the on-screen Session. Recorded when changed. */
+  enterFullscreen(): void {
+    const { sessionId, actions } = this.require()
+    actions.setFullscreen(sessionId, true, this.host.autoFullscreen())
+  }
+
+  /** Leave fullscreen presentation for the on-screen Session; collapsed and docked panels are unchanged. Recorded when changed. */
+  exitFullscreen(): void {
+    const { sessionId, actions } = this.require()
+    actions.setFullscreen(sessionId, false, this.host.autoFullscreen())
+  }
+
+  /**
    * Focus a tab and the pane holding it; a missing tab is left alone.
    * @param tabId - the tab to focus.
    */
@@ -773,11 +804,8 @@ export class SidebarRightController implements ISidebarRight {
    */
   toggleFullscreen(target: SidebarRightTarget): void {
     if (!this.isTargetCurrent(target) || target.host === 'float' || !this.isExpanded()) return
-    const { sessionId, actions } = this.require()
-    const autoFullscreen = this.host.autoFullscreen()
-    const fullscreen = autoFullscreen || this.mountedSurface()?.layout.mode === 'fullscreen'
-    if (fullscreen && autoFullscreen) actions.setExpanded(sessionId, false)
-    actions.setMode(sessionId, fullscreen ? 'push' : 'fullscreen')
+    if (this.isFullscreen()) this.exitFullscreen()
+    else this.enterFullscreen()
   }
 
   /**

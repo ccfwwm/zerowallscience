@@ -1,8 +1,8 @@
 /** Plugin updates contributed to the settings-owned update page. */
-import { useEffect, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useCallback, useMemo, useEffect, useState } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UpdateCenterSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { PluginManagerFace } from './manager-store.ts'
 import { updateCandidate } from './manager-store.ts'
@@ -22,40 +22,48 @@ type Props = PropsRuntime<'settings.updates.plugins'> & PropsLocale<'pluginManag
 
 /** @param props - Shared plugin manager and activation journal. @returns Plugin update list. */
 export function PluginUpdates(props: Props) {
-  const { t } = props
+  const { t, prepareUpdates, repairFeatures, checkVersions } = props
+  const updateAll = useCallback(() => { void prepareUpdates() }, [prepareUpdates])
   const restartFeatures = props.restartFeatures
   const state = props.usePluginManager(value => value)
   const status = props.useBusinessStatus(value => value)
   const center = props.useUpdateCenter(value => value)
   const runtime = center.sources.find(source => source.id === 'runtime')
+  const skills = center.sources.find(source => source.id === 'skills')
   const [restarting, setRestarting] = useState(false)
   const [restartFailed, setRestartFailed] = useState(false)
   useEffect(() => { props.ensure() }, [props.ensure])
   const [expanded, setExpanded] = useState<string>()
   const eligible = state.packages.filter(pkg => pkg.update === 'registry')
   const pending = status.pending || state.restartRequired || runtime?.ready === true
-  const busy = restarting || center.operation !== 'idle' || runtime?.busy === true || state.updatePreparing || state.update?.phase === 'running' || state.refreshStatus === 'refreshing'
+  const busy = restarting || center.operation !== 'idle' || runtime?.busy === true || skills?.busy === true || state.updatePreparing || state.update?.phase === 'running' || state.refreshStatus === 'refreshing'
   const available = eligible.filter((pkg) => {
     const check = state.versions[pkg.name]
     return check?.phase === 'done' && updateCandidate(check.list) !== undefined
-  }).length + (runtime?.available ?? 0)
+  }).length + (runtime?.available ?? 0) + (skills?.available ?? 0)
+  const run = useCallback((action: () => Promise<void>) => {
+    setRestartFailed(false)
+    setRestarting(true)
+    void action().catch(() => { setRestartFailed(true) }).finally(() => { setRestarting(false) })
+  }, [])
+  const restart = useCallback(() => { if (restartFeatures) run(restartFeatures) }, [restartFeatures, run])
+  const repair = useCallback(() => { run(repairFeatures) }, [repairFeatures, run])
+  const actions = useMemo(() => new Map(eligible.map(({ name }) => [name, {
+    check: () => { checkVersions(name) },
+    update: () => { void prepareUpdates(name) },
+    toggle: () => { setExpanded(value => value === name ? undefined : name) },
+  }])), [eligible, prepareUpdates, checkVersions])
   return <div className={css.root}>
     <div className={css.toolbar}>
       <Button variant="outline" size="sm" disabled={busy} onClick={props.checkPluginUpdates}>{t('featuresRefreshAll')}</Button>
-      {available > 0 && !pending ? <Button variant="primary" size="sm" disabled={busy} onClick={() => { void props.prepareUpdates() }}>
+      {available > 0 && !pending ? <Button variant="primary" size="sm" disabled={busy} onClick={updateAll}>
         {t('featuresUpdateAll', { count: available })}
       </Button> : null}
-      {pending && restartFeatures !== undefined ? <Button variant="primary" size="sm" disabled={busy} onClick={() => {
-        setRestartFailed(false); setRestarting(true)
-        void restartFeatures().catch(() => { setRestartFailed(true) }).finally(() => { setRestarting(false) })
-      }}>{t('featuresRestart')}</Button> : null}
+      {pending && restartFeatures !== undefined ? <Button variant="primary" size="sm" disabled={busy} onClick={restart}>{t('featuresRestart')}</Button> : null}
     </div>
     {pending ? <p role="status">{t(restartFeatures === undefined ? 'featuresWebRestart' : 'featuresPending')}</p> : null}
     {['restored', 'restore-failed'].includes(status.phase) ? <div className={css.toolbar}>
-      <Button variant="outline" size="sm" disabled={restarting} onClick={() => {
-        setRestartFailed(false); setRestarting(true)
-        void props.repairFeatures().catch(() => { setRestartFailed(true) }).finally(() => { setRestarting(false) })
-      }}>{t('featuresRepair')}</Button>
+      <Button variant="outline" size="sm" disabled={restarting} onClick={repair}>{t('featuresRepair')}</Button>
     </div> : null}
     {restartFailed || status.failed ? <p role="alert">{t('featuresUnavailable')}</p> : null}
     {status.phase === 'restored' ? <p role="status">{t('featuresRestored')}</p> : null}
@@ -71,9 +79,9 @@ export function PluginUpdates(props: Props) {
           props.resolveText).title}</h4><span>{pkg.version ?? '—'}{candidate && <> → {candidate.version}</>}</span>
         {failed ? <small role="alert">{t('refreshError')}</small> : null}
         </div>
-        <div className={css.actions}>{check === undefined || failed ? <Button variant="outline" size="sm" disabled={checking || pending || state.update?.phase === 'running'} onClick={() => { props.checkVersions(pkg.name) }}>{t('featuresCheck')}</Button> : null}
-          {candidate && <Button variant="primary" size="sm" disabled={pending || busy} onClick={() => { void props.prepareUpdates(pkg.name) }}>{t('featuresUpdate')}</Button>}
-          <Button variant="ghost" size="sm" aria-expanded={expanded === pkg.name} onClick={() =>{  setExpanded(expanded === pkg.name ? undefined : pkg.name) }}>{t('featuresDetails')}</Button>
+        <div className={css.actions}>{check === undefined || failed ? <Button variant="outline" size="sm" disabled={checking || pending || state.update?.phase === 'running'} onClick={actions.get(pkg.name)?.check}>{t('featuresCheck')}</Button> : null}
+          {candidate && <Button variant="primary" size="sm" disabled={pending || busy} onClick={actions.get(pkg.name)?.update}>{t('featuresUpdate')}</Button>}
+          <Button variant="ghost" size="sm" aria-expanded={expanded === pkg.name} onClick={actions.get(pkg.name)?.toggle}>{t('featuresDetails')}</Button>
         </div>
         {expanded === pkg.name && <div className={css.details}><code>{pkg.name}</code>
           {check?.phase === 'done' && check.list.status === 'listed' && check.list.versions.map(version => <div key={version.version}><span>{version.version}</span><small>{version.incompatible ? t('versionsBlocked') : version.deprecated ?? version.publishedAt?.slice(0,
@@ -83,6 +91,7 @@ export function PluginUpdates(props: Props) {
     })}</div>
     {state.update === null ? null : <UpdateDialog update={state.update} title={state.update.targets === undefined ? state.update.packageName : t('featuresBatchTitle',
       { count: state.update.targets.length })} t={t}
+    onApproveBuilds={props.approveUpdateBuildsAndRetry}
     onRun={props.runUpdate} onCancel={props.cancelUpdate} onClose={props.closeUpdate} onToggleOutput={props.toggleUpdateOutput} />}
   </div>
 }

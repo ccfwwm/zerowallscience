@@ -21,17 +21,17 @@
   en: 6227d6e43ec8c108
   zh: 48e0f252de253d14
 /deepseek-ai-dsh-wecom/use-this-package/what-you-get:
-  en: 7581623b2b257fe0
-  zh: cdd670dfd6d0183d
+  en: 1b0b24fcfe3ddbd7
+  zh: 06b404e8349e3f7c
 /deepseek-ai-dsh-wecom/use-this-package/authorization-operations:
-  en: a5d3467ec57a5657
-  zh: ea5a0e1c3c539046
+  en: bd7599ee84d5e710
+  zh: 479396e5e4385cc1
 /deepseek-ai-dsh-wecom/use-this-package/configure:
   en: dfbcda32182eb7eb
   zh: 554086e7081a313a
 /deepseek-ai-dsh-wecom/understand-the-implementation:
-  en: 2b6b63d9e4e2e41c
-  zh: 6268453811f2efcb
+  en: 6d08d4dfc693feaa
+  zh: 3e46d277d1aedd07
 /deepseek-ai-dsh-wecom/further-exploration:
   en: 7a8fda721faaf5ef
   zh: b4233b8a77994ae6
@@ -54,8 +54,8 @@
   en: 8955ac196848e69f
   zh: 54aa7db097eafd3c
 /deepseek-ai-dsh-wecom/model-experience/loaded-skill-body/what-the-model-sees:
-  en: ff5d75fb84ce8130
-  zh: 0f236bf0534755a9
+  en: 6b67e56001d4db5a
+  zh: 536de916673167da
 /deepseek-ai-dsh-wecom/model-experience/loaded-skill-body/token-effect:
   en: 1ed287a86abbc585
   zh: 5d55a6fd61786866
@@ -66,8 +66,8 @@
   en: b5fed52af6c0d771
   zh: 25b7aa5297583030
 /deepseek-ai-dsh-wecom/model-experience/cli-path/what-the-model-sees:
-  en: 44f38c8383be971a
-  zh: 5975e1948617e18b
+  en: c340fa204afb8343
+  zh: ad639d6b3e5e1648
 /deepseek-ai-dsh-wecom/model-experience/cli-path/what-the-model-sees/runtime-context-entry:
   en: c91314832f78f460
   zh: aac156ea0b5b816a
@@ -78,11 +78,11 @@
   en: 2caf581d193f3dba
   zh: 3b5e94d4cc69ca3b
 /deepseek-ai-dsh-wecom/model-experience/cli-path/kv-cache-effect:
-  en: 67398dd4e4b02db9
-  zh: a873eacd006fa656
+  en: 3697d00addea159f
+  zh: f194c6b014b355ca
 /deepseek-ai-dsh-wecom/known-limitations-and-deferred-work:
-  en: 7a9e3ee8135294ee
-  zh: a016e5b728757c1f
+  en: d2463ea15ab919e1
+  zh: 10247aa8794e90f2
 /deepseek-ai-dsh-wecom/known-limitations-and-deferred-work/dev-note:
   en: 71cc23fc507e649e
   zh: 3dbd0498845467cc

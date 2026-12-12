@@ -1,5 +1,5 @@
 /** Typed copy shared by the settings page and plugin configuration. */
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 export const NS = 'zerowall.skills'
 export const en = {
   title: 'Skills', description: 'Core workflows are ready. Optional workflows activate when a task needs them. Switches control availability for all workspaces by default; manually disabled skills stay off.',
@@ -31,4 +31,4 @@ export const zh: Record<SkillsKey, string> = {
   enableTopic: '启用专题', disableTopic: '停用专题', requirements: 'Python 依赖', license: '许可证', conflict: '同名冲突', empty: '没有匹配的 Skill', incomplete: '部分来源读取失败，已保留现有条目；可刷新重试',
   failed: '操作失败，已保留原有状态', saved: '已保存', importedDisabled: '已导入，保持停用', loading: '加载中', removeNote: '移除后保留导入文件作为备份',
 }
-declare module '@deepseek-ai/dsh-client-ui-slots' { interface LocaleNamespaceMap { 'zerowall.skills': SkillsKey } }
+declare module '@deepseek-ai/dsh-client-ui-slots/client' { interface LocaleNamespaceMap { 'zerowall.skills': SkillsKey } }

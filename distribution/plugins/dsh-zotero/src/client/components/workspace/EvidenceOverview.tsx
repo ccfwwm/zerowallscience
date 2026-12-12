@@ -9,7 +9,7 @@
  * @module dsh-zotero/client/components/workspace/EvidenceOverview
  */
 
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SourceWorkspace } from '../../sources/model.ts'
 import { filterSources } from '../../sources/selectors.ts'
 import { EvidenceCard } from '../EvidenceCard.tsx'

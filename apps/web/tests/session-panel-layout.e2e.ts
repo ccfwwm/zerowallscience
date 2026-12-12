@@ -28,6 +28,77 @@ const TRANSCRIPT = 880
 /** The gutter that holds the docked panel: 40px clear of the transcript, its 300px minimum width, and the 8px edge inset. */
 const DOCK_GUTTER = 348
 
+/** What a frame or a sought moment of the panel's motion shows; the panel's fields are null while it does not render. */
+interface MotionFrame {
+  /** The scrollport's end inset. */
+  readonly inset: number
+  /** The panel's motion mark, `none` at rest. */
+  readonly motion: string | null
+  readonly opacity: number | null
+  /** The distance from the panel's end edge to the scrollport's. */
+  readonly edge: number | null
+  /** The scrollport's sideways scroll range. */
+  readonly sideways: number
+}
+
+/** What the motion page's window carries for the test: its init script's frame reader, the sampled frames, and the held animations. */
+interface MotionWindow {
+  readonly motionFrame: () => MotionFrame | null
+  sampled: MotionFrame[]
+  held: Animation[]
+}
+
+/** What the Session panel, its toggle, and its dock probe currently show. */
+interface PanelState {
+  /** The probe's registered reserve-room step. */
+  readonly room: string
+  readonly probe: number
+  /** The scrollport's end inset and the padding it resolves to right now. */
+  readonly inset: string
+  readonly padding: string
+  readonly pinned: boolean
+  readonly presentation: string | null
+  readonly motion: string | null
+  readonly opacity: number | null
+  readonly expanded: string | null
+}
+
+function panelState(page: Page): Promise<PanelState> {
+  return page.evaluate(() => {
+    const probe = document.querySelector<HTMLElement>('[data-session-panel-probe]')
+    const scroll = document.querySelector<HTMLElement>('[data-conversation-scroll]')
+    const panel = document.querySelector<HTMLElement>('[data-session-panel]')
+    const toggle = document.querySelector<HTMLElement>('[data-session-panel-toggle]')
+    if (probe === null || scroll === null || toggle === null) throw new Error('dock probe, scrollport, or panel toggle is missing')
+    const scrollStyle = getComputedStyle(scroll)
+    return {
+      room: getComputedStyle(probe).getPropertyValue('--dsh-session-panel-reserve-room').trim(),
+      probe: probe.getBoundingClientRect().width,
+      inset: scrollStyle.getPropertyValue('--dsh-chat-end-inset').trim(),
+      padding: scrollStyle.paddingInlineEnd,
+      pinned: localStorage.getItem('dsh.sessionPanel.pinned') !== 'false',
+      presentation: panel?.dataset['sessionPanel'] ?? null,
+      motion: panel?.dataset['sessionPanelMotion'] ?? null,
+      opacity: panel === null ? null : Number(getComputedStyle(panel).opacity),
+      expanded: toggle.getAttribute('aria-expanded'),
+    }
+  })
+}
+
+/** What the page observed when it made the second press with the exit held on its first frame. */
+interface HeldExit {
+  readonly held: string[]
+  readonly room: string
+  readonly probe: number
+  readonly padding: string
+  readonly motion: string | null
+}
+
+/** The window carries that in-page report back to the test. */
+interface ExitHoldWindow {
+  __heldExit?: Promise<HeldExit>
+}
+
 /**
  * A page at the lane's baseline size whose origin stores no docking choice.
  * The lane's standard page starts with docking off; this file measures the
@@ -373,6 +444,22 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     onTestFinished(() => moving.close())
     onTestFailed(() => saveFailureShot(moving, 'web-e2e-session-panel-motion'))
     const errors = watchConsole(moving)
+    await moving.addInitScript(() => {
+      Object.assign(window, {
+        motionFrame: (): MotionFrame | null => {
+          const scroll = document.querySelector<HTMLElement>('[data-conversation-scroll]')
+          const panel = document.querySelector<HTMLElement>('[data-session-panel]')
+          if (scroll === null) return null
+          return {
+            inset: Number.parseFloat(getComputedStyle(scroll).paddingInlineEnd),
+            motion: panel === null ? null : panel.dataset['sessionPanelMotion'] ?? 'none',
+            opacity: panel === null ? null : Number(getComputedStyle(panel).opacity),
+            edge: panel === null ? null : scroll.getBoundingClientRect().left + scroll.clientWidth - panel.getBoundingClientRect().right,
+            sideways: scroll.scrollWidth - scroll.clientWidth,
+          }
+        },
+      })
+    })
     // A 260px gutter: the panel docks by the transcript moving 88px, an end inset of 176px.
     await moving.setViewportSize({ width: TRANSCRIPT + 2 * 260 + chrome, height: 1000 })
     await moving.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
@@ -383,67 +470,113 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
      * that frame's style, layout, size observers, and paint, so a state a size observer replaces is not reported.
      */
     const startSampling = () => moving.evaluate(() => {
-      const frames: { inset: number; motion: string | null; opacity: number | null; edge: number | null; sideways: number }[] = []
-      Object.assign(window, { sampled: frames })
+      const recorder = window as never as MotionWindow
+      recorder.sampled = []
       const channel = new MessageChannel()
       channel.port1.onmessage = (): void => {
-        const scroll = document.querySelector<HTMLElement>('[data-conversation-scroll]')
-        const panel = document.querySelector<HTMLElement>('[data-session-panel]')
-        if (scroll !== null) {
-          frames.push({
-            inset: Number.parseFloat(getComputedStyle(scroll).paddingInlineEnd),
-            motion: panel === null ? null : panel.dataset['sessionPanelMotion'] ?? 'none',
-            opacity: panel === null ? null : Number(getComputedStyle(panel).opacity),
-            edge: panel === null ? null : scroll.getBoundingClientRect().left + scroll.clientWidth - panel.getBoundingClientRect().right,
-            sideways: scroll.scrollWidth - scroll.clientWidth,
-          })
-        }
+        const frame = recorder.motionFrame()
+        if (frame !== null) recorder.sampled.push(frame)
         requestAnimationFrame(() => { channel.port2.postMessage(0) })
       }
       requestAnimationFrame(() => { channel.port2.postMessage(0) })
     })
-    const sampled = () => moving.evaluate(() => (window as never as { sampled: {
-      inset: number
-      motion: string | null
-      opacity: number | null
-      edge: number | null
-      sideways: number
-    }[] }).sampled.splice(0))
+    const sampled = () => moving.evaluate(() => (window as never as MotionWindow).sampled.splice(0))
+    /**
+     * Pause the motion of the next press before any frame shows it: in the task of the press, once the dock probe
+     * takes its moving mark, hold every animation that this style change started on the panel, the scrollport, and
+     * the aside layer. A part that would start moving in a later frame has no animation yet and is missing.
+     */
+    const holdMotion = () => moving.evaluate(() => {
+      const recorder = window as never as MotionWindow
+      recorder.held = []
+      const probe = document.querySelector('[data-session-panel-probe]')!
+      const observer = new MutationObserver(() => {
+        if (!probe.hasAttribute('data-session-panel-moving')) return
+        observer.disconnect()
+        for (const animation of document.getAnimations()) {
+          const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null
+          if (target?.matches('[data-session-panel], [data-conversation-scroll], [data-chat-aside]') !== true) continue
+          animation.pause()
+          recorder.held.push(animation)
+        }
+      })
+      observer.observe(probe, { attributeFilter: ['data-session-panel-moving'] })
+    })
+    /**
+     * Seek the held animations together to each sixteenth of their duration, report what every moment shows and
+     * how long each part moves, then play them from the start, so the press ends as it would have. The end itself is
+     * left to that playback: the panel's animation sought to its end fires its end event, which ends the motion.
+     */
+    const seekHeld = async () => {
+      await expect.poll(() => moving.evaluate(() => (window as never as MotionWindow).held.length), { timeout: 10_000 }).toBe(3)
+      return moving.evaluate(() => {
+        const { held, motionFrame } = window as never as MotionWindow
+        const parts = held.map((animation) => {
+          const target = (animation.effect as KeyframeEffect).target!
+          return {
+            part: target.matches('[data-session-panel]') ? 'panel' : target.matches('[data-chat-aside]') ? 'aside' : 'scroll',
+            end: Number(animation.effect!.getComputedTiming().endTime),
+          }
+        }).sort((a, b) => a.part.localeCompare(b.part))
+        const end = Math.max(...parts.map(part => part.end))
+        const moments: MotionFrame[] = []
+        for (let step = 0; step < 16; step += 1) {
+          for (const animation of held) animation.currentTime = end * step / 16
+          moments.push(motionFrame()!)
+        }
+        for (const animation of held) {
+          animation.currentTime = 0
+          animation.play()
+        }
+        return { parts, moments }
+      })
+    }
+    /** All three parts move for the panel's 160ms. */
+    const together = [{ part: 'aside', end: 160 }, { part: 'panel', end: 160 }, { part: 'scroll', end: 160 }]
+    /**
+     * One time and one curve: in every frame or moment of the motion, the panel's opacity and its slide across its
+     * 8px edge inset follow the end inset's progress, and the inset moves one way only. The slide stays inside the
+     * scrollport: a panel past its end edge would give the body a sideways scroll range, whose bar lifts the composer
+     * for as long as it shows.
+     */
+    const followsInset = (frames: readonly MotionFrame[], motion: 'enter' | 'exit'): void => {
+      for (const frame of frames.filter(frame => frame.motion === motion)) {
+        expect(Math.abs(frame.opacity! - frame.inset / 176)).toBeLessThan(0.06)
+        expect(Math.abs(frame.edge! - 8 * frame.inset / 176)).toBeLessThan(0.8)
+      }
+      const ordered = (before: number, after: number): boolean => motion === 'exit' ? after <= before : after >= before
+      expect(frames.every((frame, index) => index === 0 || ordered(frames[index - 1]!.inset, frame.inset))).toBe(true)
+      expect(frames.map(frame => frame.sideways).filter(range => range !== 0)).toEqual([])
+    }
     const toggle = moving.locator('[data-session-panel-toggle]')
     await startSampling()
 
-    // The toggle hides the panel: it leaves over the same frames the transcript takes its room back.
+    // The toggle hides the panel: it leaves over the same time and curve the transcript takes its room back in.
+    await holdMotion()
     await toggle.click()
+    const exit = await seekHeld()
+    expect(exit.parts).toEqual(together)
+    expect(exit.moments[0]).toMatchObject({ inset: 176, motion: 'exit', opacity: 1 })
+    // The transcript is on its way at every later moment, not at once at either end.
+    expect(exit.moments.slice(1).filter(moment => moment.motion !== 'exit' || moment.inset <= 0 || moment.inset >= 176)).toEqual([])
+    followsInset(exit.moments, 'exit')
     await shows(moving, null)
     const leaving = await sampled()
-    const exit = leaving.filter(frame => frame.motion === 'exit')
-    expect(exit.length).toBeGreaterThan(4)
-    expect(leaving.every((frame, index) => index === 0 || frame.inset <= leaving[index - 1]!.inset)).toBe(true)
-    expect(exit.some(frame => frame.inset > 20 && frame.inset < 156)).toBe(true)
-    // The slide stays inside the scrollport: a panel past its end edge would give the body a sideways scroll range,
-    // whose bar lifts the composer for as long as it shows.
-    expect(leaving.map(frame => frame.sideways).filter(range => range !== 0)).toEqual([])
-    // One time and one curve: the panel's opacity and its slide across its 8px edge follow the inset's progress.
-    for (const frame of exit) {
-      expect(Math.abs(frame.opacity! - frame.inset / 176)).toBeLessThan(0.06)
-      expect(Math.abs(frame.edge! - 8 * frame.inset / 176)).toBeLessThan(0.8)
-    }
+    followsInset(leaving, 'exit')
     expect(leaving.at(-1)).toEqual({ inset: 0, motion: null, opacity: null, edge: null, sideways: 0 })
 
     // The toggle shows it again: the same motion in reverse.
+    await holdMotion()
     await toggle.click()
+    const enter = await seekHeld()
+    expect(enter.parts).toEqual(together)
+    expect(enter.moments[0]).toMatchObject({ inset: 0, motion: 'enter', opacity: 0 })
+    expect(enter.moments.slice(1).filter(moment => moment.motion !== 'enter' || moment.inset <= 0 || moment.inset >= 176)).toEqual([])
+    followsInset(enter.moments, 'enter')
     await shows(moving, 'docked')
     await expect.poll(() => moving.locator('[data-session-panel]').getAttribute('data-session-panel-motion')).toBeNull()
     const entering = await sampled()
-    const enter = entering.filter(frame => frame.motion === 'enter')
-    expect(enter.length).toBeGreaterThan(4)
-    expect(entering.every((frame, index) => index === 0 || frame.inset >= entering[index - 1]!.inset)).toBe(true)
-    expect(enter.some(frame => frame.inset > 20 && frame.inset < 156)).toBe(true)
-    expect(entering.map(frame => frame.sideways).filter(range => range !== 0)).toEqual([])
-    for (const frame of enter) {
-      expect(Math.abs(frame.opacity! - frame.inset / 176)).toBeLessThan(0.06)
-      expect(Math.abs(frame.edge! - 8 * frame.inset / 176)).toBeLessThan(0.8)
-    }
+    followsInset(entering, 'enter')
     expect(entering.at(-1)).toEqual({ inset: 176, motion: 'none', opacity: 1, edge: 8, sideways: 0 })
 
     // A window resized past the room and back shows and hides the panel at once: no frame is in between.
@@ -483,15 +616,16 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
       version: 2, childId: brandString<SessionId>('session-panel-layout-external'), childCreatedAt: Date.now(), mode: 'external',
       label: 'Review the docking rules',
     })
-    // With Environment and one other section there is nowhere to move it: its title row offers no drag.
+    // With Environment and one other section there is nowhere to move it: its drag handle is hidden and non-interactive.
     const lone = page.locator('[data-session-panel] [data-session-panel-section="subagents"]').locator('h2').locator('..')
     await lone.waitFor({ timeout: 20_000 })
     await lone.hover()
     expect(await lone.evaluate(element => ({
-      cursor: getComputedStyle(element).cursor,
+      gripCursor: getComputedStyle(element.querySelector('[data-session-panel-grip]')!).cursor,
       handle: getComputedStyle(element.querySelector('[data-session-panel-grip]')!).opacity,
+      foldIcon: getComputedStyle(element.querySelector('[data-section-fold-icon]')!).opacity,
       trailing: getComputedStyle(element.children[1]!).visibility,
-    }))).toEqual({ cursor: 'auto', handle: '0', trailing: 'visible' })
+    }))).toEqual({ gripCursor: 'auto', handle: '0', foldIcon: '1', trailing: 'visible' })
     const start = (await lone.boundingBox())!
     await page.mouse.move(start.x + 40, start.y + start.height / 2)
     await page.mouse.down()
@@ -512,47 +646,78 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
       JSON.parse(await page.evaluate(() => localStorage.getItem('dsh.sessionPanel.sectionOrder')) ?? 'null')
     const registered = ['environment', 'subagents', 'background-jobs']
     await expect.poll(order, { timeout: 20_000 }).toEqual(registered)
+    expect(await panel.locator('[data-session-panel-section]:visible').evaluateAll(sections => sections.map(element => [
+      getComputedStyle(element).marginTop, getComputedStyle(element).borderTopStyle,
+    ]))).toEqual([['0px', 'none'], ['2px', 'solid'], ['2px', 'solid']])
 
-    // At rest the handle does not show and takes no room: the title's trailing count runs to the row's 6px padding.
-    // Over the title row the handle shows on the rows' More column in place of the count, which keeps its box.
+    const toggle = page.locator('[data-session-panel-toggle]')
+    /** The toggle's box once the transitions that move its contents and its width have ended. */
+    const settledBox = async () => {
+      await toggle.evaluate(element => Promise.all(element.getAnimations({ subtree: true })
+        .filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map(animation => animation.finished)))
+      return (await toggle.boundingBox())!
+    }
+    const glyph = await settledBox()
+    await toggle.click()
+    await shows(page, null)
+    // The running job takes the glyph's place: the toggle widens toward the title and keeps its height and its end edge.
+    await page.getByRole('button', { name: 'Session panel Background jobs 1', exact: true }).waitFor()
+    const reporting = await settledBox()
+    expect(reporting.width).toBeGreaterThan(glyph.width)
+    expect(reporting.height).toBe(glyph.height)
+    expect(reporting.x + reporting.width).toBeCloseTo(glyph.x + glyph.width, 1)
+    await toggle.click()
+    await shows(page, 'docked')
+    await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
+    expect((await settledBox()).width).toBe(glyph.width)
+
+    // At rest the handle and fold icon do not show; over the non-grip part of the title row both show,
+    // while hovering the drag handle itself keeps the fold icon hidden and offers the grab cursor.
     await page.mouse.move(5, 5)
     const handle = (id: string) => head(id).evaluate((element) => {
       const mark = element.querySelector<HTMLElement>('[data-session-panel-grip]')!
-      const trailing = element.children[1] as HTMLElement
+      const fold = element.querySelector<HTMLElement>('[data-section-fold-icon]')!
       const box = element.getBoundingClientRect()
       const target = mark.getBoundingClientRect()
       return {
-        cursor: getComputedStyle(element).cursor,
+        gripCursor: getComputedStyle(mark).cursor,
         opacity: getComputedStyle(mark).opacity,
+        foldOpacity: getComputedStyle(fold).opacity,
         size: [target.width, target.height],
         center: box.right - (target.left + target.width / 2),
-        trailing: trailing.textContent,
-        trailingEnd: box.right - trailing.getBoundingClientRect().right,
-        shown: getComputedStyle(trailing).visibility === 'visible',
       }
     })
-    const resting = { cursor: 'grab', size: [24, 24], center: 14, trailing: '1 external', trailingEnd: 6 }
-    expect(await handle('subagents')).toEqual({ ...resting, opacity: '0', shown: true })
-    await head('subagents').hover()
+    const resting = { gripCursor: 'grab', size: [24, 24], center: 14 }
+    expect(await handle('subagents')).toEqual({ ...resting, opacity: '0', foldOpacity: '0' })
+    await head('subagents').hover({ position: { x: 20, y: 12 } })
     await expect.poll(async () => (await handle('subagents')).opacity).toBe('1')
-    expect(await handle('subagents')).toEqual({ ...resting, opacity: '1', shown: false })
+    expect(await handle('subagents')).toEqual({ ...resting, opacity: '1', foldOpacity: '1' })
+    await head('subagents').locator('[data-session-panel-grip]').hover()
+    expect(await handle('subagents')).toEqual({ ...resting, opacity: '1', foldOpacity: '0' })
+    // Clicking the title row collapses the section to title-only, and clicking again restores it.
+    await head('subagents').click({ position: { x: 20, y: 12 } })
+    expect(await section('subagents').getAttribute('data-section-collapsed')).toBe('')
+    await head('subagents').click({ position: { x: 20, y: 12 } })
+    expect(await section('subagents').getAttribute('data-section-collapsed')).toBeNull()
     expect(await head('background-jobs').locator('[data-session-panel-grip]').evaluate(element => getComputedStyle(element).opacity)).toBe('0')
+    await head('background-jobs').hover({ position: { x: 20, y: 12 } })
+    expect(await handle('background-jobs')).toMatchObject({ gripCursor: 'grab', opacity: '1', foldOpacity: '1' })
     // Environment does not move: its title row is no drag source and has no handle.
     expect(await head('environment').evaluate(element => ({
       draggable: (element as HTMLElement).draggable,
-      cursor: getComputedStyle(element).cursor,
       handles: element.querySelectorAll('[data-session-panel-grip]').length,
-    }))).toEqual({ draggable: false, cursor: 'auto', handles: 0 })
-    // The handle is a mark: the panel's title rows hold no button for it.
-    expect(await panel.locator('h2 ~ [data-session-panel-grip]').evaluateAll(marks => marks.map(mark => mark.tagName))).toEqual(['SPAN', 'SPAN', 'SPAN'])
+    }))).toEqual({ draggable: false, handles: 0 })
+    expect(await panel.locator('h2 ~ [data-session-panel-grip]').evaluateAll(marks => marks.map(mark => mark.tagName))).toEqual(['SPAN', 'SPAN'])
 
-    /** Drag a section's title row to a point `dy` below the top of another section, resting there. */
+    /** Drag a section by its drag handle to a point `dy` below the top of another section, resting there. */
     const dragOnto = async (from: string, onto: string, dy: number): Promise<void> => {
-      const source = (await head(from).boundingBox())!
+      await head(from).hover({ position: { x: 20, y: 12 } })
+      const gripBox = (await head(from).locator('[data-session-panel-grip]').boundingBox())!
       const target = (await section(onto).boundingBox())!
-      await page.mouse.move(source.x + 40, source.y + source.height / 2)
+      await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2)
       await page.mouse.down()
-      await page.mouse.move(source.x + 40, source.y - 12, { steps: 4 })
+      await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y - 12, { steps: 4 })
       await page.mouse.move(target.x + 40, target.y + dy, { steps: 8 })
       // A move onto a new element reports only the enter and the leave; one more within it reports the drag over it.
       await page.mouse.move(target.x + 42, target.y + dy)
@@ -658,5 +823,187 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await other.keyboard.press('Escape')
     await expect.poll(async () => (await rowLayout(other)).highlighted).toBe(false)
     expect(errors.pageErrors).toEqual([])
+  })
+
+  it('stays docked when the toggle is pressed again while the panel is leaving', async () => {
+    // A 260px gutter: the panel docks by the transcript moving 88px, an end inset of 176px.
+    await openSession()
+    const motionPage = await newPanelPage(browser)
+    onTestFinished(() => motionPage.close())
+    await motionPage.setViewportSize({ width: TRANSCRIPT + 2 * 260 + chrome, height: 1000 })
+    await motionPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await openSeed(motionPage)
+    await shows(motionPage, 'docked')
+    const toggle = motionPage.locator('[data-session-panel-toggle]')
+    const resting = await panelState(motionPage)
+    expect(resting).toMatchObject({
+      room: '1px', pinned: true, presentation: 'docked', motion: null, opacity: 1, expanded: 'true', inset: '176px', padding: '176px',
+    })
+    expect(resting.probe).toBeGreaterThanOrEqual(1)
+
+    /*
+     * Answer the press while the panel is leaving. An observer pauses the panel's exit and the scrollport's and aside's
+     * transitions as soon as the probe takes the moving mark. The page then blocks its main thread for 250ms, longer
+     * than the whole motion, and answers only after its size observation has been delivered and it has rendered
+     * again. Paused animations keep their first frame, so the second press lands at the start of the exit whatever
+     * the frame rate.
+     */
+    await motionPage.evaluate(() => {
+      const recorder = window as never as ExitHoldWindow
+      recorder.__heldExit = new Promise<HeldExit>((resolve, reject) => {
+        const probe = document.querySelector<HTMLElement>('[data-session-panel-probe]')
+        const scroll = document.querySelector<HTMLElement>('[data-conversation-scroll]')
+        const panel = document.querySelector<HTMLElement>('[data-session-panel]')
+        if (probe === null || scroll === null || panel === null) {
+          reject(new Error('the dock probe, scrollport, or Session panel is missing'))
+          return
+        }
+        const held: Animation[] = []
+        let observed = false
+        let onObserved = (): void => {}
+        const sizes = new ResizeObserver(() => {
+          observed = true
+          onObserved()
+        })
+        sizes.observe(probe)
+        const marks = new MutationObserver(() => {
+          if (!probe.hasAttribute('data-session-panel-moving')) return
+          marks.disconnect()
+          const moving = document.getAnimations().filter((animation) => {
+            const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null
+            return target?.matches('[data-session-panel], [data-conversation-scroll], [data-chat-aside]') === true
+          })
+          if (moving.length !== 3) {
+            reject(new Error(`expected the panel, scrollport, and aside to move, saw ${moving.length}`))
+            return
+          }
+          for (const animation of moving) {
+            animation.pause()
+            held.push(animation)
+          }
+          void (async () => {
+            try {
+              const stalledUntil = performance.now() + 250
+              while (performance.now() < stalledUntil) { /* deliberately block the main thread */ }
+              if (!observed) await new Promise<void>((resolveObserved) => { onObserved = resolveObserved })
+              await new Promise<void>((rendered) => {
+                requestAnimationFrame(() => {
+                  requestAnimationFrame(() => { rendered() })
+                })
+              })
+              const snapshot = {
+                held: held.map((animation) => {
+                  const target = (animation.effect as KeyframeEffect).target!
+                  if (target.matches('[data-session-panel]')) return 'panel'
+                  if (target.matches('[data-chat-aside]')) return 'aside'
+                  return 'scroll'
+                }).sort(),
+                room: getComputedStyle(probe).getPropertyValue('--dsh-session-panel-reserve-room').trim(),
+                probe: probe.getBoundingClientRect().width,
+                padding: getComputedStyle(scroll).paddingInlineEnd,
+                motion: panel.dataset['sessionPanelMotion'] ?? null,
+              }
+              const button = document.querySelector<HTMLElement>('[data-session-panel-toggle]')
+              if (button === null) throw new Error('the Session panel toggle is missing')
+              button.click()
+              for (const animation of held) {
+                if (animation.playState === 'paused') {
+                  animation.currentTime = 0
+                  animation.play()
+                }
+              }
+              sizes.disconnect()
+              resolve(snapshot)
+            } catch (error) {
+              reject(error instanceof Error ? error : new Error(String(error)))
+            }
+          })()
+        })
+        marks.observe(probe, { attributeFilter: ['data-session-panel-moving'] })
+      })
+    })
+    await toggle.click()
+    const leaving = await motionPage.evaluate(() => (window as never as ExitHoldWindow).__heldExit!)
+    // The exit is held on its first frame: the panel is leaving, the transcript still keeps its room, and the probe still has room.
+    expect(leaving).toEqual({ held: ['aside', 'panel', 'scroll'], room: '1px', probe: resting.probe, padding: '176px', motion: 'exit' })
+
+    // The second press takes the docking preference back: the panel enters again and stays docked.
+    await shows(motionPage, 'docked')
+    await expect.poll(async () => (await panelState(motionPage)).motion).toBeNull()
+    expect(await panelState(motionPage)).toEqual({ ...resting, expanded: 'true', pinned: true, opacity: 1 })
+
+    // A single press still hides the panel and returns its room to the transcript, and the next press docks it again.
+    await toggle.click()
+    await shows(motionPage, null)
+    await expect.poll(async () => (await panelState(motionPage)).padding).toBe('0px')
+    expect(await panelState(motionPage)).toMatchObject({
+      inset: '0px', padding: '0px', pinned: false, presentation: null, opacity: null, expanded: 'false',
+    })
+    await toggle.click()
+    await shows(motionPage, 'docked')
+    await expect.poll(async () => (await panelState(motionPage)).motion).toBeNull()
+    expect(await panelState(motionPage)).toEqual({ ...resting, expanded: 'true', pinned: true, opacity: 1 })
+  })
+
+  it('docks the panel where a fractional scrollport width leaves exactly enough room, and only then keeps the room free', async () => {
+    const fractional = await newPanelPage(browser)
+    onTestFinished(() => fractional.close())
+    await fractional.setViewportSize({ width: 2560, height: 1000 })
+    await fractional.addInitScript(() => { localStorage.setItem('dsh.conversation.contentWidth', '880') })
+    await fractional.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await openSeed(fractional)
+    /*
+     * Test-only page style: an explicit Conversation body width leaves the scrollport a 1264.5px border box after its 2px
+     * end margin, and Chromium's 5px scrollbar leaves a clientWidth of 1259.5px before DOM rounding; the clientWidth
+     * attribute reports 1260. Padding stays inside that border box, as in the docked product layout. The 880px column
+     * leaves 348px of reserve.
+     */
+    await fractional.addStyleTag({ content: '[data-conversation-content]{flex:none !important;width:1266.5px !important}' })
+    await expect.poll(() => fractional.evaluate(() => {
+      const body = document.querySelector<HTMLElement>('[data-conversation-content]')
+      const scroll = document.querySelector<HTMLElement>('[data-conversation-scroll]')
+      return scroll !== null && scroll.clientWidth === 1260 && body?.style.getPropertyValue('--dsh-conversation-viewport-width') === '1260px'
+    }), { timeout: 10_000 }).toBe(true)
+    await shows(fractional, 'docked')
+    const readSpace = () => fractional.evaluate(() => {
+      const body = document.querySelector<HTMLElement>('[data-conversation-content]')!
+      const scroll = document.querySelector<HTMLElement>('[data-conversation-scroll]')!
+      const layer = document.querySelector<HTMLElement>('[data-chat-aside]')!
+      const probe = document.querySelector<HTMLElement>('[data-session-panel-probe]')!
+      const toggle = document.querySelector<HTMLElement>('[data-session-panel-toggle]')!
+      const panel = document.querySelector<HTMLElement>('[data-session-panel]')
+      const box = panel?.getBoundingClientRect()
+      const property = (element: Element, name: string): string => getComputedStyle(element).getPropertyValue(name).trim()
+      return {
+        published: body.style.getPropertyValue('--dsh-conversation-viewport-width').trim(),
+        reserveMax: property(body, '--dsh-chat-end-reserve-max'),
+        inset: property(body, '--dsh-chat-end-inset'),
+        padding: property(scroll, 'padding-inline-end'),
+        clientWidth: scroll.clientWidth,
+        // Border box less borders and scrollbar: the scrollport's width before DOM rounds clientWidth to a whole pixel.
+        unroundedClientWidth: scroll.getBoundingClientRect().width - (scroll.offsetWidth - scroll.clientWidth),
+        layerWidth: layer.getBoundingClientRect().width,
+        room: property(probe, '--dsh-session-panel-reserve-room'),
+        probe: probe.getBoundingClientRect().width,
+        presentation: panel?.dataset['sessionPanel'] ?? null,
+        panelWidth: box?.width ?? null,
+        opacity: panel === null ? null : Number(getComputedStyle(panel).opacity),
+        expanded: toggle.getAttribute('aria-expanded'),
+      }
+    })
+    const docked = await readSpace()
+    expect(docked.published).toBe('1260px')
+    expect(docked.clientWidth).toBe(1260)
+    expect(docked.unroundedClientWidth).toBeCloseTo(1259.5, 6)
+    expect(docked.layerWidth).toBeCloseTo(1259.5, 6)
+    expect(docked).toMatchObject({
+      reserveMax: '348px', inset: '316px', padding: '316px', room: '1px', presentation: 'docked', panelWidth: 300, opacity: 1, expanded: 'true',
+    })
+    expect(docked.probe).toBeGreaterThanOrEqual(1)
+    // Hiding the panel gives that room back: no column stays reserved for a panel the reader hid.
+    await fractional.locator('[data-session-panel-toggle]').click()
+    await shows(fractional, null)
+    await expect.poll(async () => (await readSpace()).padding).toBe('0px')
+    expect(await readSpace()).toMatchObject({ inset: '0px', padding: '0px', presentation: null, opacity: null, expanded: 'false' })
   })
 })

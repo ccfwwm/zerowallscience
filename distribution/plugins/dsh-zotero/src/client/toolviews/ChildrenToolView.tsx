@@ -7,8 +7,8 @@
  */
 
 import { useMemo, type CSSProperties, type ReactNode } from 'react'
-import { IconLinkOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconLinkOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   attachmentMetaOf,
   childrenMetaOf,

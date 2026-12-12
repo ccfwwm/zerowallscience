@@ -103,6 +103,26 @@ export function ciSummary(snapshot: ChangeRequestSnapshot): CiSummary {
   return { kind: SETTLED[snapshot.checksRollup] }
 }
 
+/** The outcome of everything the status of an open change request shows: its merge state, its checks, and its review. */
+export type OverallStatus = 'failure' | 'pending' | 'success'
+
+/**
+ * Combine the merge state, the checks, and the review of an open change request into one outcome, the worst of the
+ * three: `failure` while the checks failed, changes are requested, or the head conflicts with its base, the facts
+ * that also block a change request that is not a draft; else `pending` while checks run or a review is awaited, by
+ * the code host's rule or from a reviewer who was asked; else `success`.
+ * @param snapshot - the open change request's latest snapshot.
+ * @returns the outcome.
+ */
+export function overallStatus(snapshot: ChangeRequestSnapshot): OverallStatus {
+  if (snapshot.checksRollup === 'failure' || snapshot.reviewDecision === 'changes-requested' || snapshot.mergeability === 'conflicting') {
+    return 'failure'
+  }
+  const awaited = snapshot.reviewDecision === 'review-required'
+    || (snapshot.reviewDecision === 'none' && snapshot.reviewers.some(reviewer => reviewer.requested))
+  return snapshot.checksRollup === 'pending' || awaited ? 'pending' : 'success'
+}
+
 /**
  * Pick the flag a collapsed card names: requested changes before merge
  * conflicts before draft state; only open change requests carry one.
@@ -126,15 +146,6 @@ export type ChangeRequestEntry = Pick<ForgePanelChangeRequest, 'url' | 'ref' | '
 export type ChangesPanelState = Pick<ForgePanelState, 'checkout' | 'repository' | 'local'> & {
   /** Change requests the view can show, by URL. */
   readonly changeRequests: readonly ChangeRequestEntry[]
-}
-
-/**
- * Whether a change request needs the user, the condition its card draws as `blocked`.
- * @param entry - bound change request.
- * @returns whether the header marks it.
- */
-export function needsAttention(entry: ForgePanelChangeRequest): boolean {
-  return toneOf(entry.snapshot) === 'blocked'
 }
 
 /**
@@ -180,4 +191,24 @@ export function checkDuration(check: ChangeRequestCheck): number | undefined {
   if (check.startedAt === null || check.completedAt === null) return undefined
   const elapsed = Date.parse(check.completedAt) - Date.parse(check.startedAt)
   return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined
+}
+
+/** What stands between an open change request and its merge, in the order a reader resolves them. */
+const BLOCKERS: readonly { readonly key: ForgePanelKey; readonly applies: (snapshot: ChangeRequestSnapshot) => boolean }[] = [
+  { key: 'change.blocked.conflict', applies: snapshot => snapshot.mergeability === 'conflicting' },
+  { key: 'change.blocked.changesRequested', applies: snapshot => snapshot.reviewDecision === 'changes-requested' },
+  { key: 'change.blocked.reviewRequired', applies: snapshot => snapshot.reviewDecision === 'review-required' },
+  { key: 'change.blocked.checksFailed', applies: snapshot => snapshot.checksRollup === 'failure' },
+  { key: 'change.blocked.checksPending', applies: snapshot => snapshot.checksRollup === 'pending' },
+]
+
+/**
+ * Name why the code host would not merge an open change request now, from what its snapshot reports.
+ * @param snapshot - the change request's latest snapshot.
+ * @returns the dictionary key of each reason the snapshot shows, or of the general one when it shows none, as for a
+ * user without the right to merge.
+ */
+export function mergeBlockers(snapshot: ChangeRequestSnapshot): readonly ForgePanelKey[] {
+  const found = BLOCKERS.filter(blocker => blocker.applies(snapshot)).map(blocker => blocker.key)
+  return found.length > 0 ? found : ['change.blocked.other']
 }

@@ -9,7 +9,7 @@ import type { TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
 import { NS, en, zh, MediaModelSettings, type MediaSettingsApi } from './model-settings.tsx'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { MediaJob } from '@zerowall/dsh-plugin-ai-cloud/types'
 import { WorkbenchSeat } from './workbench-seat.js'
@@ -19,7 +19,7 @@ import { mediaTurnDefinition, MediaTurnResults } from './media-turn.js'
 export { MediaWorkspace } from './workspace.js'
 export const name='videos'
 export const inject=['betterSidebar','slots','sessions','conversation','uiConversation','remote','remote.zerowallMediaStudio','locale','remote.zerowallEnvironment','remote.zerowallAccount']
-declare module '@deepseek-ai/dsh-client-ui-slots' { interface SlotMap { 'oh-story.workspace':{kind:'single';scope:'session'} } }
+declare module '@deepseek-ai/dsh-client-ui-slots/client' { interface SlotMap { 'oh-story.workspace':{kind:'single';scope:'session'} } }
 import type { Call } from './components.js'
 export * from './components.js'
 export function TaskObserver({sessionId,call,reveal}:PropsRuntime<'oh-story.workspace'>&{call:Call;reveal:(sessionId:string)=>void}) {

@@ -9,9 +9,9 @@ import { getFileMatchers } from 'app-builder-lib/out/fileMatcher.js'
 import { readAsar } from 'app-builder-lib/out/asar/asar.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { prepareWindowsAsarUnpack, verifyWindowsAsarUnpack } from '../scripts/windows-asar-unpack.mjs'
+import { windowsRuntimeCode } from '../scripts/windows-runtime-signature.mjs'
 import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
 import { verifyRuntimeArchive } from '../scripts/verify-runtime-archive.ts'
-import { pluginRuntimeAssets, verifyPluginRuntimeAssets } from '../scripts/plugin-runtime-assets.mjs'
 import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
 import { inventoryDesktopRuntime, type DesktopRuntimeDescriptor } from '../src/runtime-tree.ts'
 
@@ -24,6 +24,11 @@ vi.mock('../scripts/windows-sign.mjs', async importOriginal => ({
 vi.mock('../scripts/windows-runtime-signature.mjs', async importOriginal => ({
   ...await importOriginal<typeof import('../scripts/windows-runtime-signature.mjs')>(),
   signWindowsCode: async () => {},
+}))
+// Native artifact receipts have their own packaging tests; ASAR fixtures contain only runtime files.
+vi.mock('../scripts/verify-shared-texture.mjs', async importOriginal => ({
+  ...await importOriginal<typeof import('../scripts/verify-shared-texture.mjs')>(),
+  verifySharedTextureAddons: async () => {},
 }))
 // Vite's root-relative IDs also resolve mocked build outputs on a clean checkout.
 vi.mock('/apps/desktop/lib/types/runtime-tree.js', () => ({ verifyDesktopRuntime: async () => {} }))
@@ -229,7 +234,7 @@ it.each([true, false])('validates the real builder hook for unsigned=%s', async 
     DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64', DSH_DESKTOP_UNSIGNED: unsigned ? '1' : '0',
     DSH_DESKTOP_WINDOWS_CER_FILE: certificate, DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com', DOWNLOAD_TEST_RELEASE_ID: '0123456789abcdef0123456789abcdef',
   }, 'win32', 'x64', input.source)
-  // Qualification replaces files after creating the base configuration; builder owns a separate config object.
+  // Packaging hooks may mutate a separate builder config object during execution.
   input.config.asarUnpack = [...config.asarUnpack]
   await config.beforePack(input.context)
   await packageFixture(input)
@@ -292,84 +297,28 @@ it.each([false, true])('keeps the complete Office engine outside ASAR with exter
   }
 })
 
-it.each([false, true])('keeps plugin routes and Python resources physical with external source=%s', async (external) => {
+it.each([false, true])('keeps the complete Windows Computer Use helper outside ASAR with external source=%s', async (external) => {
   const input = await fixture(external)
-  const packageRoot = join(input.source, 'node_modules/@zerowall/dsh-pptcreate')
-  const resources = ['lib/index.js', 'plugin/host/routes.mjs', 'plugin/host/store.mjs', 'skills/ppt-maker/SKILL.md', 'scripts/ppt-reconstruct.py']
-  for (const file of resources) {
-    await mkdir(dirname(join(packageRoot, file)), { recursive: true })
-    await writeFile(join(packageRoot, file), file)
+  const provider = join('node_modules', '@deepseek-ai', 'dsh-cua-windows')
+  // A publish directory pairs its executable with configuration that the general executable rule does not match.
+  const helper = ['dsh-cua-windows.exe', 'dsh-cua-windows.exe.config', 'CuaProtocol.dll', 'zh-Hans/System.CommandLine.resources.dll']
+    .map(file => join('native', 'bin', 'win-x64', file))
+  for (const file of [...helper, 'package.json', 'lib/index.js']) {
+    const path = join(input.source, provider, file)
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, 'helper fixture')
   }
-  await writeFile(join(packageRoot, 'package.json'), JSON.stringify({ name: '@zerowall/dsh-pptcreate',
-    zerowall: { asarUnpack: true, runtimeFiles: resources } }))
-  const config = unsignedWindowsConfig('com.example.plugin-assets', input.source)
+  const config = unsignedWindowsConfig('com.example.cua', input.source)
   input.config.asarUnpack = [...config.asarUnpack]
-  await config.beforePack(input.context)
   await packageFixture(input)
-  const assets = await pluginRuntimeAssets(input.source)
-  await verifyPluginRuntimeAssets(input.source, input.resources, assets.files)
-  const route = join(input.resources, 'app.asar.unpacked/dsh/node_modules/@zerowall/dsh-pptcreate/plugin/host/routes.mjs')
-  await writeFile(route, 'changed')
-  await expect(verifyPluginRuntimeAssets(input.source, input.resources, assets.files)).rejects.toThrow('Plugin resource bytes changed')
-})
-
-it('unpacks the shipped Skills catalog and instruction resources for standalone consumers', async () => {
-  const input = await fixture(false)
-  const manifest = JSON.parse(await readFile(new URL('../../../distribution/plugins/dsh-plugin-skills/package.json', import.meta.url), 'utf8')) as {
-    name: string
-    version: string
-    zerowall: { asarUnpack: boolean; runtimeFiles: string[] }
+  const archive = await readAsar(join(input.resources, 'app.asar'))
+  for (const file of ['package.json', 'lib/index.js']) {
+    expect(archive.getFile(join('dsh', provider, file)).unpacked).not.toBe(true)
   }
-  const pluginManifest = JSON.parse(await readFile(new URL('../../../distribution/plugins/dsh-plugin-skills/zerowall.plugin.json', import.meta.url), 'utf8')) as { name: string; version: string }
-  expect(pluginManifest.name).toBe(manifest.name)
-  expect(pluginManifest.version).toBe(manifest.version)
-  expect(manifest.zerowall.asarUnpack).toBe(true)
-  expect(manifest.zerowall.runtimeFiles).toContain('resources/catalog.json')
-  expect(manifest.zerowall.runtimeFiles).toContain('resources/skills/literature-review/SKILL.md')
-  const directory = join(input.source, 'node_modules', manifest.name)
-  await mkdir(directory, { recursive: true })
-  await writeFile(join(directory, 'package.json'), JSON.stringify(manifest))
-  for (const file of manifest.zerowall.runtimeFiles) {
-    await mkdir(dirname(join(directory, file)), { recursive: true })
-    await writeFile(join(directory, file), `payload:${file}`)
+  for (const file of helper) {
+    expect(archive.getFile(join('dsh', provider, file), false).unpacked).toBe(true)
+    expect(await readFile(join(input.resources, 'app.asar.unpacked', 'dsh', provider, file), 'utf8')).toBe('helper fixture')
   }
-  const config = unsignedWindowsConfig('com.example.skills-assets', input.source)
-  input.config.asarUnpack = [...config.asarUnpack]
-  await config.beforePack(input.context)
-  await packageFixture(input)
-  const assets = await pluginRuntimeAssets(input.source)
-  await verifyPluginRuntimeAssets(input.source, input.resources, assets.files)
-  for (const file of manifest.zerowall.runtimeFiles) {
-    expect(await readFile(join(input.resources, 'app.asar.unpacked/dsh/node_modules', manifest.name, file), 'utf8')).toBe(`payload:${file}`)
-  }
-})
-
-it('rejects missing plugin entry resources before constructing the archive', async () => {
-  const input = await fixture(false)
-  await writeFile(join(input.source, 'node_modules/foo/package.json'), JSON.stringify({ name: 'foo',
-    zerowall: { asarUnpack: true, runtimeFiles: ['missing/route.mjs'] } }))
-  await expect(unsignedWindowsConfig('com.example.missing-plugin-assets', input.source).beforePack(input.context)).rejects.toThrow('ENOENT')
-})
-
-it.each([
-  { asarUnpack: 'true', runtimeFiles: ['companion.json'] },
-  { asarUnpack: true, runtimeFiles: [] },
-  { asarUnpack: true, runtimeFiles: ['../outside.json'] },
-  { asarUnpack: true, runtimeFiles: ['C:/outside.json'] },
-  { asarUnpack: true, runtimeFiles: ['nested\\entry.json'] },
-])('rejects invalid physical resource metadata %j', async (zerowall) => {
-  const input = await fixture(false)
-  await writeFile(join(input.source, 'node_modules/foo/package.json'), JSON.stringify({ name: 'foo', zerowall }))
-  await expect(pluginRuntimeAssets(input.source)).rejects.toThrow(/asarUnpack|runtimeFiles/u)
-})
-
-it('rejects packed plugin resources even when a physical neighboring file exists', async () => {
-  const input = await fixture(false)
-  await writeFile(join(input.source, 'node_modules/foo/package.json'), JSON.stringify({ name: 'foo',
-    zerowall: { asarUnpack: true, runtimeFiles: ['companion.json'] } }))
-  const assets = await pluginRuntimeAssets(input.source)
-  await packageFixture(input)
-  await expect(verifyPluginRuntimeAssets(input.source, input.resources, assets.files)).rejects.toThrow('Plugin resource must be unpacked')
 })
 
 async function seal(input: Awaited<ReturnType<typeof fixture>>): Promise<DesktopRuntimeDescriptor> {
@@ -452,4 +401,50 @@ it.skipIf(process.platform === 'win32')('rejects group-only executable files who
   const expected = await seal(input)
   await packageFixture(input)
   await expect(verifyRuntimeArchive(join(input.resources, 'app.asar'), expected)).rejects.toThrow('ASAR integrity')
+})
+
+it('ships the Windows texture addons unpacked, where application code signing enumerates them', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-texture-files-'))
+  roots.push(root)
+  const appDir = join(root, 'app')
+  const resources = join(root, 'resources')
+  const destination = join(resources, 'app')
+  await mkdir(resources, { recursive: true })
+  const config = unsignedWindowsConfig('com.example.texture', '/fixture/dsh')
+  const paths = ['shared-texture-hop', 'shared-texture-ingress'].map(name => `lib/native/win32-x64/${name}.node`)
+  expect(config.files).toEqual(expect.arrayContaining(paths))
+  const builder: Configuration = {
+    files: config.files.map(file => typeof file === 'string' ? file : { ...file, filter: [...file.filter] }),
+    asarUnpack: [...config.asarUnpack],
+  }
+  const options = { defaultSrc: appDir, globalOutDir: root, customBuildOptions: {}, macroExpander: (value: string) => value }
+  const include = getFileMatchers(builder, 'files', destination, options)!.find(matcher => matcher.from === appDir)!.createFilter()
+  const unpack = getFileMatchers(builder, 'asarUnpack', destination, options)![0]!.createFilter()
+  // A minimal PE image: the `MZ` header pointing at a `PE\0\0` signature.
+  const image = Buffer.alloc(128)
+  image.write('MZ', 0, 'latin1')
+  image.writeUInt32LE(64, 0x3c)
+  image.write('PE\0\0', 64, 'latin1')
+  const files: string[] = []
+  const metadata = new Map<string, Stats>()
+  for (const path of paths) {
+    const file = join(appDir, ...path.split('/'))
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, image)
+    const stat = await lstat(file)
+    expect(include(file, stat)).toBe(true)
+    expect(unpack(file, stat)).toBe(true)
+    files.push(file)
+    metadata.set(file, stat)
+  }
+  const consoleLog = console.log
+  try {
+    await new AsarPackager({ info: { getWorkspaceRoot: async () => root } }, {
+      defaultDestination: destination, resourcePath: resources, options: { smartUnpack: false }, unpackPattern: unpack,
+    }).pack([{ src: appDir, destination, files, metadata }])
+  } finally { console.log = consoleLog }
+  const archive = await readAsar(join(resources, 'app.asar'))
+  for (const path of paths) expect(archive.getFile(join(...path.split('/'))).unpacked).toBe(true)
+  // `signWindowsCode` signs every PE file `windowsRuntimeCode` finds under the application output directory.
+  expect(await windowsRuntimeCode(resources)).toEqual(paths.map(path => join(resources, 'app.asar.unpacked', ...path.split('/'))).sort())
 })

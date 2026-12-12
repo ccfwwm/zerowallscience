@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
+import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** How long a `done` phase stays visible before the lane returns to `idle`. */
 export const COPY_FEEDBACK_MS = 1500

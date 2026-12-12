@@ -43,7 +43,7 @@ async function setupPresetHost(
   await mountAgentLoopTestDependencies(ctx)
   await mountLocalActivations(ctx)
   await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(AgentPresets, { default: 'coding' })
   const unregister = new Map<string, () => Promise<void>>()
   for (const [id, tool] of [['coding', 'preset_only'], ['reviewing', 'reviewing_only']] as const) {
@@ -155,7 +155,7 @@ describe('a child agent composed in-process', () => {
     await inherited.result
     expect(adapter.requests.map(request => request.tools?.map(tool => tool.name)))
       .toEqual([['new_preset_only'], ['preset_only']])
-    expect(ctx.tools.schemas(parent).map(tool => tool.name)).toEqual(['preset_only'])
+    expect(ctx.tools.getAll(parent).map(tool => tool.name)).toEqual(['preset_only'])
     await selected.dispose()
     await inherited.dispose()
   })

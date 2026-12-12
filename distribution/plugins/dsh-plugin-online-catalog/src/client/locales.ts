@@ -1,5 +1,5 @@
 /** Typed copy for the live Qiniu catalog page. */
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 export const NS = 'zerowall.onlineCatalog'
 export const en = {
@@ -27,6 +27,6 @@ export const zh: Record<keyof typeof en, string> = {
 export type OnlineCatalogKey = keyof typeof en
 export type OnlineCatalogTranslate = Translate<OnlineCatalogKey>
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { 'zerowall.onlineCatalog': OnlineCatalogKey }
 }

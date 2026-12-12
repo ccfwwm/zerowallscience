@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ForgeDiffFile } from '../src/types.ts'
 import { ChangedFiles, ChangedFilesMenu, type ChangedFilesState } from '../src/client/ChangedFiles.tsx'
+import { countsColumn } from '../src/client/DiffFile.tsx'
 import { changedFileTree, filesInTreeOrder, filterFileTree, viewedNodes } from '../src/client/file-tree.ts'
 import { en } from '../src/client/locales.ts'
 import { FileTreePane } from '../src/client/FileTreePane.tsx'
@@ -13,7 +14,7 @@ import { FileTreePane } from '../src/client/FileTreePane.tsx'
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 function file(path: string, previousPath: string | null = null): ForgeDiffFile {
-  return { path, previousPath, status: previousPath === null ? 'modified' : 'renamed', binary: false, oversized: false, untracked: false, layer: 'implementation', digest: 'digest', additions: 1, deletions: 0, hunks: [] }
+  return { path, previousPath, status: previousPath === null ? 'modified' : 'renamed', binary: false, oversized: false, untracked: false, submodule: false, layer: 'implementation', digest: 'digest', additions: 1, deletions: 0, hunks: [] }
 }
 
 it('compacts directory chains, sorts directories before files, and keeps identical basenames distinct', () => {
@@ -49,6 +50,24 @@ it('draws viewed files and fully viewed directories subdued and says so to assis
   expect(row('z.ts').hasAttribute('aria-description')).toBe(false)
   view.rerender(<ChangedFiles {...props} />)
   expect(view.container.querySelectorAll('[data-viewed]')).toHaveLength(0)
+})
+
+it('sizes the deleted count to the widest of every file, and keeps that width while a filter hides rows', () => {
+  const counted = (path: string, additions: number, deletions: number, binary = false): ForgeDiffFile =>
+    ({ ...file(path), additions, deletions, binary })
+  // The widest deleted count is `−1,204`; a binary file draws a label instead of counts.
+  const files = [counted('a.ts', 8, 1204), counted('b.ts', 37, 0), counted('c.png', 99_999, 99_999, true)]
+  expect(countsColumn(files)).toEqual({ '--forge-deleted-width': '6ch' })
+  expect(countsColumn([counted('c.png', 9, 9, true)])).toEqual({ '--forge-deleted-width': '0ch' })
+
+  const props = { files, t: makeTranslate(en), filter: vi.fn(), toggle: vi.fn(), jump: vi.fn() }
+  const view = render(<ChangedFiles {...props} state={{ query: '', collapsed: {}, selected: null }} />)
+  const width = (): string => view.container.querySelector<HTMLElement>('[data-forge-file-tree] > :last-child')!.style.getPropertyValue('--forge-deleted-width')
+  expect(width()).toBe('6ch')
+  expect(view.getByRole('button', { name: 'a.ts' }).textContent).toBe('a.ts+8−1,204')
+  view.rerender(<ChangedFiles {...props} state={{ query: 'b.ts', collapsed: {}, selected: null }} />)
+  expect(view.queryByRole('button', { name: 'a.ts' })).toBeNull()
+  expect(width()).toBe('6ch')
 })
 
 it('matches renamed paths and keeps file names containing backslashes literal', () => {

@@ -3,5 +3,5 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write market/catalog/README.md
 /online-catalog-sources:
-  en: 81096619d7579180
-  zh: e30e2ff8469ee34e
+  en: 20b6354bb81a152d
+  zh: 5221cf49e9de7080

@@ -6,7 +6,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { BundleInfo, ChangeResult, ManagementError, PluginEntryId, PluginInfo, PluginInstallRequestId } from '@deepseek-ai/dsh-api-remotes/client'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PluginTab } from '../src/client/tab-ledger.ts'
 import type { ConfigLedger } from '../src/client/config-ledger.ts'
 import { installable, offeredRegistries, packageView, PluginManagerController, rowKey, sortPackages, updateCandidate } from '../src/client/manager-store.ts'
@@ -221,7 +221,7 @@ describe('PluginManagerController', () => {
     expect(state().packages[0]!.error).toBeUndefined()
   })
 
-  it('starts idle, reads the inventory then the bundles and entries on first use, and folds concurrent loads', async () => {
+  it('starts idle, reads the bundles and entries on first use without the inventory, and folds concurrent loads', async () => {
     const gate = deferred<ReturnType<typeof ok<BundleInfo[]>>>()
     const { plugins, inventory, face, state, controller } = bench({
       listBundles: vi.fn().mockReturnValueOnce(gate.promise).mockResolvedValue(ok([BUNDLE])),
@@ -236,7 +236,7 @@ describe('PluginManagerController', () => {
     await mid
     expect(state().status).toBe('ready')
     expect(state().packages).toEqual([packageView(BUNDLE, PLUGINS)])
-    expect(inventory.list).toHaveBeenCalledTimes(2)
+    expect(inventory.list).not.toHaveBeenCalled()
     expect(plugins.listBundles).toHaveBeenCalledTimes(2)
     expect(plugins.listPlugins).toHaveBeenCalledTimes(2)
     face.ensure()
@@ -266,7 +266,7 @@ describe('PluginManagerController', () => {
     expect(state().packages[0]?.version).toBe('0.17.0')
     expect(state().status).toBe('ready')
     expect(state().notice).toBeNull()
-    expect(inventory.list).toHaveBeenCalledTimes(2)
+    expect(inventory.list).not.toHaveBeenCalled()
     expect(plugins.listBundles).toHaveBeenCalledTimes(2)
     expect(plugins.listPlugins).toHaveBeenCalledTimes(2)
   })
@@ -274,11 +274,11 @@ describe('PluginManagerController', () => {
   it.each(['refused', 'rejected'] as const)('keeps cached packages ready after a %s refresh and clears its toast when retry starts', async (failure) => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
-    const { inventory, plugins, face, state, controller } = bench()
+    const { plugins, face, state, controller } = bench()
     await controller.load()
     const packages = state().packages
-    if (failure === 'refused') inventory.list.mockResolvedValueOnce(refused('gateway/internal', 'offline'))
-    else inventory.list.mockRejectedValueOnce(new Error('transport down'))
+    if (failure === 'refused') plugins.listBundles.mockResolvedValueOnce(refused('gateway/internal', 'offline'))
+    else plugins.listBundles.mockRejectedValueOnce(new Error('transport down'))
     face.refresh()
     await vi.advanceTimersByTimeAsync(400)
     expect(state().refreshStatus).toBe('idle')
@@ -290,12 +290,12 @@ describe('PluginManagerController', () => {
     expect(state()).toMatchObject({ status: 'ready', refreshStatus: 'refreshing', notice: null })
     expect(state().packages).toBe(packages)
     await vi.advanceTimersByTimeAsync(0)
-    expect(plugins.listBundles).toHaveBeenCalledTimes(2)
+    expect(plugins.listBundles).toHaveBeenCalledTimes(3)
     gate.resolve(ok([BUNDLE]))
     await vi.advanceTimersByTimeAsync(400)
     expect(state().refreshStatus).toBe('idle')
     expect(state()).toMatchObject({ status: 'ready', notice: null })
-    inventory.list.mockResolvedValueOnce(refused('gateway/internal', 'offline again'))
+    plugins.listBundles.mockResolvedValueOnce(refused('gateway/internal', 'offline again'))
     face.refresh()
     await vi.advanceTimersByTimeAsync(400)
     expect(state().notice).toEqual({ kind: 'refresh-failed', seq: 2 })
@@ -306,10 +306,10 @@ describe('PluginManagerController', () => {
   it.each(['refused', 'rejected'] as const)('keeps a %s first refresh failure inline without a toast', async (failure) => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
-    const inventory = failure === 'refused'
+    const listBundles = failure === 'refused'
       ? vi.fn().mockResolvedValueOnce(refused('gateway/internal', 'offline'))
       : vi.fn().mockRejectedValueOnce(new Error('transport down'))
-    const { face, state } = bench({ inventory })
+    const { face, state } = bench({ listBundles })
     face.refresh()
     await vi.advanceTimersByTimeAsync(400)
     expect(state().refreshStatus).toBe('failed')
@@ -319,10 +319,10 @@ describe('PluginManagerController', () => {
   it('treats an empty successful inventory as cached for refresh failures', async () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
-    const { inventory, face, state, controller } = bench({ listBundles: vi.fn().mockResolvedValue(ok([])) })
+    const { plugins, face, state, controller } = bench({ listBundles: vi.fn().mockResolvedValue(ok([])) })
     await controller.load()
     expect(state().packages).toEqual([])
-    inventory.list.mockResolvedValueOnce(refused('gateway/internal', 'offline'))
+    plugins.listBundles.mockResolvedValueOnce(refused('gateway/internal', 'offline'))
     face.refresh()
     await vi.advanceTimersByTimeAsync(400)
     expect(state().refreshStatus).toBe('idle')
@@ -332,12 +332,13 @@ describe('PluginManagerController', () => {
   it('forgets cached inventory when the managed profile becomes unavailable', async () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
-    const { inventory, face, state, controller } = bench()
+    const { inventory, plugins, face, state, controller } = bench()
     await controller.load()
+    plugins.listBundles.mockResolvedValueOnce(refused('gateway/definition-unavailable', 'its strict definition was withdrawn and SRC fallback is forbidden'))
     inventory.list.mockResolvedValueOnce(ok({ entries: [], managementAvailable: false }))
     await controller.load()
     expect(state()).toMatchObject({ status: 'unavailable', packages: [] })
-    inventory.list.mockResolvedValueOnce(refused('gateway/internal', 'offline'))
+    plugins.listBundles.mockResolvedValueOnce(refused('gateway/internal', 'offline'))
     face.refresh()
     await vi.advanceTimersByTimeAsync(400)
     expect(state().refreshStatus).toBe('failed')
@@ -366,8 +367,7 @@ describe('PluginManagerController', () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
     const { plugins, face, state, controller } = bench({
-      inventory: vi.fn().mockResolvedValueOnce(refused('gateway/internal', 'offline'))
-        .mockResolvedValue(ok({ entries: [], managementAvailable: true })),
+      listBundles: vi.fn().mockResolvedValueOnce(refused('gateway/internal', 'offline')).mockResolvedValue(ok([BUNDLE])),
     })
     face.refresh()
     await vi.advanceTimersByTimeAsync(400)
@@ -376,7 +376,7 @@ describe('PluginManagerController', () => {
     plugins.listBundles.mockReturnValueOnce(gate.promise)
     const loading = controller.load()
     await vi.advanceTimersByTimeAsync(0)
-    expect(plugins.listBundles).toHaveBeenCalledOnce()
+    expect(plugins.listBundles).toHaveBeenCalledTimes(2)
     expect(state().refreshStatus).toBe('failed')
     gate.resolve(ok([BUNDLE]))
     await loading
@@ -469,14 +469,18 @@ describe('PluginManagerController', () => {
     const { inventory, plugins, face, state, controller } = bench()
     await controller.load()
     expect(state().packages).toHaveLength(1)
+    // A Host without the plugin manager refuses every manager read.
+    plugins.listBundles.mockResolvedValueOnce(refused('gateway/invocation-unavailable', 'no active Remote method exports this endpoint'))
     inventory.list.mockResolvedValueOnce(ok({ entries: [] }))
     await controller.load()
     expect(state()).toMatchObject({ status: 'unavailable', packages: [] })
+    plugins.listBundles.mockResolvedValueOnce(refused('gateway/invocation-unavailable', 'no active Remote method exports this endpoint'))
     inventory.list.mockResolvedValueOnce(refused('gateway/internal', 'offline'))
     await controller.load()
     expect(state().status).toBe('error')
     await controller.load()
     expect(state().status).toBe('ready')
+    expect(inventory.list).toHaveBeenCalledTimes(2)
     plugins.listPlugins.mockResolvedValueOnce(refused('gateway/internal', 'offline') as never)
     await controller.load()
     expect(state()).toMatchObject({ status: 'error', packages: [packageView(BUNDLE, PLUGINS)] })
@@ -512,6 +516,20 @@ describe('PluginManagerController', () => {
     await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'overridden', packageName: BUNDLE.name, seq: 2 }) })
   })
 
+  it('keeps a switched bundle busy until the re-read shows its new state', async () => {
+    const reread = deferred<ReturnType<typeof ok<BundleInfo[]>>>()
+    const { plugins, face, state, controller } = bench({ setBundleEnabled: vi.fn(() => Promise.resolve(ok(APPLIED))) })
+    plugins.listBundles.mockResolvedValueOnce(ok([{ ...BUNDLE, enabled: false }])).mockReturnValueOnce(reread.promise)
+    await controller.load()
+    face.setEnabled(BUNDLE.name, true)
+    await vi.waitFor(() => { expect(plugins.listBundles).toHaveBeenCalledTimes(2) })
+    expect(state().busy).toEqual([BUNDLE.name])
+    expect(state().packages[0]?.enabled).toBe(false)
+    reread.resolve(ok([{ ...BUNDLE, enabled: true }]))
+    await vi.waitFor(() => { expect(state().busy).toEqual([]) })
+    expect(state().packages[0]?.enabled).toBe(true)
+  })
+
   it('turns a change the Host could not apply, or a refused answer, into a notice carrying its code and words', async () => {
     const { face, state, controller } = bench({
       setBundleEnabled: vi.fn()
@@ -522,11 +540,12 @@ describe('PluginManagerController', () => {
         .mockResolvedValueOnce(ok(failed({ code: 'bundle-in-use' })))
         .mockResolvedValueOnce(ok(failed()))
         .mockResolvedValueOnce(ok({ ...failed(), application: 'cancelled' }))
-        .mockResolvedValueOnce(ok(failed({ code: 'incompatible-version', incompatible: [INCOMPATIBLE] }))),
+        .mockResolvedValueOnce(ok(failed({ code: 'incompatible-version', incompatible: [INCOMPATIBLE] })))
+        .mockResolvedValueOnce(ok(failed({ code: 'unsupported-platform', platforms: ['darwin', 'win32'] }))),
     })
     await controller.load()
     face.setEnabled(BUNDLE.name, true)
-    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'enable', code: 'operation-error', reason: 'the tree rejected it', packageName: BUNDLE.name, seq: 1 }) })
+    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'enable', error: { code: 'operation-error', diagnostic: 'the tree rejected it' }, reason: 'the tree rejected it', packageName: BUNDLE.name, seq: 1 }) })
     face.setEnabled(BUNDLE.name, false)
     await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'disable', reason: 'offline', packageName: BUNDLE.name, seq: 2 }) })
     face.setEnabled(BUNDLE.name, true)
@@ -535,7 +554,7 @@ describe('PluginManagerController', () => {
     await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'enable', reason: 'odd', packageName: BUNDLE.name, seq: 4 }) })
     // A refusal keeps its code with no words of its own; a failure without a code has neither.
     face.setEnabled(BUNDLE.name, true)
-    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'enable', code: 'bundle-in-use', reason: '', packageName: BUNDLE.name, seq: 5 }) })
+    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'enable', error: { code: 'bundle-in-use' }, reason: '', packageName: BUNDLE.name, seq: 5 }) })
     face.setEnabled(BUNDLE.name, true)
     await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'enable', reason: '', packageName: BUNDLE.name, seq: 6 }) })
     // A change the Host stopped is said in passing.
@@ -545,7 +564,13 @@ describe('PluginManagerController', () => {
     face.setEnabled(BUNDLE.name, true)
     await vi.waitFor(() => {
       expect(state().notice).toEqual({
-        kind: 'failed', action: 'enable', code: 'incompatible-version', incompatible: [INCOMPATIBLE], reason: '', packageName: BUNDLE.name, seq: 8,
+        kind: 'failed', action: 'enable', error: { code: 'incompatible-version', incompatible: [INCOMPATIBLE] }, reason: '', packageName: BUNDLE.name, seq: 8,
+      })
+    })
+    face.setEnabled(BUNDLE.name, true)
+    await vi.waitFor(() => {
+      expect(state().notice).toEqual({
+        kind: 'failed', action: 'enable', error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] }, reason: '', packageName: BUNDLE.name, seq: 9,
       })
     })
     face.dismissNotice()
@@ -572,7 +597,7 @@ describe('PluginManagerController', () => {
     plugins.removeBundle.mockResolvedValueOnce(ok({ ...failed(), stage: 'remove', error: { code: 'not-removable' } }) as never)
     face.uninstall(BUNDLE.name)
     face.confirm()
-    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'uninstall', code: 'not-removable', reason: '', packageName: BUNDLE.name, seq: 1 }) })
+    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'uninstall', error: { code: 'not-removable' }, reason: '', packageName: BUNDLE.name, seq: 1 }) })
   })
 
   it('switches rows under their own busy keys and reports what the Host said', async () => {
@@ -589,7 +614,7 @@ describe('PluginManagerController', () => {
     gate.resolve(ok(APPLIED))
     await vi.waitFor(() => { expect(state().busy).toEqual([]) })
     face.setRowEnabled(ROW_ENTRY, true)
-    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'rowEnable', code: 'unaddressable', reason: '', packageName: ROW_ENTRY, seq: 1 }) })
+    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'rowEnable', error: { code: 'unaddressable' }, reason: '', packageName: ROW_ENTRY, seq: 1 }) })
   })
 
   it('installs a Discover spec through the dialog, asking its registry first, and reopens a hidden installation instead', async () => {
@@ -817,7 +842,7 @@ describe('PluginManagerController', () => {
     face.editInstallSpec('dsh-x')
     face.runInstall()
     await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
-    expect(state().install.failure).toEqual({ reason: 'ERR', code: 'operation-error', kind: 'network', stage: 'install' })
+    expect(state().install.failure).toEqual({ reason: 'ERR', error: { code: 'operation-error', diagnostic: 'ERR' }, kind: 'network', stage: 'install' })
     face.cancelInstall()
     expect(state().install).toMatchObject({ open: true, phase: 'idle', spec: 'dsh-x', failure: null, subject: null })
   })
@@ -1192,7 +1217,7 @@ describe('PluginManagerController', () => {
     face.enableInstalled()
     await vi.waitFor(() => { expect(state().install.open).toBe(false) })
     expect(plugins.setBundleEnabled).toHaveBeenCalledTimes(2)
-    expect(state().notice).toEqual({ kind: 'failed', action: 'enable', code: 'operation-error', reason: 'the tree rejected it', packageName: 'dsh-a', seq: 2 })
+    expect(state().notice).toEqual({ kind: 'failed', action: 'enable', error: { code: 'operation-error', diagnostic: 'the tree rejected it' }, reason: 'the tree rejected it', packageName: 'dsh-a', seq: 2 })
     expect(state().highlight).toBe('dsh-a')
 
     // An install that named no bundle has nothing to enable or mark: the screen just closes.
@@ -1229,7 +1254,7 @@ describe('PluginManagerController', () => {
       pendingBuilds: ['native'],
     }))
     await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
-    expect(state().install.failure).toEqual({ reason: 'ERR_PNPM_IGNORED_BUILDS', code: 'operation-error', kind: 'build-blocked', pendingBuilds: ['native'], stage: 'install' })
+    expect(state().install.failure).toEqual({ reason: 'ERR_PNPM_IGNORED_BUILDS', error: { code: 'operation-error', diagnostic: 'ERR_PNPM_IGNORED_BUILDS' }, kind: 'build-blocked', pendingBuilds: ['native'], stage: 'install' })
     // The retry keeps the subject the check produced and carries the approved names under a new request id.
     face.approveBuildsAndRetry()
     const second = await started()
@@ -1303,7 +1328,7 @@ describe('PluginManagerController', () => {
     answer(ok(failed({ code: 'operation-error', diagnostic: 'ERR_PNPM' }, { exitCode: 1, output: 'ERR_PNPM', truncated: false, logPath: '/l', kind: 'network' })))
     await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
     expect(state().install.runs).toEqual([])
-    expect(state().install.failure).toEqual({ reason: 'ERR_PNPM', code: 'operation-error', kind: 'network', stage: 'install' })
+    expect(state().install.failure).toEqual({ reason: 'ERR_PNPM', error: { code: 'operation-error', diagnostic: 'ERR_PNPM' }, kind: 'network', stage: 'install' })
     expect(state().install.subject).toEqual({ spec: 'x', ...INSPECTED })
     // A lost answer cannot establish whether the Host stopped the process.
     await installing()
@@ -1331,18 +1356,23 @@ describe('PluginManagerController', () => {
       { jobId: 'j', command: 'pnpm add x', cwd: '/p', output: 'partial', exitCode: 0 },
       { jobId: 'k', command: 'pnpm add x', cwd: '/p', output: 'open', exitCode: null },
     ])
-    expect(state().install.failure).toEqual({ reason: '', code: 'not-bundle', stage: 'install' })
+    expect(state().install.failure).toEqual({ reason: '', error: { code: 'not-bundle' }, stage: 'install' })
     // An incompatibility keeps the packages it names.
     await installing()
     answer(ok(failed({ code: 'incompatible-version', incompatible: [INCOMPATIBLE] })))
     await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
-    expect(state().install.failure).toEqual({ reason: '', code: 'incompatible-version', incompatible: [INCOMPATIBLE], stage: 'install' })
+    expect(state().install.failure).toEqual({ reason: '', error: { code: 'incompatible-version', incompatible: [INCOMPATIBLE] }, stage: 'install' })
+    // A platform refusal keeps the supported Host platforms it names.
+    await installing()
+    answer(ok(failed({ code: 'unsupported-platform', platforms: ['darwin', 'win32'] })))
+    await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
+    expect(state().install.failure).toEqual({ reason: '', error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] }, stage: 'install' })
     // A failure the Host does not explain has neither code nor words.
     await installing()
     answer(ok(failed()))
     await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
     expect(state().install.failure).toEqual({ reason: '', stage: 'install' })
-    expect(plugins.installBundle).toHaveBeenCalledTimes(6)
+    expect(plugins.installBundle).toHaveBeenCalledTimes(7)
     // Editing the spec after a failure starts over too.
     face.editInstallSpec('y')
     expect(state().install).toMatchObject({ phase: 'idle', spec: 'y', runs: [], failure: null })
@@ -1390,7 +1420,7 @@ describe('PluginManagerController', () => {
     face.runInstall()
     await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
     // The Host laid the failure at activation, and the details keep the run's complete log.
-    expect(state().install.failure).toEqual({ reason: 'activation refused', code: 'operation-error', stage: 'enable', enabled: true })
+    expect(state().install.failure).toEqual({ reason: 'activation refused', error: { code: 'operation-error', diagnostic: 'activation refused' }, stage: 'enable', enabled: true })
     expect(state().install.logPath).toBe(failedLog)
     // Retrying forgets the settled run's log until the next answer names its own.
     face.runInstall()
@@ -1432,14 +1462,17 @@ describe('PluginManagerController', () => {
     expect(state()).toBe(before)
   })
 
-  it('drops a read that settles after disposal', async () => {
+  it('drops an inventory read that settles after disposal', async () => {
     const gate = deferred<ReturnType<typeof ok<{ entries: never[]; managementAvailable: boolean }>>>()
-    const { state, controller } = bench({ inventory: vi.fn().mockReturnValueOnce(gate.promise) })
+    const { inventory, state, controller } = bench({
+      listBundles: vi.fn().mockResolvedValueOnce(refused('gateway/internal', 'offline')),
+      inventory: vi.fn().mockReturnValueOnce(gate.promise),
+    })
     const loading = controller.load()
-    await Promise.resolve()
+    await vi.waitFor(() => { expect(inventory.list).toHaveBeenCalledOnce() })
     const before = state()
     controller.dispose()
-    gate.resolve(ok({ entries: [], managementAvailable: true }))
+    gate.resolve(ok({ entries: [], managementAvailable: false }))
     await loading
     expect(state()).toBe(before)
   })
@@ -2268,106 +2301,35 @@ describe('version checks and updates', () => {
     const listBundles = vi.fn(() => Promise.resolve(ok([UPDATABLE, { ...UPDATABLE, name: 'dsh-a' }, { ...BUNDLE, name: 'dsh-linked' }])))
     const { face, state } = bench({ listVersions, listBundles })
     face.refresh()
+    expect(state().refreshProgress).toEqual({ phase: 'loading' })
     await vi.waitFor(() => { expect(order).toEqual(['dsh-a', 'dsh-better-sidebar']) })
     expect(state().refreshStatus).toBe('refreshing')
+    expect(state().refreshProgress).toEqual({ phase: 'checking', current: 2, total: 2 })
     last.resolve(ok(LISTED))
+    // The spinner's minimum hold no longer reports a step.
+    await vi.waitFor(() => { expect(state().refreshProgress).toBeNull() })
+    expect(state().refreshStatus).toBe('refreshing')
     await vi.waitFor(() => { expect(state().refreshStatus).toBe('idle') })
     expect(state().versions['dsh-better-sidebar']?.phase).toBe('done')
   })
 
-  it('confirms one bulk update for all eligible business packages and excludes ordinary plugins', async () => {
-    const business = { ...UPDATABLE, profileOverrideAllowed: true as const }
-    const ordinary = { ...UPDATABLE, name: 'dsh-ordinary-plugin' }
-    const listBundles = vi.fn(() => Promise.resolve(ok([business, { ...business, name: 'dsh-a' }, ordinary])))
-    const listVersions = vi.fn(() => Promise.resolve(ok(LISTED)))
-    const { face, state } = bench({ listBundles, listVersions })
+  it('counts each check of a manual refresh and waits for a check another action started', async () => {
+    const answers = new Map([['dsh-a', deferred<ReturnType<typeof ok<typeof LISTED>>>()], ['dsh-better-sidebar', deferred<ReturnType<typeof ok<typeof LISTED>>>()]])
+    const listVersions = vi.fn((name: string) => answers.get(name)!.promise)
+    const listBundles = vi.fn(() => Promise.resolve(ok([UPDATABLE, { ...UPDATABLE, name: 'dsh-a' }])))
+    const { controller, face, state } = bench({ listVersions, listBundles })
+    await controller.load()
+    // The detail page starts the second package's check before the refresh reaches it.
+    face.checkVersions('dsh-better-sidebar')
     face.refresh()
+    await vi.waitFor(() => { expect(state().refreshProgress).toEqual({ phase: 'checking', current: 1, total: 2 }) })
+    answers.get('dsh-a')!.resolve(ok(LISTED))
+    await vi.waitFor(() => { expect(state().refreshProgress).toEqual({ phase: 'checking', current: 2, total: 2 }) })
+    expect(listVersions).toHaveBeenCalledTimes(2)
+    answers.get('dsh-better-sidebar')!.resolve(ok(LISTED))
+    await vi.waitFor(() => { expect(state().refreshProgress).toBeNull() })
+    expect(state().versions['dsh-better-sidebar']?.phase).toBe('done')
     await vi.waitFor(() => { expect(state().refreshStatus).toBe('idle') })
-
-    face.openBulkUpdate()
-
-    expect(state().update).toMatchObject({ phase: 'confirm', targets: [
-      { name: 'dsh-a', version: '0.17.0' },
-      { name: 'dsh-better-sidebar', version: '0.17.0' },
-    ] })
-    expect(state().update?.targets?.some(target => target.name === 'dsh-ordinary-plugin')).toBe(false)
-  })
-
-  it('updates ordinary plugins before preparing the business batch without a second confirmation', async () => {
-    const order: string[] = []
-    const ordinary = { ...UPDATABLE, name: 'dsh-computer-use-win' }
-    const business = { ...UPDATABLE, name: '@zerowall/dsh-plugin-environment', profileOverrideAllowed: true as const }
-    const listVersions = vi.fn((name: string) => Promise.resolve(ok({ ...LISTED, name })))
-    const updateBundle = vi.fn(async () => { order.push('ordinary'); return ok(UPDATED) })
-    const updateBundles = vi.fn(async () => {
-      order.push('business')
-      return ok({ ...UPDATED, result: { ...UPDATED.result, application: 'restart-required' as const } })
-    })
-    const { controller, face, state } = bench({ listBundles: vi.fn(async () => ok([business, ordinary])),
-      listVersions, updateBundle, updateBundles })
-    expect(await controller.checkForUpdates()).toBe(true)
-    expect(await face.prepareUpdates()).toBe(true)
-    expect(order).toEqual(['ordinary', 'business'])
-    expect(updateBundle).toHaveBeenCalledExactlyOnceWith('dsh-computer-use-win', '0.17.0', expect.objectContaining({ registry: MIRROR }))
-    expect(updateBundles).toHaveBeenCalledExactlyOnceWith([{ name: business.name, version: '0.17.0' }], expect.objectContaining({ registry: MIRROR }))
-    expect(state().update).toMatchObject({ phase: 'done', result: { result: { application: 'restart-required' } } })
-  })
-
-  it('retains a failed plugin result and leaves remaining updates untouched', async () => {
-    const updateBundle = vi.fn(async () => { throw new Error('Disconnected while preparing update') })
-    const updateBundles = vi.fn()
-    const { controller, face, state } = bench({ listBundles: vi.fn(async () => ok([
-      { ...UPDATABLE, name: 'dsh-computer-use-win' }, { ...UPDATABLE, profileOverrideAllowed: true as const },
-    ])), listVersions: vi.fn(async () => ok(LISTED)), updateBundle, updateBundles })
-    await controller.checkForUpdates()
-    expect(await face.prepareUpdates()).toBe(false)
-    expect(updateBundle).toHaveBeenCalledOnce()
-    expect(updateBundles).not.toHaveBeenCalled()
-    expect(state().update).toMatchObject({ phase: 'done', result: null, lost: 'Disconnected while preparing update' })
-  })
-
-  it('retains batch admission and earlier restart requirements through later failures', async () => {
-    const inventory = Promise.withResolvers<ReturnType<typeof ok<BundleInfo[]>>>()
-    const business = { ...UPDATABLE, name: 'business', profileOverrideAllowed: true as const }
-    const bundles = [UPDATABLE, business]
-    const listBundles = vi.fn().mockResolvedValueOnce(ok(bundles))
-      .mockImplementationOnce(() => inventory.promise).mockResolvedValue(ok(bundles))
-    const updateBundle = vi.fn(async () => ok({ ...UPDATED, result: { ...UPDATED.result, application: 'restart-required' as const } }))
-    const updateBundles = vi.fn(async () => ok({ ...UPDATED, result: { ...UPDATED.result, application: 'failed' as const } }))
-    const f = bench({ listBundles, listVersions: vi.fn(async () => ok(LISTED)), updateBundle, updateBundles })
-    await f.controller.checkForUpdates()
-    const pending = f.face.prepareUpdates()
-    onTestFinished(async () => { inventory.resolve(ok(bundles)); await pending })
-    await vi.waitFor(() => { expect(f.state().update?.phase).toBe('done') })
-    expect(f.state().updatePreparing).toBe(true)
-    expect(f.state().restartRequired).toBe(true)
-    expect(await f.face.prepareUpdates()).toBe(false)
-    f.face.openUpdate(UPDATABLE.name, '0.17.0')
-    f.face.closeUpdate()
-    expect(f.state().update?.phase).toBe('done')
-    inventory.resolve(ok(bundles))
-    expect(await pending).toBe(false)
-    expect(f.state().updatePreparing).toBe(false)
-    expect(f.state().restartRequired).toBe(true)
-    f.face.closeUpdate()
-    expect(f.state().restartRequired).toBe(true)
-    expect(updateBundle).toHaveBeenCalledOnce()
-    expect(updateBundles).toHaveBeenCalledOnce()
-  })
-
-  it('prepares only the selected plugin and refuses a duplicate click during its preparation', async () => {
-    const waiting = Promise.withResolvers<ReturnType<typeof ok<typeof UPDATED>>>()
-    onTestFinished(() => { waiting.resolve(ok(UPDATED)) })
-    const updateBundle = vi.fn(() => waiting.promise)
-    const { controller, face } = bench({ listBundles: vi.fn(async () => ok([UPDATABLE, { ...UPDATABLE, name: 'another-plugin' }])),
-      listVersions: vi.fn(async () => ok(LISTED)), updateBundle })
-    await controller.checkForUpdates()
-    const pending = face.prepareUpdates(UPDATABLE.name)
-    expect(await face.prepareUpdates()).toBe(false)
-    waiting.resolve(ok(UPDATED))
-    expect(await pending).toBe(true)
-    expect(updateBundle).toHaveBeenCalledOnce()
-    expect(await face.prepareUpdates('removed-plugin')).toBe(false)
   })
 
   it('checks no versions after a failed refresh', async () => {
@@ -2376,6 +2338,7 @@ describe('version checks and updates', () => {
     const { face, state } = bench({ listVersions, listBundles })
     face.refresh()
     await vi.waitFor(() => { expect(state().refreshStatus).toBe('failed') })
+    expect(state().refreshProgress).toBeNull()
     expect(listVersions).not.toHaveBeenCalled()
   })
 
@@ -2433,6 +2396,37 @@ describe('version checks and updates', () => {
     expect(state().update).toBeNull()
     face.toggleUpdateOutput()
     expect(state().update).toBeNull()
+  })
+
+  it('runs a failed update again with the build scripts its target left pending', async () => {
+    const spec = 'git+https://git.example/o/plugins.git#bbbbbbb&path:/packages/sidebar'
+    const blocked = { ...UPDATED, result: { ...UPDATED.result, application: 'failed' as const, pendingBuilds: ['native'] } }
+    const updateBundle = vi.fn()
+      .mockResolvedValueOnce(ok({ ...UPDATED, result: { ...UPDATED.result, application: 'failed' as const } }))
+      .mockResolvedValueOnce(ok(blocked))
+      .mockResolvedValueOnce(ok(UPDATED))
+    const listBundles = vi.fn(() => Promise.resolve(ok([{ ...BUNDLE, update: 'git' as const, source: 'git+https://git.example/o/plugins.git#aaaaaaa&path:/packages/sidebar' }])))
+    const { controller, face, state } = bench({ updateBundle, listBundles })
+    await controller.load()
+    face.approveUpdateBuildsAndRetry()
+    face.openGitUpdate({ packageName: 'dsh-better-sidebar', version: '0.17.0', spec })
+    // Only a confirmed update starts without approval, and only a failure with pending scripts is retried with it.
+    face.approveUpdateBuildsAndRetry()
+    expect(updateBundle).not.toHaveBeenCalled()
+    face.runUpdate()
+    await vi.waitFor(() => { expect(state().update?.phase).toBe('done') })
+    face.approveUpdateBuildsAndRetry()
+    face.closeUpdate()
+    face.openGitUpdate({ packageName: 'dsh-better-sidebar', version: '0.17.0', spec })
+    face.runUpdate()
+    await vi.waitFor(() => { expect(state().update).toMatchObject({ phase: 'done', result: blocked }) })
+    face.toggleUpdateOutput()
+    face.approveUpdateBuildsAndRetry()
+    const requestId = state().update?.requestId as PluginInstallRequestId
+    expect(state().update).toMatchObject({ phase: 'running', outputOpen: false })
+    expect(updateBundle).toHaveBeenLastCalledWith('dsh-better-sidebar', '0.17.0', { spec, requestId, approvedBuilds: ['native'] })
+    await vi.waitFor(() => { expect(state().update).toMatchObject({ phase: 'done', result: UPDATED }) })
+    expect(updateBundle).toHaveBeenCalledTimes(3)
   })
 
   it('keeps a lost update answer as unknown and ignores an answer after disposal', async () => {

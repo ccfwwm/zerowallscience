@@ -1,4 +1,4 @@
-/** Select the ZeroWall Windows computer-use bundle by default once per Desktop profile. */
+/** Preserve explicit Windows computer-use selections during migration. */
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -62,6 +62,7 @@ export async function migrateWindowsComputerUse(ctx, requestId, signal) {
   const current = JSON.parse(await readFile(manifestPath, 'utf8'))
   const wasOffered = current.zerowall?.defaultBundles?.includes(replacement) === true
 
+  if (!current.dsh?.profile?.bundles?.includes(legacy) && !Object.hasOwn(current.dependencies ?? {}, legacy)) return false
   const inventory = await ctx.pluginManager.listBundles()
   const previous = inventory.find(bundle => bundle.name === legacy)
   const next = inventory.find(bundle => bundle.name === replacement)
@@ -103,7 +104,7 @@ export async function migrateWindowsComputerUse(ctx, requestId, signal) {
     }
     manifest.dsh ??= {}
     manifest.dsh.profile ??= {}
-    manifest.dsh.profile.bundles = selectReplacement(bundles)
+    manifest.dsh.profile.bundles = bundles.includes(legacy) ? selectReplacement(bundles) : bundles
     manifest.zerowall = { ...manifest.zerowall, defaultBundles: selectReplacement(offered) }
     if (manifest.dependencies) delete manifest.dependencies[legacy]
     if (manifest.optionalDependencies) delete manifest.optionalDependencies[legacy]

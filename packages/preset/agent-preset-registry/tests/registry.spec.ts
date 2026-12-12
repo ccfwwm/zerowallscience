@@ -5,9 +5,15 @@ import { entryListProblem } from '../src/index.ts'
 import { currentKey, harness, declare, contribution, agentOn, liveRegistries, plugin } from './harness.ts'
 import { omitsGeneratedPage } from '../../../settings/settings/tests/live-config.ts'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import AgentPresets from '../src/index.ts'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 
 const contexts: Context[] = []
 afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.dispose() })
@@ -25,10 +31,10 @@ describe('declarative preset revisions', () => {
     expect(ctx.agentPresets.inspectCompositions(ctx)).toEqual([])
     expect(ctx.agentPresets.inspectCompositions(first.ctx).map(row => row.id)).toEqual(['standard'])
     expect(ctx.agentPresets.inspectCompositions(second.ctx).map(row => row.id)).toEqual(['minimal'])
-    expect(ctx.tools.schemas(first).map(row => row.name)).toEqual(['standard'])
-    expect(ctx.tools.schemas(second).map(row => row.name)).toEqual(['minimal'])
-    expect(ctx.tools.schemas(third).map(row => row.name)).toEqual(['standard'])
-    expect(ctx.tools.schemas()).toEqual([])
+    expect(ctx.tools.getAll(first).map(row => row.name)).toEqual(['standard'])
+    expect(ctx.tools.getAll(second).map(row => row.name)).toEqual(['minimal'])
+    expect(ctx.tools.getAll(third).map(row => row.name)).toEqual(['standard'])
+    expect(ctx.tools.getAll()).toEqual([])
     const prompt = await ctx.systemPrompt.assemble(assembleContextFor(first))
     expect(prompt.sections.map(row => row.name)).toContain('preset:standard')
     expect(prompt.sections.map(row => row.name)).not.toContain('preset:minimal')
@@ -52,7 +58,7 @@ describe('declarative preset revisions', () => {
     await child.dispose()
     expect(ctx.agentPresets.inspectCompositions()).toHaveLength(1)
     const fresh = await agentOn(ctx, 'fresh')
-    expect(ctx.tools.schemas(fresh).map(row => row.name)).toEqual(['replacement'])
+    expect(ctx.tools.getAll(fresh).map(row => row.name)).toEqual(['replacement'])
   })
 
   it('removes definitions without revoking live bindings', async () => {
@@ -108,7 +114,7 @@ describe('declarative preset revisions', () => {
     await declare(ctx, contribution('minimal'))
     const agent = await agentOn(ctx, 'selection')
     expect(await ctx.agentPresets.select(agent, 'minimal')).toBe('minimal')
-    expect(ctx.sessionProjections.checkpoint(agent.session).agentPreset?.val).toBe('minimal')
+    expect(checkpointRowsOf(ctx, agent.session).agentPreset?.val).toBe('minimal')
     agent.session.append('turn/start', { turn: 1 })
     await expect(ctx.agentPresets.select(agent, 'standard')).rejects.toThrow('already started')
   })
@@ -243,8 +249,29 @@ it('ignores a retired modeSelectionEnabled field in the user patch', async () =>
   expect(live.entry.options.config).toMatchObject({ selectedDefault: 'minimal', modeSelectionEnabled: false })
 })
 
+it('mounts without a default and fails only a caller that names no preset', async () => {
+  const ctx = new Context()
+  contexts.push(ctx)
+  await ctx.plugin(Loader)
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(AgentRegistry)
+  await ctx.plugin(AgentPresets, {})
+
+  expect(ctx.agentPresets.defaultId).toBeUndefined()
+  expect(await ctx.agentPresets.list()).toEqual([])
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('no-default'), meta: { agentPreset: 'recorded' } })
+  expect(ctx.agentPresets.presetForSession(session)).toBe('recorded')
+  for (const request of [() => ctx.agentPresets.resolve(), () => ctx.agentPresets.acquireScope()]) {
+    await expect(request()).rejects.toMatchObject({ code: 'agent-preset/no-default', details: { available: [] } })
+  }
+  await expect(ctx.agentPresets.resolve('named')).rejects.toMatchObject({ code: 'agent-preset/not-found' })
+})
+
 it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(async (ctx) => {
   await ctx.plugin(Loader)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   return ctx.plugin(AgentPresets, { default: 'standard' })
@@ -277,7 +304,7 @@ it('serializes competing blank-session selections and recovers after a failed se
     ctx.agentPresets.select(agent, 'absent'), ctx.agentPresets.select(agent, 'minimal'), ctx.agentPresets.select(agent, 'standard'),
   ])
   expect(results.map(row => row.status)).toEqual(['rejected', 'fulfilled', 'fulfilled'])
-  expect(ctx.sessionProjections.checkpoint(agent.session).agentPreset?.val).toBe('standard')
+  expect(checkpointRowsOf(ctx, agent.session).agentPreset?.val).toBe('standard')
 })
 
 it('retains a newly acquired generation when a previous activation is replaced', async () => {
@@ -325,6 +352,69 @@ it('logs the default preset a blank Session runs once it is selected without a r
   expect(ctx.agentPresets.presetForSession(agent.session)).toBe('standard')
 })
 
+it('keeps a Session that records no preset selectable after its turns, until a turn starts under the selected one', async () => {
+  const ctx = await setup()
+  await declare(ctx, contribution('standard'))
+  await declare(ctx, contribution('minimal'))
+  const agent = await agentOn(ctx, 'imported')
+  // History written without a roster, as an importer stores it.
+  agent.session.append('turn/start', { turn: 1 })
+  agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  expect(ctx.sessionProjections.getProjections(agent.session).values.agentPresetSelectable).toBe(true)
+
+  expect(await ctx.agentPresets.select(agent, 'minimal')).toBe('minimal')
+  expect(await ctx.agentPresets.select(agent, 'standard')).toBe('standard')
+  expect(ctx.agentPresets.presetForSession(agent.session)).toBe('standard')
+  expect(ctx.sessionProjections.getProjections(agent.session).values.agentPresetSelectable).toBe(true)
+
+  agent.session.append('turn/start', { turn: 2 })
+  agent.session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+  expect(ctx.sessionProjections.getProjections(agent.session).values.agentPresetSelectable).toBe(false)
+  await expect(ctx.agentPresets.select(agent, 'minimal')).rejects.toMatchObject({ code: 'agent-preset/locked' })
+  expect(ctx.agentPresets.composedPreset(agent.ctx)).toBe('standard')
+})
+
+it('refuses a selection while a turn is running in a Session that records no preset', async () => {
+  const ctx = await setup()
+  await declare(ctx, contribution('standard'))
+  await declare(ctx, contribution('minimal'))
+  const agent = await agentOn(ctx, 'running')
+  agent.session.append('turn/start', { turn: 1 })
+
+  await expect(ctx.agentPresets.select(agent, 'minimal')).rejects.toMatchObject({ code: 'agent-preset/locked' })
+})
+
+it('records the composed preset before the first turn of a Session that records none', async () => {
+  const ctx = await setup()
+  await declare(ctx, contribution('standard'))
+  const agent = await agentOn(ctx, 'first-turn')
+  expect(ctx.agentPresets.presetForSession(agent.session)).toBeNull()
+  expect(await ctx.agentPresets.remoteComposedPreset(agent)).toBe('standard')
+
+  // No provider is configured, so each turn ends in an error after its `turn/start`.
+  agent.followup(createUserMessage({ content: [{ type: 'text', text: 'continue' }], source: { kind: 'user' } }))
+  await agent.whenIdle()
+  agent.followup(createUserMessage({ content: [{ type: 'text', text: 'again' }], source: { kind: 'user' } }))
+  await agent.whenIdle()
+
+  const recorded = agent.session.snapshotEvents().filter(event => event.type === 'agent-preset/selected' || event.type === 'turn/start')
+  expect(recorded.map(event => event.type)).toEqual(['agent-preset/selected', 'turn/start', 'turn/start'])
+  expect(recorded[0]).toMatchObject({ data: { agentPreset: 'standard' } })
+  expect(ctx.sessionProjections.getProjections(agent.session).values.agentPresetSelectable).toBe(false)
+})
+
+it('records nothing for an Agent that no preset composes', async () => {
+  const ctx = await setup()
+  const agent = (await ctx.agents.create({ sessionId: brandString<SessionId>('unbound') })).agent
+  expect(await ctx.agentPresets.remoteComposedPreset(agent)).toBeNull()
+
+  agent.followup(createUserMessage({ content: [{ type: 'text', text: 'continue' }], source: { kind: 'user' } }))
+  await agent.whenIdle()
+
+  expect(agent.session.snapshotEvents().some(event => event.type === 'agent-preset/selected')).toBe(false)
+  expect(ctx.sessionProjections.getProjections(agent.session).values.agentPresetSelectable).toBe(true)
+})
+
 it('recomposes and logs a repeated selection once the preset definition was replaced', async () => {
   const ctx = await setup()
   await declare(ctx, contribution('standard'))
@@ -349,7 +439,7 @@ it('does not lose the durable selection when a tools observer rejects notificati
   const agent = await agentOn(ctx, 'observer')
   ctx.on('tools/change', () => { throw new Error('observer refused') })
   expect(await ctx.agentPresets.select(agent, 'minimal')).toBe('minimal')
-  expect(ctx.sessionProjections.checkpoint(agent.session).agentPreset?.val).toBe('minimal')
+  expect(checkpointRowsOf(ctx, agent.session).agentPreset?.val).toBe('minimal')
 })
 
 it('inventories failed conditional entries without executing their expressions again', async () => {

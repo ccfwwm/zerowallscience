@@ -1,5 +1,5 @@
 import React from 'react'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ClaudeCodeSettingsApi, ClaudeCodeStatus, ClaudeEffectiveSetting, ClaudeGlobalSetting, ClaudeGlobalSettingOption, ClaudeGlobalSettingsView, ClaudeNativeSettings } from '../shared/types.js'
 import { CLAUDE_COMPACT_PRESETS, CLAUDE_CONTEXT_PRESETS, DEFAULT_CLAUDE_PROMPT_CACHE_TTL } from '../shared/types.js'
 import { CLAUDE_NS, zh, type ClaudeLocaleKey } from './locales.js'

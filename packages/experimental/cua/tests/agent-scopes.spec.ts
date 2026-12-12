@@ -17,7 +17,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { CuaConfig, installCua } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-const programPrompt = 'Fixture CUA program guidance\n\nAX read defaults: maxElements=2000, maxDepth=25.\n\nMaximum click holdMs: 5000 ms.'
+const programPrompt = 'Fixture CUA program guidance\n\nAccessibility tree defaults: maxElements=2000, maxDepth=25.\n\nMaximum click holdMs: 5000 ms.'
 
 const provider = {
   name: 'test-cua-scopes',
@@ -104,7 +104,7 @@ it('gives every Agent off the configured preset a program tool without changing 
   const mounted = await ctx.plugin(provider, {})
   for (const preset of ['standard', 'cordis', 'minimal', 'custom']) {
     const handle = await create(`cua-${preset}`, preset)
-    expect(ctx.tools.schemas(handle.agent).map(tool => tool.name)).toContain('cua_run_code')
+    expect(ctx.tools.getAll(handle.agent).map(tool => tool.name)).toContain('cua_run_code')
     expect(ctx.tools.get('cua', handle.agent)).toBeUndefined()
     expect(ctx.tools.get('cua_run_code', handle.agent)?.description).toContain('global cua object is ready')
     await handle.dispose()
@@ -122,6 +122,23 @@ it('gives every Agent off the configured preset a program tool without changing 
   expect(ctx.get('cuaPrograms')?.screenshotRequestTarget(image as never)).toBeUndefined()
   await mounted.dispose()
   expect(ctx.get('cuaPrograms')).toBeUndefined()
+})
+
+it('skips the standalone environment reminder when a fork uses raw CUA', async () => {
+  const { ctx, create } = await setup()
+  await ctx.plugin(provider, {})
+  const { agent: parent } = await create('cua-parent', 'standard')
+  await commitPrompt(ctx, parent)
+  const { agent: child } = await ctx.agents.create({
+    sessionId: brandString<SessionId>('raw-cua-child'), seed: parent.session.snapshotEvents(),
+    inheritedEventCount: parent.session.seq, meta: { isSeeded: true },
+    setup: async (owner) => { await ctx.agentPresets.mount(owner, 'ptc') },
+  })
+  expect(child.session.firstLiveSeq).toBeGreaterThan(0)
+  expect(ctx.tools.get('cua', child)).toBeDefined()
+  await expect(ctx.waterfall(scopeTarget(child, child), 'agent/pre-step', {
+    agent: child, messages: [], turn: 1, step: 1, signal: new AbortController().signal, modelSelection: { provider: 'mock', model: 'mock' },
+  }, async () => ({ kind: 'enter' as const, messages: [] }))).resolves.toEqual({ kind: 'enter', messages: [] })
 })
 
 it('keeps explicitly configured global raw-tool registration', async () => {
@@ -146,7 +163,7 @@ it('gives Agents a program tool in a composition without a preset registry', asy
   const mounted = await ctx.plugin(provider, {})
   await expect.poll(() => ctx.tools.get('cua_run_code', existing.agent)).toBeDefined()
   const fresh = await ctx.agents.create({ sessionId: brandString<SessionId>('no-registry-fresh') })
-  expect(ctx.tools.schemas(fresh.agent).map(tool => tool.name)).toContain('cua_run_code')
+  expect(ctx.tools.getAll(fresh.agent).map(tool => tool.name)).toContain('cua_run_code')
   expect(ctx.tools.get('cua', fresh.agent)).toBeUndefined()
   expect(await cuaPrompts(ctx, fresh.agent)).toEqual([programPrompt])
   await fresh.dispose()
@@ -218,7 +235,7 @@ it('selects one CUA transport for existing and new Agents and removes both on un
   const { sections } = await ctx.systemPrompt.assemble({ scope: existing.agent })
   expect(sections.find(section => section.name === 'computer-use:dsh-cua')?.text).toContain('Fixture CUA guidance')
   await ctx.agentPresets.select(existing.agent, 'ptc')
-  expect(ctx.tools.schemas(existing.agent).filter(tool => tool.name === 'cua')).toHaveLength(1)
+  expect(ctx.tools.getAll(existing.agent).filter(tool => tool.name === 'cua')).toHaveLength(1)
   const fresh = await create('fresh', 'ptc')
   expect(ctx.tools.get('cua', fresh.agent)).toBeDefined()
   await ctx.agentPresets.select(existing.agent, 'standard')
@@ -385,6 +402,29 @@ it('ignores a queued raw creation listener after optional CUA unload', async () 
   } finally { resume.resolve(); await creating }
 })
 
+it('ignores an Agent creation that completes while the provider unloads', async () => {
+  const { ctx, create } = await setup()
+  const mounted = await ctx.plugin(provider, {})
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+  const resume: PromiseWithResolvers<void> = Promise.withResolvers()
+  const register = vi.spyOn(ctx.tools, 'register')
+  onTestFinished(() => { register.mockRestore() })
+  ctx.on('agent/created', async () => { entered.resolve(); await resume.promise }, { prepend: true })
+  const creating = create('unload-window-raw', 'ptc')
+  try {
+    await entered.promise
+    const disposing = mounted.dispose()
+    // Resume the suspended serial creation inside the unload window: `closing`
+    // is already true, but the listener is unregistered only after the awaited
+    // dependent fibers settle, so it still runs and must not register tools.
+    resume.resolve()
+    await disposing
+    const handle = await creating
+    expect(register).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'cua' }))
+    expect(await cuaPrompts(ctx, handle.agent)).toEqual([])
+  } finally { resume.resolve(); await creating }
+})
+
 it('finishes Agent creation when optional CUA unloads during private readiness', async () => {
   const { ctx, create } = await setup()
   const mounted = await ctx.plugin(provider, {})
@@ -434,7 +474,7 @@ it('switches modes synchronously without exposing both tools while programs are 
   await directoryProvider.dispose()
   const counts: number[] = []
   ctx.on('tools/change', () => {
-    counts.push(ctx.tools.schemas(owner.agent).filter(tool => tool.name === 'cua' || tool.name === 'cua_run_code').length)
+    counts.push(ctx.tools.getAll(owner.agent).filter(tool => tool.name === 'cua' || tool.name === 'cua_run_code').length)
   })
   await ctx.agentPresets.select(owner.agent, 'standard')
   expect(ctx.tools.get('cua', owner.agent)).toBeUndefined()

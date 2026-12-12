@@ -5,7 +5,7 @@ export const DESKTOP_AUTO_UPDATE_ENV: 'DSH_DESKTOP_AUTO_UPDATE_ENV'
 export type DesktopAutoUpdateEnvironment = 'test' | 'production'
 
 /** Directory name of one supported Desktop release target. */
-export type DesktopAutoUpdateTarget = 'mac-arm64' | 'mac-x64' | 'win-x64'
+export type DesktopAutoUpdateTarget = 'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'
 
 /**
  * Name the fixed installer object shared by uploading and cache refresh.
@@ -25,7 +25,7 @@ export function desktopWebsiteInstallerUrl(target: DesktopAutoUpdateTarget): str
 export interface DesktopAutoUpdateConfig {
   readonly provider?: 'cos' | 'qiniu'
   readonly environment: DesktopAutoUpdateEnvironment
-  readonly channel: 'nightly' | 'stable'
+  readonly channel: 'nightly' | 'stable' | 'develop'
   readonly target: DesktopAutoUpdateTarget
   readonly origin: string
   readonly publicUrl: string
@@ -35,6 +35,7 @@ export interface DesktopAutoUpdateConfig {
 
 /** Public updater URL and private COS destination for one upload target. */
 export interface DesktopUploadConfig extends DesktopAutoUpdateConfig {
+  readonly target: DesktopAutoUpdateTarget
   readonly bucket: string
   readonly secretIdEnvName: string
   readonly secretKeyEnvName: string
@@ -76,7 +77,7 @@ export function desktopBuildRecordFilename(target: DesktopAutoUpdateTarget): str
 export function desktopUpdateMetadataFilename(
   version: string,
   platform: NodeJS.Platform,
-  channel?: 'nightly' | 'stable',
+  channel?: 'nightly' | 'stable' | 'develop',
 ): string
 
 /**
@@ -108,11 +109,11 @@ export function resolveDesktopUploadConfig(
 ): DesktopUploadConfig
 
 /**
- * Resolve the packaged update channel, defaulting omitted local settings to nightly.
+ * Resolve the packaged update channel, defaulting omitted local settings to stable.
  * @param env Packaging settings.
  * @returns Validated channel.
  */
-export function resolveDesktopUpdateChannel(env: NodeJS.ProcessEnv): 'nightly' | 'stable'
+export function resolveDesktopUpdateChannel(env: NodeJS.ProcessEnv): 'nightly' | 'stable' | 'develop'
 
 /**
  * Read a required nonempty deployment setting.

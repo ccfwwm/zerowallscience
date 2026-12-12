@@ -5,15 +5,16 @@
  * installation.
  */
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type {
   IncompatiblePlugin, PluginUpdateResult, PluginUpdateStep, PluginVersion, PluginVersionList, Registry, RegistryAttempt,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   Button, Checkbox, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
   IconDownloadOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Modal, StateDot, Tag, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import { installable, updateCandidate, type PackageView, type UpdateSource, type UpdateState, type VersionCheck } from './manager-store.ts'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { BuildApproval } from './BuildApproval.tsx'
+import { failedChange, pendingUpdateBuilds, installable, updateCandidate, type PackageView, type UpdateSource, type UpdateState, type VersionCheck } from './manager-store.ts'
 import { managementText, registryText, restartText, type Translate } from './presentation.ts'
 import css from './PluginManagerPage.module.css'
 
@@ -125,6 +126,7 @@ function VersionRow({ version, installed, t, busy, onUpdate }: {
   readonly busy: boolean
   readonly onUpdate: (version: string) => void
 }): ReactNode {
+  const updateVersion = useCallback(() => { onUpdate(version.version) }, [onUpdate, version.version])
   if ('installedRow' in version) {
     return (
       <li className={css.versionRow} data-plugin-version={version.version}>
@@ -160,7 +162,7 @@ function VersionRow({ version, installed, t, busy, onUpdate }: {
             size="sm"
             disabled={busy}
             aria-label={t('versionsUpdateLabel', { version: version.version })}
-            onClick={() => { onUpdate(version.version) }}
+            onClick={updateVersion}
           >
             {t('update')}
           </Button>
@@ -421,7 +423,7 @@ export function updateOutcomeText(update: UpdateState, t: Translate): string {
 }
 
 /** Confirm an update in a dialog; render running work and its outcome without blocking navigation. */
-export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput, onCancel }: {
+export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput, onCancel, onApproveBuilds }: {
   readonly update: UpdateState
   /** The package's display title. */
   readonly title: string
@@ -430,7 +432,11 @@ export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput,
   readonly onClose: () => void
   readonly onToggleOutput: () => void
   readonly onCancel?: () => void
+  readonly onApproveBuilds: () => void
 }): ReactNode {
+  const pendingBuilds = pendingUpdateBuilds(update)
+  const target = update.result?.result
+  const approvedBuilds = target !== undefined && !failedChange(target) ? target.approvedBuilds ?? [] : []
   const running = update.phase === 'running'
   const steps = update.result === null ? update.steps : settledSteps(update.steps, update.result)
   const outcome = update.phase === 'done' ? outcomeOf(update, title, t) : undefined
@@ -469,6 +475,10 @@ export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput,
         </>
       ) : (
         <>
+          {pendingBuilds.length > 0 ? <BuildApproval names={pendingBuilds} t={t} onApprove={onApproveBuilds} /> : null}
+          {approvedBuilds.length > 0
+            ? <p className={css.result} role="status">{t('installDoneApproved', { names: approvedBuilds.join(', ') })}</p>
+            : null}
           {outcome === undefined ? null : (
             <div className={css.updateOutcome} role="status">
               <Glyph tone={outcome.tone}>{outcome.glyph}</Glyph>

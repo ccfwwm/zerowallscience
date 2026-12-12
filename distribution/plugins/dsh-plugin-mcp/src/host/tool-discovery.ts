@@ -1,9 +1,9 @@
 /** Session-local discovery of optional tool definitions for standard conversations. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native'
 import { defineTool, projectToolSchema } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition, ToolModelInput } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import { matchMcpCapabilities } from './capability-match.js'
 
@@ -45,15 +45,19 @@ function acceptEvent(selection: Selection, event: SessionEvent): void {
   }
 }
 
-class DiscoveryExecutor extends NativeToolExecutor {
-  constructor(ctx: Context, private readonly selected: Set<string>, private readonly baseline: Set<string>) { super(ctx) }
+class DiscoveryRegistry extends NativeToolRegistry {
+  constructor(private readonly selected: Set<string>, private readonly baseline: Set<string>) { super() }
 
-  override describe(tools: readonly ToolDefinition[]): ToolModelInput {
-    return {
-      schemas: tools.filter(tool => this.baseline.has(tool.name) || this.selected.has(tool.name))
-        .map(tool => projectToolSchema(tool, false)),
-      knownNames: tools.map(tool => tool.name),
-    }
+  catalog(scope?: Agent): readonly ToolDefinition[] {
+    return super.getAll(scope)
+  }
+
+  override getAll(scope?: Agent): readonly ToolDefinition[] {
+    return this.catalog(scope).filter(tool => this.baseline.has(tool.name) || this.selected.has(tool.name))
+  }
+
+  override get(name: string, scope?: Agent): ToolDefinition | undefined {
+    return this.baseline.has(name) || this.selected.has(name) ? super.get(name, scope) : undefined
   }
 }
 
@@ -65,6 +69,7 @@ class DiscoveryExecutor extends NativeToolExecutor {
  */
 export function installToolDiscovery(ctx: Context, config: ToolDiscoveryConfig): (agent: object, names: readonly string[]) => void {
   const selections = new WeakMap<Session, Selection>()
+  const registries = new WeakMap<Agent, DiscoveryRegistry>()
   const mounted = new WeakMap<Agent, () => void>()
   const baseline = new Set(config.alwaysAvailableTools ?? BASE_TOOLS)
   const selectionFor = (session: Session): Selection => {
@@ -84,7 +89,10 @@ export function installToolDiscovery(ctx: Context, config: ToolDiscoveryConfig):
   const mount = (agent: Agent): void => {
     if (mounted.has(agent) || (agent.session.header.agentPreset ?? 'standard') !== 'standard') return
     const dispose = ctx.effect(function* () {
-      yield agent.ctx.tools.setExecutor(new DiscoveryExecutor(agent.ctx, selectionFor(agent.session).names, baseline))
+      const root = new DiscoveryRegistry(selectionFor(agent.session).names, baseline)
+      registries.set(agent, root)
+      yield agent.ctx.tools.setRoot(root)
+      yield () => { registries.delete(agent) }
       yield agent.ctx.systemPrompt.section({
       name: 'zerowall:tool-discovery', order: 1050,
       text: 'Only basic tool definitions are initially shown. Use tool_search with a capability or exact tool name to load optional scientific, literature, database, media, SSH, and computer tools for the next step. Use mcp_search to discover or connect remote MCP capabilities. Search results are available only to this conversation; do not guess tool arguments before loading their definitions.',
@@ -105,7 +113,8 @@ export function installToolDiscovery(ctx: Context, config: ToolDiscoveryConfig):
     parameters: { query: { type: 'string', required: true } },
     output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args, exec) {
-      const tools = ctx.tools.schemas(exec.agent, exec.toolSet)
+      const root = exec.agent && registries.get(exec.agent)
+      const tools = (root?.catalog(exec.agent) ?? ctx.tools.getAll(exec.agent)).map(tool => projectToolSchema(tool, false))
       const exact = tools.find(tool => tool.name === args.query.trim())
       const matches = exact === undefined
         ? matchMcpCapabilities(args.query, '', '', tools).tools.slice(0, config.toolSearchLimit ?? 5)

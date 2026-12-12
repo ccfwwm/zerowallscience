@@ -1,14 +1,21 @@
 {
   "name": "@deepseek-ai/dsh-desktop-host",
   "description": "Private Node-mode host process for the Electron desktop application",
-  "version": "0.2.3-alpha.1",
+  "version": "0.3.0-rc.1",
   "private": true,
   "license": "MIT",
   "type": "module",
   "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./types": {
+      "types": "./lib/types/types.d.ts"
+    }
+  },
   "files": [
     "lib/index.js",
-    "lib/cli.js"
+    "lib/cli.js",
+    "cordis.patch.yml"
   ],
   "dependencies": {
     "koffi": "3.1.1",
@@ -45,27 +52,26 @@
     "@deepseek-ai/dsh-experimental-plugin-market-bundle": "workspace:*",
     "@deepseek-ai/dsh-base": "workspace:*",
     "@deepseek-ai/dsh-web-app": "workspace:*",
-    "@zerowall/dsh-plugin-ai-cloud": "0.1.6",
-    "@zerowall/dsh-plugin-brand-ui": "0.1.0",
-    "dsh-free-search": "0.9.92",
-    "dsh-better-sidebar": "0.33.0",
-    "dsh-wechat": "0.17.1",
-    "dsh-ssh-ops": "0.4.14",
-    "@michengai/dsh-archive-manager": "1.5.0",
-    "@zerowall/dsh-claude-coderun": "0.1.10",
-    "@zerowall/dsh-imagecreate": "0.1.1",
-    "@zerowall/dsh-plugin-environment": "0.1.4",
-    "@zerowall/dsh-plugin-mcp": "0.1.4",
-    "@zerowall/dsh-plugin-python": "0.1.7",
-    "@zerowall/dsh-pptcreate": "0.1.2",
-    "@zerowall/dsh-videocreate": "0.1.1",
-    "@zerowall/integrity-runtime": "0.1.0",
-    "@zerowall/research-store": "0.1.1",
+    "@zerowall/dsh-plugin-ai-cloud": "0.2.0",
+    "@zerowall/dsh-plugin-brand-ui": "0.2.0",
+    "dsh-free-search": "1.0.11",
+    "dsh-better-sidebar": "0.34.0",
+    "dsh-ssh-ops": "0.4.16",
+    "@michengai/dsh-archive-manager": "1.8.1",
+    "@zerowall/dsh-claude-coderun": "0.2.0",
+    "@zerowall/dsh-imagecreate": "0.2.0",
+    "@zerowall/dsh-plugin-environment": "0.2.0",
+    "@zerowall/dsh-plugin-mcp": "0.2.0",
+    "@zerowall/dsh-plugin-python": "0.2.0",
+    "@zerowall/dsh-pptcreate": "0.2.0",
+    "@zerowall/dsh-videocreate": "0.2.0",
+    "@zerowall/integrity-runtime": "0.2.0",
+    "@zerowall/research-store": "0.2.0",
     "@deepseek-ai/dsh-plugin-market": "workspace:*",
     "@deepseek-ai/dsh-client-ui-plugin-market": "workspace:*",
-    "@zerowall/dsh-bundle-science": "0.1.15",
-    "@zerowall/dsh-zotero": "0.1.1",
-    "@zerowall/dsh-plugin-mineru": "0.1.2",
+    "@zerowall/dsh-bundle-science": "0.2.0",
+    "@zerowall/dsh-zotero": "0.2.0",
+    "@zerowall/dsh-plugin-mineru": "0.2.0",
     "@deepseek-ai/cordis-plugin-include": "workspace:~",
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@deepseek-ai/dsh-scope": "workspace:*",
@@ -130,10 +136,12 @@
     "@deepseek-ai/dsh-tool-subagent": "workspace:*",
     "@deepseek-ai/dsh-permission-presets": "workspace:*",
     "@deepseek-ai/dsh-user-questions": "workspace:*",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "@zerowall/dsh-plugin-skills": "0.1.7",
-    "@huanlin/dsh-plugin-better-locale": "0.4.3"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "@zerowall/dsh-plugin-skills": "0.2.0",
+    "@huanlin/dsh-plugin-better-locale": "0.4.3",
+    "@deepseek-ai/dsh-shared-texture": "workspace:*",
+    "@deepseek-ai/dsh-remote-config": "workspace:*"
   },
   "devDependencies": {
     "ws": "^8.21.3",
@@ -148,11 +156,10 @@
     "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
     "@deepseek-ai/dsh-util-workspace-path": "workspace:*",
     "@deepseek-ai/dsh-brand": "workspace:*",
-    "@deepseek-ai/dsh-tool-executor-native": "workspace:*",
-    "@deepseek-ai/dsh-api-workspace-files": "workspace:*"
-  },
-  "optionalDependencies": {
-    "@zerowall/dsh-computer-use-win": "0.6.6"
+    "@deepseek-ai/dsh-api-workspace-files": "workspace:*",
+    "@deepseek-ai/dsh-session-store": "workspace:*",
+    "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
+    "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*"
   },
   "dsh": {
     "installation": {
@@ -172,6 +179,12 @@
         "@zerowall/dsh-bundle-science",
         "@zerowall/dsh-computer-use-win"
       ]
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
     }
+  },
+  "optionalDependencies": {
+    "@zerowall/dsh-computer-use-win": "0.2.0"
   }
 }

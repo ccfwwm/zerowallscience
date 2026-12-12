@@ -29,6 +29,10 @@
     path: ':memory:'
     openAt: never
 
+- id: typert-loader
+  config:
+    packages: ['@deepseek-ai/dsh-file-reference']
+
 # ── web-only host rows, the transport layer, and the browser roster ─────────
 
 # `dsh.client` rows are the browser roster the modules node half scans into
@@ -53,8 +57,9 @@
         enabled: true
         appVersion: !!js process.env.DSH_CLIENT_VERSION
 
-    # Host-owned authorization sampled at Agent creation. The Plugins page
-    # edits this settings namespace independently of the selected preset.
+    # Host-owned default child route and route authorization, read at each
+    # delegation. The Plugins page edits this settings namespace independently
+    # of the selected preset.
     - id: subagent-model-selection-settings
       name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
 
@@ -84,6 +89,11 @@
     - id: ui-open-in-app
       name: '@deepseek-ai/dsh-client-ui-open-in-app'
 
+    # Renderer shared-texture bridge: the Client half provides ctx.sharedTexture where
+    # Desktop's product preload exposes textures; other documents get no service.
+    - id: shared-texture
+      name: '@deepseek-ai/dsh-shared-texture'
+
     - id: workspace
       name: '@deepseek-ai/dsh-workspace'
 
@@ -103,9 +113,11 @@
     - id: session-turn-outline
       name: '@deepseek-ai/dsh-session-turn-outline'
 
-    # Resolve bind host, SSH launch, and display once at boot, then mount the
-    # matching dual-face directory picker. Mount -native or -browse directly in
-    # an overlay to pin the interaction.
+    # Resolve bind host, SSH launch, and display once at boot, mount the
+    # matching directory-picker backend, and advertise the choice to every
+    # page; the package's browser half then fills the workspace directory flows
+    # with the matching surface Factory registered by the rows below. There is
+    # no runtime override of the sampled interaction.
     - id: directory-picker
       name: '@deepseek-ai/dsh-host-directory-picker-auto'
 
@@ -169,14 +181,10 @@
     - id: workspace-controller
       name: '@deepseek-ai/dsh-api-workspace-controller'
 
+    # Inspection registry plus the process-global Host inspect providers that
+    # every preset's `tool-cordis` row reads.
     - id: cordis-host-runner
       name: '@deepseek-ai/dsh-cordis-host-runner'
-
-    # The Host inspect providers are process-global: the registry rejects a
-    # duplicate id, so they register here once and every preset's `tool-cordis`
-    # row reads them.
-    - id: cordis-inspect-providers
-      name: '@deepseek-ai/dsh-tool-cordis/host'
 
     # Ordinary provider for the parsed Web flags. Its plugin-level injection
     # waits for cmdlineArgs; no launcher metadata or special row kind is needed.
@@ -242,6 +250,14 @@
     - id: modules
       name: '@deepseek-ai/dsh-client-modules'
 
+    # Script Realm registry and its iframe provider. Neither creates a Realm
+    # until a package is script-isolated; only then does startup wait for them.
+    - id: script-realm
+      name: '@deepseek-ai/dsh-client-script-realm'
+
+    - id: script-realm-iframe
+      name: '@deepseek-ai/dsh-client-script-realm-iframe'
+
     # Owns both ends of the web transport: node half binds the gateway to the
     # webserver under /api; browser half is the fetch/SSE client. Every API
     # request and upgrade passes the loopback, listener-bind, or trustedHosts
@@ -283,6 +299,25 @@
 
     - id: ui-layout
       name: '@deepseek-ai/dsh-client-ui-layout'
+
+    # Page media queries and the device class behind useMediaQuery and useMobile.
+    - id: ui-responsive
+      name: '@deepseek-ai/dsh-client-ui-responsive'
+
+    # Provides React, React DOM, and TanStack Virtual to the browser module
+    # table; the shell holds none of them. A composition swaps them by
+    # replacing this row.
+    - id: ui-react
+      name: '@deepseek-ai/dsh-client-ui-react'
+
+    - id: ui-slots
+      name: '@deepseek-ai/dsh-client-ui-slots'
+
+    - id: ui-primitives
+      name: '@deepseek-ai/dsh-client-ui-primitives'
+
+    - id: ui-dockkit
+      name: '@deepseek-ai/dsh-client-ui-dockkit'
 
     - id: ui-renderer
       name: '@deepseek-ai/dsh-client-ui-renderer'
@@ -350,6 +385,12 @@
 
     - id: ui-settings-general
       name: '@deepseek-ai/dsh-client-ui-settings-general'
+
+    - id: device-hub
+      name: '@deepseek-ai/dsh-device-hub'
+
+    - id: ui-device-info
+      name: '@deepseek-ai/dsh-client-ui-device-info'
 
     - id: remote-connection
       name: '@deepseek-ai/dsh-client-remote-connection'
@@ -431,6 +472,14 @@
     - id: ui-workspace
       name: '@deepseek-ai/dsh-client-ui-workspace'
 
+    # Both picking surfaces register their Component Factory in every browser,
+    # independent of which backend the Host mounted; directory-picker-auto's
+    # browser half fills the workspace directory flows with the matching one.
+    - id: ui-directory-picker-browse
+      name: '@deepseek-ai/dsh-client-ui-directory-picker-browse'
+    - id: ui-directory-picker-native
+      name: '@deepseek-ai/dsh-client-ui-directory-picker-native'
+
     # Durable workflow lifecycle as an independent Chat node after the
     # existing generic workflow tool row.
     - id: ui-workflow-run
@@ -505,6 +554,15 @@
 
     - id: ui-settings-session-log
       name: '@deepseek-ai/dsh-client-ui-settings-session-log'
+
+    # DeepSeek chat import: the owner-only upload route and the General
+    # settings row that opens the import dialog. An archive is staged in the
+    # cache directory while it is imported; a patch that replaces this config
+    # restates the directory, or archives go to the system temporary directory.
+    - id: deepseek-chat-import
+      name: '@deepseek-ai/dsh-deepseek-chat-import'
+      config:
+        stagingDirectory: !!js dshHomePath('cache', 'deepseek-chat-import')
 
     # The official settings pages: one companion package per host-plane
     # namespace, each registering its page into the Plugins page while the
@@ -650,8 +708,7 @@
 # The preset selection registry. The shipped preset declarations follow as
 # separate patch files under `presets/`, listed after this file in
 # `package.json` `dsh.bundle.patch`.
-- insert:
-    - id: agent-preset-registry
-      name: '@deepseek-ai/dsh-agent-preset-registry'
-      config:
-        default: standard
+- id: agent-preset-registry
+  disabled: false
+  config:
+    default: standard

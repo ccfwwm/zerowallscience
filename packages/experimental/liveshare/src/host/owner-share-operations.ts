@@ -1,5 +1,5 @@
 /**
- * The twelve owner share-management operations behind the `liveshareShares` Remote.
+ * The owner share-management operations behind the `liveshareShares` Remote.
  *
  * Each method owns one operation's business order; the Remote service exposes it without a second
  * implementation. Failures are thrown as `RemoteError` values with a `liveshareShares/` code, which
@@ -8,6 +8,7 @@
  */
 
 import { randomBytes } from 'node:crypto'
+import { isExpired } from './fork-policy.ts'
 import { base64Url } from './base64-url.ts'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -17,6 +18,8 @@ import type {
   AddShareSessionsRequest,
   OwnerRelayState,
   OwnerShareView,
+  RemoveShareSessionsRequest,
+  SetSharePrimarySessionRequest,
   ShareAccess,
   ShareAudit,
   ShareAuditEntryView,
@@ -34,13 +37,22 @@ import { primarySessionIdOf } from './source-sessions.ts'
 import type { OwnerShareOperations } from './share-operations.ts'
 import type { TunnelSupervision } from './tunnel-supervision.ts'
 import { readViewerPluginPolicies } from './viewer-capability-selection.ts'
-import type { ShareablePluginCatalog } from './viewer-capability-types.ts'
+import type { ShareableEndpointOffer, ShareablePluginCatalog } from './viewer-capability-types.ts'
 import type { ViewerReadService } from './viewer-read.ts'
 import { isRecord } from './wire-json.ts'
 import { relayFetch, type RelayFetch } from './relay-fetch.ts'
 
 /** Longest share lifetime an owner may set from the dialog; longer links need a fresh decision. */
 const MAX_SHARE_TTL_MINUTES = 7 * 24 * 60
+
+/** Longest prefix an owner may put in front of a generated Share id. */
+const MAX_SHARE_ID_PREFIX_LENGTH = 32
+
+/** Characters an owner-chosen Share id prefix may contain. */
+const SHARE_ID_PREFIX_PATTERN = /^[A-Za-z0-9_-]+$/
+
+/** Generations tried when a generated Share id collides with one this host already uses. */
+const SHARE_ID_ATTEMPTS = 16
 
 /** Media type an answer carries when the Relay states none, and the unavailable answer's own. */
 const DEFAULT_CONTENT_TYPE = 'application/json; charset=utf-8'
@@ -151,6 +163,47 @@ function assertOneWorkspace(
 }
 
 /**
+ * Build the failure for an owner state file that could not be written.
+ * @param error - the write failure.
+ * @returns the Remote failure naming the write error.
+ */
+function ownerStateUnavailable(error: unknown): RemoteError<'liveshareShares/owner-state-unavailable'> {
+  return new RemoteError('liveshareShares/owner-state-unavailable',
+    `the owner state file could not be written: ${String(error)}`, {})
+}
+
+/**
+ * Build one Share id from an owner prefix and a fresh random suffix.
+ * @param prefix - Validated prefix, or an empty string when the owner supplied none.
+ * @param taken - Whether this host already uses one candidate id.
+ * @returns An unused Share id.
+ * @throws RemoteError `liveshareShares/share-id-conflict` when every attempt collided.
+ */
+export function allocateShareId(prefix: string, taken: (shareId: string) => boolean): string {
+  for (let attempt = 0; attempt < SHARE_ID_ATTEMPTS; attempt += 1) {
+    const shareId = `${prefix}${base64Url(randomBytes(9))}`
+    if (!taken(shareId)) return shareId
+  }
+  throw new RemoteError('liveshareShares/share-id-conflict',
+    `no unused Share id was generated for prefix ${prefix || '(none)'}`, { prefix })
+}
+
+/**
+ * Validate the optional Share id prefix one owner request carries.
+ * @param prefix - Requested prefix, or undefined for the unprefixed form.
+ * @returns The prefix, or an empty string when none was requested.
+ * @throws RemoteError `liveshareShares/invalid-share-id-prefix` when the value is not accepted.
+ */
+function readShareIdPrefix(prefix: string | undefined): string {
+  if (prefix === undefined) return ''
+  if (prefix.length === 0 || prefix.length > MAX_SHARE_ID_PREFIX_LENGTH || !SHARE_ID_PREFIX_PATTERN.test(prefix)) {
+    throw new RemoteError('liveshareShares/invalid-share-id-prefix',
+      `shareIdPrefix must be 1-${String(MAX_SHARE_ID_PREFIX_LENGTH)} characters from A-Za-z0-9_-`, {})
+  }
+  return prefix
+}
+
+/**
  * Project one stored share onto the owner list's wire record.
  *
  * The stored ACL keeps the retired `approval` spelling for old files; the wire maps it to
@@ -172,6 +225,7 @@ function ownerShareView(share: OwnerShare): OwnerShareView {
     viewerPlugins: share.viewerPlugins ?? [],
     ...(share.viewerPluginAccess === undefined ? {} : { viewerPluginAccess: share.viewerPluginAccess }),
     online: share.online,
+    ...(share.reconnectStopped === true ? { reconnectStopped: true } : {}),
     ...(share.access === undefined ? {} : { access: { ...share.access, mode: storedAccessMode(share.access.mode) } }),
   }
 }
@@ -190,7 +244,7 @@ function isRelayAddress(value: string): boolean {
   }
 }
 
-/** Host state the twelve operations read and change. */
+/** Host state the operations read and change. */
 export interface OwnerShareOperationDeps {
   /** Shares this host publishes. */
   readonly ownerShares: Map<string, OwnerShare>
@@ -212,7 +266,9 @@ export interface OwnerShareOperationDeps {
   readonly forks: ForkRegistry
   /** The viewer reader, closed and re-checked by lifecycle changes. */
   readonly viewerRead: ViewerReadService
-  /** The platform catalog a plugin policy is accepted against. */
+  /** The platform offer a plugin policy is accepted against: the same rows every reader decision reads. */
+  readonly offeredEndpoints: () => readonly ShareableEndpointOffer[]
+  /** The catalog the share dialog displays: the offer's rows with package names and localized titles. */
   readonly offeredCapabilities: () => readonly ShareablePluginCatalog[]
   /** Workspaces this host holds, or undefined when the composition mounts no Workspace registry. */
   readonly workspaces: () => readonly Pick<Workspace, 'id' | 'sessionIds'>[] | undefined
@@ -240,6 +296,8 @@ export interface OwnerShareOperationDeps {
   readonly accessChanged: () => void
   /** Stop the turn that admitted share-viewer input for one share's Session. */
   readonly cancelShareTurn: (shareId: string) => void
+  /** Stop the turn that admitted share-viewer input for one source Session. */
+  readonly cancelSessionTurn: (sessionId: string) => void
   /** Reconcile one Session's sandbox after a share stopped. */
   readonly reconcileSourceAccess: (sessionId: string) => void
   /** Stop child work whose grant is narrowed or removed. */
@@ -247,7 +305,7 @@ export interface OwnerShareOperationDeps {
 }
 
 /**
- * Build the twelve owner share-management operations for one host.
+ * Build the owner share-management operations for one host.
  * @param deps - Shares, Relay authority, worker channel, persistence, and lifecycle callbacks.
  * @returns The operations the Remote service calls.
  */
@@ -258,6 +316,7 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
   const allowedSubjectIds = deps.allowedSubjectIds
   const forks = deps.forks
   const viewerRead = deps.viewerRead
+  const offeredEndpoints = deps.offeredEndpoints
   const offeredCapabilities = deps.offeredCapabilities
   const relay = deps.relay
   const tunnel = deps.tunnel
@@ -271,8 +330,11 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
   const sourceConfined = deps.sourceConfined
   const accessChanged = deps.accessChanged
   const cancelShareTurn = deps.cancelShareTurn
+  const cancelSessionTurn = deps.cancelSessionTurn
   const cancelChildTurns = deps.cancelChildTurns
   const reconcileSourceAccess = deps.reconcileSourceAccess
+  const reconnecting = new Map<string, Promise<void>>()
+  const stopping = new Set<string>()
   const ownerStateHeld = deps.ownerStateHeld
 
   /**
@@ -285,6 +347,67 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
     if (!ownerStateHeld()) return
     throw new RemoteError('liveshareShares/owner-state-held',
       'another running dsh instance owns the LiveShare share state; stop it or manage the shares there', {})
+  }
+
+  function reconnectableShare(shareId: string): OwnerShare {
+    assertOwnerStateFree()
+    const share = ownerShares.get(shareId)
+    if (share === undefined || stopping.has(shareId)) {
+      throw new RemoteError('liveshareShares/share-not-found', `share ${shareId} is not published`, { shareId })
+    }
+    if (isExpired(share.expiresAt, Date.now())) {
+      throw new RemoteError('liveshareShares/share-expired', `share ${shareId} has expired`, { shareId })
+    }
+    return share
+  }
+
+  async function reconnect(share: OwnerShare): Promise<void> {
+    const { shareId } = share
+    // A gateway handshake can create a missing Relay row. Only reconnect a row the Relay still serves.
+    const authority = await relay.readRelayAuthority(share)
+    const current = reconnectableShare(shareId)
+    if (current.online) return
+    const sessionMode = relay.drivableModeOf(shareId)
+    if (!authority.ok) {
+      // The Relay no longer serves this row and no handshake will create it again, so retrying the
+      // link cannot succeed and the manager offers no further button.
+      if (authority.failure === 'missing') {
+        throw new RemoteError('liveshareShares/share-not-found', `share ${shareId} is no longer published on ${current.relay}`, { shareId })
+      }
+      throw new RemoteError('liveshareShares/relay-unavailable', 'cannot confirm the existing share on the Relay', { relay: current.relay })
+    }
+    if (sessionMode === undefined) {
+      throw new RemoteError('liveshareShares/relay-unavailable', 'cannot confirm the existing share on the Relay', { relay: current.relay })
+    }
+    // The Relay's answer narrowed this record to the ACL it still serves, so the registration carries
+    // that ACL alone: the deployment's default subjects are a starting point for a new share, and
+    // merging them back here would re-grant access the Relay just removed.
+    const spec = {
+      ...tunnel.shareSpec({ ...current, sessionMode }, currentCredential()),
+      allowedSubjectIds: [...current.allowedSubjectIds],
+    }
+    tunnel.send({ type: 'add-share', share: spec })
+    // The worker reports registration over asynchronous IPC; install the waiter before yielding.
+    const result = await tunnel.waitForShare(shareId, 15_000)
+    reconnectableShare(shareId)
+    if (!result.ok) {
+      throw new RemoteError('liveshareShares/relay-unavailable', result.error ?? 'relay-unavailable', { relay: current.relay })
+    }
+  }
+
+  /**
+   * Register this share again under its existing Share id so the Relay adopts its current primary
+   * source Session and the share's stored ACL without re-adding deployment default subjects.
+   * @param share - Share whose stored fields are registered as-is.
+   */
+  function reregister(share: OwnerShare): void {
+    tunnel.send({
+      type: 'add-share',
+      share: {
+        ...tunnel.shareSpec(share, currentCredential()),
+        allowedSubjectIds: [...share.allowedSubjectIds],
+      },
+    })
   }
 
   /**
@@ -312,6 +435,7 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
       if (request.sessionId === '') {
         throw new RemoteError('liveshareShares/missing-session-id', 'create requires a sessionId', {})
       }
+      const shareIdPrefix = readShareIdPrefix(request.shareIdPrefix)
       const sessionTitle = request.sessionTitle === undefined || request.sessionTitle === ''
         ? request.sessionId
         : request.sessionTitle
@@ -348,7 +472,8 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
       const sessionMode = request.sessionMode ?? 'view'
       const allowsFork = request.allowsFork === true
       const shareAllowedSubjectIds = [...new Set([...allowedSubjectIds, ...requestedSubjects])]
-      const shareId = base64Url(randomBytes(9))
+      const shareId = allocateShareId(shareIdPrefix, candidate =>
+        ownerShares.has(candidate) || pendingRemovals.has(candidate))
       const gatewayToken = base64Url(randomBytes(32))
       const share = {
         shareId,
@@ -402,12 +527,11 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
       })
       try {
         await persistOwnerState()
-      } catch {
+      } catch (error: unknown) {
         ownerShares.delete(shareId)
         tunnel.clearShareExpiry(shareId)
         tunnel.send({ type: 'remove-share', shareId })
-        throw new RemoteError('liveshareShares/owner-state-unavailable',
-          'the owner state file could not be written', {})
+        throw ownerStateUnavailable(error)
       }
       // The share's own deadline is what stops its running turn later, armed from the record it just stored.
       tunnel.scheduleShareExpiry(ownerShares.get(shareId) as OwnerShare)
@@ -461,15 +585,111 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
       ownerShares.set(current.shareId, next)
       try {
         await persistOwnerState()
-      } catch {
+      } catch (error: unknown) {
         ownerShares.set(current.shareId, current)
-        throw new RemoteError('liveshareShares/owner-state-unavailable',
-          'the owner state file could not be written', {})
+        throw ownerStateUnavailable(error)
       }
       // An answer that admits a reader must not arrive before the layer that confines what it drives.
       // A source that is not live yet gets its layer when the reader opens it, as the primary does.
       for (const sessionId of additions) await applySourceAccess(next, sessionId, undefined, 'publish')
       accessChanged()
+      return { shareId: next.shareId, sessionIds: next.sessionIds }
+    },
+
+    /**
+     * Order: owner-state gate -> validate -> move the Session first -> persist (failure restores the
+     * previous record) -> accessChanged -> re-register.
+     *
+     * Only the source order and revision change; the link, token, ACL, permissions, and deadline stay
+     * as stored. Registration uses the same Share id so the Relay updates the existing row's primary.
+     */
+    async setPrimarySession(request: SetSharePrimarySessionRequest): Promise<ShareSessions> {
+      assertOwnerStateFree()
+      if (request.shareId === '') {
+        throw new RemoteError('liveshareShares/missing-share-id', 'setPrimarySession requires a shareId', {})
+      }
+      if (request.sessionId === '') {
+        throw new RemoteError('liveshareShares/missing-session-id', 'setPrimarySession requires a sessionId', {})
+      }
+      const current = ownerShares.get(request.shareId)
+      if (current === undefined) {
+        throw new RemoteError('liveshareShares/share-not-found', `share ${request.shareId} is not published`, {
+          shareId: request.shareId,
+        })
+      }
+      if (!current.sessionIds.includes(request.sessionId)) {
+        throw new RemoteError('liveshareShares/session-not-in-share',
+          `${request.sessionId} is not a source Session of this share`,
+          { shareId: current.shareId, sessionId: request.sessionId })
+      }
+      if (current.sessionIds[0] === request.sessionId) {
+        return { shareId: current.shareId, sessionIds: current.sessionIds }
+      }
+      const next: OwnerShare = {
+        ...current,
+        sessionIds: [request.sessionId, ...current.sessionIds.filter(sessionId => sessionId !== request.sessionId)],
+        revision: current.revision + 1,
+      }
+      ownerShares.set(current.shareId, next)
+      try {
+        await persistOwnerState()
+      } catch (error: unknown) {
+        ownerShares.set(current.shareId, current)
+        throw ownerStateUnavailable(error)
+      }
+      accessChanged()
+      reregister(next)
+      return { shareId: next.shareId, sessionIds: next.sessionIds }
+    },
+
+    /**
+     * Order: owner-state gate -> validate -> filter sources -> persist (failure restores the previous
+     * record) -> accessChanged -> close the share's viewer streams and calls -> end each removed
+     * Session's viewer turn and reconcile its source access -> re-register when the primary changed.
+     *
+     * The share's identity, link, token, ACL, permissions, and deadline are untouched. Removing the
+     * primary promotes the next source Session; removing the last source is refused.
+     */
+    async removeSessions(request: RemoveShareSessionsRequest): Promise<ShareSessions> {
+      assertOwnerStateFree()
+      if (request.shareId === '') {
+        throw new RemoteError('liveshareShares/missing-share-id', 'removeSessions requires a shareId', {})
+      }
+      const requested = [...new Set(request.sessionIds)]
+      if (requested.length === 0 || requested.some(sessionId => sessionId === '')) {
+        throw new RemoteError('liveshareShares/missing-session-ids',
+          'removeSessions requires at least one non-empty sessionId', {})
+      }
+      const current = ownerShares.get(request.shareId)
+      if (current === undefined) {
+        throw new RemoteError('liveshareShares/share-not-found', `share ${request.shareId} is not published`, {
+          shareId: request.shareId,
+        })
+      }
+      const removals = new Set(requested.filter(sessionId => current.sessionIds.includes(sessionId)))
+      if (removals.size === 0) return { shareId: current.shareId, sessionIds: current.sessionIds }
+      const remaining = current.sessionIds.filter(sessionId => !removals.has(sessionId))
+      if (remaining.length === 0) {
+        throw new RemoteError('liveshareShares/last-share-session',
+          'a share must keep at least one source Session', { shareId: current.shareId })
+      }
+      const removed = current.sessionIds.filter(sessionId => removals.has(sessionId))
+      const primaryChanged = current.sessionIds[0] !== remaining[0]
+      const next: OwnerShare = { ...current, sessionIds: remaining, revision: current.revision + 1 }
+      ownerShares.set(current.shareId, next)
+      try {
+        await persistOwnerState()
+      } catch (error: unknown) {
+        ownerShares.set(current.shareId, current)
+        throw ownerStateUnavailable(error)
+      }
+      accessChanged()
+      viewerRead.closeShare(current.shareId)
+      for (const sessionId of removed) {
+        cancelSessionTurn(sessionId)
+        reconcileSourceAccess(sessionId)
+      }
+      if (primaryChanged) reregister(next)
       return { shareId: next.shareId, sessionIds: next.sessionIds }
     },
 
@@ -509,12 +729,21 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
       if (ownsState && live.some(view => view.changed)) {
         try {
           await persistOwnerState()
-        } catch {
-          throw new RemoteError('liveshareShares/owner-state-unavailable',
-            'the owner state file could not be written', {})
+        } catch (error: unknown) {
+          throw ownerStateUnavailable(error)
         }
       }
       return { shares: live.map(view => view.share) }
+    },
+
+    async reconnect({ shareId }) {
+      const share = reconnectableShare(shareId)
+      if (share.online) return
+      const pending = reconnecting.get(shareId)
+      if (pending !== undefined) return pending
+      const attempt = reconnect(share).finally(() => { reconnecting.delete(shareId) })
+      reconnecting.set(shareId, attempt)
+      return attempt
     },
 
     /**
@@ -530,7 +759,7 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
     async stop(request) {
       assertOwnerStateFree()
       const share = ownerShares.get(request.shareId)
-      if (share === undefined) {
+      if (share === undefined || stopping.has(request.shareId)) {
         throw new RemoteError('liveshareShares/share-not-found', `share ${request.shareId} is not published`, {
           shareId: request.shareId,
         })
@@ -548,7 +777,12 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
       // A removed share takes its forks with it: the children stay in the registry as history, but they
       // are marked revoked so a later resume cannot install a limit and drive a child whose share the
       // owner withdrew.
-      await forks.revokeShare(shareId, new Date().toISOString())
+      stopping.add(shareId)
+      try {
+        await forks.revokeShare(shareId, new Date().toISOString())
+      } finally {
+        stopping.delete(shareId)
+      }
       ownerShares.delete(shareId)
       // A Session no share names any more loses its sandbox, which restores its own tools.
       for (const sessionId of share.sessionIds) reconcileSourceAccess(sessionId)
@@ -556,9 +790,8 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
       tunnel.clearShareExpiry(shareId)
       try {
         await persistOwnerState()
-      } catch {
-        throw new RemoteError('liveshareShares/owner-state-unavailable',
-          'the owner state file could not be written', {})
+      } catch (error: unknown) {
+        throw ownerStateUnavailable(error)
       }
       const relayRemoved = await tunnel.deleteRelayRow(share.relay, shareId, share.gatewayToken)
       if (!relayRemoved) {
@@ -567,9 +800,8 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
         pendingRemovals.set(shareId, { relay: share.relay, shareId, gatewayToken: share.gatewayToken })
         try {
           await persistOwnerState()
-        } catch {
-          throw new RemoteError('liveshareShares/owner-state-unavailable',
-            'the owner state file could not be written', {})
+        } catch (error: unknown) {
+          throw ownerStateUnavailable(error)
         }
         tunnel.armPendingRemovalRetry()
       }
@@ -645,10 +877,9 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
       if (current.sessionMode === 'write' && nextMode !== 'write') viewerRead.cancelPendingCalls(shareId)
       try {
         await persistOwnerState()
-      } catch {
+      } catch (error: unknown) {
         ownerShares.set(shareId, current)
-        throw new RemoteError('liveshareShares/owner-state-unavailable',
-          'the owner state file could not be written', {})
+        throw ownerStateUnavailable(error)
       }
       // The Relay is the authority for both values, so the share is re-registered with them instead of
       // the owner keeping a local opinion the Relay cannot see.
@@ -690,11 +921,11 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
           shareId: request.shareId,
         })
       }
-      // The live Typert catalog is the authority: a method it does not offer is refused here rather
+      // The live Typert offer is the authority: a method it does not offer is refused here rather
       // than stored as a selection no decision could ever expose.
       let selection = current.viewerPlugins
       if (request.viewerPlugins !== undefined) {
-        const accepted = readViewerPluginPolicies(offeredCapabilities(), request.viewerPlugins)
+        const accepted = readViewerPluginPolicies(offeredEndpoints(), request.viewerPlugins)
         if (!accepted.ok) {
           const refusal = accepted.refusal
           if (refusal.code === 'invalid-capabilities') {
@@ -734,10 +965,9 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
       ownerShares.set(request.shareId, next)
       try {
         await persistOwnerState()
-      } catch {
+      } catch (error: unknown) {
         ownerShares.set(request.shareId, current)
-        throw new RemoteError('liveshareShares/owner-state-unavailable',
-          'the owner state file could not be written', {})
+        throw ownerStateUnavailable(error)
       }
       // Every open reader snapshot recomputes the policy's bindings, which read this selection and the
       // plugins' offers per decision, so exposure ends or begins at the next call.
@@ -790,9 +1020,8 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
       if (effectiveRelay() !== previousRelay) bumpRelayRevision()
       try {
         await persistOwnerState()
-      } catch {
-        throw new RemoteError('liveshareShares/owner-state-unavailable',
-          'the owner state file could not be written', {})
+      } catch (error: unknown) {
+        throw ownerStateUnavailable(error)
       }
       return relayState()
     },
@@ -874,13 +1103,9 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
     },
 
     /**
-     * Order: owner-state gate -> read the session id -> resolve the credential and identity row -> register one throwaway
-     * share -> remove it after settlement.
-     *
-     * The permission step runs after authorization, so a host that holds no credential for the
-     * effective address reports the authorization it still owes instead of asking the Relay to refuse
-     * it; the throwaway registration carries the same credential, identity row, and management token a
-     * real share would, so the Relay decides it the same way.
+     * Check the stored registration for this Session and Relay, or probe a new registration if
+     * none is held. The Relay compares an existing share's token digest with its stored digest.
+     * A successful check does not reserve a new registration or make duplicate creation idempotent.
      */
     async testPublish(request) {
       assertOwnerStateFree()
@@ -901,14 +1126,16 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
           error: `${relay}: no verified owner credential is stored for this address`,
         }
       }
+      const published = [...ownerShares.values()]
+        .find(candidate => candidate.relay === relay && primarySessionIdOf(candidate) === request.sessionId)
       const share = tunnel.shareSpec({
-        // The probe assigns the throwaway id it waits on; every other field is the real one.
+        // The check reads the session, access mode, gateway token, and credential; the id is unused.
         shareId: '',
         sessionIds: [request.sessionId],
         sessionTitle: request.sessionId,
         accessMode: 'open',
         relay,
-        gatewayToken: base64Url(randomBytes(32)),
+        gatewayToken: published?.gatewayToken ?? base64Url(randomBytes(32)),
         allowedSubjectIds: [],
         allowsFork: false,
         sessionMode: 'view',

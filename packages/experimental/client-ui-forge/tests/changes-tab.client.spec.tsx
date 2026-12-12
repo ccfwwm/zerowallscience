@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import './fonts-dom.client.ts'
 import type { PaneId, SidebarRightTabActions, SidebarRightTabInfo, TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { bindSnapshotSelector, makeTranslate, responsiveHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
@@ -27,20 +27,24 @@ import css from '../src/client/ChangesTab.module.css'
 import baseCss from '../src/client/BaseMenu.module.css'
 import treeCss from '../src/client/ChangedFiles.module.css'
 import threadCss from '../src/client/ReviewThreads.module.css'
+import listCss from '../src/client/ThreadList.module.css'
 import type {
   ForgeBaseBranch, ForgeBaseBranches, ForgeChangeRequestDiff, ForgeDiffFile, ForgeExtensionState, ForgeLensId, ForgeLocalDiff,
   ForgePanelChangeRequest, ForgePanelState,
 } from '../src/types.ts'
 import type {
-  ChangeRequestKey, ForgeCommitList, ForgeReviewData, ForgeReviewId, ForgeReviewThread, ForgeReviewWriteResult, ForgeThreadId,
+  ChangeRequestKey, ForgeCheckId, ForgeCommitList, ForgeReviewData, ForgeReviewId, ForgeReviewThread, ForgeReviewWriteResult,
+  ForgeThreadId,
 } from '@deepseek-ai/dsh-experimental-forge/types'
-import { entry, hostCopy, ready, snapshot } from './client-fixtures.client.ts'
+import { check, entry, hostCopy, ready, snapshot } from './client-fixtures.client.ts'
 import { reviewComment, reviewThread } from './thread-fixtures.client.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const english = makeTranslate(en)
 /** Copy of a view of a GitHub pull request, which names the code host and the noun. */
 const t = (key: string, params?: Record<string, unknown>): string => english(key, { forge: 'GitHub', noun: 'PR', ...params })
+/** The actions that open GitHub, as a view of a change request whose provider names itself GitHub words them. */
+const ON_GITHUB = { open: t('change.viewOn'), view: t('diff.viewInBrowser'), file: t('diff.openFileInBrowser') }
 const SESSION = brandString<SessionId>('s1')
 const TAB = 'tab-changes' as TabId
 const URL7 = 'https://github.com/octo/demo/pull/7'
@@ -91,9 +95,16 @@ function tooltipAfterHover(anchor: Element): { readonly early: string | null; re
   }
 }
 
+/** The words and the letter of a file section's badge, or null without one. */
+function badgeOf(section: Element): readonly [string | null, string | null] | null {
+  const badge = section.querySelector(`.${css.badge}`)
+  return badge === null ? null
+    : [badge.querySelector(`.${css.badgeText}`)?.textContent ?? null, badge.querySelector(`.${css.badgeLetter}`)?.textContent ?? null]
+}
+
 function file(path: string, overrides: Partial<ForgeDiffFile> = {}): ForgeDiffFile {
   return {
-    path, previousPath: null, status: 'modified', binary: false, oversized: false, untracked: false, layer: 'implementation', digest: 'digest', additions: 0, deletions: 0, hunks: [],
+    path, previousPath: null, status: 'modified', binary: false, oversized: false, untracked: false, submodule: false, layer: 'implementation', digest: 'digest', additions: 0, deletions: 0, hunks: [],
     ...overrides,
   }
 }
@@ -190,13 +201,9 @@ const REFUSED = {
   notBound: { ok: false, error: new RemoteError('forgePanel/not-bound', 'not bound', {}) },
 } satisfies Record<string, RemoteResult<never>>
 
-/**
- * Carry changes tab parameters in a navigation record. In the aggregate client
- * program, the navigation parameter union lacks the resource parameters that
- * packages declare through the Sidebar's entry point, so the parameters are asserted.
- */
+/** Carry changes tab parameters in a navigation record. */
 function navigationParams(params: ChangesParams | undefined): SidebarRightTabInfo['tab']['navigation']['params'] {
-  return params as SidebarRightTabInfo['tab']['navigation']['params']
+  return params
 }
 
 /** A promise the test settles by hand. */
@@ -239,7 +246,7 @@ async function settle(): Promise<void> {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 }
 
-type Faces = { -readonly [K in Exclude<keyof ChangesTabInjected, 'keyedHooks' | 'hooks' | 'viewedFiles'>]: ReturnType<typeof vi.fn<ChangesTabInjected[K]>> }
+type Faces = { -readonly [K in Exclude<keyof ChangesTabInjected, 'keyedHooks' | 'hooks' | 'viewedFiles' | 'changeActions'>]: ReturnType<typeof vi.fn<ChangesTabInjected[K]>> }
 
 interface MountOptions {
   readonly translate?: typeof t
@@ -258,6 +265,8 @@ interface MountOptions {
   readonly lenses?: readonly ForgeLensDescription[]
   /** Plugin annotations of the view by path, or null while the renderer has no source for the view. */
   readonly annotations?: ViewAnnotations | null
+  /** Whether the primary pointer is coarse, as a finger is. */
+  readonly coarsePointer?: boolean
 }
 
 /** One plugin slot the view drew: its name, the owner props, and the dispatch options. */
@@ -312,6 +321,7 @@ function mount(options: MountOptions = {}) {
   const faces: Faces = {
     reconnect: vi.fn<ChangesTabInjected['reconnect']>(),
     localDiff: vi.fn<ChangesTabInjected['localDiff']>(async () => ok(LOCAL)),
+    localWrite: vi.fn<ChangesTabInjected['localWrite']>(async () => ok({ undo: 'tree-1' })),
     diffBases: vi.fn<ChangesTabInjected['diffBases']>(async () => ok(BASES)),
     localText: vi.fn<ChangesTabInjected['localText']>(async () => ok(APP_TEXT)),
     changeRequestDiff: vi.fn<ChangesTabInjected['changeRequestDiff']>(async () => ok(CHANGE)),
@@ -334,6 +344,13 @@ function mount(options: MountOptions = {}) {
     changesLens: vi.fn<ChangesTabInjected['changesLens']>(() => hostStream([])),
   }
   options.setup?.(faces)
+  const changeActions = {
+    readChecks: vi.fn<ChangesTabInjected['changeActions']['readChecks']>(async () => snapshot(7)),
+    rerunChecks: vi.fn<ChangesTabInjected['changeActions']['rerunChecks']>(async () => {}),
+    requestReviews: vi.fn<ChangesTabInjected['changeActions']['requestReviews']>(async () => {}),
+    reviewerCandidates: vi.fn<ChangesTabInjected['changeActions']['reviewerCandidates']>(async () => []),
+    updateBranch: vi.fn<ChangesTabInjected['changeActions']['updateBranch']>(async () => {}),
+  }
   const extensions = createSnapshotStore<StreamSnapshot<ForgeExtensionState | null>>({
     state: options.extensions === undefined ? { lenses: [], maxAnnotationsPerFile: 100 } : options.extensions, disconnected: false,
   })
@@ -368,9 +385,12 @@ function mount(options: MountOptions = {}) {
     usePanel,
     useExtensions: bindSnapshotSelector(extensions),
     useLenses: bindSnapshotSelector(lenses),
+    useLocale: bindSnapshotSelector(createSnapshotStore('en')),
+    useMediaQuery: responsiveHooks({ matches: query => options.coarsePointer === true && query === '(pointer: coarse)' }).useMediaQuery,
     useAnnotations,
     renderSlot,
     ...faces,
+    changeActions,
     viewedFiles,
     t: options.translate ?? t,
   }
@@ -383,8 +403,8 @@ function mount(options: MountOptions = {}) {
   }
   const paths = (): (string | null)[] => [...view.container.querySelectorAll('[data-forge-diff-file]')].map(element => element.getAttribute('data-forge-diff-file'))
   return {
-    view, panel, visibility, stops, navigation, store, aborter, tabActions, unbind, faces, viewedFiles, section, paths, extensions, lenses,
-    annotations, slotCalls,
+    view, panel, visibility, stops, navigation, store, aborter, tabActions, unbind, faces, changeActions, viewedFiles, section, paths,
+    extensions, lenses, annotations, slotCalls,
   }
 }
 
@@ -534,7 +554,6 @@ describe('ChangesTab keyboard file navigation', () => {
     const menuItem = m.view.getByRole('menuitem', { name: 'Copy path' })
     fireEvent.keyDown(menuItem, { key: 'ArrowRight' })
     fireEvent.keyDown(menuItem, { key: 'Escape' })
-    fireEvent.keyDown(m.section('src/app.ts').querySelector('svg')!, { key: 'ArrowRight' })
     expect(scrolled).not.toHaveBeenCalled()
     const selection = window.getSelection()!
     const range = document.createRange()
@@ -569,6 +588,23 @@ describe('ChangesTab tooltips', () => {
     expect([name.hasAttribute('data-marquee'), name.style.getPropertyValue('--dsh-marquee-range')]).toEqual([true, '120px'])
     fireEvent.pointerLeave(row)
     expect([name.hasAttribute('data-marquee'), name.style.getPropertyValue('--dsh-marquee-range')]).toEqual([false, ''])
+  })
+
+  it('repeats a badge in a tooltip only where its words are cut, on hover or pinned by a press', async () => {
+    const m = mount()
+    await settle()
+    const badge = m.section('src/new.ts').querySelector(`.${css.badge}`)
+    const words = badge?.querySelector(`.${css.badgeText}`)
+    if (!(badge instanceof HTMLElement) || !(words instanceof HTMLElement)) throw new Error('no badge')
+    expect(badge.querySelector(`.${css.badgeLetter}`)?.getAttribute('aria-hidden')).toBe('true')
+    expect(tooltipAfterHover(badge)).toEqual({ early: null, at500: null })
+    // A narrow view cuts the words to a point beside their letter; a wide one cuts a badge past half the title.
+    Object.defineProperty(words, 'scrollWidth', { value: 88, configurable: true })
+    Object.defineProperty(words, 'clientWidth', { value: 1, configurable: true })
+    expect(tooltipAfterHover(badge)).toEqual({ early: null, at500: 'New file · Uncommitted' })
+    expect(within(document.body).queryByRole('tooltip')).toBeNull()
+    fireEvent.click(badge)
+    expect(within(document.body).getByRole('tooltip').textContent).toBe('New file · Uncommitted')
   })
 
   it('shows toolbar and viewed hints after 500ms of hover and at once on keyboard focus, with no native titles', async () => {
@@ -609,16 +645,17 @@ describe('ChangesTab local reads', () => {
     expect(m.paths()).toEqual(['assets/logo.png', 'docs/gone.txt', 'lib/b.txt', 'logs/big.log', 'src/app.ts', 'src/new.ts'])
     expect(m.view.container.querySelector('[data-forge-head]')?.textContent).toBe('main')
     expect(m.view.getByRole('button', { name: 'Base branch: origin/main' })).toBeTruthy()
-    expect(m.view.getByText(en['diff.base.uncommitted'])).toBeTruthy()
+    // Whether uncommitted changes count is the base menu's note; the header's line holds controls only.
+    expect(m.view.container.querySelector(`.${css.header}`)?.textContent).toBe(`main→origin/main${en['commits.all']}${en['changes.local.create']}`)
     expect(m.view.getByRole('status').textContent).toBe('2 more untracked files are not listed')
     expect(m.view.getByRole('button', { name: 'All 6 files' })).toBeTruthy()
     expect(m.view.container.querySelector(`.${css.totals}`)?.textContent).toBe('+4−3')
-    const badge = (path: string): string | null => m.section(path).querySelector(`.${css.badge}`)?.textContent ?? null
-    expect(badge('src/app.ts')).toBeNull()
-    expect(badge('src/new.ts')).toBe('New file · Uncommitted')
-    expect(badge('docs/gone.txt')).toBe('Deleted')
-    expect(badge('lib/b.txt')).toBe('Renamed from a.txt')
-    expect(badge('logs/big.log')).toBe('New file · Uncommitted')
+    // Each badge holds its words and the letter a narrow view draws in their place.
+    expect(badgeOf(m.section('src/app.ts'))).toBeNull()
+    expect(badgeOf(m.section('src/new.ts'))).toEqual(['New file · Uncommitted', 'U'])
+    expect(badgeOf(m.section('docs/gone.txt'))).toEqual(['Deleted', 'D'])
+    expect(badgeOf(m.section('lib/b.txt'))).toEqual(['Renamed from a.txt', 'R'])
+    expect(badgeOf(m.section('logs/big.log'))).toEqual(['New file · Uncommitted', 'U'])
     expect(hoverPath(m.section('src/app.ts'))).toBe('src/app.ts')
     expect(hoverPath(m.section('lib/b.txt'))).toBe('lib/a.txt → lib/b.txt')
     expect(within(m.section('assets/logo.png')).getByText(en['diff.binary'])).toBeTruthy()
@@ -631,7 +668,7 @@ describe('ChangesTab local reads', () => {
     const moved = file('src/b.txt', { status: 'renamed', previousPath: 'lib/b.txt' })
     const m = mount({ setup: (faces) => { faces.localDiff.mockResolvedValue(ok({ base: BASE, files: [moved], omitted: 0 })) } })
     await settle()
-    expect(m.section('src/b.txt').querySelector(`.${css.badge}`)?.textContent).toBe('Renamed from lib/b.txt')
+    expect(badgeOf(m.section('src/b.txt'))).toEqual(['Renamed from lib/b.txt', 'R'])
     expect(hoverPath(m.section('src/b.txt'))).toBe('lib/b.txt → src/b.txt')
   })
 
@@ -650,7 +687,7 @@ describe('ChangesTab local reads', () => {
     expect(m.view.getByText('The index compared with HEAD')).toBeTruthy()
     expect(m.faces.localDiff).toHaveBeenLastCalledWith({ kind: 'staged' }, expect.any(AbortSignal))
     await settle()
-    expect(m.section('src/new.ts').querySelector(`.${css.badge}`)?.textContent).toBe('New file')
+    expect(badgeOf(m.section('src/new.ts'))).toEqual(['New file', 'A'])
 
     fireEvent.click(m.view.getByRole('button', { name: 'Staged' }))
     fireEvent.click(m.view.getByRole('menuitem', { name: 'Unstaged' }))
@@ -873,7 +910,7 @@ describe('ChangesTab base branch', () => {
     await settle()
     fireEvent.click(m.view.getByRole('button', { name: 'Base branch: origin/main' }))
     await settle()
-    expect(m.faces.diffBases).toHaveBeenCalledWith('', expect.any(AbortSignal))
+    expect(m.faces.diffBases).toHaveBeenCalledWith(null, '', expect.any(AbortSignal))
     fireEvent.click(m.view.getByRole('menuitem', { name: 'topic' }))
     expect(m.store.getSnapshot().byTab[TAB]?.base).toEqual(TOPIC)
     expect(m.faces.localDiff).toHaveBeenLastCalledWith({ kind: 'branch', base: TOPIC.ref, commits: null }, expect.any(AbortSignal))
@@ -1409,7 +1446,7 @@ describe('ChangesTab change requests', () => {
     expect(m.view.getByRole('img', { name: 'Change request state: Open' })).toBeTruthy()
     expect(m.view.getByText('Change 7')).toBeTruthy()
     expect(m.view.getByText('#7')).toBeTruthy()
-    fireEvent.click(m.view.getByRole('button', { name: en['change.view'] }))
+    fireEvent.click(m.view.getByRole('button', { name: ON_GITHUB.open }))
     expect(m.faces.openLink).toHaveBeenLastCalledWith(URL7)
     await settle()
 
@@ -1434,17 +1471,17 @@ describe('ChangesTab change requests', () => {
     }
     expect(menu('docs/notes.txt')).toEqual([en['diff.copyPath']])
     expect(menu('docs/gone.txt')).toEqual([en['diff.copyPath']])
-    expect(menu('src/app.ts')).toEqual([en['diff.copyPath'], en['diff.openFileInBrowser']])
+    expect(menu('src/app.ts')).toEqual([en['diff.copyPath'], ON_GITHUB.file])
     fireEvent.click(within(m.section('src/app.ts')).getByRole('button', { name: 'More actions for app.ts' }))
-    fireEvent.click(m.view.getByRole('menuitem', { name: en['diff.openFileInBrowser'] }))
+    fireEvent.click(m.view.getByRole('menuitem', { name: ON_GITHUB.file }))
     expect(m.faces.openLink).toHaveBeenLastCalledWith(CHANGE.fileUrls['src/app.ts'])
   })
 
   it('shows in place that the host did not provide the diff, offering its web page and a retry', async () => {
     const m = mount({ source, setup: (faces) => { faces.changeRequestDiff.mockResolvedValueOnce(REFUSED.hostRefused) } })
     await settle()
-    expect(m.view.getByRole('status').textContent).toBe(`${en['diff.error']}${en.retry}${en['diff.viewInBrowser']}`)
-    fireEvent.click(m.view.getByRole('button', { name: en['diff.viewInBrowser'] }))
+    expect(m.view.getByRole('status').textContent).toBe(`${en['diff.error']}${en.retry}${ON_GITHUB.view}`)
+    fireEvent.click(m.view.getByRole('button', { name: ON_GITHUB.view }))
     expect(m.faces.openLink).toHaveBeenLastCalledWith(URL7)
     fireEvent.click(m.view.getByRole('button', { name: en.retry }))
     await settle()
@@ -1454,9 +1491,9 @@ describe('ChangesTab change requests', () => {
   it('says a diff over a size limit is too large to show and offers only its web page', async () => {
     const m = mount({ source, setup: (faces) => { faces.changeRequestDiff.mockResolvedValue(REFUSED.tooLarge) } })
     await settle()
-    expect(m.view.getByRole('status').textContent).toBe(`${en['diff.tooLarge']}${en['diff.viewInBrowser']}`)
+    expect(m.view.getByRole('status').textContent).toBe(`${en['diff.tooLarge']}${ON_GITHUB.view}`)
     expect(m.view.queryByRole('button', { name: en.retry })).toBeNull()
-    fireEvent.click(m.view.getByRole('button', { name: en['diff.viewInBrowser'] }))
+    fireEvent.click(m.view.getByRole('button', { name: ON_GITHUB.view }))
     expect(m.faces.openLink).toHaveBeenLastCalledWith(URL7)
   })
 
@@ -1551,7 +1588,7 @@ describe('ChangesTab change requests', () => {
     })
     await settle()
     expect(failed.faces.changeRequestDiff).toHaveBeenCalledOnce()
-    expect(within(failed.view.container).getByRole('status').textContent).toBe(`${en['diff.error']}${en.retry}${en['diff.viewInBrowser']}`)
+    expect(within(failed.view.container).getByRole('status').textContent).toBe(`${en['diff.error']}${en.retry}${ON_GITHUB.view}`)
   })
 
   it('waits for the first status of a change request whose entry shows a snapshot kept from an earlier panel stream', async () => {
@@ -1567,14 +1604,64 @@ describe('ChangesTab change requests', () => {
     expect(m.faces.changeRequestReview).toHaveBeenCalledOnce()
   })
 
+  it('opens the status of a change request from its header, with the actions the Session offers and no changed lines', async () => {
+    const failing = snapshot(7, {
+      canRerunChecks: true, canRequestReviews: true, checksRollup: 'failure',
+      checks: [check('lint', { state: 'failure', rerun: 'actions:7' as ForgeCheckId, url: 'https://github.com/octo/demo/runs/1' })],
+    })
+    const m = mount({ source, state: ready({ changeRequests: [entry(7, failing)] }) })
+    await settle()
+    // The title and its number stay together before the trailing controls.
+    expect(m.view.container.querySelector(`.${css.headerName}`)?.textContent).toBe(`${failing.title}#7`)
+    fireEvent.click(m.view.getByRole('button', { name: en['change.status'] }))
+    const panel = m.view.getByRole('group', { name: en['change.status'] })
+    expect(panel.querySelector('[data-forge-review-merge]')).not.toBeNull()
+    expect(panel.querySelector('[data-forge-review-changes]')).toBeNull()
+    fireEvent.click(within(panel).getByRole('button', { name: en['checks.rerunFailed'] }))
+    await settle()
+    expect(m.changeActions.rerunChecks).toHaveBeenCalledWith(expect.objectContaining({ url: URL7 }), { headSha: failing.headSha })
+    // A link in the panel opens through the view's own action.
+    fireEvent.click(within(panel).getByRole('button', { name: /lint/ }))
+    expect(m.faces.openLink).toHaveBeenLastCalledWith('https://github.com/octo/demo/runs/1')
+    // A hidden tab reads no panel state, so the control leaves with its open panel and the menu a block opened, and
+    // stops listening for presses; the tab comes back with the panel closed.
+    fireEvent.click(panel.querySelector('[data-forge-review-request]') as HTMLElement)
+    const search = within(document.body).getByRole('textbox', { name: en['reviewers.search'] })
+    const removed = vi.spyOn(document, 'removeEventListener')
+    act(() => { m.visibility.set(false) })
+    expect([m.view.queryByRole('button', { name: en['change.status'] }), panel.isConnected, search.isConnected]).toEqual([null, false, false])
+    expect(removed.mock.calls.map(([type]) => type)).toContain('pointerdown')
+    removed.mockRestore()
+    act(() => { m.visibility.set(true) })
+    expect(m.view.getByRole('button', { name: en['change.status'] }).getAttribute('aria-expanded')).toBe('false')
+    expect(m.view.queryByRole('group', { name: en['change.status'] })).toBeNull()
+  })
+
+  it.each([[true, false], [false, true]])('tells the status blocks whether the pointer is coarse (%s), which leaves the reviewer search unfocused', async (coarsePointer, focused) => {
+    const m = mount({ source, coarsePointer, state: ready({ changeRequests: [entry(7, snapshot(7, { canRequestReviews: true }))] }) })
+    await settle()
+    fireEvent.click(m.view.getByRole('button', { name: en['change.status'] }))
+    fireEvent.click(m.view.getByRole('group', { name: en['change.status'] }).querySelector('[data-forge-review-request]') as HTMLElement)
+    // The search takes the focus on the frame after it opens, under a fine pointer only.
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
+    expect(document.activeElement === within(document.body).getByRole('textbox', { name: en['reviewers.search'] })).toBe(focused)
+  })
+
   it('names a change request without a snapshot by its URL and the number the URL ends in', async () => {
     const m = mount({ source, state: ready() })
     expect(m.view.getByRole('img', { name: 'Change request state: Unknown' })).toBeTruthy()
+    // Without a snapshot there is no status to open.
+    expect(m.view.queryByRole('button', { name: en['change.status'] })).toBeNull()
     expect(m.view.getByText(URL7)).toBeTruthy()
     expect(m.view.getByText('#7')).toBeTruthy()
-    fireEvent.click(m.view.getByRole('button', { name: en['change.view'] }))
+    // Before the Session's state names the provider, the action names the host of the URL and carries the leaving arrow.
+    const open = m.view.getByRole('button', { name: t('change.viewOn', { forge: 'github.com' }) })
+    expect(open.querySelector('svg[viewBox="-2 -2 28 28"]')).toBeNull()
+    fireEvent.click(open)
     expect(m.faces.openLink).toHaveBeenLastCalledWith(URL7)
     act(() => { m.panel.set({ state: ready({ changeRequests: [entry(7, null)] }), disconnected: false }) })
+    // The provider's family picks the mark: GitHub's for a GitHub change request.
+    expect(m.view.getByRole('button', { name: ON_GITHUB.open }).querySelector('svg[viewBox="-2 -2 28 28"]')).not.toBeNull()
     expect(m.view.getByText(URL7)).toBeTruthy()
     await settle()
 
@@ -2046,6 +2133,18 @@ describe('ChangesTab review layers', () => {
   const MANIFEST = file('package.json', { layer: 'interface', digest: 'manifest-1' })
   const LAYERED: ForgeLocalDiff = { base: BASE, files: [APP, SPEC, MANIFEST], omitted: 0 }
 
+  it('sizes the deleted count of the file headers to the widest of the files it shows', async () => {
+    // The test file holds the widest deleted count, `−1,204`; without it the widest is the `−2` of src/app.ts.
+    const wide = { ...SPEC, additions: 37, deletions: 1204 }
+    const m = mount({ setup: (faces) => { faces.localDiff.mockResolvedValue(ok({ ...LAYERED, files: [APP, wide, MANIFEST] })) } })
+    await settle()
+    const width = (): string => m.view.container.querySelector<HTMLElement>('[data-forge-changes-scroll]')!.style.getPropertyValue('--forge-deleted-width')
+    expect(width()).toBe('6ch')
+    fireEvent.click(m.view.getByRole('switch', { name: en['tests.hide'] }))
+    expect(m.paths()).toEqual(['src/app.ts', 'package.json'])
+    expect(width()).toBe('2ch')
+  })
+
   it('counts each lens, keeps the files of the chosen layer in the tree and the diff, and hides test files', async () => {
     const m = mount({ setup: (faces) => { faces.localDiff.mockResolvedValue(ok(LAYERED)) } })
     await settle()
@@ -2470,8 +2569,11 @@ describe('ChangesTab viewed files', () => {
 describe('ChangesTab commits', () => {
   const one = { from: '2'.repeat(40), to: '2'.repeat(40) }
 
-  it('reads the chosen commits of a change request and submits no review from them', async () => {
-    const m = mount({ source: { kind: 'change', url: URL7 } })
+  it('reads the chosen commits of a change request and submits a review beside them at the head of the latest status', async () => {
+    const m = mount({ source: { kind: 'change', url: URL7 }, setup: (faces) => {
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) => ok(commits === null ? CHANGE : { ...CHANGE, headSha: one.to }))
+      faces.changeRequestReview.mockResolvedValue(ok(reviewData({ pendingReview: PENDING_REVIEW })))
+    } })
     await settle()
     expect(m.faces.changeRequestCommits).toHaveBeenCalledWith(URL7, expect.any(AbortSignal))
     fireEvent.click(m.view.getByRole('button', { name: 'Commits shown: All commits' }))
@@ -2480,7 +2582,75 @@ describe('ChangesTab commits', () => {
     expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual(one)
     expect(m.faces.changeRequestDiff).toHaveBeenLastCalledWith(URL7, one, expect.any(AbortSignal))
     await settle()
+    // The shown changes end at the chosen commit; the review still addresses the change request's head.
+    fireEvent.click(m.view.getByRole('button', { name: 'Submit review (1)' }))
+    fireEvent.click(within(m.view.getByRole('dialog', { name: 'Submit review' })).getByRole('button', { name: 'Submit review' }))
+    await settle()
+    expect(m.faces.changeRequestReviewWrite).toHaveBeenLastCalledWith(URL7,
+      { kind: 'submit-pending', headSha: HEAD, review: 'review-1', event: 'comment', body: '' })
+  })
+
+  it('offers no review beside chosen commits while the change request has no settled status', async () => {
+    const m = mount({ source: { kind: 'change', url: URL7 }, state: ready({ changeRequests: [entry(7, snapshot(7))] }) })
+    await settle()
+    m.store.actions.committed(TAB, one)
+    await settle()
+    expect((m.view.getByRole('button', { name: en['review.submit'] }) as HTMLButtonElement).disabled).toBe(false)
+    act(() => { m.panel.set({ state: ready({ changeRequests: [entry(7, null)] }), disconnected: false }) })
+    await settle()
     expect((m.view.getByRole('button', { name: en['review.submit'] }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('names changes up to a commit by that commit, with a row of its own in the menu that leads back to all commits', async () => {
+    const written = 'f'.repeat(40)
+    const m = mount({ source: { kind: 'change', url: URL7 }, setup: (faces) => {
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) => ok(commits === null ? CHANGE : { ...CHANGE, headSha: written }))
+    } })
+    await settle()
+    m.store.actions.committed(TAB, { upTo: written })
+    await settle()
+    expect(m.faces.changeRequestDiff).toHaveBeenLastCalledWith(URL7, { upTo: written }, expect.any(AbortSignal))
+    const trigger = m.view.getByRole('button', { name: 'Commits shown: fffffff' })
+    expect(trigger.getAttribute('data-forge-commits')).toBe(`..${written}`)
+    fireEvent.click(trigger)
+    await settle()
+    const items = within(document.body).getAllByRole('menuitem')
+    // The commit is not one of the listed three, none of which is marked.
+    expect(items.map(item => item.textContent?.slice(0, 7))).toEqual(['All com', 'fffffff', '1111111', '2222222', '3333333'])
+    expect(items[1]?.textContent).toContain(en['commits.threadCommit'])
+    expect(items.map(item => item.querySelector('[data-forge-commit-up-to]') !== null)).toEqual([false, true, false, false, false])
+    // Its own row only closes the menu.
+    fireEvent.click(items[1]!)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual({ upTo: written })
+    fireEvent.click(trigger)
+    await settle()
+    // A plain click on a listed commit shows that commit alone, whatever was shown before.
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: /^2222222/ }))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual(one)
+    m.store.actions.committed(TAB, { upTo: written })
+    await settle()
+    fireEvent.click(m.view.getByRole('button', { name: 'Commits shown: fffffff' }))
+    await settle()
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: /^All commits/ }))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+  })
+
+  it('keeps the commit picker for changes up to a commit when the provider lists no commits', async () => {
+    const written = 'f'.repeat(40)
+    const m = mount({ source: { kind: 'change', url: URL7 }, setup: (faces) => {
+      faces.changeRequestCommits.mockResolvedValue(ok(null))
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) => ok(commits === null ? CHANGE : { ...CHANGE, headSha: written }))
+    } })
+    await settle()
+    expect(m.view.queryByRole('button', { name: /^Commits shown/ })).toBeNull()
+    m.store.actions.committed(TAB, { upTo: written })
+    await settle()
+    fireEvent.click(m.view.getByRole('button', { name: 'Commits shown: fffffff' }))
+    await settle()
+    const items = within(document.body).getAllByRole('menuitem')
+    expect(items.map(item => item.textContent)).toEqual([en['commits.all'], `fffffff${en['commits.threadCommit']}`])
+    fireEvent.click(items[0]!)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
   })
 
   it('lists the commits of the branch scope only, and offers every commit when chosen ones are gone or not one run', async () => {
@@ -2492,7 +2662,7 @@ describe('ChangesTab commits', () => {
       })
     } })
     await settle()
-    expect(m.faces.localCommits).toHaveBeenCalledWith(null, expect.any(AbortSignal))
+    expect(m.faces.localCommits).toHaveBeenCalledWith(null, null, expect.any(AbortSignal))
     fireEvent.click(m.view.getByRole('button', { name: 'Commits shown: All commits' }))
     await settle()
     fireEvent.click(within(document.body).getByRole('menuitem', { name: /^2222222/ }))
@@ -2701,7 +2871,7 @@ describe('ChangesTab review threads', () => {
     const two = '2'.repeat(40)
     const threads = [line('at-head', 'src/app.ts', 'R', 4), line('written-on-two', 'src/app.ts', 'R', 3, { current: null, original: { commit: two, startLine: 3, endLine: 3 } })]
     const m = mount({ source, setup: (faces) => {
-      faces.changeRequestDiff.mockImplementation(async (_url, commits) => ok({ ...CHANGE, headSha: commits?.to ?? HEAD }))
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) => ok({ ...CHANGE, headSha: commits === null ? HEAD : two }))
       faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads }))
     } })
     await settle()
@@ -2718,11 +2888,241 @@ describe('ChangesTab review threads', () => {
     expect(following(m, 'at-head')).toBe('const y = 4')
   })
 
+  it('opens an outdated thread from the thread list in the changes up to the commit it was written on, on either side', async () => {
+    const threads = [
+      line('at-head', 'src/app.ts', 'R', 4),
+      line('written-on-old', 'src/app.ts', 'R', 0, { current: null, original: { commit: OLD, startLine: 3, endLine: 3 } }),
+      line('old-side', 'src/app.ts', 'L', 0, { current: null, original: { commit: OLD, startLine: 11, endLine: 11 } }),
+    ]
+    const m = mount({ source, state: ready({ changeRequests: [entry(7, snapshot(7, { baseSha: 'c'.repeat(40) }))] }), setup: (faces) => {
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) => ok({ ...CHANGE, headSha: commits === null ? HEAD : OLD }))
+      faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads }))
+    } })
+    await settle()
+    const outdated = (id: string): boolean => card(m, id)?.closest('[data-forge-outdated-threads]') !== null
+    expect([outdated('written-on-old'), outdated('old-side')]).toEqual([true, true])
+    // The count in the file header steps to the outdated section without leaving the shown commits.
+    const next = within(m.section('src/app.ts')).getByRole('button', { name: /has 3 unresolved threads/ })
+    fireEvent.click(next)
+    fireEvent.click(next)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+
+    fireEvent.click(m.view.getByRole('button', { name: 'Review threads, 3 in total' }))
+    const list = m.view.getByRole('complementary')
+    fireEvent.click(list.querySelector('[data-forge-thread-item="written-on-old"]')!)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual({ upTo: OLD })
+    expect(m.faces.changeRequestDiff).toHaveBeenLastCalledWith(URL7, { upTo: OLD }, expect.any(AbortSignal))
+    // The list stays while the changes up to the commit load, placed as before.
+    expect([list.isConnected, list.querySelector('[data-forge-thread-item="written-on-old"]')?.textContent]).toEqual([true,
+      `${en['thread.originally'].replace('{range}', 'R3')} · ${en['thread.onCommit'].replace('{commit}', OLD.slice(0, 7))}Comment written-on-old${en['thread.outdatedTag']}`])
+    scrolled.mockClear()
+    await settle()
+    expect(list.isConnected).toBe(true)
+    // Both threads of that commit sit on the lines they were written on; the thread at the head is not in these changes.
+    expect([outdated('written-on-old'), following(m, 'written-on-old')]).toEqual([false, 'const a3 = 3'])
+    expect([outdated('old-side'), following(m, 'old-side', 'L')]).toEqual([false, 'const w = 12'])
+    expect(scrolled.mock.contexts).toContain(card(m, 'written-on-old'))
+    expect(card(m, 'at-head')).toBeNull()
+    expect(list.querySelector('[data-forge-thread-item="at-head"]')?.textContent).toContain(en['thread.elsewhereTag'])
+    expect(m.view.getByRole('button', { name: `Commits shown: ${OLD.slice(0, 7)}` })).toBeDefined()
+    expect((m.view.getByRole('button', { name: en['review.submit'] }) as HTMLButtonElement).disabled).toBe(false)
+    // A thread already on its line opens where it is; one with a position at the head leads back to all commits.
+    fireEvent.click(list.querySelector('[data-forge-thread-item="old-side"]')!)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual({ upTo: OLD })
+    fireEvent.click(list.querySelector('[data-forge-thread-item="at-head"]')!)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+  })
+
+  it('returns to all commits when the host lacks a thread\'s commit, marks that commit\'s threads lost, and asks again after a refresh', async () => {
+    const threads = [
+      line('written-on-old', 'src/app.ts', 'R', 0, { current: null, original: { commit: OLD, startLine: 3, endLine: 3 } }),
+      line('same-commit', 'docs/notes.txt', 'R', 0, { current: null, original: { commit: OLD, startLine: 1, endLine: 1 } }),
+    ]
+    const m = mount({ source, state: ready({ changeRequests: [entry(7, snapshot(7, { baseSha: 'c'.repeat(40) }))] }), setup: (faces) => {
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) => commits === null ? ok({ ...CHANGE, files: FILES })
+        : { ok: false, error: new RemoteError('forgePanel/commits-missing', 'Not Found', {}) })
+      faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads }))
+    } })
+    await settle()
+    fireEvent.click(m.view.getByRole('button', { name: 'Review threads, 2 in total' }))
+    const list = m.view.getByRole('complementary')
+    const item = (id: string): Element => list.querySelector(`[data-forge-thread-item="${id}"]`)!
+    const tags = (): (string | null | undefined)[] => ['written-on-old', 'same-commit'].flatMap(id => [
+      item(id).querySelector(`.${listCss.tags}`)?.textContent, card(m, id)?.querySelector(`.${threadCss.header}`)?.textContent])
+    const placeOf = (line: string): string => `${en['thread.originally'].replace('{range}', line)} · ${en['thread.onCommit'].replace('{commit}', OLD.slice(0, 7))}`
+    expect(tags()).toEqual([en['thread.outdatedTag'], `${placeOf('R3')}${en['thread.outdatedTag']}${en['thread.viewOriginal']}`,
+      en['thread.outdatedTag'], `${placeOf('R1')}${en['thread.outdatedTag']}${en['thread.viewOriginal']}`])
+
+    scrolled.mockClear()
+    fireEvent.click(item('written-on-old'))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual({ upTo: OLD })
+    await settle()
+    // The view is back on all commits with a notice, not on a failed read of that commit.
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+    expect(m.faces.report).toHaveBeenLastCalledWith('toast.commitGone', { params: { commit: OLD.slice(0, 7) } })
+    expect([m.view.queryByText(en['commits.missing']), m.view.queryByText(en['diff.error'])]).toEqual([null, null])
+    expect(m.view.getByRole('button', { name: `Commits shown: ${en['commits.all']}` })).toBeDefined()
+    // Every thread written on that commit is lost: no view can show its lines, nor the file at that commit.
+    expect(tags()).toEqual([en['thread.lostTag'], `${placeOf('R3')}${en['thread.lostTag']}`, en['thread.lostTag'], `${placeOf('R1')}${en['thread.lostTag']}`])
+    // The jump the reader asked for ends at the thread's card in its file's outdated section.
+    expect(card(m, 'written-on-old')?.closest('[data-forge-outdated-threads]')).not.toBeNull()
+    expect(scrolled.mock.contexts).toContain(card(m, 'written-on-old'))
+
+    // A lost thread opens where it is; the host is not asked for the commit again.
+    const reads = m.faces.changeRequestDiff.mock.calls.length
+    scrolled.mockClear()
+    fireEvent.click(item('same-commit'))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+    await settle()
+    expect(m.faces.changeRequestDiff.mock.calls.length).toBe(reads)
+    expect(scrolled.mock.contexts).toContain(card(m, 'same-commit'))
+
+    // A refresh forgets the answer, so the next opening asks the host again.
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.refresh'] }))
+    await settle()
+    expect(item('written-on-old').querySelector(`.${listCss.tags}`)?.textContent).toBe(en['thread.outdatedTag'])
+    m.faces.report.mockClear()
+    fireEvent.click(item('written-on-old'))
+    expect(m.faces.changeRequestDiff).toHaveBeenLastCalledWith(URL7, { upTo: OLD }, expect.any(AbortSignal))
+    await settle()
+    expect(m.faces.report).toHaveBeenCalledExactlyOnceWith('toast.commitGone', { params: { commit: OLD.slice(0, 7) } })
+    expect(item('written-on-old').querySelector(`.${listCss.tags}`)?.textContent).toBe(en['thread.lostTag'])
+  })
+
+  it('leaves an outdated thread in its section when the status names no base commit or the thread no commit', async () => {
+    const threads = [line('written-on-old', 'src/app.ts', 'R', 0, { current: null, original: { commit: OLD, startLine: 3, endLine: 3 } })]
+    const withoutBase = mount({ source, setup: (faces) => {
+      faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads }))
+    } })
+    await settle()
+    fireEvent.click(withoutBase.view.getByRole('button', { name: 'Review threads, 1 in total' }))
+    scrolled.mockClear()
+    fireEvent.click(withoutBase.view.getByRole('complementary').querySelector('[data-forge-thread-item="written-on-old"]')!)
+    expect(withoutBase.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+    expect(scrolled.mock.contexts).toContain(card(withoutBase, 'written-on-old'))
+    withoutBase.view.unmount()
+
+    const unplaced = [line('no-commit', 'src/app.ts', 'R', 0, { current: null, original: null })]
+    const m = mount({ source, state: ready({ changeRequests: [entry(7, snapshot(7, { baseSha: 'c'.repeat(40) }))] }), setup: (faces) => {
+      faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads: unplaced }))
+    } })
+    await settle()
+    // The thread is lost as soon as it is read: its card is headed by that tag alone, not as a file thread.
+    expect(card(m, 'no-commit')?.querySelector(`.${threadCss.header}`)?.textContent).toBe(en['thread.lostTag'])
+    fireEvent.click(m.view.getByRole('button', { name: 'Review threads, 1 in total' }))
+    const item = m.view.getByRole('complementary').querySelector('[data-forge-thread-item="no-commit"]')!
+    expect(item.querySelector(`.${listCss.tags}`)?.textContent).toBe(en['thread.lostTag'])
+    scrolled.mockClear()
+    fireEvent.click(item)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+    expect(scrolled.mock.contexts).toContain(card(m, 'no-commit'))
+    expect(m.faces.changeRequestDiff).toHaveBeenCalledExactlyOnceWith(URL7, null, expect.any(AbortSignal))
+  })
+
+  it('returns to all commits for a thread opened while other commits are read, without opening it on the host', async () => {
+    const threads = [
+      line('at-head', 'src/app.ts', 'R', 4),
+      line('written-on-old', 'src/app.ts', 'R', 0, { current: null, original: { commit: OLD, startLine: 3, endLine: 3 } }),
+      reviewThread({ id: 'file-thread' as ForgeThreadId, path: 'docs/notes.txt', subject: 'file', current: null, original: null, diffHunk: null,
+        comments: [reviewComment({ body: 'Comment file-thread' })] }),
+    ]
+    const upTo = Promise.withResolvers<ReturnType<typeof ok<ForgeChangeRequestDiff>>>()
+    const m = mount({ source, state: ready({ changeRequests: [entry(7, snapshot(7, { baseSha: 'c'.repeat(40) }))] }), setup: (faces) => {
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) =>
+        commits === null ? ok({ ...CHANGE, files: FILES }) : await upTo.promise)
+      faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads }))
+    } })
+    await settle()
+    fireEvent.click(m.view.getByRole('button', { name: 'Review threads, 3 in total' }))
+    const list = m.view.getByRole('complementary')
+    const item = (id: string): Element => list.querySelector(`[data-forge-thread-item="${id}"]`)!
+    fireEvent.click(item('written-on-old'))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual({ upTo: OLD })
+    expect(reading(m.view)).toBe(true)
+    // The list still shows the places of all commits; while the others are read no file is loaded to hold a thread.
+    for (const id of ['at-head', 'file-thread']) {
+      act(() => { m.store.actions.committed(TAB, { upTo: OLD }) })
+      expect(reading(m.view)).toBe(true)
+      scrolled.mockClear()
+      fireEvent.click(item(id))
+      expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+      expect(scrolled.mock.contexts).toContain(card(m, id))
+    }
+    expect(m.faces.openLink).not.toHaveBeenCalled()
+    await act(async () => { upTo.resolve(ok({ ...CHANGE, headSha: OLD })); await Promise.resolve() })
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+  })
+
+  it('opens a thread on the host only once all commits are read and lack its file', async () => {
+    const two = '2'.repeat(40)
+    const threads = [
+      line('notes-lost', 'docs/notes.txt', 'R', 0, { current: null, original: null }),
+      line('missing', 'src/missing.ts', 'R', 0, { current: null, original: null }),
+      line('missing-no-url', 'src/missing.ts', 'R', 0, { current: null, original: null, comments: [reviewComment({ url: null })] }),
+    ]
+    let all = Promise.withResolvers<ReturnType<typeof ok<ForgeChangeRequestDiff>>>()
+    const m = mount({ source, setup: (faces) => {
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) =>
+        commits === null ? await all.promise : ok({ ...CHANGE, headSha: two, files: [APP] }))
+      faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads }))
+    } })
+    const settleAll = async (): Promise<void> => {
+      await act(async () => { all.resolve(ok(CHANGE)); await Promise.resolve() })
+      all = Promise.withResolvers()
+      await settle()
+    }
+    /** Show the one commit that changes `src/app.ts` alone. */
+    const chooseOne = async (): Promise<void> => {
+      m.store.actions.committed(TAB, { from: two, to: two })
+      await settle()
+    }
+    await settleAll()
+    fireEvent.click(m.view.getByRole('button', { name: 'Review threads, 3 in total' }))
+    const list = m.view.getByRole('complementary')
+    const item = (id: string): Element => list.querySelector(`[data-forge-thread-item="${id}"]`)!
+    const url = threads[1]?.comments[0]?.url
+
+    // A lost thread on a file the chosen commit leaves alone shows in all commits, in that file's outdated section.
+    await chooseOne()
+    expect(m.view.container.querySelector('[data-forge-diff-file="docs/notes.txt"]')).toBeNull()
+    fireEvent.click(item('notes-lost'))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+    scrolled.mockClear()
+    await settleAll()
+    expect(scrolled.mock.contexts).toContain(card(m, 'notes-lost'))
+    expect(m.faces.openLink).not.toHaveBeenCalled()
+
+    // A thread on a file no commit changes waits for all commits before it opens on the host, once.
+    await chooseOne()
+    fireEvent.click(item('missing'))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+    expect(m.faces.openLink).not.toHaveBeenCalled()
+    await settleAll()
+    expect(m.faces.openLink.mock.calls).toEqual([[url]])
+    // With all commits loaded it opens at once.
+    fireEvent.click(item('missing'))
+    expect(m.faces.openLink.mock.calls).toEqual([[url], [url]])
+
+    // The same holds while all commits are read after the reader chose them, and a thread without a page opens nothing.
+    m.faces.openLink.mockClear()
+    await chooseOne()
+    act(() => { m.store.actions.committed(TAB, null) })
+    fireEvent.click(item('missing-no-url'))
+    fireEvent.click(item('missing'))
+    expect(m.faces.openLink).not.toHaveBeenCalled()
+    await settleAll()
+    expect(m.faces.openLink.mock.calls).toEqual([[url]])
+    await chooseOne()
+    fireEvent.click(item('missing-no-url'))
+    await settleAll()
+    expect(m.faces.openLink.mock.calls).toEqual([[url]])
+  })
+
   it('chooses all commits for a thread on a file the chosen commits do not change, rather than opening it on the host', async () => {
     const two = '2'.repeat(40)
     const m = mount({ source, setup: (faces) => {
       faces.changeRequestDiff.mockImplementation(async (_url, commits) =>
-        ok(commits === null ? CHANGE : { ...CHANGE, headSha: commits.to, files: [APP] }))
+        ok(commits === null ? CHANGE : { ...CHANGE, headSha: two, files: [APP] }))
       faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads: [line('notes', 'docs/notes.txt', 'R', 2)] }))
     } })
     await settle()
@@ -3046,5 +3446,453 @@ describe('ChangesTab extensions before the Host reports them', () => {
     await settle()
     expect(m.paths()).toHaveLength(6)
     expect(m.view.container.querySelector('[data-forge-annotation]')).toBeNull()
+  })
+})
+
+describe('ChangesTab local writes', () => {
+  /** A mounted view that shows one local scope. */
+  async function scoped(scope: 'unstaged' | 'staged' | 'uncommitted', options: MountOptions = {}) {
+    const m = mount(options)
+    await settle()
+    act(() => { m.store.actions.scoped(TAB, scope) })
+    await settle()
+    return m
+  }
+  /** The writes each file header offers, by path. */
+  const offered = (m: ReturnType<typeof mount>): Record<string, string[]> => {
+    const writes: Record<string, string[]> = {}
+    for (const section of m.view.container.querySelectorAll('[data-forge-diff-file]')) {
+      writes[section.getAttribute('data-forge-diff-file') ?? ''] = [...section.querySelectorAll('[data-forge-write]')]
+        .map(button => button.getAttribute('data-forge-write') ?? '')
+    }
+    return writes
+  }
+  /** The last notice the view reported: its key, its options without the undo, and the undo. */
+  const noticed = (m: ReturnType<typeof mount>) => {
+    const [key, options] = m.faces.report.mock.lastCall ?? []
+    const { undo, ...rest } = options ?? {}
+    return { key, options: rest, undo }
+  }
+  const tool = (m: ReturnType<typeof mount>, path: string, kind: string): HTMLButtonElement => {
+    const button = m.section(path).querySelector(`[data-forge-write="${kind}"]`)
+    if (!(button instanceof HTMLButtonElement)) throw new Error(`${path} offers no ${kind}`)
+    return button
+  }
+  const bulk = (m: ReturnType<typeof mount>): HTMLButtonElement | null => m.view.container.querySelector('[data-forge-write-all]')
+  /** Labels of a file's menu rows after opening it. */
+  const menu = (m: ReturnType<typeof mount>, path: string): string[] => {
+    fireEvent.click(within(m.section(path)).getByRole('button', { name: `More actions for ${path.slice(path.lastIndexOf('/') + 1)}` }))
+    return m.view.getAllByRole('menuitem').map(item => item.textContent ?? '')
+  }
+
+  it('offers staging and restoring in the unstaged scope, unstaging in the staged scope, and no write in another scope', async () => {
+    const m = mount()
+    await settle()
+    expect(offered(m)).toMatchObject({ 'src/app.ts': [] })
+    expect(bulk(m)).toBeNull()
+
+    act(() => { m.store.actions.scoped(TAB, 'unstaged') })
+    await settle()
+    // A rename in this scope is a file the index tracks without content, which a restore would empty.
+    expect(offered(m)).toEqual({
+      'src/app.ts': ['restore', 'stage'], 'src/new.ts': ['restore', 'stage'], 'assets/logo.png': ['restore', 'stage'],
+      'docs/gone.txt': ['restore', 'stage'], 'lib/b.txt': ['stage'], 'logs/big.log': ['restore', 'stage'],
+    })
+    expect(tool(m, 'src/app.ts', 'stage').getAttribute('aria-label')).toBe('Stage app.ts')
+    expect(tool(m, 'src/app.ts', 'restore').getAttribute('aria-label')).toBe('Restore app.ts')
+    expect(tooltipAfterHover(tool(m, 'src/app.ts', 'stage'))).toEqual({ early: null, at500: 'Stage file' })
+    expect(tooltipAfterHover(tool(m, 'src/app.ts', 'restore'))).toEqual({ early: null, at500: 'Restore file' })
+    expect(bulk(m)?.textContent).toBe('Stage all')
+    expect(m.section('src/app.ts').querySelector(`.${css.fileHeader}`)?.getAttribute('data-forge-file-writes')).toBe('unstaged')
+
+    act(() => { m.store.actions.scoped(TAB, 'staged') })
+    await settle()
+    expect(offered(m)).toMatchObject({ 'src/app.ts': ['unstage'], 'lib/b.txt': ['unstage'] })
+    expect(tool(m, 'src/app.ts', 'unstage').getAttribute('aria-label')).toBe('Unstage app.ts')
+    expect(tooltipAfterHover(tool(m, 'src/app.ts', 'unstage'))).toEqual({ early: null, at500: 'Unstage file' })
+    expect(bulk(m)?.textContent).toBe('Unstage all')
+
+    act(() => { m.store.actions.scoped(TAB, 'uncommitted') })
+    await settle()
+    expect(offered(m)).toMatchObject({ 'src/app.ts': [] })
+    expect(bulk(m)).toBeNull()
+    expect(m.section('src/app.ts').querySelector(`.${css.fileHeader}`)?.hasAttribute('data-forge-file-writes')).toBe(false)
+  })
+
+  it('keeps the header button of a checkout without a repository to create a change request in, and ends the header of a scope without writes after its note', async () => {
+    const m = await scoped('unstaged', { state: { ...LOCAL_STATE, repository: null } })
+    expect(m.view.queryByRole('button', { name: en['changes.local.create'] })).toBeNull()
+    expect(bulk(m)?.textContent).toBe('Stage all')
+    expect(m.view.container.querySelector(`.${css.headerEnd}`)?.hasAttribute('data-forge-header-buttons')).toBe(true)
+
+    act(() => { m.store.actions.scoped(TAB, 'uncommitted') })
+    await settle()
+    expect(m.view.container.querySelector(`.${css.headerEnd}`)).toBeNull()
+  })
+
+  it('stages a file, rereads the scope before another write, and undoes it by returning the index entries', async () => {
+    const m = await scoped('unstaged')
+    const write = deferred<RemoteResult<{ undo: string | null }>>()
+    m.faces.localWrite.mockReturnValueOnce(write.promise)
+    const reread = deferred<RemoteResult<ForgeLocalDiff>>()
+    m.faces.localDiff.mockReturnValueOnce(reread.promise)
+    const reads = m.faces.localDiff.mock.calls.length
+
+    fireEvent.click(tool(m, 'src/app.ts', 'stage'))
+    // A second press in the same frame, before the buttons redraw as disabled.
+    fireEvent.click(tool(m, 'src/new.ts', 'stage'))
+    expect(m.faces.localWrite.mock.calls).toEqual([[{ kind: 'stage', files: [{ path: 'src/app.ts', digest: 'digest' }] }]])
+    expect(tool(m, 'src/new.ts', 'stage').disabled).toBe(true)
+    expect(bulk(m)?.disabled).toBe(true)
+    // The menu keeps the writes as rows that cannot be activated, so a write in flight asks for no restoration.
+    menu(m, 'src/new.ts')
+    const rows = (): boolean[] => ['Stage file', 'Restore file…'].map(name => (m.view.getByRole('menuitem', { name }) as HTMLButtonElement).disabled)
+    expect(rows()).toEqual([true, true])
+    fireEvent.click(m.view.getByRole('menuitem', { name: 'Restore file…' }))
+    expect(m.view.queryByRole('dialog')).toBeNull()
+    expect(m.faces.localWrite).toHaveBeenCalledOnce()
+
+    await act(async () => { write.settle(ok({ undo: 'tree-1' })) })
+    expect(m.faces.localDiff.mock.calls.length).toBe(reads + 1)
+    expect(noticed(m)).toMatchObject({ key: 'toast.staged', options: { tone: 'success', params: { name: 'app.ts', count: 1 } } })
+    const { undo } = noticed(m)
+    // The shown files are the ones the write already changed until the reread ends: neither a button nor a menu row
+    // starts a write, which would replace the notice and its undo.
+    expect(tool(m, 'src/new.ts', 'stage').disabled).toBe(true)
+    expect(rows()).toEqual([true, true])
+    fireEvent.click(m.view.getByRole('menuitem', { name: 'Stage file' }))
+    expect(m.faces.localWrite).toHaveBeenCalledOnce()
+    expect(noticed(m).undo).toBe(undo)
+    await act(async () => { reread.settle(ok({ ...LOCAL, files: [ADDED] })) })
+    expect(m.paths()).toEqual(['src/new.ts'])
+    expect(tool(m, 'src/new.ts', 'stage').disabled).toBe(false)
+    expect(rows()).toEqual([false, false])
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+
+    act(() => { undo?.() })
+    expect(m.faces.localWrite).toHaveBeenLastCalledWith({ kind: 'reindex', tree: 'tree-1', paths: ['src/app.ts'] })
+    await settle()
+    expect(m.faces.localDiff.mock.calls.length).toBe(reads + 2)
+    expect(m.faces.report).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports an undo that failed, and one asked for during another write', async () => {
+    const m = await scoped('unstaged')
+    fireEvent.click(tool(m, 'src/app.ts', 'stage'))
+    await settle()
+    const { undo } = noticed(m)
+    m.faces.localWrite.mockResolvedValueOnce({ ok: false, error: new RemoteError('forgePanel/diff-failed', 'tree is gone', {}) })
+    act(() => { undo?.() })
+    await settle()
+    expect(m.faces.report).toHaveBeenLastCalledWith('toast.undoFailed')
+
+    const write = deferred<RemoteResult<{ undo: string | null }>>()
+    m.faces.localWrite.mockReturnValueOnce(write.promise)
+    fireEvent.click(tool(m, 'src/new.ts', 'stage'))
+    m.faces.report.mockClear()
+    const sent = m.faces.localWrite.mock.calls.length
+    act(() => { undo?.() })
+    expect(m.faces.report.mock.calls).toEqual([['toast.undoFailed']])
+    expect(m.faces.localWrite.mock.calls.length).toBe(sent)
+    await act(async () => { write.settle(ok({ undo: null })) })
+  })
+
+  it('stages every shown file from the header, leaving the files a filter hides, and reports no undo without a tree', async () => {
+    const SPEC = file('src/app.spec.ts', { layer: 'test', digest: 'spec-1' })
+    const m = await scoped('unstaged', { setup: (faces) => { faces.localDiff.mockResolvedValue(ok({ ...LOCAL, files: [APP, ADDED, SPEC] })) } })
+    act(() => { m.store.actions.toggledTests(TAB) })
+    m.faces.localWrite.mockResolvedValueOnce(ok({ undo: null }))
+
+    fireEvent.click(bulk(m)!)
+    await settle()
+
+    expect(m.faces.localWrite).toHaveBeenCalledWith({
+      kind: 'stage', files: [{ path: 'src/app.ts', digest: 'digest' }, { path: 'src/new.ts', digest: 'digest' }],
+    })
+    expect(m.faces.report).toHaveBeenLastCalledWith('toast.stagedMany', { tone: 'success', params: { name: 'app.ts', count: 2 } })
+  })
+
+  it('offers a submodule staging and no restore, on its header and in its menu', async () => {
+    const SUB = file('vendor/sub', { submodule: true, additions: 1, deletions: 1 })
+    const m = await scoped('unstaged', { setup: (faces) => { faces.localDiff.mockResolvedValue(ok({ ...LOCAL, files: [APP, SUB] })) } })
+    expect(offered(m)).toEqual({ 'src/app.ts': ['restore', 'stage'], 'vendor/sub': ['stage'] })
+    expect(menu(m, 'vendor/sub')).toEqual([en['diff.copyPath'], en['diff.openFileInSidebar'], 'Stage file'])
+  })
+
+  it('disables the header button while the scope shows no file', async () => {
+    const m = await scoped('staged', { setup: (faces) => { faces.localDiff.mockResolvedValue(ok({ ...LOCAL, files: [] })) } })
+    expect(bulk(m)?.disabled).toBe(true)
+    fireEvent.click(bulk(m)!)
+    expect(m.faces.localWrite).not.toHaveBeenCalled()
+  })
+
+  it('unstages a renamed file by both of its paths, and every shown file from the header', async () => {
+    const m = await scoped('staged')
+    fireEvent.click(tool(m, 'lib/b.txt', 'unstage'))
+    await settle()
+    expect(m.faces.localWrite).toHaveBeenLastCalledWith({ kind: 'unstage', paths: ['lib/a.txt', 'lib/b.txt'] })
+    expect(noticed(m)).toMatchObject({ key: 'toast.unstaged', options: { tone: 'success', params: { name: 'b.txt', count: 1 } } })
+    expect(noticed(m).undo).toBeTypeOf('function')
+
+    fireEvent.click(bulk(m)!)
+    await settle()
+    expect(m.faces.localWrite).toHaveBeenLastCalledWith({
+      // Files in the order the view lists them, which is the file tree's.
+      kind: 'unstage', paths: ['assets/logo.png', 'docs/gone.txt', 'lib/a.txt', 'lib/b.txt', 'logs/big.log', 'src/app.ts', 'src/new.ts'],
+    })
+    expect(noticed(m)).toMatchObject({ key: 'toast.unstagedMany', options: { params: { name: 'logo.png', count: 6 } } })
+    act(() => { noticed(m).undo?.() })
+    expect(m.faces.localWrite).toHaveBeenLastCalledWith({
+      kind: 'reindex', tree: 'tree-1', paths: ['assets/logo.png', 'docs/gone.txt', 'lib/a.txt', 'lib/b.txt', 'logs/big.log', 'src/app.ts', 'src/new.ts'],
+    })
+    await settle()
+  })
+
+  it('asks before restoring a file, saying what happens to it, and restores it on confirmation', async () => {
+    const m = await scoped('unstaged')
+
+    fireEvent.click(tool(m, 'src/app.ts', 'restore'))
+    const asked = m.view.getByRole('dialog', { name: 'Restore this file?' })
+    expect(within(asked).getByText(en['diff.restore.modified'].replace('{path}', 'src/app.ts'))).toBeTruthy()
+    fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }))
+    expect(m.view.queryByRole('dialog')).toBeNull()
+    expect(m.faces.localWrite).not.toHaveBeenCalled()
+
+    fireEvent.click(tool(m, 'docs/gone.txt', 'restore'))
+    expect(m.view.getByText(en['diff.restore.deleted'].replace('{path}', 'docs/gone.txt'))).toBeTruthy()
+    fireEvent.click(m.view.getByRole('button', { name: 'Restore' }))
+    expect(m.view.queryByRole('dialog')).toBeNull()
+    await settle()
+    expect(m.faces.localWrite).toHaveBeenLastCalledWith({ kind: 'restore', files: [{ path: 'docs/gone.txt', digest: 'digest' }] })
+    expect(m.faces.report).toHaveBeenLastCalledWith('toast.fileRestored', { tone: 'success', params: { name: 'gone.txt' } })
+
+    fireEvent.click(tool(m, 'src/new.ts', 'restore'))
+    expect(m.view.getByText(en['diff.restore.untracked'].replace('{path}', 'src/new.ts'))).toBeTruthy()
+    fireEvent.click(m.view.getByRole('button', { name: 'Restore' }))
+    await settle()
+    expect(m.faces.report).toHaveBeenLastCalledWith('toast.fileDeleted', { tone: 'success', params: { name: 'new.ts' } })
+  })
+
+  it.each([
+    ['forgePanel/local-stale', 'toast.writeStale'],
+    ['forgePanel/local-path-replaced', 'toast.writeReplaced'],
+    ['forgePanel/diff-failed', 'toast.writeFailed'],
+  ] as const)('reports a write refused as %s and rereads the scope', async (code, key) => {
+    const m = await scoped('unstaged')
+    m.faces.localWrite.mockResolvedValueOnce({ ok: false, error: new RemoteError(code, 'git add failed', {}) })
+    const reads = m.faces.localDiff.mock.calls.length
+
+    fireEvent.click(tool(m, 'src/app.ts', 'stage'))
+    await settle()
+
+    expect(m.faces.report).toHaveBeenLastCalledWith(key, { params: { message: 'git add failed' } })
+    expect(m.faces.localDiff.mock.calls.length).toBe(reads + 1)
+    expect(tool(m, 'src/app.ts', 'stage').disabled).toBe(false)
+  })
+
+  it('offers the header\'s writes again in the file menu', async () => {
+    const m = await scoped('unstaged')
+    expect(menu(m, 'src/app.ts')).toEqual([en['diff.copyPath'], en['diff.openFileInSidebar'], 'Stage file', 'Restore file…'])
+    fireEvent.click(m.view.getByRole('menuitem', { name: 'Restore file…' }))
+    expect(m.view.getByRole('dialog', { name: 'Restore this file?' })).toBeTruthy()
+    fireEvent.click(m.view.getByRole('button', { name: 'Close' }))
+    expect(m.view.queryByRole('dialog')).toBeNull()
+
+    expect(menu(m, 'docs/gone.txt')).toEqual([en['diff.copyPath'], 'Stage file', 'Restore file…'])
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    expect(menu(m, 'lib/b.txt')).toEqual([en['diff.copyPath'], en['diff.openFileInSidebar'], 'Stage file'])
+    fireEvent.click(m.view.getByRole('menuitem', { name: 'Stage file' }))
+    await settle()
+    expect(m.faces.localWrite).toHaveBeenLastCalledWith({ kind: 'stage', files: [{ path: 'lib/b.txt', digest: 'digest' }] })
+
+    act(() => { m.store.actions.scoped(TAB, 'staged') })
+    await settle()
+    expect(menu(m, 'src/app.ts')).toEqual([en['diff.copyPath'], en['diff.openFileInSidebar'], 'Unstage file'])
+    fireEvent.click(m.view.getByRole('menuitem', { name: 'Unstage file' }))
+    await settle()
+    expect(m.faces.localWrite).toHaveBeenLastCalledWith({ kind: 'unstage', paths: ['src/app.ts'] })
+  })
+
+  it('draws the viewed mark as an empty ring, and as a check in a ring once the file is viewed', async () => {
+    const m = mount()
+    await settle()
+    const mark = (): Element | null => m.section('src/app.ts').querySelector(`.${css.viewed}`)
+    expect(mark()?.querySelector('[data-forge-file-mark="unviewed"]')).not.toBeNull()
+    expect(mark()?.hasAttribute('data-checked')).toBe(false)
+
+    fireEvent.click(within(m.section('src/app.ts')).getByRole('checkbox', { name: 'Mark app.ts as viewed' }))
+
+    expect(mark()?.querySelector('[data-forge-file-mark]')).toBeNull()
+    expect(mark()?.querySelector('svg')).not.toBeNull()
+    expect(mark()?.hasAttribute('data-checked')).toBe(true)
+  })
+})
+
+describe('ChangesTab heads', () => {
+  const CACHE_ROOT = '/work/repo/.agents/worktrees/cache'
+  /** `cache` is checked out in a worktree of the repository; no worktree has `topic`. */
+  const CACHE: ForgeBaseBranch = { ref: 'refs/heads/cache', name: 'cache', worktree: CACHE_ROOT }
+  const CACHE_HEAD = { ref: CACHE.ref, name: 'cache', worktree: CACHE_ROOT }
+  const TOPIC_HEAD = { ref: TOPIC.ref, name: 'topic', worktree: null }
+  const head = (m: ReturnType<typeof mount>): HTMLElement | null => m.view.container.querySelector('[data-forge-head]')
+  /** The Host reads `cache` in its worktree and every other branch from its commits. */
+  const worktrees = (faces: Faces): void => {
+    faces.diffBases.mockImplementation(async () => ok({ ...BASES, local: [TOPIC, CACHE] }))
+    faces.localDiff.mockImplementation(async scope => ok(scope.head === CACHE.ref ? { ...LOCAL, worktree: CACHE_ROOT } : LOCAL))
+  }
+
+  it('shows a branch that a worktree has checked out with every scope, read-only and without other plugins\' additions', async () => {
+    const annotation = { key: 'n1', place: { side: 'R' as const, startLine: 4, endLine: 4 }, version: 1 }
+    const m = mount({ annotations: new Map([['src/app.ts', [{ source: 'notes', annotation }]]]), setup: worktrees })
+    await settle()
+    expect(m.view.getByRole('button', { name: en['changes.local.create'] })).toBeTruthy()
+    expect(m.section('src/app.ts').querySelector('[data-forge-annotation]')).not.toBeNull()
+
+    fireEvent.click(m.view.getByRole('button', { name: 'Branch shown: main' }))
+    await settle()
+    // The branches a reader can show are those of the Session's own checkout.
+    expect(m.faces.diffBases).toHaveBeenLastCalledWith(null, '', expect.any(AbortSignal))
+    m.slotCalls.length = 0
+    fireEvent.click(m.view.getByRole('menuitem', { name: /^cache/ }))
+    expect(m.store.getSnapshot().byTab[TAB]?.head).toEqual(CACHE_HEAD)
+    expect(m.faces.localDiff).toHaveBeenLastCalledWith({ kind: 'branch', head: CACHE.ref, base: null, commits: null }, expect.any(AbortSignal))
+    await settle()
+    expect(head(m)?.textContent).toBe('cache')
+    expect(head(m)?.getAttribute('data-forge-head')).toBe(CACHE.ref)
+    expect(m.view.getByRole('button', { name: 'Base branch: origin/main' })).toBeTruthy()
+    expect(m.faces.localCommits).toHaveBeenLastCalledWith(CACHE.ref, null, expect.any(AbortSignal))
+    expect(m.view.queryByRole('button', { name: en['changes.local.create'] })).toBeNull()
+    expect(m.slotCalls).toEqual([])
+    expect(m.section('src/app.ts').querySelector('[data-forge-annotation]')).toBeNull()
+
+    fireEvent.click(m.view.getByRole('button', { name: 'Base branch: origin/main' }))
+    await settle()
+    expect(m.faces.diffBases).toHaveBeenLastCalledWith(CACHE.ref, '', expect.any(AbortSignal))
+    expect(within(document.body).getByText(en['diff.base.note'])).toBeTruthy()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+
+    // The other scopes keep the picker and offer no write in a checkout the Session does not own.
+    expect(m.view.container.querySelector('[data-forge-scope]')).not.toBeNull()
+    act(() => { m.store.actions.scoped(TAB, 'unstaged') })
+    await settle()
+    expect(m.faces.localDiff).toHaveBeenLastCalledWith({ kind: 'unstaged', head: CACHE.ref }, expect.any(AbortSignal))
+    expect(m.store.getSnapshot().byTab[TAB]).toMatchObject({ scope: 'unstaged', head: CACHE_HEAD })
+    expect(head(m)?.textContent).toBe('cache')
+    expect(m.view.getByText(en['diff.scopeNote.unstaged'])).toBeTruthy()
+    expect(m.view.container.querySelector('[data-forge-write], [data-forge-write-all]')).toBeNull()
+    fireEvent.click(within(m.section('src/app.ts')).getByRole('button', { name: 'More actions for app.ts' }))
+    expect(m.view.getAllByRole('menuitem').map(item => item.textContent)).toEqual([en['diff.copyPath']])
+    expect(m.slotCalls).toEqual([])
+  })
+
+  it('shows the committed content of a branch without a worktree in the branch scope alone, then the own checkout again', async () => {
+    const m = mount()
+    await settle()
+    act(() => { m.store.actions.scoped(TAB, 'staged') })
+    await settle()
+    act(() => { m.store.actions.headed(TAB, TOPIC_HEAD) })
+    expect(m.store.getSnapshot().byTab[TAB]).toMatchObject({ scope: 'branch', head: TOPIC_HEAD, base: null, commits: null })
+    expect(m.faces.localDiff).toHaveBeenLastCalledWith({ kind: 'branch', head: TOPIC.ref, base: null, commits: null }, expect.any(AbortSignal))
+    await settle()
+    expect(head(m)?.getAttribute('data-forge-head')).toBe(TOPIC.ref)
+    expect(m.view.container.querySelector('[data-forge-scope]')).toBeNull()
+    fireEvent.click(m.view.getByRole('button', { name: 'Base branch: origin/main' }))
+    await settle()
+    expect(within(document.body).getByText(en['diff.base.noteCommitted'])).toBeTruthy()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+
+    act(() => { m.store.actions.headed(TAB, null) })
+    expect(m.faces.localDiff).toHaveBeenLastCalledWith({ kind: 'branch', base: null, commits: null }, expect.any(AbortSignal))
+    await settle()
+    expect(m.view.container.querySelector('[data-forge-scope]')).not.toBeNull()
+    expect(head(m)?.textContent).toBe('main')
+  })
+
+  it('follows a worktree added or removed since the branch was listed', async () => {
+    const m = mount({ setup: worktrees })
+    await settle()
+    // The listing said no worktree has `cache`; the read found one, so every scope becomes available.
+    act(() => { m.store.actions.headed(TAB, { ...CACHE_HEAD, worktree: null }) })
+    await settle()
+    expect(m.store.getSnapshot().byTab[TAB]?.head).toEqual(CACHE_HEAD)
+    expect(m.view.container.querySelector('[data-forge-scope]')).not.toBeNull()
+    fireEvent.click(m.view.getByRole('button', { name: 'Base branch: origin/main' }))
+    await settle()
+    expect(within(document.body).getByText(en['diff.base.note'])).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+
+    // The worktree is gone by the next read of its unstaged changes, which the Host refuses.
+    const refused = { ok: false as const, error: new RemoteError('forgePanel/no-working-tree', 'no working tree', {}) }
+    m.faces.localDiff.mockImplementation(async scope => scope.kind === 'branch' ? ok(LOCAL) : refused)
+    act(() => { m.store.actions.scoped(TAB, 'unstaged') })
+    await settle()
+    expect(m.store.getSnapshot().byTab[TAB]).toMatchObject({ scope: 'branch', head: { ...CACHE_HEAD, worktree: null } })
+    expect(m.faces.localDiff).toHaveBeenLastCalledWith({ kind: 'branch', head: CACHE.ref, base: null, commits: null }, expect.any(AbortSignal))
+    expect(m.view.container.querySelector('[data-forge-scope]')).toBeNull()
+    expect(m.paths()).toContain('src/app.ts')
+    expect(m.view.queryByRole('button', { name: en.retry })).toBeNull()
+  })
+
+  it('names the base another head compared with only once its changes loaded', async () => {
+    const m = mount({ setup: (faces) => {
+      faces.localDiff.mockImplementation(async scope => scope.head === undefined ? ok(LOCAL) : new Promise(() => {}))
+    } })
+    await settle()
+    act(() => { m.store.actions.headed(TAB, TOPIC_HEAD) })
+    await settle()
+    expect(m.view.getByRole('button', { name: 'Base branch: Default' })).toBeTruthy()
+  })
+
+  it('offers the Session\'s own checkout when the head is gone', async () => {
+    const gone = { ok: false as const, error: new RemoteError('forgePanel/head-missing', 'gone', {}) }
+    const m = mount({ setup: (faces) => {
+      faces.localDiff.mockImplementation(async scope => scope.head === undefined ? ok(LOCAL) : gone)
+    } })
+    await settle()
+    act(() => { m.store.actions.headed(TAB, CACHE_HEAD) })
+    await settle()
+    expect(m.view.getByText('cache was not found; it may have been deleted')).toBeTruthy()
+    expect(head(m)?.classList.contains(baseCss.missing ?? '')).toBe(true)
+    expect(m.view.queryByRole('button', { name: en.retry })).toBeNull()
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.head.back'] }))
+    expect(m.store.getSnapshot().byTab[TAB]?.head).toBeNull()
+    await settle()
+    expect(m.paths()).toContain('src/app.ts')
+    expect(head(m)?.classList.contains(baseCss.missing ?? '')).toBe(false)
+  })
+
+  it('keeps viewed marks and quoted comments of one head apart from another\'s', async () => {
+    const m = mount({ setup: worktrees })
+    await settle()
+    const viewed = (): HTMLInputElement => within(m.section('src/app.ts')).getByRole('checkbox', { name: 'Mark app.ts as viewed' })
+    /** Quote line R4 of `src/app.ts` into the input, returning the source the comment records. */
+    const quote = (): unknown => {
+      const section = within(m.section('src/app.ts'))
+      fireEvent.click(section.getByRole('button', { name: 'Select line R4' }))
+      fireEvent.click(section.getByRole('button', { name: 'Add comment' }))
+      fireEvent.change(section.getByRole('textbox'), { target: { value: 'Why?' } })
+      fireEvent.click(section.getByRole('button', { name: 'Add to input' }))
+      return m.faces.addReviewToInput.mock.lastCall?.[0].source
+    }
+    fireEvent.click(viewed())
+    expect(viewed().checked).toBe(true)
+
+    // A comment quoted from a head records the branch, and the worktree when one was read.
+    act(() => { m.store.actions.headed(TAB, CACHE_HEAD) })
+    await settle()
+    expect(viewed().checked).toBe(false)
+    expect(quote()).toMatchObject({ kind: 'local', scope: 'branch', head: { key: CACHE.ref, name: 'cache', root: CACHE_ROOT } })
+    expect(m.section('src/app.ts').textContent).toContain('Why?')
+    fireEvent.click(viewed())
+
+    act(() => { m.store.actions.headed(TAB, TOPIC_HEAD) })
+    await settle()
+    expect(viewed().checked).toBe(false)
+    expect(m.section('src/app.ts').textContent).not.toContain('Why?')
+    expect(quote()).toMatchObject({ kind: 'local', scope: 'branch', head: { key: TOPIC.ref, name: 'topic', root: null } })
+
+    act(() => { m.store.actions.headed(TAB, CACHE_HEAD) })
+    await settle()
+    expect(viewed().checked).toBe(true)
   })
 })

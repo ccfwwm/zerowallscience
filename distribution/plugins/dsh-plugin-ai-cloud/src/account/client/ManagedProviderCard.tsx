@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ExternalLink, Settings2 } from 'lucide-react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { NS } from '../../base-client-helpers.js'
 import type { AiCloudAccountView } from './AiCloudAccountButton.js'
 import { accountConnection, gatewayPlatformUrl, openPlatform } from './platform.js'

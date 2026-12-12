@@ -148,25 +148,27 @@ describe('web e2e: settings modal and General preferences', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('leaves Settings for the sidebar Plugins page from the Plugin management entry', async () => {
-    const linkPage = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
-    onTestFinished(() => linkPage.close())
-    onTestFailed(() => saveSettingsFailureShot(linkPage, 'settings-plugins-link'))
-    const linkConsole = watchConsole(linkPage)
-    await linkPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-    await openSettings(linkPage, 'zh')
-    const dialog = linkPage.getByRole('dialog', { name: '设置', exact: true })
-    const sections = await dialog.getByRole('navigation').getByRole('button').allTextContents()
-    // The entry holds the position between Models and Agent presets.
-    expect(sections.indexOf('插件管理')).toBe(sections.indexOf('模型') + 1)
-    expect(sections.indexOf('Agent 预设')).toBe(sections.indexOf('插件管理') + 1)
-    await dialog.getByRole('button', { name: '插件管理', exact: true }).click()
-    await expect.poll(() => dialog.count(), { timeout: 5_000 }).toBe(0)
-    const pluginsEntry = linkPage.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true })
+  it('opens Plugins from the sidebar without a Plugin management row in Settings', async () => {
+    const pluginsPage = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+    onTestFinished(() => pluginsPage.close())
+    onTestFailed(() => saveSettingsFailureShot(pluginsPage, 'settings-plugins-navigation'))
+    const pluginsConsole = watchConsole(pluginsPage)
+    await pluginsPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await openSettings(pluginsPage, 'zh')
+    const dialog = pluginsPage.getByRole('dialog', { name: '设置', exact: true })
+    const navigation = dialog.getByRole('navigation')
+    await navigation.getByRole('button', { name: 'Agent 预设', exact: true }).waitFor()
+    const sections = await navigation.getByRole('button').allTextContents()
+    expect(sections).not.toContain('插件管理')
+    expect(sections).toContain('模型')
+    await pluginsPage.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    const pluginsEntry = pluginsPage.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true })
+    await pluginsEntry.click()
     await expect.poll(() => pluginsEntry.getAttribute('aria-current'), { timeout: 10_000 }).toBe('page')
-    await linkPage.locator('[data-plugin-panel]').getByRole('heading', { name: '插件', exact: true }).waitFor({ timeout: 10_000 })
-    expect(linkConsole.pageErrors).toEqual([])
-    expect(linkConsole.warnings).toEqual([])
+    await pluginsPage.getByRole('heading', { name: '插件', exact: true }).waitFor({ timeout: 10_000 })
+    expect(pluginsConsole.pageErrors).toEqual([])
+    expect(pluginsConsole.warnings).toEqual([])
   })
 
   it('scrolls overflowing section navigation independently of the title and settings content', async () => {
@@ -255,20 +257,20 @@ describe('web e2e: settings modal and General preferences', () => {
     // control on one line rather than stacking.
     await cells.nth(1).click()
     await expect.poll(() => cells.nth(1).getAttribute('aria-current')).toBe('true')
-    await expect.poll(() => dialog.getByText('权限', { exact: true }).count()).toBe(0)
+    await expect.poll(() => dialog.getByText('会话默认权限', { exact: true }).count()).toBe(0)
     await cells.first().click()
-    await expect.poll(() => dialog.getByText('权限', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
-    const permissionRow = dialog.getByText('权限', { exact: true }).locator('..')
+    await expect.poll(() => dialog.getByText('会话默认权限', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
+    const permissionRow = dialog.getByText('会话默认权限', { exact: true }).locator('..')
     const permissionBox = await permissionRow.boundingBox()
     const controlBox = await dialog.getByRole('button', { name: '工作区内修改' }).boundingBox()
     expect(controlBox).not.toBeNull()
     expect(permissionBox).not.toBeNull()
     expect(controlBox!.y).toBeLessThan(permissionBox!.y + permissionBox!.height)
 
-    // The Appearance cubes share one row instead of wrapping to two.
+    // Below the 360px container width the three Appearance cubes stack.
     const cubes = dialog.getByRole('button', { name: /浅色|深色|跟随系统/ })
     const cubeBoxes = await cubes.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top))
-    expect(new Set(cubeBoxes.map(top => Math.round(top))).size).toBe(1)
+    expect(new Set(cubeBoxes.map(top => Math.round(top))).size).toBe(3)
 
     await cells.first().focus()
     for (let index = 1; index < await cells.count(); index += 1) {
@@ -893,14 +895,7 @@ describe('web e2e: settings modal and General preferences', () => {
       const dialog = enPage.getByRole('dialog', { name: 'Settings' })
       await dialog.waitFor({ timeout: 10_000 })
       await dialog.getByRole('button', { name: 'English' }).waitFor({ timeout: 10_000 })
-      // The plugin manager speaks the en dictionary too: its Settings entry
-      // leaves Settings for the Plugins page, whose header and the sidebar entry are English.
-      await dialog.getByRole('button', { name: 'Plugins', exact: true }).click()
-      await expect.poll(() => enPage.getByRole('dialog', { name: 'Settings' }).count(), { timeout: 5_000 }).toBe(0)
-      await expect.poll(() => enPage.getByRole('navigation', { name: 'Global panels' })
-        .getByRole('button', { name: 'Plugins', exact: true }).getAttribute('aria-current'), { timeout: 10_000 }).toBe('page')
-      await enPage.getByRole('button', { name: 'Add plugin', exact: true })
-        .waitFor({ timeout: 10_000 })
+      expect(await dialog.getByRole('button', { name: 'Plugins', exact: true }).count()).toBe(0)
       // This page has no closing inventory spec to sweep its console, so the
       // scenario clears both tripwire channels itself.
       expect(enTripwire.pageErrors).toEqual([])

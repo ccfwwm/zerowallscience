@@ -7,6 +7,15 @@ using DeepSeek.Cua.Protocol;
 using DeepSeek.Cua.Windows;
 using Json.Schema;
 
+if (args.Length == 3 && args[0] == "--shared-job-child")
+{
+    if (args[1] == "join") SharedJob.JoinCurrentProcess(args[2]);
+    Console.Out.WriteLine("ready");
+    Console.Out.Flush();
+    Thread.Sleep(TimeSpan.FromMinutes(1));
+    return;
+}
+
 var checks = 0;
 void Check(bool condition, string message)
 {
@@ -19,8 +28,112 @@ void Refuses(Action action, string code)
     catch (NativeFailure failure) { Check(failure.Code == code, "Unexpected refusal: " + failure.Code); }
 }
 
+var editorId = "Fixture.Editor!App";
+var originalPath = Path.GetFullPath("Editor.exe");
+var movedPath = Path.GetFullPath(Path.Combine("moved", "Editor.exe"));
+var original = ApplicationAuthorization.Create(editorId, "Editor", originalPath);
+var updated = ApplicationAuthorization.Create(editorId, "Updated Editor", movedPath);
+var authorization = JsonSerializer.SerializeToElement(original, WireJson.Options);
+Check(!authorization.TryGetProperty("persistable", out _), "Serialized application authorization omits persistable");
+Check(original.Id == updated.Id, "Versions and copies declaring the same AUMID share consent");
+Check(original.Id != ApplicationAuthorization.Create("Fixture.Editor!Other", "Other", originalPath).Id,
+    "Distinct application identifiers do not share consent even at the same executable path");
+Check(original.Id == Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+    System.Text.Encoding.UTF8.GetBytes("windows-aumid\0" + editorId))), "Existing AUMID authorization keys remain stable");
+Check(ApplicationAuthorization.Create(originalPath, "Editor", originalPath).Id
+    != ApplicationAuthorization.Create(movedPath, "Editor", movedPath).Id,
+    "Unidentified applications use separate canonical paths");
+var observed = ApplicationAuthorization.Create(originalPath, "Editor", originalPath,
+    [editorId, null, "", editorId, "Shell.Editor"], [originalPath, originalPath.ToUpperInvariant(), movedPath]);
+Check(observed.Attributes["windows.aumid"].SequenceEqual(new[] { editorId, "Shell.Editor" }),
+    "Window, package and Shell AUMIDs contribute nonempty distinct permission attributes");
+Check(observed.Attributes["windows.executablePath"].Length == 2, "Permission paths ignore case and retain distinct locations");
+Check(observed.Id == ApplicationAuthorization.Create(originalPath, "Editor", originalPath).Id,
+    "Additional permission attributes do not replace the native application identifier");
+
+var handshakeConfig = new JsonObject
+{
+    ["maxRequestBytes"] = 8192, ["maxResponseBytes"] = 8192, ["axTimeoutMs"] = 10, ["textEventIntervalMs"] = 0,
+    ["screenshotTimeoutMs"] = 10, ["timeoutMs"] = 50, ["graceMs"] = 10, ["pollIntervalMs"] = 1,
+    ["maxClickHoldMs"] = 25,
+    ["inputGap"] = JsonNode.Parse("""{"show":{"quietForMs":500,"maxWaitMs":2000,"events":"keyboard"},"activate":{"quietForMs":1000,"maxWaitMs":4000,"events":"keyboard"},"useSystemInput":{"quietForMs":500,"maxWaitMs":1000,"events":"all"}}"""),
+};
+NativeConfig ReadConfig() => NativeConfig.Parse(JsonSerializer.SerializeToElement(handshakeConfig));
+Check(ReadConfig().MaxDiffNotifications == 50, "An existing handshake defaults to 50 distinct notifications");
+handshakeConfig["maxDiffNotifications"] = 2;
+Check(ReadConfig().MaxDiffNotifications == 2, "The handshake overrides the diff limit independently of tree traversal");
+foreach (var invalid in new[] { "0", "-1", "1.5", "2147483648", "null", "\"2\"" })
+{
+    handshakeConfig["maxDiffNotifications"] = JsonNode.Parse(invalid);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
+
+handshakeConfig.Remove("maxDiffNotifications");
+Check(ReadConfig().RecentActivityWindowMs == 30_000, "Each use starts a thirty-second watch by default");
+handshakeConfig["recentActivityWindowMs"] = "off";
+Check(ReadConfig().RecentActivityWindowMs == 0, "Off suppresses history for this reader");
+handshakeConfig["recentActivityWindowMs"] = 1;
+Check(ReadConfig().RecentActivityWindowMs == 1, "Per-connection history reaches native admission");
+handshakeConfig["recentActivityWindowMs"] = 0;
+Refuses(() => ReadConfig(), "INVALID_CONFIG");
+handshakeConfig["recentActivityWindowMs"] = 60_000;
+var ownerReadKey = Guid.NewGuid();
+handshakeConfig["activityReadKey"] = ownerReadKey.ToString("D");
+Check(ReadConfig().ActivityReadKey == ownerReadKey, "The private read key belongs to the connection handshake");
+foreach (var invalidKey in new[] { "null", "false", "1", "\"bad-key\"" })
+{
+    handshakeConfig["activityReadKey"] = JsonNode.Parse(invalidKey);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
+handshakeConfig.Remove("activityReadKey");
+var validGap = handshakeConfig["inputGap"]!.DeepClone();
+handshakeConfig["inputGap"]!["show"] = "off";
+Check(ReadConfig().InputGap.Show is null, "Show off disables admission without changing the other policies");
+Check(ReadConfig().InputGap.Activate == new InputGapPolicy(1000, 4000, InputEvents.Keyboard)
+    && ReadConfig().InputGap.UseSystemInput == new InputGapPolicy(500, 1000, InputEvents.All), "Show off preserves foreground and system-input protection");
+foreach (var action in new[] { "show", "activate", "useSystemInput" })
+foreach (var invalid in new[] { "null", "false", "0", "\"none\"", "\"off\"" })
+{
+    if (action == "show" && invalid == "\"off\"") continue;
+    handshakeConfig["inputGap"] = validGap.DeepClone();
+    handshakeConfig["inputGap"]![action] = JsonNode.Parse(invalid);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
+foreach (var invalid in new[] { "null", "[]", "{}", "{\"unknown\":{}}" })
+{
+    handshakeConfig["inputGap"] = JsonNode.Parse(invalid);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
+foreach (var action in new[] { "show", "activate", "useSystemInput" })
+foreach (var field in new[] { "quietForMs", "maxWaitMs", "events" })
+foreach (var invalid in new[] { "null", "false", "0", "-1", "1.5", "2147483648", "\"other\"" })
+{
+    handshakeConfig["inputGap"] = validGap.DeepClone();
+    handshakeConfig["inputGap"]![action]![field] = JsonNode.Parse(invalid);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
+handshakeConfig["inputGap"] = validGap;
+await ActivityChecks.Run(Check);
+NotificationChecks.Run(Check);
+await NotificationCleanupChecks.Run(Check);
+AccessibilityTraversalChecks.Run(Check);
+ApplicationIconChecks.Run(Check);
+SharedJobChecks.Run(Check);
+
 var request = NativeRequest.Parse(WireJson.Parse("""{"id":"one","method":"getState","params":{"appHandle":"app","maxElements":20,"maxDepth":5}}"""));
 Check(request.Method == "getState" && request.Id == "one", "Valid requests retain correlation and method");
+Check(!request.Prepare, "A request that does not ask for it sends no prepare frame");
+foreach (var (flag, asked) in new[] { ("true", true), ("false", false) })
+    Check(NativeRequest.Parse(WireJson.Parse("""{"id":"one","method":"typeText","params":{"appHandle":"app","text":"hello"},"prepare":""" + flag + "}")).Prepare == asked,
+        "A request asks for its own prepare frame");
+foreach (var field in new[] { "\"prepare\":1", "\"prepare\":\"true\"", "\"prepare\":null", "\"extra\":true" })
+    Refuses(() => NativeRequest.Parse(WireJson.Parse("""{"id":"one","method":"typeText","params":{"appHandle":"app","text":"hello"},""" + field + "}")),
+        "INVALID_ARGUMENT");
+var fullTreeRequest = NativeRequest.Parse(WireJson.Parse("""{"id":"full","method":"getState","params":{"appHandle":"app","maxElements":20,"maxDepth":5,"showDiff":false}}"""));
+Check(!fullTreeRequest.Params.GetProperty("showDiff").GetBoolean(), "Explicit full-tree reads remain supported");
+var diffRequest = NativeRequest.Parse(WireJson.Parse("""{"id":"diff","method":"getState","params":{"appHandle":"app","maxElements":20,"maxDepth":5,"showDiff":true}}"""));
+Check(diffRequest.Id == "diff" && diffRequest.Params.GetProperty("showDiff").GetBoolean(), "Difference requests reach the executor with their correlation ID");
+Refuses(() => NativeRequest.Parse(WireJson.Parse("""{"id":"diff","method":"getState","params":{"appHandle":"app","maxElements":20,"maxDepth":5,"showDiff":"true"}}""")), "INVALID_ARGUMENT");
 foreach (var (maxElements, maxDepth) in new[] { (1, 1), (7, 3), (10000, 100) })
 {
     var observation = NativeRequest.Parse(WireJson.Parse(System.Text.Json.JsonSerializer.Serialize(new
@@ -36,6 +149,15 @@ Refuses(() => NativeRequest.Parse(WireJson.Parse("""{"id":"one","method":"getSta
 Refuses(() => NativeRequest.Parse(WireJson.Parse("""{"id":"one","method":"getState","params":{"appHandle":"app","maxElements":10001,"maxDepth":100}}""")), "INVALID_ARGUMENT");
 Refuses(() => NativeRequest.Parse(WireJson.Parse("""{"id":"one","method":"getState","params":{"appHandle":"app","maxElements":10000,"maxDepth":101}}""")), "INVALID_ARGUMENT");
 Refuses(() => NativeRequest.Parse(WireJson.Parse("""{"id":"one","method":"typeText","params":{"appHandle":"app","text":"hello","unowned":1}}""")), "INVALID_ARGUMENT");
+foreach (var query in new string?[] { "", null, " \t\n", "Editor" })
+{
+    var search = NativeRequest.Parse(WireJson.Parse(System.Text.Json.JsonSerializer.Serialize(new
+    {
+        id = "all-apps", method = "findApps", @params = new { query, maxAppMatches = 1 },
+    })));
+    Check(search.Params.GetProperty("query").GetString() == query, "Application query admission preserves strings and null");
+}
+Refuses(() => NativeRequest.Parse(WireJson.Parse("""{"id":"search","method":"findApps","params":{"maxAppMatches":1}}""")), "INVALID_ARGUMENT");
 Refuses(() => WireJson.Parse("""{"id":"one","id":"two"}"""), "INVALID_REQUEST");
 Refuses(() => WireJson.Parse("""{"params":{"x":1,"x":2}}"""), "INVALID_REQUEST");
 foreach (var path in new[] { @"C:\Tools\Editor.exe", @"D:\Portable Apps\编辑器.exe", @"\\server\tools\Editor.exe" })
@@ -99,6 +221,10 @@ foreach (var parameters in new[] { """{}""", """{"action":""}""", """{"action":"
     """{"action":"Invoke.Invoke","windowId":"1"}""", """{"action":"Invoke.Invoke","elementId":"1"}""" })
     Refuses(() => NativeRequest.Parse(WireJson.Parse("{\"id\":\"schema\",\"method\":\"getActionSchema\",\"params\":" + parameters + "}")), "INVALID_ARGUMENT");
 
+var newInstance = NativeRequest.Parse(WireJson.Parse("""{"id":"new-instance","method":"launchApp","params":{"appHandle":"selected"}}"""));
+Check(newInstance.Method == "launchApp" && newInstance.Params.GetProperty("appHandle").GetString() == "selected",
+    "New-instance launch retains the selected application handle");
+Refuses(() => NativeRequest.Parse(WireJson.Parse("""{"id":"new-instance","method":"launchApp","params":{"appHandle":"selected","windowId":"1"}}""")), "INVALID_ARGUMENT");
 var launch = NativeRequest.Parse(WireJson.Parse("""{"id":"launch","method":"launchApp","params":{"appHandle":"pending"}}"""));
 Check(launch.Method == "launchApp" && launch.Params.GetProperty("appHandle").GetString() == "pending",
     "Host launch continuation retains the selected application handle");
@@ -109,14 +235,190 @@ foreach (var parameters in new[] { "{}", "{\"appHandle\":\"\"}", "{\"selector\":
 Check(NativeControlFrame.Parse(WireJson.Parse("""{"type":"close"}"""), null) == NativeControl.Close, "Connection close needs no active operation");
 Check(NativeControlFrame.Parse(WireJson.Parse("""{"type":"cancel","id":"one"}"""), "one") == NativeControl.Cancel, "Cancellation matches the live operation");
 Check(NativeControlFrame.Parse(WireJson.Parse("""{"type":"cancel","id":"one"}"""), "one", completed: true) == NativeControl.CompletedCancel,
-    "Cancellation arriving after the matching response is a no-op");
+    "Cancellation can identify a discarded reply after the matching operation completes");
+foreach (var completed in new[] { false, true })
+    Check(NativeControlFrame.Parse(WireJson.Parse("""{"type":"dispatch","id":"one"}"""), "one", completed) == NativeControl.Dispatch,
+        "Dispatch matches the latest operation whether or not it has completed");
 foreach (var frame in new[] { "null", "[]", "{}", "{\"type\":1}",
     "{\"type\":\"close\",\"extra\":1}", "{\"type\":\"cancel\"}",
     "{\"type\":\"cancel\",\"id\":null}", "{\"type\":\"cancel\",\"id\":1}",
-    "{\"type\":\"cancel\",\"id\":\"other\"}", "{\"type\":\"cancel\",\"id\":\"one\",\"extra\":1}" })
+    "{\"type\":\"cancel\",\"id\":\"other\"}", "{\"type\":\"cancel\",\"id\":\"one\",\"extra\":1}",
+    "{\"type\":\"dispatch\"}", "{\"type\":\"dispatch\",\"id\":\"other\"}", "{\"type\":\"dispatch\",\"id\":\"one\",\"extra\":1}" })
     Refuses(() => NativeControlFrame.Parse(WireJson.Parse(frame), "one"), "INVALID_REQUEST");
 Refuses(() => NativeControlFrame.Parse(WireJson.Parse("""{"type":"cancel","id":null}"""), null), "INVALID_REQUEST");
 Refuses(() => NativeControlFrame.Parse(WireJson.Parse("""{"type":"cancel","id":"one"}"""), null), "INVALID_REQUEST");
+Refuses(() => NativeControlFrame.Parse(WireJson.Parse("""{"type":"dispatch","id":"one"}"""), null), "INVALID_REQUEST");
+
+foreach (var (gesture, expected) in new (PointerGesture, string)[]
+{
+    (new PointerGesture.Move(), """{"kind":"move"}"""),
+    (new PointerGesture.Click(2, 150), """{"kind":"click","count":2,"holdMs":150}"""),
+    (new PointerGesture.Drag(40.5, 30, 200), """{"kind":"drag","toX":40.5,"toY":30,"durationMs":200}"""),
+})
+    Check(JsonSerializer.Serialize(OperationPrepare.Frame("call-1", new(7, 12.5, 30, gesture), wait: true), WireJson.Options)
+        == """{"type":"prepare","requestId":"call-1","wait":true,"pointer":{"x":12.5,"y":30,"gesture":""" + expected + "}}",
+        "A prepare frame names its request, whether it waits, and its pointer input");
+Check(JsonSerializer.Serialize(OperationPrepare.Frame("call-1", null, wait: false), WireJson.Options)
+    == """{"type":"prepare","requestId":"call-1","wait":false}""", "A prepare frame without pointer input carries none");
+Check(JsonSerializer.Serialize(new ActivateResult(new ActionResult(true, null), 42), WireJson.Options)
+    == """{"dispatched":true,"foregroundChanged":null,"windowId":"42"}""", "An activation reply names the window it brought to the foreground");
+Check(OperationPrepare.WaitLimit(60_000, TimeSpan.FromMilliseconds(250), new PointerGesture.Move()) == TimeSpan.FromSeconds(2)
+    && OperationPrepare.WaitLimit(3250, TimeSpan.FromMilliseconds(250), new PointerGesture.Move()) == TimeSpan.FromSeconds(2),
+    "The wait lasts at most two seconds");
+Check(OperationPrepare.WaitLimit(3000, TimeSpan.FromMilliseconds(250), new PointerGesture.Move()) == TimeSpan.FromMilliseconds(1750),
+    "The wait for a move ends one second before the request's deadline");
+Check(OperationPrepare.WaitLimit(3000, TimeSpan.FromMilliseconds(250), new PointerGesture.Click(2, 300)) == TimeSpan.FromMilliseconds(1150),
+    "The wait for a click also leaves time for every press it holds");
+Check(OperationPrepare.WaitLimit(3000, TimeSpan.FromMilliseconds(250), new PointerGesture.Drag(10, 20, 750)) == TimeSpan.FromMilliseconds(1000),
+    "The wait for a drag also leaves time for the drag");
+foreach (var (x, y, inside) in new[] { (0d, 0d, true), (299.5, 199.5, true), (300, 100, false), (100, 200, false), (-1, 100, false), (100, -1, false) })
+    Check(OperationPrepare.InWindow(new(7, x, y, new PointerGesture.Move()), 300, 200) == inside,
+        "Only a position inside the window is pointer input of a prepare frame");
+{
+    var rectangle = new Win32.Rect { Left = 100, Top = 200, Right = 400, Bottom = 400 };
+    OperationPrepare.RequireUnchanged(rectangle, 96, rectangle, 96);
+    Refuses(() => OperationPrepare.RequireUnchanged(rectangle, 96, rectangle with { Left = 101 }, 96), "WINDOW_CHANGED");
+    Refuses(() => OperationPrepare.RequireUnchanged(rectangle, 96, rectangle with { Top = 201 }, 96), "WINDOW_CHANGED");
+    Refuses(() => OperationPrepare.RequireUnchanged(rectangle, 96, rectangle with { Right = 401 }, 96), "WINDOW_CHANGED");
+    Refuses(() => OperationPrepare.RequireUnchanged(rectangle, 96, rectangle with { Bottom = 401 }, 96), "WINDOW_CHANGED");
+    Refuses(() => OperationPrepare.RequireUnchanged(rectangle, 96, rectangle, 144), "WINDOW_CHANGED");
+}
+{
+    var sent = new List<object>();
+    OperationPrepare? operationPrepare = null;
+    var answered = false;
+    operationPrepare = new(frame => { sent.Add(frame); if (answered) operationPrepare!.Dispatch(); return Task.CompletedTask; });
+    // An answer without a pending wait is ignored.
+    operationPrepare.Dispatch();
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    await operationPrepare.Wait("unanswered", TimeSpan.FromMilliseconds(50), CancellationToken.None);
+    Check(clock.ElapsedMilliseconds >= 40, "An unanswered prepare frame waits for its bound");
+    answered = true;
+    clock.Restart();
+    await operationPrepare.Wait("answered", TimeSpan.FromSeconds(30), CancellationToken.None);
+    Check(clock.ElapsedMilliseconds < 10_000, "The client's answer ends the wait before its bound");
+    Check(sent.SequenceEqual(new object[] { "unanswered", "answered" }), "Each wait sends its frame once");
+    await operationPrepare.Send("unwaited");
+    Check(sent.Last() is "unwaited", "A frame that nobody waits for is sent at once");
+    await new OperationPrepare(_ => throw new IOException("The pipe is closed")).Send("lost");
+    checks++;
+    answered = false;
+    using var stop = new CancellationTokenSource();
+    var cancelled = operationPrepare.Wait("cancelled", TimeSpan.FromSeconds(30), stop.Token);
+    stop.Cancel();
+    try { await cancelled; throw new Exception("A cancelled wait returned"); }
+    catch (OperationCanceledException) { checks++; }
+}
+{
+    // One operation runs with the given connection and request; steps records what ran and in which order.
+    var pointer = new PointerTarget(7, 20, 30, new PointerGesture.Move());
+    var steps = new List<string>();
+    OperationPrepare Answering(Action? beforeAnswer = null)
+    {
+        OperationPrepare? operationPrepare = null;
+        operationPrepare = new(frame =>
+        {
+            steps.Add("send " + JsonSerializer.Serialize(frame, WireJson.Options));
+            beforeAnswer?.Invoke();
+            operationPrepare!.Dispatch();
+            return Task.CompletedTask;
+        });
+        return operationPrepare;
+    }
+    // The first resolve returns "operation" and the one after the wait returns "current"; the wait runs between
+    // "leave" and "enter", where the request has no turn among the helper's operations.
+    async Task<string> Run(OperationPrepare? operationPrepare, PointerTarget? target = null, int elapsedMs = 0,
+        Action<int>? resolve = null, Action? verify = null, Action? enter = null)
+    {
+        steps.Clear();
+        var resolved = 0;
+        return await OperationPrepare.Execute(operationPrepare, "call-1", 5000, () => TimeSpan.FromMilliseconds(elapsedMs),
+            CancellationToken.None,
+            async wait => { steps.Add("leave"); await wait(); steps.Add("enter"); enter?.Invoke(); },
+            () => { steps.Add("resolve"); resolve?.Invoke(resolved); return Task.FromResult(resolved++ == 0 ? "operation" : "current"); },
+            operation => { steps.Add("target " + operation); return target; },
+            operation => { steps.Add("verify " + operation); verify?.Invoke(); },
+            operation => { steps.Add("perform " + operation); return Task.FromResult("result"); });
+    }
+    string Frame(bool wait, string pointer = "") => """send {"type":"prepare","requestId":"call-1","wait":""" + (wait ? "true" : "false") + pointer + "}";
+    var move = ""","pointer":{"x":20,"y":30,"gesture":{"kind":"move"}}""";
+    var frame = Frame(true, move);
+
+    Check(await Run(Answering(), pointer) == "result"
+        && steps.SequenceEqual(["resolve", "target operation", "leave", frame, "enter", "verify operation", "resolve", "perform current"]),
+        "A request with pointer input resolves, waits for the answer to its prepare frame without its turn, then verifies, resolves again and performs");
+    Check(await Run(null, pointer) == "result" && steps.SequenceEqual(["resolve", "perform operation"]),
+        "A request that did not ask for a prepare frame sends none and reads no target");
+    Check(await Run(Answering()) == "result" && steps.SequenceEqual(["resolve", "target operation", Frame(false), "perform operation"]),
+        "An operation without a position in its window sends a prepare frame that does not wait");
+    Check(await Run(Answering(), pointer, elapsedMs: 4000) == "result"
+        && steps.SequenceEqual(["resolve", "target operation", Frame(false, move), "perform operation"]),
+        "A request within one second of its deadline sends its prepare frame and does not wait");
+    Check(await Run(Answering(), pointer with { Gesture = new PointerGesture.Drag(40, 30, 4000) }) == "result"
+        && steps.SequenceEqual(["resolve", "target operation",
+            Frame(false, ""","pointer":{"x":20,"y":30,"gesture":{"kind":"drag","toX":40,"toY":30,"durationMs":4000}}"""), "perform operation"]),
+        "A gesture that leaves no time to wait sends its prepare frame and does not wait");
+    {
+        // A client that never answers does not hold an operation that does not wait.
+        var unanswered = new List<object>();
+        var silent = new OperationPrepare(sent => { unanswered.Add(sent); return Task.CompletedTask; });
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Check(await Run(silent) == "result" && unanswered.Count == 1 && clock.ElapsedMilliseconds < 1000,
+            "An operation without pointer input acts without the client's answer");
+    }
+
+    try
+    {
+        await Run(Answering(), pointer, resolve: _ => throw new NativeFailure("INVALID_ARGUMENT", "Coordinates must be inside the observed window"));
+        throw new Exception("A refused operation was performed");
+    }
+    catch (NativeFailure failure)
+    {
+        Check(failure.Code == "INVALID_ARGUMENT" && steps.SequenceEqual(["resolve"]), "A check that fails in resolve sends no prepare frame");
+    }
+
+    var before = new Win32.Rect { Left = 10, Top = 20, Right = 310, Bottom = 220 };
+    var current = before;
+    try
+    {
+        await Run(Answering(() => current = before with { Left = 12, Right = 312 }), pointer,
+            verify: () => OperationPrepare.RequireUnchanged(before, 96, current, 96));
+        throw new Exception("Input was posted to a window that moved");
+    }
+    catch (NativeFailure failure)
+    {
+        Check(failure.Code == "WINDOW_CHANGED" && steps.SequenceEqual(["resolve", "target operation", "leave", frame, "enter", "verify operation"]),
+            "A window that moves during the wait refuses the operation before input is posted");
+    }
+
+    // Another window takes the foreground while the request waits: the check that passed before the wait refuses after it.
+    var foreground = true;
+    try
+    {
+        await Run(Answering(() => foreground = false), pointer, resolve: _ =>
+        {
+            if (!foreground) throw new NativeFailure("FOREGROUND_REQUIRED", "This input needs the target in front");
+        });
+        throw new Exception("Input was posted to a window that left the foreground");
+    }
+    catch (NativeFailure failure)
+    {
+        Check(failure.Code == "FOREGROUND_REQUIRED"
+            && steps.SequenceEqual(["resolve", "target operation", "leave", frame, "enter", "verify operation", "resolve"]),
+            "A check that fails after the wait refuses the operation before input is posted");
+    }
+
+    try
+    {
+        await Run(Answering(), pointer, enter: () => throw new NativeFailure("USER_ACTIVE", "Recent user input on this PC"));
+        throw new Exception("A request that was refused a turn after the wait was performed");
+    }
+    catch (NativeFailure failure)
+    {
+        Check(failure.Code == "USER_ACTIVE" && steps.SequenceEqual(["resolve", "target operation", "leave", frame, "enter"]),
+            "A request that is refused a turn after the wait checks and posts nothing");
+    }
+}
 
 var bytes = Encoding.UTF8.GetBytes("你好\nnext\n");
 var reader = new FrameReader(new MemoryStream(bytes));

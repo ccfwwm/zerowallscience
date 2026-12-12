@@ -1,10 +1,10 @@
-# ZeroWall Science 9.0
+# ZeroWall Science 9.2
 
 English | [中文](README.zh.md)
 
 A desktop research workspace connecting models, literature, Skills, MCP tools and local or remote computation. Built on DeepSeek Harness and Cordis, with ZeroWall business plugins for scientific work.
 
-[Website](https://zerowallscience.org/) · [Documentation](https://zerowallscience.org/docs/) · [Windows releases](https://github.com/ccfwwm/zerowallscience/releases) · [Report an issue](https://github.com/ccfwwm/zerowallscience/issues)
+[Website](https://zerowallscience.org/) · [Documentation](https://zerowallscience.org/docs/) · [Downloads](https://github.com/ccfwwm/zerowallscience/releases) · [Report an issue](https://github.com/ccfwwm/zerowallscience/issues)
 
 ## Research in one workspace
 
@@ -24,20 +24,11 @@ Groups containing **生图** are image-generation groups and are not registered 
 
 ## Install and upgrade
 
-Download the Windows x64 installer from [Releases](https://github.com/ccfwwm/zerowallscience/releases). The Windows delivery target is Windows 10/11. The official application retains the 8.x installation identity and stable channel.
-
-1. Close the previous app and install 9.0.
-2. Review the automatic import result. Source histories, settings and credentials remain available. Migration failures do not prevent startup; healthy items are imported and unfinished items retry on the next launch.
-3. Open an imported conversation and check its model. Sign in again if Windows cannot unlock a saved credential.
-4. Open **Settings → Updates** to refresh desktop and plugin versions. Click to download; desktop installation requires separate restart confirmation.
-
-Windows 9.0 uses the approved unsigned distribution method inherited from 8.x. SHA-256 and Ed25519 resource signatures verify artifacts; they do not provide Windows Authenticode. Feedless newui previews require one manual installation.
-
-Read the [9.0 migration guide](docs/upgrade-guide/v0.2.2-rc.1/zerowall-v9/guide.md) before removing old data.
+Choose the full installer for your system and architecture from [Releases](https://github.com/ccfwwm/zerowallscience/releases). The 9.2 candidate is for testing. Mac builds lack Apple notarization. Windows retains the installation identity and Ed25519 resource signatures. The EXE has no Authenticode signature. Read the [9.2 migration and recovery guide](docs/upgrade-guide/v0.3.0-rc.1/zerowall-science/guide.md) before upgrading.
 
 ## Data and credentials
 
-The official Windows app uses `%APPDATA%/zerowall-science/harness-v9`. First launch imports the default newui profile and official 8.x histories, settings, skills and research database. Session directories preserve original log generations; conflicting copies stay in the migration directory.
+The official Windows app uses `%APPDATA%/zerowall-science/harness`. First launch imports the default newui profile and official 8.x histories, settings, skills and research database. Session directories preserve original log generations; conflicting copies stay in the migration directory.
 
 Remembered ZeroWall credentials use Windows-backed encryption in `credentials/vault-v9.json`, accessed through private desktop IPC. Failed imports preserve their sources and require sign-in. An explicit `DSH_HOME` skips automatic import.
 

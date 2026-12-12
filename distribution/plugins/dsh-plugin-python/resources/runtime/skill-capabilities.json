@@ -410,6 +410,7 @@
   "skill-zarr-python": [
     "zarr"
   ],
+  "skill-zerowall-cellgemma": [],
   "skill-zerowall-faerskit": [],
   "skill-zerowall-geo": [],
   "skill-zerowall-mr": [],

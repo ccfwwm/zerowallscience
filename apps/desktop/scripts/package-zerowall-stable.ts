@@ -12,25 +12,26 @@ import { resolveZeroWallReleaseConfig } from './zerowall-release-config.mjs'
 import { desktopBuildCommitEnvironment, readDesktopBuildCommit } from './desktop-build-commit.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
-const { values } = parseArgs({ options: { dir: { type: 'boolean', default: false }, check: { type: 'boolean', default: false } } })
-const target = resolveDesktopPackageTarget('win-x64')
+const { values } = parseArgs({ options: { target: { type: 'string', default: 'win-x64' }, dir: { type: 'boolean', default: false }, check: { type: 'boolean', default: false } } })
+const target = resolveDesktopPackageTarget(values.target)
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version as string
 const release = JSON.parse(readFileSync(join(root, 'config/zerowall-release.json'), 'utf8')) as { mandatoryPolicyOrigin: string }
 if (!/^9\.\d+\.\d+$/u.test(version)) throw new Error('ZeroWall stable packaging requires a stable 9.x product version')
+const official = target.platform !== 'darwin'
 const environment: NodeJS.ProcessEnv = { ...localUnsignedPackageEnvironment(),
   ...desktopBuildCommitEnvironment(readDesktopBuildCommit(resolve(root,
     '../..'))),
-  ZEROWALL_OFFICIAL_UNSIGNED: '1', DSH_DESKTOP_APP_ID: 'com.zerowall.science', DSH_DESKTOP_UPDATE_PROVIDER: 'qiniu',
+  ZEROWALL_OFFICIAL_UNSIGNED: official ? '1' : '0', ZEROWALL_MAC_PREVIEW: official ? '0' : '1', DSH_DESKTOP_APP_ID: 'com.zerowall.science', DSH_DESKTOP_UPDATE_PROVIDER: 'qiniu',
   DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_CHANNEL: 'latest', DSH_CLIENT_VERSION: version,
   DSH_DESKTOP_BUILD_VERSION: version, DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: release.mandatoryPolicyOrigin,
   DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: '{}' }
-resolveZeroWallReleaseConfig(environment, 'win32', 'x64')
+if (official) resolveZeroWallReleaseConfig(environment, target.platform, target.arch)
 validateDesktopPackageEnvironment(environment, target, { unsigned: true })
-await requireDesktopToolchain('win32', environment)
+await requireDesktopToolchain(target.platform, environment)
 if (!values.check) {
-  const run = createPackagingRun(join(root, '.desktop-build/packaging-runs'), { target: 'win-x64', version, productVersion: version,
+  const run = createPackagingRun(join(root, '.desktop-build/packaging-runs'), { target: target.name, version, productVersion: version,
     unsigned: true,
-    officialUnsigned: true,
+    officialUnsigned: official,
     directory: values.dir,
     prepareOnly: false,
     node: process.version },
@@ -42,8 +43,8 @@ if (!values.check) {
   try {
     await packageTarget({ target, unsigned: true, directory: values.dir, prepareOnly: false, skipNotarization: false,
       check: false, requestedBuildVersion: undefined }, environment, run)
-    const paths = desktopTargetBuildPaths('win-x64', environment)
-    if (!values.dir) copyFileSync(join(paths.dsh, 'bundled-plugins.json'), join(paths.unsignedArtifacts, `zerowall-science-${version}-win-x64.exe.plugins.json`))
+    const paths = desktopTargetBuildPaths(target.name, environment)
+    if (!values.dir && target.platform === 'win32') copyFileSync(join(paths.dsh, 'bundled-plugins.json'), join(paths.unsignedArtifacts, `zerowall-science-${version}-win-x64.exe.plugins.json`))
     success = true
   } finally { run.finish(success) }
 }

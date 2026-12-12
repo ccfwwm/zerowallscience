@@ -1,6 +1,6 @@
 /** Independent navigation pagination and recovery controls. */
 import type { ReactNode } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { lanePageOf, type LibraryLaneState } from './library-model.ts'
 import { ListingPager } from './ListingPager.tsx'
 import css from './library.module.css'

@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveDesktopPaths } from '../src/paths.ts'
-import { DesktopProjectManager } from '../src/project-manager.ts'
-import { readProfilePlugins } from '@deepseek-ai/dsh-app-boot'
+import { createPluginProfile, DesktopProjectManager } from '../src/project-manager.ts'
+import { readProfileManifest, writeProfileManifest, readProfilePlugins } from '@deepseek-ai/dsh-app-boot'
 import { runtimeFixture } from './runtime-fixture.ts'
 import { ZEROWALL_DEFAULT_BUNDLES } from '../src/default-plugins.ts'
 
@@ -45,7 +45,7 @@ afterEach(() => {
 
 describe('desktop external plugin profile', () => {
   it.skipIf(process.platform !== 'win32').each([true, false])(
-    'selects the bundled Windows replacement once when the legacy selection was %s',
+    'preserves the Windows computer-use choice when the legacy selection was %s',
     async (enabled) => {
       const { manager } = setup()
       const replacement = '@zerowall/dsh-computer-use-win'
@@ -80,7 +80,7 @@ describe('desktop external plugin profile', () => {
       }
       expect(manifest.dependencies).toEqual({ unrelated: '1.0.0' })
       expect(manifest.dsh.profile.bundles).not.toContain(legacy)
-      expect(manifest.dsh.profile.bundles).toContain(replacement)
+      expect(manifest.dsh.profile.bundles.includes(replacement)).toBe(enabled)
       expect(manifest.zerowall.defaultBundles).toContain(replacement)
       expect(readFileSync(path + '.before-windows-computer-use-migration', 'utf8')).toBe(original)
       expect(readFileSync(patch, 'utf8')).toBe('- id: mcp-dsh-computer-use-win\n  config:\n    mode: lazy\n')
@@ -157,11 +157,11 @@ describe('desktop external plugin profile', () => {
     writeFileSync(patch, '- id: user-choice\n  disabled: true\n')
     await manager.applyRelease()
     const migrated = JSON.parse(readFileSync(path, 'utf8')) as typeof manifest
-    expect(migrated.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-base', '@zerowall/dsh-plugin-ai-cloud', 'unrelated',
+    expect(migrated.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-desktop-host', '@zerowall/dsh-plugin-ai-cloud', 'unrelated',
       ...ZEROWALL_DEFAULT_BUNDLES.filter(name => name !== '@zerowall/dsh-plugin-ai-cloud')])
     expect(migrated.dependencies).toEqual(manifest.dependencies)
     expect(readFileSync(patch, 'utf8')).toBe('- id: user-choice\n  disabled: true\n')
-    const backup = join(manager.paths.profile, 'package.before-zerowall-scope.json')
+    const backup = join(manager.paths.profile, 'package.before-zerowall-9.2.json')
     expect(readFileSync(backup, 'utf8')).toBe(original)
     await manager.applyRelease()
     expect(readFileSync(backup, 'utf8')).toBe(original)
@@ -210,7 +210,7 @@ describe('desktop external plugin profile', () => {
     await manager.applyRelease()
     const migrated = JSON.parse(readFileSync(path, 'utf8')) as typeof manifest
     expect(migrated.dependencies).toEqual(manifest.dependencies)
-    expect(migrated.dsh.profile.bundles).toEqual(['@ccfwwm/dsh-plugin-ai-cloud', '@zerowall/dsh-zotero',
+    expect(migrated.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-desktop-host', '@ccfwwm/dsh-plugin-ai-cloud', '@zerowall/dsh-zotero',
       ...ZEROWALL_DEFAULT_BUNDLES.filter(name => !['@zerowall/dsh-plugin-ai-cloud', '@zerowall/dsh-zotero'].includes(name))])
     const once = readFileSync(path, 'utf8')
     await manager.applyRelease()
@@ -486,4 +486,17 @@ describe('desktop link-backend projections', () => {
     expect(lstatSync(join(profile, 'node_modules', 'bridge'), { throwIfNoEntry: false })).toBeUndefined()
     expect(existsSync(join(target, 'package.json'))).toBe(true)
   })
+})
+
+
+it('adds the Desktop bundle to an existing profile before third-party overrides only once', () => {
+  const root = temporaryRoot()
+  createPluginProfile(root)
+  const manifest = readProfileManifest('test', root)
+  writeProfileManifest(root, { ...manifest, dsh: { profile: { bundles: ['@deepseek-ai/dsh-web-app', 'third-party'] } } })
+  createPluginProfile(root)
+  createPluginProfile(root)
+  expect(readProfileManifest('test', root).dsh?.profile?.bundles).toEqual([
+    '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host', 'third-party',
+  ])
 })

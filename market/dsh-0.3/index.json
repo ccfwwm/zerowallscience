@@ -1,0 +1,414 @@
+{
+  "format": 1,
+  "title": "ZeroWall Science Plugins",
+  "plugins": [
+    {
+      "name": "@zerowall/dsh-bundle-science",
+      "title": {
+        "en": "ZeroWall Science plugins",
+        "zh": "ZeroWall Science 插件组合"
+      },
+      "description": {
+        "en": "Discover and configure the plugins supplied by ZeroWall Science.",
+        "zh": "发现并配置 ZeroWall Science 提供的插件。"
+      },
+      "repository": {
+        "url": "https://github.com/ccfwwm/zerowallscience",
+        "directory": "distribution/science"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zerowall/dsh-plugin-ai-cloud",
+      "title": {
+        "en": "ZeroWall AI Cloud",
+        "zh": "ZeroWall AI 云平台"
+      },
+      "description": {
+        "en": "Sign in to ZeroWall Science AI Cloud, discover account models, and use managed chat and image services.",
+        "zh": "登录 ZeroWall Science AI 云平台，发现账户模型并使用云端聊天与图片服务。"
+      },
+      "icon": "icons/06b996189656a876.png",
+      "author": "ZeroWall Science",
+      "homepage": "https://github.com/ccfwwm/zerowall-dsh-plugin-ai-cloud",
+      "repository": {
+        "url": "https://github.com/ccfwwm/zerowallscience"
+      },
+      "metadata": {
+        "keywords": [
+          "dsh-plugin",
+          "ai-cloud",
+          "zerowall-science"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zerowall/dsh-plugin-brand-ui",
+      "title": {
+        "en": "ZeroWall Science Brand UI",
+        "zh": "ZeroWall Science 品牌界面"
+      },
+      "description": {
+        "en": "Apply ZeroWall Science branding to the DSH sidebar and theme.",
+        "zh": "为 DSH 侧栏和主题应用 ZeroWall Science 品牌样式。"
+      },
+      "author": "ZeroWall Science",
+      "homepage": "https://github.com/ccfwwm/zerowall-dsh-plugin-brand-ui",
+      "repository": {
+        "url": "https://github.com/ccfwwm/zerowallscience"
+      },
+      "metadata": {
+        "keywords": [
+          "dsh-plugin",
+          "branding",
+          "theme",
+          "zerowall-science"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zerowall/dsh-claude-coderun",
+      "title": {
+        "en": "Claude Code runner",
+        "zh": "Claude 编程助手"
+      },
+      "description": {
+        "en": "Run Claude Code with session recovery, permissions, Skills and MCP connections.",
+        "zh": "使用 Claude Code 编程，保留会话恢复、权限、Skills 和 MCP 连接。"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zerowall/dsh-imagecreate",
+      "title": {
+        "en": "Image creation",
+        "zh": "图片创作"
+      },
+      "description": {
+        "en": "Generate and edit images in a conversation and view the results beside the tool call.",
+        "zh": "在对话中生成、编辑图片，并在工具结果中查看图片。"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zerowall/dsh-plugin-environment",
+      "title": {
+        "en": "Environment settings",
+        "zh": "环境配置"
+      },
+      "description": {
+        "en": "Manage environment variables, literature services and context budgets.",
+        "zh": "管理环境变量、文献服务与上下文预算。"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zerowall/dsh-plugin-mcp",
+      "title": {
+        "en": "MCP connections",
+        "zh": "MCP 连接管理"
+      },
+      "description": {
+        "en": "Manage MCP server connections and credential references.",
+        "zh": "管理 MCP 服务器连接和凭据引用。"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zerowall/dsh-plugin-mineru",
+      "title": {
+        "en": "MinerU document parsing",
+        "zh": "MinerU 文档解析"
+      },
+      "description": {
+        "en": "Remote MinerU parsing with environment tokens, page anchors, long PDF recovery and bundled instructions.",
+        "zh": "支持环境变量密钥、页码锚点、长 PDF 续跑和内置技能的远程 MinerU 解析。"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ],
+      "metadata": {
+        "keywords": [
+          "mineru",
+          "pdf",
+          "ocr",
+          "Precision",
+          "Agent",
+          "环境变量",
+          "文档解析"
+        ]
+      }
+    },
+    {
+      "name": "@zerowall/dsh-plugin-python",
+      "title": {
+        "en": "Python runtime",
+        "zh": "Python 运行环境"
+      },
+      "description": {
+        "en": "Manage the Python runtime and prepare isolated dependencies for published science skills.",
+        "zh": "管理 Python 运行环境，并为已发布的科研技能准备隔离依赖。"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zerowall/dsh-plugin-skills",
+      "title": {
+        "en": "Skills manager",
+        "zh": "技能管理"
+      },
+      "description": {
+        "en": "Manage scientific workflows and generate integrity reports with automatic OCR, ten priority findings, embedded evidence and Word/PDF export.",
+        "zh": "管理科研工作流，自动补充 OCR，生成默认 10 条重点、内嵌证据的论文核验报告，支持 Word/PDF 导出。"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zerowall/dsh-pptcreate",
+      "title": {
+        "en": "PPT Research Master",
+        "zh": "PPT 科研大师"
+      },
+      "description": {
+        "en": "Create, edit and export presentations; reverse-engineer existing .pptx into a PPTD project or patch them surgically, and use the right-hand workbench for visual editing. Local .pptx export with native font embedding and fade transitions, fully offline.",
+        "zh": "创建、编辑、导出 PPT：新建 / 逆向导入既有 .pptx / 外科手术轻改，右侧栏工作台可视化编辑，本地导出 .pptx（原生字体嵌入与淡入淡出转场，全程离线）。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzYiIGhlaWdodD0iMzYiIHZpZXdCb3g9IjAgMCAzNiAzNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4NCiAgPGRlZnM+DQogICAgPGxpbmVhckdyYWRpZW50IGlkPSJrcDFiX2JhY2siIHgxPSIxMyIgeTE9IjgiIHgyPSIyOCIgeTI9IjIwIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+DQogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjRkY5RTY2Ii8+DQogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNGQTU0MUMiLz4NCiAgICA8L2xpbmVhckdyYWRpZW50Pg0KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0ia3AxYl9mcm9udCIgeDE9IjciIHkxPSIxMyIgeDI9IjI1IiB5Mj0iMjciIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4NCiAgICAgIDxzdG9wIHN0b3AtY29sb3I9IiM2OUI5RkYiLz4NCiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzMyNERFMiIvPg0KICAgIDwvbGluZWFyR3JhZGllbnQ+DQogIDwvZGVmcz4NCiAgPCEtLSDlupXlsYLljaHniYfvvJrlubvnga/niYfmrKHpobXvvIjnuq/lh4DoibLlnZfvvIkgLS0+DQogIDxyZWN0IHg9IjEzLjUiIHk9IjgiIHdpZHRoPSIxNCIgaGVpZ2h0PSIxMSIgcng9IjIuNSIgZmlsbD0idXJsKCNrcDFiX2JhY2spIi8+DQogIDwhLS0g6KGo5bGC5Li75bm754Gv54mH77yI56eR5oqA6JOd77yJIC0tPg0KICA8cmVjdCB4PSI4IiB5PSIxMy41IiB3aWR0aD0iMTciIGhlaWdodD0iMTMiIHJ4PSIyLjUiIGZpbGw9InVybCgja3AxYl9mcm9udCkiLz4NCiAgPCEtLSDmnoHnroDmjpLniYjmqKrmnaHvvIjkuIDplb/kuIDnn63vvIzkuKTpgZPmqKrmnaHvvIkgLS0+DQogIDxyZWN0IHg9IjExLjUiIHk9IjE3IiB3aWR0aD0iMTAiIGhlaWdodD0iMiIgcng9IjEiIGZpbGw9IiNGRkZGRkYiLz4NCiAgPHJlY3QgeD0iMTEuNSIgeT0iMjEiIHdpZHRoPSI2LjUiIGhlaWdodD0iMiIgcng9IjEiIGZpbGw9IiNGRkZGRkYiIGZpbGwtb3BhY2l0eT0iMC44NSIvPg0KPC9zdmc+DQo=",
+      "author": "OMSociety",
+      "homepage": "https://github.com/OMSociety/dsh-ppt-maker#readme",
+      "repository": {
+        "url": "https://github.com/ccfwwm/zerowallscience"
+      },
+      "metadata": {
+        "keywords": [
+          "dsh",
+          "dsh-plugin",
+          "deepseek-harness",
+          "ppt",
+          "pptx",
+          "pptd",
+          "slides",
+          "presentation",
+          "skill"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zerowall/dsh-videocreate",
+      "title": {
+        "en": "Video creation",
+        "zh": "视频创作"
+      },
+      "description": {
+        "en": "Create videos and music with reference materials, persistent tasks and local composition.",
+        "zh": "使用参考素材创作视频与音乐，保留持久任务和本地合成。"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zerowall/dsh-zotero",
+      "title": {
+        "en": "Zotero Assistant",
+        "zh": "Zotero 助手"
+      },
+      "description": {
+        "en": "Zotero plugin for DeepSeek Harness: search and read papers in conversation, audit the literature trail, and browse the literature panel for citations and approved writes.",
+        "zh": "DeepSeek Harness 的本地 Zotero 插件：在对话中检索文献并核对文献轨迹，在文献面板里浏览全库、复制引用并受审批写入。"
+      },
+      "icon": "icons/f4e2dcbf168c126e.png",
+      "author": "Wenjie Xu",
+      "repository": {
+        "url": "https://github.com/ccfwwm/zerowallscience"
+      },
+      "metadata": {
+        "keywords": [
+          "zotero",
+          "dsh",
+          "deepseek-harness",
+          "plugin",
+          "research",
+          "literature"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797120000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zerowall/dsh-computer-use-win",
+      "title": "ZeroWall Windows computer use",
+      "description": "Windows computer use for ZeroWall Science and DeepSeek Harness.",
+      "author": "ZeroWall",
+      "homepage": "https://github.com/ccfwwm/zerowallscience/tree/main/distribution/plugins/dsh-computer-use-win",
+      "repository": {
+        "url": "https://github.com/ccfwwm/zerowallscience"
+      },
+      "metadata": {
+        "keywords": [
+          "deepseek-harness",
+          "dsh",
+          "dsh-plugin",
+          "mcp",
+          "computer-use",
+          "windows",
+          "uia",
+          "desktop-automation"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1"
+          },
+          "publishTimestamp": 1797120000
+        }
+      ]
+    }
+  ]
+}

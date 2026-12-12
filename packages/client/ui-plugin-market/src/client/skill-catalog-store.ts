@@ -26,6 +26,16 @@ export interface SkillCatalogController {
   dispose: () => void
 }
 
+/** Select releases that the user can apply through the update center.
+ * @param catalog - The latest catalog and installation information.
+ * @returns Newer installed releases and first installations offered through Updates.
+ */
+export function pendingSkillReleases(catalog: MarketSkillCatalog): MarketSkillCatalog['entries'] {
+  return catalog.entries.filter(row => row.status === 'update' || (
+    row.status === 'available' && row.includeInUpdates === true && row.installedVersion === undefined
+  ))
+}
+
 /**
  * Create shared skill state for discovery and updates.
  * @param remote - Existing Host market operations.
@@ -38,6 +48,8 @@ export function createSkillCatalogController(remote: SkillCatalogRemote): SkillC
   let live = true
   const active = (): boolean => live
   let operation: Promise<boolean> | undefined
+  let cachedRead: Promise<boolean> | undefined
+  let queuedRefresh: Promise<boolean> | undefined
   let sequence = 0
   const run = (kind: 'read' | 'install', task: () => Promise<boolean>): Promise<boolean> => {
     if (operation !== undefined) return kind === 'read' ? operation : operation.then(() => run(kind, task))
@@ -53,13 +65,24 @@ export function createSkillCatalogController(remote: SkillCatalogRemote): SkillC
     })
     return operation
   }
-  const read = (refresh = true): Promise<boolean> => run('read', async () => {
-    const catalog = await remote.read(refresh)
-    if (!active()) return false
-    store.set({ ...store.getSnapshot(), catalog, checked: true })
-    return catalog.error === undefined
-  })
-  const install = (targets: readonly { id: string; version: string }[]): Promise<boolean> => run('install', async () => {
+  const read = (refresh = true): Promise<boolean> => {
+    if (refresh && operation !== undefined && operation === cachedRead) {
+      queuedRefresh ??= operation.then(() => read(true)).finally(() => { queuedRefresh = undefined })
+      return queuedRefresh
+    }
+    const idle = operation === undefined
+    const reading = run('read', async () => {
+      const catalog = await remote.read(refresh)
+      if (!active()) return false
+      store.set({ ...store.getSnapshot(), catalog, checked: true })
+      return catalog.error === undefined
+    })
+    if (idle) cachedRead = refresh ? undefined : reading
+    return reading
+  }
+  const apply = (select: () => readonly { id: string; version: string }[]): Promise<boolean> => run('install', async () => {
+    const targets = select()
+    if (targets.length === 0) return true
     for (const target of targets) {
       if (!active()) return false
       const catalog = await remote.install(target.id, target.version)
@@ -71,8 +94,8 @@ export function createSkillCatalogController(remote: SkillCatalogRemote): SkillC
     return true
   })
   return {
-    store, read, install,
-    update: () => install(store.getSnapshot().catalog.entries.filter(row => row.status === 'update')),
+    store, read, install: targets => apply(() => targets),
+    update: () => apply(() => pendingSkillReleases(store.getSnapshot().catalog)),
     clearToast: () => { if (live) store.set({ ...store.getSnapshot(), toast: null }) },
     dispose: () => { live = false },
   }

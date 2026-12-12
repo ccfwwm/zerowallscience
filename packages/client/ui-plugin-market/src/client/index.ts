@@ -14,7 +14,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { DiscoverSection } from './DiscoverSection.tsx'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import { createSkillCatalogController } from './skill-catalog-store.ts'
+import { createSkillCatalogController, pendingSkillReleases } from './skill-catalog-store.ts'
 import { SkillCatalogTab, SkillCatalogUpdates, SkillCatalogFeedback, type SkillCatalogFace } from './SkillCatalog.tsx'
 import { skillEn, skillZh } from './skill-locales.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type PluginMarketLocaleKey } from './locales.ts'
@@ -23,7 +23,7 @@ import { DiscoverController } from './market-store.ts'
 export type { DiscoverFace, DiscoverState } from './market-store.ts'
 export type { PluginMarketLocaleKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Discover tab copy. */
     'pluginMarket': PluginMarketLocaleKey
@@ -88,15 +88,21 @@ export function apply(ctx: ClientContext): void {
     name: 'shell.overlay', id: 'market-skills-feedback', locale: 'pluginMarket.skills', inject: skillFace,
   }, SkillCatalogFeedback))
   ctx.inject(['updateCenter'], (scope) => {
-    const status = createSnapshotStore({ available: 0, ready: false, busy: false, failed: false, checked: false })
+    const status = createSnapshotStore({ available: 0, revision: '', ready: false, busy: false, failed: false, checked: false })
     const publish = (): void => {
       const state = skills.store.getSnapshot()
-      status.set({ available: state.catalog.entries.filter(row => row.status === 'update').length,
+      const releases = pendingSkillReleases(state.catalog)
+      status.set({ available: releases.length, revision: releases.map(row => `${row.id}@${row.version}`).sort().join(','),
         ready: false, busy: state.busy, failed: state.catalog.error !== undefined, checked: state.checked })
     }
     scope.effect(() => skills.store.subscribe(publish))
     scope.effect(() => scope.updateCenter.register('skills', { status, check: () => skills.read(true), prepare: skills.update }))
-    void skills.read(false)
+    scope.effect(() => {
+      const refresh = () => { void skills.read(true) }
+      refresh()
+      const timer = setInterval(refresh, 86_400_000)
+      return () => { clearInterval(timer) }
+    })
   })
 
 }

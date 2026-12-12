@@ -55,7 +55,7 @@ Field names are snake_case to match Claude Code and existing harness tool schema
 
 ### Configuration
 
-All keys are optional. The `read`, `readImage`, `write`, and `edit` switches default to `true`; set a switch to `false` to omit that tool and its guidance. `applyPatch` defaults to `false`; [`dsh-base`](../../bundle/base/cordis.patch.yml) and the Web `standard` preset enable it on their `tool-fs` rows, while the Web `ptc` and `cordis` presets state `applyPatch: false`, and changing that one line adds or drops the tool beside `edit`. All five tools may be disabled. Enabling `readImage` still requires an attachment store and an image-capable model. Read caps remain validated when `read` is disabled.
+All keys are optional. The `read`, `readImage`, `write`, and `edit` switches default to `true`; set a switch to `false` to omit that tool and its guidance. `applyPatch` defaults to the resolved `edit` value, so a row that keeps `edit` also offers `apply_patch`; set `applyPatch: false` to drop it beside `edit`, or `applyPatch: true` to keep it without `edit`. All five tools may be disabled. Enabling `readImage` still requires an attachment store and an image-capable model. Read caps remain validated when `read` is disabled.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -63,7 +63,7 @@ All keys are optional. The `read`, `readImage`, `write`, and `edit` switches def
 | `readImage` | `true` | Register `read_image` while an attachment store is mounted |
 | `write` | `true` | Register `write` and its guidance |
 | `edit` | `true` | Register `edit` and its guidance |
-| `applyPatch` | `false` | Register `apply_patch` and its guidance |
+| `applyPatch` | value of `edit` | Register `apply_patch` and its guidance |
 | `readLimit` | `2000` | Default and maximum lines returned by one `read` call |
 | `readMaxLineLength` | `2000` | Characters kept per line before truncation |
 | `readMaxBytes` | `51200` | Byte cap on one `read` call's selected lines; overflow ends the window with a capped footer |
@@ -77,7 +77,11 @@ With `fs-observation-policy` mounted and `read` disabled, `write` can still crea
 
 Path authorization for `read` and `read_image` belongs entirely to `ctx.fs`; media-type declarations and file signatures only decide whether `read_image` accepts the bytes returned by that backend.
 
-With the policy plugin mounted, `write` and `edit` obtain their guard from the `fs/*` intent slots, so an unread target or a stale observation fails with `FS_NOT_OBSERVED` or `FS_STALE_VERSION` and a recovery instruction. Under a confining backend (`fs-sandbox`), `write`/`edit` additionally advertise `sandbox_permissions` and `justification`; a denied mutation returns the `[sandbox: file access denied under <mode> mode]` marker with the same-turn escalation hint, and an approved retry may stamp a strictly wider mode for that one call. When `sandbox_permissions` is omitted or repeats the call's effective mode, `justification` may be omitted, empty, or whitespace-only; no approval is requested. A different mode still requires a non-empty reason, and widening requires approval. A non-empty reason without a mode is rejected. These exceptions do not bypass observation checks or filesystem denials. The justification asks the model to use the language of the current user request.
+With the policy plugin mounted, `write` and `edit` obtain their guard from the `fs/*` intent slots, so an unread target or a stale observation fails with `FS_NOT_OBSERVED` or `FS_STALE_VERSION` and a recovery instruction. Under a confining backend (`fs-sandbox`), `write`/`edit` additionally advertise `sandbox_permissions` and `justification`; a denied mutation returns the `[sandbox: file access denied under <mode> mode]` marker with the same-turn escalation hint, and an approved retry may stamp a strictly wider mode for that one call. When `sandbox_permissions` is omitted or repeats the call's effective mode, `justification` may be omitted, empty, or whitespace-only; no approval is requested. A different mode still requires a non-empty reason, and widening requires approval. A weaker mode is a no-op: the sandbox never narrows a call, so the mutation runs at the effective mode without approval. A non-empty reason without a mode is rejected. These exceptions do not bypass observation checks or filesystem denials. The justification asks the model to use the language of the current user request.
+
+### Tool hosts
+
+`read`, `read_image`, `write`, `edit`, and `apply_patch` declare `host: 'bound'`. When a host style binds one of their calls to a non-local exec host, the tool performs every file operation on that exec host through the optional `ctx.execHosts` service (`@deepseek-ai/dsh-exec-host`, a development dependency this package imports only for types, so installing the package never installs it), with relative paths resolved against the directory the call's target names, else the exec host's default directory; `ctx.fs` and the Session directory are not used. The operations are [`ExecHostFiles`](../fs-exec-host/README.md) from `@deepseek-ai/dsh-fs-exec-host`: each runs, where the file lives, the same function `LocalFileSystem` runs locally, so resolution, version tokens, atomic publication, literal edits, CRLF preservation, binary and UTF-8 checks, and `FsError` codes are identical; `apply_patch` applies hunks in this process between a load and a store guarded by the loaded version. Target keys are the exec-host handle and the remote realpath separated by NUL, so the `fs/*` observation and intent events, which still run in this process, never let an observation on one exec host authorize a mutation on another; results report the remote realpath. Confinement travels with each mutation, as on the local path: a mutating tool passes the policy `ctx.sandboxPolicy` resolves for the Session as the mutation's `sandboxPolicy`, mapped onto that machine's own workspace root (the target's directory, else the exec host's default directory), and the exec host enforces it against its own paths before any file effect. `read` and `read_image` pass none, because no mode restricts reading. Like the local path, it resolves no mode when the mounted `ctx.fs` advertises no confinement, and none when no `sandboxPolicy` service is mounted. The mutating tools escalate as a local call does: `sandbox_permissions` and `justification` ask through `ctx.approval` on this host before the call runs there, the prompt names the exec host and the directory the call runs in, and only that call's runs carry the granted mode. A denial there reports the same `[sandbox: …]` marker and escalation hint as a local one. A failure of the exec host itself (unreachable, lost connection) is `FS_IO_ERROR`, cancellation `FS_ABORTED`; without the `execHosts` service a non-local call fails with `HOST_UNAVAILABLE`.
 
 ### Failures and recovery
 
@@ -118,9 +122,10 @@ The tools are the executor; policy is an event gate. The tools inject no policy 
 | [`src/patch/preflight.ts`](src/patch/preflight.ts) | Simulate preceding successes and collect observation, type, text, and hunk failures before any write |
 | [`src/patch/execute.ts`](src/patch/execute.ts) | Reacquire guards, commit sequentially, record actual effects, and classify uncertain failures |
 | [`src/read-render.ts`](src/read-render.ts) | Cordis-free windowing and envelope formatting |
-| [`src/sandbox.ts`](src/sandbox.ts) | Escalation API shared by the mutating tools: policy resolution and denial-marker mapping |
+| [`src/sandbox.ts`](src/sandbox.ts) | Sandbox API shared by the mutating tools: local and exec-host policy resolution, and denial-marker mapping |
 | [`src/error.ts`](src/error.ts) | Stable model-facing diagnostics for guarded-mutation failures |
 | [`src/mutation-result.ts`](src/mutation-result.ts) | Successful mutation observation and canonical result paths |
+| [`src/exec-host.ts`](src/exec-host.ts) | Per-call file selection: `ctx.fs` locally, the target exec host's files otherwise |
 
 ### Per-tool flow
 
@@ -161,7 +166,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-At assembly time, each guidance section checks `ctx.tools.get(name, scope)` and renders only while its tool is visible to that agent. The write paragraph recommends edit only while edit is visible. The text below is unchanged when all three tools are available; restrictions, their removal, and tool registration changes take effect on the next assembly. The same check works for direct agent restrictions and historical subagent filters restored from descriptors, including PTC capabilities behind `run_code`. The read-before-mutation sentences in write/edit describe the observation policy, not a requirement to invoke the tool named `read`. They remain when `read` is hidden: the policy still guards mutations, and another observing operation, such as `str_replace_editor` with `command: view`, can establish the same file observation. Tool visibility does not disable that precondition.
+Each guidance section is the tool's `guidance`, so it renders in every scope that can call the tool, including PTC capabilities behind `run_code`. A direct agent restriction or a historical subagent filter restored from a descriptor hides the tool and its section. The write paragraph recommends edit when the plugin's configuration enables edit. The read-before-mutation sentences in write/edit describe the observation policy, not a requirement to invoke the tool named `read`. They remain when `read` is hidden: the policy still guards mutations, and another observing operation, such as `str_replace_editor` with `command: view`, can establish the same file observation. Tool visibility does not disable that precondition.
 
 ##### Read guidance
 
@@ -183,11 +188,11 @@ Read a file before editing it unless you just created or edited it in this sessi
 
 #### Token effect
 
-Guidance cost follows the visible tools and their applicable cross-tool recommendations.
+Guidance cost follows the tools the Agent can call and the plugin's cross-tool recommendations; a restriction removes the restricted tool's section.
 
 #### KV Cache effect
 
-Prefix-stable while the visible tool set, plugin scope, and guidance text are unchanged. Restrictions or plugin lifecycle changes may invalidate reuse from the first changed section.
+Prefix-stable while the registered tools, plugin scope, restrictions, and guidance text are unchanged; a restriction removes the restricted tool's section. Plugin lifecycle changes may invalidate reuse from the first changed section.
 
 ### Tool schemas
 
@@ -314,6 +319,7 @@ These limits define when the tool suite is a poor fit or needs special operation
 - **Object paths re-enter source admission** — `read_image` on a normalized attachment object re-admits its bytes as a new source, so a deployment whose `maxImageBytes`/`maxMessageImageBytes` sit below the normalized-image byte budget can refuse an object path that `ctx.attachments.readImage` still serves; shipped defaults keep the normalized budget (4 MiB) far under the source caps (50 MiB).
 - **Inline image preview rides the UI composition** — the tool-result card renders the image through the browser's `tool.call.images` slot, which the attachment presentation plugin fills; a UI without that plugin shows the result's envelope text instead.
 - **No attachment-region tool** — an agent may crop an image through another available tool when it has a filesystem path; a pasted or dragged image without a path cannot be re-read at higher resolution.
+- **Remote operations hold no lock across runs** — a version guard is checked on the exec host immediately before publication, but another writer on that exec host between the check and the rename is not detected, and an `apply_patch` update or move can fail `FS_STALE_VERSION` when its file changes between the load and the store. Each operation is at least one round trip, so a patch costs several per file. A file whose text or bytes do not fit the connection's message limit fails `FS_TOO_LARGE`, and `~` is not expanded.
 - **No timeout surface** — `read`/`write`/`edit` take no timeout argument and declare no timeout budget; cancellation rides `exec.signal` only ([provider rationale](../README.md)).
 
 <a id="dev-note"></a>

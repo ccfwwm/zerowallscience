@@ -1,7 +1,7 @@
 /** Image-owned settings, with explicit saves that protect user choices from account sync. */
 import { useEffect, useRef, useState } from 'react'
-import { Button, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AiCloudManagedModel } from '@zerowall/dsh-plugin-ai-cloud/account-types'
 import type { ImageGenerationQuality, ImageModelSelection, ImageSettingsView } from '../shared/types.js'
 import { NS } from './settings-locales.js'

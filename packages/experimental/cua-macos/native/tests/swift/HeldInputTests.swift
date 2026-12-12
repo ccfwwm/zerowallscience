@@ -6,8 +6,8 @@ import Testing
 @testable import CuaNative
 
 
-private func pointer(_ type: CGEventType) throws -> CGEvent {
-    let event = try #require(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: .zero, mouseButton: .left))
+private func pointer(_ type: CGEventType, button: CGMouseButton = .left) throws -> CGEvent {
+    let event = try #require(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: .zero, mouseButton: button))
     event.flags = .maskAlternate
     return event
 }
@@ -43,6 +43,28 @@ func mixedInputsReleaseInDispatchOrder(_ system: Bool, _ systemKey: Bool) throws
     try held.release(connection: connection)
     let wRoute = systemKey ? "hid" : "key"
     #expect(events == ["key:56:12", "mouse:1", "\(wRoute):13:10", "\(wRoute):13:11", "mouse:2", "key:56:12"])
+}
+
+@Test func aHeldButtonRefusesAConflictingPressOrMoveWithoutRecordingIt() throws {
+    let held = HeldInputs()
+    let target = try NativePlatform.identity(getpid())
+    let owner = HeldInputs.Owner(connection: UUID(), app: "editor")
+    let other = HeldInputs.Owner(connection: UUID(), app: "editor")
+    let route = WindowRoute(owner: target, windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
+    try held.requireSystemMoveAvailable(owner: other, route: route)
+    try held.pointerDown(owner: owner, route: route, button: .left, system: true,
+                         down: pointer(.leftMouseDown), up: pointer(.leftMouseUp), post: { _ in })
+    // The holder may drag and press a second button in the same window; nobody else may move or press.
+    try held.requireSystemMoveAvailable(owner: owner, route: route)
+    try held.requirePointerAvailable(route: route, button: .right, system: true, owner: owner)
+    #expect(throws: NativeFailure.self) { try held.requireSystemMoveAvailable(owner: other, route: route) }
+    #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .right, system: true, owner: other) }
+    #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .left, system: true, owner: owner) }
+    #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .right, system: false, owner: owner) }
+    guard case .array(let records) = try held.held(connection: owner.connection) else { Issue.record("Held inputs are not a list"); return }
+    #expect(records.count == 1)
+    #expect(try held.held(connection: other.connection) == .array([]))
+    try held.release(connection: owner.connection)
 }
 
 @Test func explicitReleaseRepeatAndRepressKeepOnlyTheLatestPress() throws {
@@ -110,4 +132,103 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     try held.requirePointerAvailable(route: route, button: .right, system: false)
     try held.release(connection: owner.connection)
     try held.requirePointerAvailable(route: route, button: .left, system: false)
+}
+
+@Test func systemButtonHoldsCanOverlapOnlyForTheSameOwnerAndWindow() throws {
+    let held = HeldInputs()
+    let target = try NativePlatform.identity(getpid())
+    let owner = HeldInputs.Owner(connection: UUID(), app: "editor")
+    let route = WindowRoute(owner: target, windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
+    var events: [CGEventType] = []
+    func down(_ button: CGMouseButton, by caller: HeldInputs.Owner, in window: WindowRoute) throws {
+        try held.pointerDown(owner: caller, route: window, button: button, system: true,
+                             down: pointer(WindowPointerInput.down(button), button: button),
+                             up: pointer(WindowPointerInput.up(button), button: button), post: { events.append($0.type) })
+    }
+    try down(.left, by: owner, in: route)
+    let peer = HeldInputs.Owner(connection: UUID(), app: owner.app)
+    let otherWindow = WindowRoute(owner: target, windowID: 8, bounds: route.bounds)
+    #expect(held.systemButtonsHeld(by: owner, in: route) == [.left])
+    #expect(held.systemButtonsHeld(by: peer, in: route).isEmpty)
+    #expect(held.systemButtonsHeld(by: owner, in: otherWindow).isEmpty)
+    #expect(throws: NativeFailure.self) { try down(.right, by: peer, in: route) }
+    #expect(throws: NativeFailure.self) { try down(.right, by: owner, in: otherWindow) }
+    #expect(throws: NativeFailure.self) { try down(.left, by: owner, in: route) }
+    #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .right, system: true) }
+    try down(.right, by: owner, in: route)
+    #expect(try held.pointerUp(owner: owner, window: route.windowID, button: .left))
+    try held.release(connection: owner.connection)
+    #expect(events == [.leftMouseDown, .rightMouseDown, .leftMouseUp, .rightMouseUp])
+}
+
+private enum KeyTransition: CaseIterable, Sendable {
+    case down, repeatDown, up
+}
+
+@Test(arguments: KeyTransition.allCases, [false, true])
+private func slowKeyWindowLookupAllowsPeerCleanup(_ transition: KeyTransition, _ replaceHold: Bool) throws {
+    let held = HeldInputs()
+    let a = UUID(), b = UUID()
+    let target = try NativePlatform.identity(getpid())
+    let input = KeyboardInput(post: { _, _ in }, textEventInterval: 0, held: held, connection: a)
+    let peer = KeyboardInput(post: { _, _ in }, textEventInterval: 0, held: held, connection: b)
+    try peer.keyDown("d", app: "peer", recipient: { target })
+    try peer.keyDown("s", app: "peer", recipient: { target })
+    if transition != .down { try input.keyDown("w", app: "editor", recipient: { target }) }
+
+    var reported = false
+    let cleanup = DispatchGroup()
+    defer { cleanup.wait() }
+    func prepare(_ pid: Int32) -> (() -> Void)? {
+        #expect(pid == target.pid)
+        let finished = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async(group: cleanup) {
+            defer { finished.signal() }
+            do {
+                let released = try held.release(connection: b)
+                #expect(released.map { $0["key"] } == [.string("s"), .string("d")])
+                if replaceHold {
+                    try held.release(connection: a)
+                    let next = KeyboardInput(post: { _, _ in }, textEventInterval: 0, held: held, connection: a)
+                    try next.keyDown("w", app: "editor", recipient: { target })
+                }
+            } catch { Issue.record(error) }
+        }
+        // The peer must finish while the simulated AX lookup is still on this stack.
+        #expect(finished.wait(timeout: .now() + 5) == .success)
+        return { reported = true }
+    }
+    func dispatch() throws {
+        if transition == .up {
+            #expect(try input.keyUp("w", app: "editor", preparePost: prepare, recipientIfUnheld: { target }))
+        } else {
+            try input.keyDown("w", app: "editor", preparePost: prepare, recipient: { target })
+        }
+    }
+
+    if replaceHold {
+        #expect(throws: NativeFailure.self) { try dispatch() }
+    } else { try dispatch() }
+    #expect(reported == !replaceHold)
+    #expect(try held.held(connection: b) == .array([]))
+    let remaining = try held.release(connection: a)
+    #expect(remaining.map { $0["key"] } == (replaceHold || transition != .up ? [.string("w")] : []))
+}
+
+@Test(arguments: [false, true])
+func cancellingDuringKeyObservationDoesNotPostOrReportADown(_ repeatDown: Bool) throws {
+    let held = HeldInputs(), latch = CancellationLatch()
+    let owner = UUID(), target = try NativePlatform.identity(getpid())
+    var events: [CGEventType] = []
+    let input = KeyboardInput(post: { event, _ in events.append(event.type) }, textEventInterval: 0,
+                              held: held, connection: owner, checkCancellation: { try latch.check() })
+    if repeatDown { try input.keyDown("w", app: "app", recipient: { target }) }
+    #expect(throws: NativeFailure.self) {
+        try input.keyDown("w", app: "app", preparePost: { _ in
+            latch.cancel()
+            return { Issue.record("Reported a cancelled down") }
+        }, recipient: { target })
+    }
+    try held.release(connection: owner)
+    #expect(events == (repeatDown ? [.keyDown, .keyUp] : []))
 }

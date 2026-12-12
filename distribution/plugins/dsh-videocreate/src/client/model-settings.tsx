@@ -1,13 +1,13 @@
 /** Profile-wide media defaults; opening the page never changes the saved selection. */
 import { useEffect, useState } from 'react'
 import type { AiCloudMediaModel } from '@zerowall/dsh-plugin-ai-cloud/account-types'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import styles from './media.css?inline'
 
 export const NS = 'zerowall.videoSettings'
 export const en = { title: 'Media model settings', video: 'Video', music: 'Music', model: 'Model', automatic: 'Automatic selection', parameters: 'Model parameters (JSON)', loading: 'Loading settings…', loadFailed: 'Could not load media settings. Sign in to AI Cloud and retry.', invalid: 'Parameters must be a JSON object.', save: 'Save settings', saved: 'Saved. New tasks use these settings immediately.', saveFailed: 'Could not save settings. Retry.', retry: 'Retry', unavailable: 'Saved model unavailable' }
 export const zh: typeof en = { title: '媒体模型配置', video: '视频', music: '音乐', model: '模型', automatic: '自动选择', parameters: '模型参数（JSON）', loading: '正在加载配置…', loadFailed: '无法加载媒体配置，请登录 AI 云平台后重试。', invalid: '参数必须是 JSON 对象。', save: '保存配置', saved: '已保存，新任务立即使用这些配置。', saveFailed: '配置保存失败，请重试。', retry: '重试', unavailable: '已保存的模型不可用' }
-declare module '@deepseek-ai/dsh-client-ui-slots' { interface LocaleNamespaceMap { 'zerowall.videoSettings': keyof typeof en } }
+declare module '@deepseek-ai/dsh-client-ui-slots/client' { interface LocaleNamespaceMap { 'zerowall.videoSettings': keyof typeof en } }
 export type MediaChoices = Record<string, { selection: { groupId: string; modelId: string; profileId: string; operation: string }; parameters: { size?: string; quality?: string; resolution?: string; aspect_ratio?: string; duration?: number } }>
 export interface MediaSettingsApi { load(): Promise<{ models: AiCloudMediaModel[]; choices: MediaChoices }>; save(choices: MediaChoices): Promise<void> }
 const identity = (model: { groupId: string; modelId: string; profileId: string }) => JSON.stringify([model.groupId, model.modelId, model.profileId])

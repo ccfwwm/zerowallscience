@@ -86,8 +86,8 @@ it('retires the duplicate catalog page while retaining its package and skill rec
 
 
 it('ships one market using live catalogs and reuses existing skill receipts', () => {
-  expect(desktopMarketDefaults('C:/isolated-home')).toEqual([{ id: 'plugin-market', config: {
-    indexes: ['https://zerowall.chengxunkeji.cn/stable/catalog/plugins.json'],
+  expect(desktopMarketDefaults('C:/isolated-home').filter(entry => entry.id === 'plugin-market')).toEqual([{ id: 'plugin-market', config: {
+    indexes: ['https://zerowall.chengxunkeji.cn/stable/catalog/dsh-0.3/plugins.json'],
     skillIndexUrl: 'https://zerowall.chengxunkeji.cn/stable/catalog/skills.json',
     skillReceiptDir: join('C:/isolated-home', 'zerowall-online-catalog'),
   } }])

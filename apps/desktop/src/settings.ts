@@ -1,23 +1,14 @@
-/**
- * Local Electron shell settings, loaded once per process independently of the Host.
- * Ownership: .agents/notes/implemented/architecture/2026-10-08-desktop-shell-configuration.md.
- */
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+/** Startup policy for optional Electron shell preferences, independent of the Host. */
+import { DesktopSettingsFile, type DesktopUpdatePreferences } from './settings-file.ts'
+
 /** Resolved popup preference; channel failures do not disable a valid popup preference. */
 export interface DesktopSettings {
-  readonly updates: {
-    readonly allowTestAuthPopupWindow: boolean
-  }
-  readonly startup: {
-    readonly launchAtLogin?: boolean
-  }
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+  readonly startup?: { readonly launchAtLogin?: boolean }
+  readonly updates: Pick<DesktopUpdatePreferences, 'allowTestAuthPopupWindow'>
 }
 
 /**
@@ -25,45 +16,27 @@ function record(value: unknown): value is Record<string, unknown> {
  * @param userData - Electron userData, independent of DSH_HOME.
  * @returns Validated popup preference, or false with a diagnostic on failure; changes require restart.
  */
-export function readDesktopSettings(userData: string): DesktopSettings {
-  const directory = join(userData, 'desktop')
-  const path = join(directory, 'settings.json')
-  const defaults: DesktopSettings = { updates: { allowTestAuthPopupWindow: false }, startup: {} }
-  try {
-    let raw: string
-    try { raw = readFileSync(path, 'utf8') } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      mkdirSync(directory, { recursive: true, mode: 0o700 })
-      try { writeFileSync(path, `${JSON.stringify(defaults, null, 2)}\n`, { flag: 'wx', mode: 0o600 }) } catch (error) {
-        // An existing document belongs to the user, including one created during initialization.
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-      }
-      raw = readFileSync(path, 'utf8')
-    }
-    const value: unknown = JSON.parse(raw)
-    if (!record(value) || (value.updates !== undefined && !record(value.updates))
-      || (value.startup !== undefined && !record(value.startup))) {
-      throw new Error('expected a JSON object with optional updates and startup objects')
-    }
-    const allow = value.updates?.allowTestAuthPopupWindow
-    if (allow !== undefined && typeof allow !== 'boolean') {
-      throw new Error('updates.allowTestAuthPopupWindow must be true or false')
-    }
-    const launchAtLogin = value.startup?.launchAtLogin
-    if (launchAtLogin !== undefined && typeof launchAtLogin !== 'boolean') {
-      throw new Error('startup.launchAtLogin must be true or false')
-    }
-    return { updates: { allowTestAuthPopupWindow: allow ?? false },
-      startup: launchAtLogin === undefined ? {} : { launchAtLogin } }
-  } catch (error) {
-    try {
-      console.warn(`desktop settings: ${path}: using defaults because settings could not be loaded`, error)
-    } catch (_logError) {
-      // Diagnostic output is best effort; its failure must not make optional settings fatal.
-      // TODO: Persist settings diagnostics when console output is unavailable, without blocking startup.
-    }
-    return defaults
+export async function readDesktopSettings(userData: string): Promise<DesktopSettings> {
+  const file = new DesktopSettingsFile(userData)
+  const result = await file.initialize()
+  const preference = result.kind === 'ready' ? result.fields.allowTestAuthPopupWindow : undefined
+  const startup = result.kind === 'ready' ? result.document.startup : undefined
+  const launch = record(startup) ? startup.launchAtLogin : undefined
+  if (preference?.kind === 'valid' || typeof launch === 'boolean') return {
+    updates: { allowTestAuthPopupWindow: preference?.kind === 'valid' && preference.value },
+    ...(typeof launch === 'boolean' ? { startup: { launchAtLogin: launch } } : {}),
   }
+  const error = result.kind === 'error' ? result.error : preference?.kind === 'invalid' ? preference.error : undefined
+  if (error) {
+    try { console.warn(`desktop settings: ${file.path}: using defaults because settings could not be loaded`, error) } catch (_logError) {
+      // Optional popup settings remain disabled even when diagnostic output is unavailable.
+    }
+  }
+  return { updates: { allowTestAuthPopupWindow: false } }
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** Persist the user's startup preference without replacing unrelated shell settings. */

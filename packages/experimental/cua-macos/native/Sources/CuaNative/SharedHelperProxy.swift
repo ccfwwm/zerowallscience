@@ -18,6 +18,7 @@ import Darwin
             "maxClickHoldMs": .number(Double(configuration.maxClickHoldMs)),
             "screenshotTimeoutMs": .number(configuration.screenshotTimeoutSeconds * 1000), "timeoutMs": .number(configuration.timeoutSeconds * 1000),
             "graceMs": .number(configuration.shutdownGraceSeconds * 1000),
+            "inputGap": configuration.inputGap.json,
             "recentActivityWindowMs": configuration.recentActivityWindowMs.map { .number(Double($0)) } ?? .string("off"),
         ])])
         try channel.write(JSONEncoder().encode(hello) + Data([10]), timeout: configuration.timeoutSeconds)
@@ -55,6 +56,9 @@ import Darwin
         while let frame = try frames.next(timeout: configuration.timeoutSeconds) {
             if try diagnostic(frame) { continue }
             try FileHandle.standardOutput.write(contentsOf: frame + Data([10]))
+            // A prepare frame precedes the reply of a request that asked for it. This client relays the frame and
+            // cannot answer it, so a request that waits acts when its own bound on the wait passes.
+            if try JSONDecoder().decode(JSONValue.self, from: frame)["type"] == .string("prepare") { continue }
             return
         }
         throw NativeFailure(code: "NATIVE_EOF", message: "Shared helper closed before its operation reply")

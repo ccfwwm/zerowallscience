@@ -50,7 +50,7 @@ export interface Config {
 
 /** Schemastery validation for {@link Config}. */
 export const Config: z<Config> = z.object({
-  timeoutMs: z.number().default(30_000),
+  timeoutMs: z.number().default(3_000),
   outputMaxBytes: z.number().default(8 * 1024 * 1024),
   maxFiles: z.number().default(500),
   maxFileBytes: z.number().default(2 * 1024 * 1024),
@@ -182,7 +182,8 @@ export function apply(ctx: Context, config: Config): void {
   }, { prepend: true })
   ctx.on('tools/pre-execute', async (exec, next) => {
     const session = exec.agent?.session
-    const recorder = session === undefined ? undefined : recorders.get(session)
+    // A call bound to a non-local host mutates that host's files, not the Session directory.
+    const recorder = session === undefined || exec.host !== undefined ? undefined : recorders.get(session)
     if (recorder !== undefined) {
       mutations.set(exec, recorder)
       await recorder.settled()

@@ -1,0 +1,139 @@
+name: ZeroWall Science desktop
+on:
+  push:
+    branches: [codex/zerowall-9.2]
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        required: true
+        options: [build, candidate, promote]
+        default: build
+      candidate:
+        description: Candidate tag
+        type: string
+        default: v9.2.0-rc.1
+        required: true
+      acceptance:
+        description: Approved acceptance report SHA-256 for promotion
+        type: string
+
+permissions:
+  contents: read
+concurrency:
+  group: zerowall-${{ inputs.operation == 'promote' && 'production' || github.ref }}
+  cancel-in-progress: false
+env:
+  CI: '1'
+  NODE_OPTIONS: --max-old-space-size=6144
+  DSH_CLIENT_TITLE: ZeroWall Science
+  DSH_CLIENT_VERSION: 9.2.0
+  RC_TAG: ${{ inputs.candidate || 'v9.2.0-rc.1' }}
+
+jobs:
+  build:
+    if: github.repository == 'ccfwwm/zerowallscience' && inputs.operation != 'promote'
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, target: win-x64 }
+          - { os: ubuntu-24.04, target: linux-x64 }
+          - { os: macos-26, target: mac-arm64 }
+          - { os: macos-26-intel, target: mac-x64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+      - uses: pnpm/action-setup@v5.0.0
+      - uses: actions/setup-dotnet@v5
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: '10.0.x'
+      - run: pnpm install --frozen-lockfile
+      - run: node distribution/scripts/sync-update-policy.mjs --check
+      - run: pnpm run zerowall:verify-formal
+      - name: Build and smoke test the packaged runtime
+        shell: bash
+        run: |
+          command=(pnpm --dir apps/desktop run package:zerowall:stable --target "$TARGET")
+          if [[ "$TARGET" == linux-x64 ]]; then
+            xvfb-run -a "${command[@]}"
+          else
+            "${command[@]}"
+          fi
+      - name: Check startup, migration and update recovery
+        run: >-
+          pnpm exec vitest run apps/desktop-host/tests/profile.spec.ts
+          apps/desktop/tests/upgrade-backup.spec.ts apps/desktop/tests/project-manager.spec.ts
+          apps/desktop/tests/main-startup.spec.ts apps/desktop/tests/signed-update-index.spec.ts
+          apps/desktop/tests/update-coordinator.spec.ts apps/desktop/tests/update-settings.spec.ts
+          apps/desktop/tests/settings.spec.ts packages/client/ui-plugin-manager/tests/manager-store.client.spec.ts
+      - name: Replay session fixture
+        if: runner.os == 'Linux'
+        run: pnpm run test:snapshot -t cordis-inspect-jsdoc
+      - name: Assemble plugin archives
+        if: runner.os == 'Windows'
+        run: pnpm run zerowall:pack
+      - name: Install and load plugin archives
+        if: runner.os == 'Windows'
+        run: pnpm run zerowall:isolated
+      - run: node distribution/scripts/desktop-assets.mjs
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: science-${{ matrix.target }}
+          path: .artifacts/release/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 21
+
+  publish:
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' &&
+      github.repository == 'ccfwwm/zerowallscience' && github.ref == 'refs/heads/main' &&
+      ((inputs.operation == 'candidate' && needs.build.result == 'success') ||
+      (inputs.operation == 'promote' && needs.build.result == 'skipped'))
+    needs: build
+    environment: ${{ inputs.operation == 'promote' && 'zerowall-production' || 'zerowall-candidate' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+          registry-url: https://registry.npmjs.org
+      - uses: pnpm/action-setup@v5.0.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v8
+        if: inputs.operation == 'candidate'
+        with:
+          pattern: science-*
+          path: .artifacts/release
+          merge-multiple: true
+      - name: Verify and publish immutable files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
+          QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
+          QINIU_REGION: ${{ vars.QINIU_REGION }}
+          QINIU_DOMAIN: ${{ vars.QINIU_DOMAIN }}
+          QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
+          ZEROWALL_APP_UPDATE_PRIVATE_KEY: ${{ secrets.ZEROWALL_APP_UPDATE_PRIVATE_KEY }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          ACCEPTANCE: ${{ inputs.acceptance }}
+          APPROVED_ACCEPTANCE: ${{ vars.ZEROWALL_ACCEPTANCE_SHA256 }}
+          OPERATION: ${{ inputs.operation }}
+        run: node --import tsx distribution/scripts/publish-desktop.mjs

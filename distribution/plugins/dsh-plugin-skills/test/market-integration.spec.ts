@@ -30,7 +30,7 @@ it('imports through the existing manager, retains disabled skills, and survives 
   await mkdir(resources)
   await writeFile(join(resources, 'catalog.json'), '[]')
   const archive = zipSync({ 'workflow/SKILL.md': strToU8('---\nname: workflow\ndescription: Workflow\n---\nRead the project.\n') })
-  const row = { id: 'workflow', version: '1.0.0', title: { en: 'Workflow' }, description: { en: 'Workflow' },
+  const row = { id: 'workflow', version: '1.0.0', includeInUpdates: true, title: { en: 'Workflow' }, description: { en: 'Workflow' },
     url: 'https://catalog.test/workflow.zip', bytes: archive.length, sha256: createHash('sha256').update(archive).digest('hex'), names: ['workflow'] }
   const fetcher: typeof fetch = async input => {
     if ((typeof input === 'string' ? input : input instanceof URL ? input.href : input.url) === 'https://catalog.test/skills.json') return Response.json({ schemaVersion: 1, skills: [row] })
@@ -54,6 +54,7 @@ it('imports through the existing manager, retains disabled skills, and survives 
     return root
   }
   ctx = await start()
+  expect((await ctx.pluginMarket.readSkills(true)).entries[0]).toMatchObject({ status: 'available', includeInUpdates: true })
   expect((await ctx.pluginMarket.installSkill(row.id, row.version)).error).toBeUndefined()
   expect((await ctx.zerowallSkills.request({ action: 'list' })).entries).toContainEqual(expect.objectContaining({ name: 'workflow', enabled: true }))
   await ctx.zerowallSkills.request({ action: 'set-enabled', name: 'workflow', enabled: false, scope: 'global' })

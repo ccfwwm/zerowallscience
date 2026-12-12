@@ -4032,6 +4032,19 @@
     "sha256": "a950bbe8848fb28db32ce4ff331f9643cdb7dd4ee32040b4bfc82d0c82b7d68d"
   },
   {
+    "name": "zerowall-cellgemma",
+    "path": "skills/zerowall-cellgemma/SKILL.md",
+    "description": "通过 zerowallrmcp 和服务器内置对照执行 CellGemma 细胞扰动预测，包括 HepG2 的 CRISPRi 敲降。跟踪任务、下载完整 JSON、自动分析出图，也可复用已有结果。",
+    "topic": "remote-research",
+    "core": false,
+    "license": "MIT",
+    "capabilityId": "skill-zerowall-cellgemma",
+    "requirements": [],
+    "source": "zerowall-native",
+    "sourceHash": "native",
+    "sha256": "b1b109dcadc5421af37c66c54a1ab37388eadb4f8eb7e714e7594a7b5a0d5c1a"
+  },
+  {
     "name": "zerowall-faerskit",
     "revision": "v9",
     "path": "skills/zerowall-faerskit/SKILL.md",

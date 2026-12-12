@@ -12,6 +12,15 @@ describe('native protocol generation', () => {
     expect(await readFile(new URL('../native/Sources/CuaNative/NativeProtocol.generated.swift', import.meta.url), 'utf8')).toBe(generated.swift)
   })
 
+  it('admits only the bundled app-cast companion on the private protocol', () => {
+    const validate = new Ajv2020().compile(JSON.parse(renderNativeProtocol().json))
+    const request = { id: 'cast', method: 'startCompanion', params: { kind: 'app-cast', socket: '/tmp/cast.sock' } }
+    expect(validate(request)).toBe(true)
+    for (const extra of [{ kind: 'other' }, { executable: '/bin/cat' }, { arguments: [] }]) {
+      expect(validate({ ...request, params: { ...request.params, ...extra } })).toBe(false)
+    }
+  })
+
   it('uses the requesting connection for held-input queries and cleanup', () => {
     const validate = new Ajv2020().compile(JSON.parse(renderNativeProtocol().json))
     for (const method of ['getHeldInputs', 'releaseHeldInputs']) {
@@ -27,6 +36,11 @@ describe('native protocol generation', () => {
     expect(validate({ id: 'value', method: 'setValue', params: { ...target, value } })).toBe(true)
     expect(validate({ id: 'action', method: 'performAction', params: { ...target, action: 'AXTextArea.AXValue.Set', argument: value } })).toBe(true)
     expect(validate({ id: 'invalid', method: 'setValue', params: target })).toBe(false)
+  })
+
+  it.each(['', null, ' \t\n', 'Editor'])('admits strings and null as native application queries: %j', (query) => {
+    const validate = new Ajv2020().compile(JSON.parse(renderNativeProtocol().json))
+    expect(validate({ id: 'all-apps', method: 'findApps', params: { query, maxAppMatches: 1 } })).toBe(true)
   })
 
   it('admits shared pointer modifier names for native input validation', () => {
@@ -84,9 +98,8 @@ describe('native protocol generation', () => {
     { method: 'findApps', params: { query: 'Editor', maxAppMatches: 1 } },
     { method: 'getHeldInputs', params: {} },
     { method: 'releaseHeldInputs', params: {} },
-    { method: 'takeWindowActivity', params: { appHandle: 'app', observations: { '7': '123' } } },
-    { method: 'clearWindowActivity', params: {} },
-    { method: 'launchApp', params: { appHandle: 'pending' } },
+    { method: 'takeWindowActivity', params: {} },
+    { method: 'startCompanion', params: { kind: 'app-cast', socket: '/tmp/cast.sock' } },
     { method: 'applicationIcons', params: { paths: ['/Applications/Fixture.app'] } },
     { method: 'permissionStatus', params: {} },
     { method: 'requestPermission', params: { permission: 'accessibility' } },

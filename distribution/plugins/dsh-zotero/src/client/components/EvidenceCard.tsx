@@ -9,7 +9,7 @@
  * @module dsh-zotero/client/components/EvidenceCard
  */
 
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ZoteroAttachmentLocationView } from '../../contract.ts'
 import { joinNonEmpty, shortKeyOf } from '../presenters.ts'

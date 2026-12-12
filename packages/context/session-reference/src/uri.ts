@@ -1,12 +1,10 @@
-/** Canonical session URI and inline mention encoding. */
+/** Canonical session URI decoding and inline mention parsing. */
 
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
 import { SessionReferenceError } from './config.ts'
+import { encodeSessionReferenceUri, SESSION_REFERENCE_SCHEME } from './grammar.ts'
 import type { SessionReferenceInput } from './types.ts'
-
-import { SESSION_REFERENCE_SCHEME, encodeSessionReferenceUri } from './mention.ts'
-export { SESSION_REFERENCE_SCHEME, encodeSessionReferenceUri, formatSessionReferenceMention } from './mention.ts'
 
 /**
  * Decode and canonicalize one session-reference URI.

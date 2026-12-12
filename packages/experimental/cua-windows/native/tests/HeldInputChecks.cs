@@ -9,7 +9,7 @@ internal static class HeldInputChecks
     {
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
-        var target = new HeldInputs.Target("app", 72, 122, 100);
+        var target = new HeldInputs.Target("app", 72);
         var events = new List<string>();
         var blocked = false;
         void Receive(Win32.Input input)
@@ -40,9 +40,51 @@ internal static class HeldInputChecks
             new() { Data = new() { Mouse = new() { Flags = 4 } } }, default), "Record the accepted mouse down");
         check(Key(a, 87, "w") && !Key(a, 87, "w"), "A repeated key does not duplicate a hold");
         refuses(() => Key(b, 87, "w"), "INPUT_BUSY");
+        foreach (var other in new[] { new HeldInputs.Target("app", 73), new HeldInputs.Target("other-app", 72) })
+            refuses(() => inputs.Down(a, other, 87, "w",
+                new() { Type = 1, Data = new() { Keyboard = new() { Key = 87 } } },
+                new() { Type = 1, Data = new() { Keyboard = new() { Key = 87, Flags = 2 } } }, default), "INPUT_BUSY");
         refuses(() => inputs.RequireAvailable(1), "INPUT_BUSY");
+        // The check that a down makes before its prepare frame refuses the same holders and records nothing.
+        var heldBefore = (inputs.Get(a).Length, events.Count);
+        refuses(() => inputs.RequireDownAvailable(b, target, 87, "w"), "INPUT_BUSY");
+        refuses(() => inputs.RequireDownAvailable(a, new HeldInputs.Target("app", 73), 87, "w"), "INPUT_BUSY");
+        refuses(() => inputs.RequireDownAvailable(a, target, 1, "right"), "INPUT_BUSY");
+        inputs.RequireDownAvailable(a, target, 87, "w");
+        inputs.RequireDownAvailable(b, target, 68, "d");
+        check((inputs.Get(a).Length, events.Count) == heldBefore && inputs.Get(b).Length == 0,
+            "Checking whether a down is available records and sends nothing");
+        {
+            // A down that the ledger refuses while it resolves sends no prepare frame.
+            var frames = 0;
+            var prepare = new OperationPrepare(_ => { frames++; return Task.CompletedTask; });
+            refuses(() => OperationPrepare.Execute(prepare, "call-1", 5000, () => TimeSpan.Zero, CancellationToken.None, wait => wait(),
+                () => { inputs.RequireDownAvailable(b, target, 87, "w"); return Task.FromResult(true); },
+                _ => null, _ => { }, _ => Task.FromResult(true)).GetAwaiter().GetResult(), "INPUT_BUSY");
+            check(frames == 0, "A down that another connection holds is refused before its prepare frame");
+        }
+        {
+            // Another connection presses the left button while a left click waits for the client's answer.
+            var buttons = new HeldInputs(_ => { });
+            var performed = false;
+            OperationPrepare? prepare = null;
+            prepare = new(_ =>
+            {
+                buttons.Down(a, target, 1, "left",
+                    new() { Data = new() { Mouse = new() { Flags = 2 } } },
+                    new() { Data = new() { Mouse = new() { Flags = 4 } } }, default);
+                prepare!.Dispatch();
+                return Task.CompletedTask;
+            });
+            refuses(() => OperationPrepare.Execute(prepare, "call-1", 5000, () => TimeSpan.Zero, CancellationToken.None, wait => wait(),
+                () => { buttons.RequireAvailable(1); return Task.FromResult(true); },
+                _ => new PointerTarget(72, 10, 10, new PointerGesture.Click(1, 0)), _ => { },
+                _ => { performed = true; return Task.FromResult(true); }).GetAwaiter().GetResult(), "INPUT_BUSY");
+            check(!performed, "A button that another connection presses during the wait refuses the click before input is posted");
+        }
         refuses(() => inputs.Up(b, "app", 72, "w", true), "INPUT_NOT_HELD");
         refuses(() => inputs.Up(a, "app", 73, "w", true), "INPUT_NOT_HELD");
+        refuses(() => inputs.Up(a, "other-app", 72, "w", true), "INPUT_NOT_HELD");
         check(inputs.Release(b, default).Length == 0, "Another connection releases nothing");
         check(inputs.Get(b).Length == 0 && inputs.Get(a).Length == 3, "State query is connection-scoped");
         var described = JsonSerializer.SerializeToElement(inputs.Get(a), WireJson.Options);

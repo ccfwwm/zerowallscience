@@ -117,6 +117,8 @@ export interface OwnerShareView {
   /** Per-plugin endpoint policies this share carries; an empty list means none. */
   readonly viewerPlugins: readonly ViewerPluginPolicy[]
   readonly online: boolean
+  /** True when automatic reconnection has stopped for this offline share. */
+  readonly reconnectStopped?: boolean
   /** Confirmed ACL scope, absent on records written before it was recorded. */
   readonly access?: ShareAccess
 }
@@ -129,6 +131,11 @@ export interface OwnerShareList {
 /** One share-creation request. */
 export interface CreateShareRequest {
   readonly sessionId: string
+  /**
+   * Prefix for the generated Share id. Absent keeps the unprefixed id; otherwise it is 1-32
+   * characters from `A-Za-z0-9_-` followed by the generated random suffix.
+   */
+  readonly shareIdPrefix?: string
   /** Display title; the Session id is used when this is absent or empty. */
   readonly sessionTitle?: string
   /**
@@ -167,10 +174,29 @@ export interface AddShareSessionsRequest {
   readonly sessionIds: readonly string[]
 }
 
-/** The source Sessions one share serves after an addition. */
+/** One request to remove source Sessions from an existing share. */
+export interface RemoveShareSessionsRequest {
+  readonly shareId: string
+  /** Sessions to remove; ids the share does not serve are ignored. */
+  readonly sessionIds: readonly string[]
+}
+
+/** One request to make an existing source Session the share's primary Session. */
+export interface SetSharePrimarySessionRequest {
+  readonly shareId: string
+  /** Session the share already serves, to move to the front of its source list. */
+  readonly sessionId: string
+}
+
+/** The source Sessions one share serves after a change to its source list. */
 export interface ShareSessions {
   readonly shareId: string
   readonly sessionIds: readonly string[]
+}
+
+/** An existing share to reconnect without changing its link. */
+export interface ReconnectShareRequest {
+  readonly shareId: string
 }
 
 /** One stop request. */
@@ -267,7 +293,7 @@ export interface TestPublishRequest {
   readonly sessionId: string
 }
 
-/** Permission check of one throwaway registration. */
+/** Permission check of one publish: what the Liveshare server answers before the share is created. */
 export interface RelayPublishView {
   readonly ok: boolean
   readonly blocking: boolean
@@ -297,10 +323,20 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** No share this host publishes carries the requested id. */
     'liveshareShares/share-not-found': { readonly shareId: string }
+    /** The owner requested reconnection after the share's expiry. */
+    'liveshareShares/share-expired': { readonly shareId: string }
     /** A share-writing request named no share. */
     'liveshareShares/missing-share-id': Record<string, never>
-    /** An addition named no usable Session id. */
+    /** An addition or removal named no usable Session id. */
     'liveshareShares/missing-session-ids': Record<string, never>
+    /** The requested Share id prefix is empty, too long, or carries a disallowed character. */
+    'liveshareShares/invalid-share-id-prefix': Record<string, never>
+    /** Every generated Share id for the prefix was already in use. */
+    'liveshareShares/share-id-conflict': { readonly prefix: string }
+    /** A primary-session request named a Session the share does not serve. */
+    'liveshareShares/session-not-in-share': { readonly shareId: string; readonly sessionId: string }
+    /** A removal would leave the share with no source Session. */
+    'liveshareShares/last-share-session': { readonly shareId: string }
     /** The composition mounts no Workspace registry, so source placement cannot be checked. */
     'liveshareShares/workspace-unavailable': Record<string, never>
     /** A source Session belongs to no Workspace. */
@@ -310,7 +346,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly sessionId: string
       readonly workspaceId: string
     }
-    /** A creation or publish check named no Session. */
+    /** A creation, publish check, or primary-session request named no Session. */
     'liveshareShares/missing-session-id': Record<string, never>
     /** A permission update named neither the tier nor the fork switch. */
     'liveshareShares/missing-permission': Record<string, never>

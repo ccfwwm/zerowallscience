@@ -1,6 +1,6 @@
 /** Settings actions share the dependency owner used by tools and MCP. */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { McpEnvironmentStatus, McpPythonInfo, PythonEnvironmentResponse, ZeroWallDesktopApi } from './desktop-api.js'
 import { NS } from './locales.js'
 import { packageIndexes } from '../shared/package-indexes.js'

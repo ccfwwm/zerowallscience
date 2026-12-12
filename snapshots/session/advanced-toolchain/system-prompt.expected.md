@@ -48,6 +48,7 @@ Inside the program:
 - A FAILED tool call rejects with `ToolCallError`, whose `toolName` identifies the failed tool and whose `message` is human-readable — `try/catch` it to handle and continue.
 - Independent read-only calls MAY overlap under `Promise.all` (safe calls run concurrently; mutating calls run alone, in submission order). Sequence dependent work with `await`.
 - Show selected values and images with `inspect(...values)`; every other intermediate result stays out of the conversation, so extract just what you need.
+- Inspecting a tool result directly shows the text that tool call returns; for example, `inspect(await tools.read({ file_path: 'README.md' }))` prints its line-numbered content.
 
 Program-only SDK bindings:
 
@@ -340,6 +341,7 @@ interface ToolOutputMap {
       denied: boolean;
       enforcement?: string;
       runnerFailed?: boolean;
+      remote?: boolean;
     };
   };
   cordis_inspect: JsonValue;
@@ -386,6 +388,8 @@ interface ToolOutputMap {
   glob: {
     root: string;
     paths: string[];
+    /** Ripgrep's diagnostics for what it could not search, present only when part of the search failed; the paths are everything ripgrep found in the paths it could search. Empty when ripgrep printed no diagnostics. */
+    incomplete?: string;
   };
   grep: {
     matches: {
@@ -393,6 +397,8 @@ interface ToolOutputMap {
       lineNumber: number;
       line: string;
     }[];
+    /** Ripgrep's diagnostics for what it could not search, present only when part of the search failed; the matches are everything ripgrep found in the paths it could search. Empty when ripgrep printed no diagnostics. */
+    incomplete?: string;
   };
   job_kill: {
     outcome: "cancellation-requested" | "already-finished";
@@ -456,6 +462,7 @@ interface ToolOutputMap {
     resourceBase?: {
       kind: "directory";
       path: string;
+      host?: string;
     } | {
       kind: "url";
       url: string;

@@ -17,7 +17,8 @@
 - button "Context injection skill-catalog"
 - button "Context injection time-context"
 - 'button "Think The user wants me to write a single `run_code` program that:"'
-- button "Code Run bash echo and catch missing file read"
+- button "Tool call ×2 Run bash echo and catch missing file read" [expanded]
+- button "Source code"
 - button "Bash Echo CODE_ROUND_OK" [expanded]
 - text: Done workspace echo CODE_ROUND_OK
 - button "Copy"

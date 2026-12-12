@@ -1,4 +1,4 @@
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 export const NS = 'zerowall.environment'
 export const zh = {
@@ -390,6 +390,6 @@ export const en: Record<EnvironmentKey, string> = {
   "testService": "Test {service}"
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { 'zerowall.environment': EnvironmentKey }
 }

@@ -10,6 +10,7 @@ import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
+import { projectToolSchema } from '@deepseek-ai/dsh-tools'
 import * as control from '../src/index.ts'
 
 const contexts: Context[] = []
@@ -59,8 +60,8 @@ describe('wait_agent', () => {
     expect(assembled.contexts.some(context => context.name === 'team:identity')).toBe(false)
     expect(renderContextSnapshot(assembled)).toContain('You are the root agent. Your name is "lead".')
     expect(renderContextSnapshot(assembled)).not.toContain('You are a subagent delegated by agent')
-    expect(ctx.tools.get('wait_agent', agent)).toBeDefined()
-    expect(JSON.stringify(ctx.tools.schemas(agent))).not.toMatch(/\b(?:Team|teammate|Lead)\b/)
+    expect(ctx.tools.get('wait_agent', agent)?.host).toBe('independent')
+    expect(JSON.stringify(ctx.tools.getAll(agent).map(tool => projectToolSchema(tool, true)))).not.toMatch(/\b(?:Team|teammate|Lead)\b/)
   })
 
   it('is available without Team mode and leaves pending input for normal admission', async () => {
@@ -249,6 +250,18 @@ describe('wait_agent', () => {
     expect(await result).toMatchObject({ isError: true, error: { info: { code: 'CALLER_STOPPED' }, message: 'caller stopped waiting' } })
     expect(vi.getTimerCount()).toBe(0)
     agent.inject(input('after cancellation'))
+  })
+
+  it('reports a stopped Agent turn as an aborted tool call', async () => {
+    const { ctx, agent } = await setup()
+    const controller = new AbortController()
+    const { result } = await startWait(ctx, agent, {}, controller.signal)
+    controller.abort({ kind: 'user' })
+    expect(await result).toMatchObject({
+      content: [{ type: 'text', text: 'Error: tool call aborted' }],
+      isError: true,
+      error: { message: 'tool call aborted', info: { name: 'AbortError', code: 'ABORTED' } },
+    })
   })
 
   it('preserves cancellation at body entry before inbox subscriptions exist', async () => {

@@ -2,9 +2,9 @@
 import { setImmediate } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-cua/remote'
-import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { RemoteError, type RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import type { CuaApplicationId, CuaApplicationState, CuaSystemPermissionState } from '../src/access-types.ts'
+import type { CuaApplicationId, CuaApplicationState, CuaSessionApp, CuaSystemPermissionState } from '../src/access-types.ts'
 import { PermissionController } from '../src/client/controller.ts'
 
 const value: CuaSystemPermissionState = { platform: 'darwin' as const, accessibility: true, screenRecording: false, helper: { pid: 9 }, parent: { pid: 8 } }
@@ -13,10 +13,19 @@ const applications: CuaApplicationState = {
 type CuaRemote = Context['remote']['cuaAccess']
 function fixture() {
   const actions = {
+    systemInputConfiguration: vi.fn(async () => ({ ok: true as const, value: { blocked: false, writable: true } })),
+    setSystemInputBlocked: vi.fn(async () => ({ ok: true as const, value: undefined })),
+    previewAvailable: vi.fn<CuaRemote['previewAvailable']>(async () => ({ ok: true, value: true })),
+    animationsAvailable: vi.fn<CuaRemote['animationsAvailable']>(async () => ({ ok: true, value: true })),
     ptcConfiguration: vi.fn<CuaRemote['ptcConfiguration']>(async () => ({ ok: true, value: { persistent: false, writable: true } })),
     systemStatus: vi.fn<CuaRemote['systemStatus']>(async () => ({ ok: true, value })),
     applications: vi.fn<CuaRemote['applications']>(async () => ({ ok: true, value: applications })),
     applicationIcons: vi.fn<CuaRemote['applicationIcons']>(async () => ({ ok: true, value: {} })),
+    sessionAppIcon: vi.fn<CuaRemote['sessionAppIcon']>(async () => ({ ok: true, value: null })),
+    sessionApps: vi.fn<CuaRemote['sessionApps']>(() => ({
+      async *[Symbol.asyncIterator]() { yield [] },
+      send: vi.fn(), end: vi.fn(), dispose: vi.fn(),
+    }) satisfies RemoteStreamHandle<readonly CuaSessionApp[], never>),
     requestPermission: vi.fn<CuaRemote['requestPermission']>(async () => ({ ok: true, value })),
     openSettings: vi.fn<CuaRemote['openSettings']>(async () => ({ ok: true, value: undefined })),
     revoke: vi.fn<CuaRemote['revoke']>(async () => ({ ok: true, value: undefined })),
@@ -29,6 +38,29 @@ function fixture() {
   onTestFinished(() => controller.dispose())
   return { actions, controller, windowsProvider, face: controller.face(), setLocale: (value: string) => { locale = value } }
 }
+
+it('reads whether preview and animation preferences apply with every refresh and keeps the last answer through a failed read', async () => {
+  const f = fixture()
+  f.face.refresh()
+  await vi.waitFor(() => {
+    expect(f.controller.state.getSnapshot().previewAvailable).toEqual({ value: true, busy: false, error: null })
+    expect(f.controller.state.getSnapshot().animationsAvailable).toEqual({ value: true, busy: false, error: null })
+  })
+  f.actions.previewAvailable.mockRejectedValueOnce(new Error('offline'))
+  f.actions.animationsAvailable.mockRejectedValueOnce(new Error('offline'))
+  f.face.refresh()
+  await vi.waitFor(() => {
+    expect(f.controller.state.getSnapshot().previewAvailable).toEqual({ value: true, busy: false, error: 'offline' })
+    expect(f.controller.state.getSnapshot().animationsAvailable).toEqual({ value: true, busy: false, error: 'offline' })
+  })
+  f.actions.previewAvailable.mockResolvedValueOnce({ ok: true, value: false })
+  f.actions.animationsAvailable.mockResolvedValueOnce({ ok: true, value: false })
+  f.face.refresh()
+  await vi.waitFor(() => {
+    expect(f.controller.state.getSnapshot().previewAvailable).toEqual({ value: false, busy: false, error: null })
+    expect(f.controller.state.getSnapshot().animationsAvailable).toEqual({ value: false, busy: false, error: null })
+  })
+})
 
 it('identifies the enabled provider if the native helper cannot report its platform', async () => {
   const f = fixture()
@@ -142,7 +174,9 @@ it('joins a pending read without publishing after disposal or starting queued ac
 it('revokes access while icons are pending, serializes writes, and joins reads on disposal', async () => {
   const f = fixture(), icons = Promise.withResolvers<Record<string, string>>()
   const action = Promise.withResolvers<undefined>(), entered = Promise.withResolvers<undefined>()
-  onTestFinished(async () => { icons.resolve({}); action.resolve(undefined); await f.controller.dispose() })
+  onTestFinished(async () => {
+    icons.resolve({}); action.resolve(undefined); await f.controller.dispose()
+  })
   f.actions.applicationIcons.mockImplementationOnce(async () => ({ ok: true, value: await icons.promise }))
   f.actions.revoke.mockImplementationOnce(async () => {
     entered.resolve(undefined)
@@ -317,7 +351,9 @@ it('publishes each observation before the other queries finish', async () => {
   const system = Promise.withResolvers<CuaSystemPermissionState>()
   const apps = Promise.withResolvers<CuaApplicationState>()
   const icons = Promise.withResolvers<Record<string, string>>()
-  onTestFinished(async () => { system.resolve(value); apps.resolve(applications); icons.resolve({}); await f.controller.dispose() })
+  onTestFinished(async () => {
+    system.resolve(value); apps.resolve(applications); icons.resolve({}); await f.controller.dispose()
+  })
   f.actions.systemStatus.mockImplementationOnce(async () => ({ ok: true, value: await system.promise }))
   f.actions.applications.mockImplementationOnce(async () => ({ ok: true, value: await apps.promise }))
   f.actions.applicationIcons.mockImplementationOnce(async () => ({ ok: true, value: await icons.promise }))
@@ -366,7 +402,7 @@ it.each(['success', 'failure'])('drops old icon %s after disabling and reenablin
 
 
 it.each([
-  ['ptcConfiguration', 'runtime'], ['systemStatus', 'system'],
+  ['systemStatus', 'system'],
   ['applications', 'applications'], ['applicationIcons', 'icons'],
 ] as const)('contains an unsuccessful %s response in its own query section', async (method, key) => {
   const f = fixture()
@@ -396,24 +432,23 @@ it.each(['requestPermission', 'openSettings', 'revoke', 'retryApproval'] as cons
 )
 
 
-it('preserves settled failures and values while all four observations are paused', async () => {
+it('preserves settled failures and values while permission observations are paused', async () => {
   const f = fixture()
   const error = new Error('unavailable')
-  f.actions.ptcConfiguration.mockRejectedValueOnce(error)
   f.actions.systemStatus.mockRejectedValueOnce(error)
   f.actions.applications.mockRejectedValueOnce(error)
   f.actions.applicationIcons.mockRejectedValueOnce(error)
   f.face.refresh()
   await vi.waitFor(() => { expect(f.controller.state.getSnapshot().busy).toBe(false) })
   f.controller.setChanging(true)
-  for (const key of ['runtime', 'system', 'applications', 'icons'] as const) {
+  for (const key of ['system', 'applications', 'icons'] as const) {
     expect(f.controller.state.getSnapshot()[key]).toMatchObject({ error: 'unavailable', busy: true })
   }
   f.face.refresh()
   expect(f.actions.systemStatus).toHaveBeenCalledOnce()
   f.controller.setChanging(false)
   await vi.waitFor(() => { expect(f.controller.state.getSnapshot().busy).toBe(false) })
-  for (const key of ['runtime', 'system', 'applications', 'icons'] as const) {
+  for (const key of ['system', 'applications', 'icons'] as const) {
     expect(f.controller.state.getSnapshot()[key].error).toBeNull()
   }
   await f.controller.dispose()

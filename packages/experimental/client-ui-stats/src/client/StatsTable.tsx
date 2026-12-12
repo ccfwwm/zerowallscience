@@ -9,10 +9,10 @@ import {
 } from 'react'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import { HoverCard, ImageLightbox, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives'
+import { HoverCard, ImageLightbox, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   StatsCall, StatsCompactionMetrics, StatsEventKind, StatsEventMetrics, StatsSnapshot, StatsStepMetrics,
   LoadOlderResult, StatsToolCount, StatsTurnMetrics,
@@ -23,6 +23,7 @@ import {
   formatTokens, formatTokensDelta, formatTokensShort, formatTps,
 } from './stats-format.ts'
 import { turnContext, type ContextMode, type StatsTotals } from './stats-aggregate.ts'
+import type { StatsPreferences, ViewMode } from './stats-preferences-contract.ts'
 import { isNumber } from './stats-usage.ts'
 import { CALL_LIMIT } from './stats-fold.ts'
 import type { StatsTranslate } from './locales.ts'
@@ -86,7 +87,7 @@ const TONE_CLASSES: readonly (string | undefined)[] = [
  * @param names - class names in declaration order.
  * @returns the space-joined class list.
  */
-function cx(...names: readonly (string | undefined)[]): string {
+export function cx(...names: readonly (string | undefined)[]): string {
   return names.filter((name): name is string => name !== undefined).join(' ')
 }
 
@@ -96,12 +97,24 @@ export interface StatsViewInjected {
   hooks: {
     /** This target's snapshot; InjectFace exposes it as `useStats`. */
     stats: ObservableSnapshot<StatsSnapshot>
+    /** Browser-wide table preferences; InjectFace exposes them as `usePreferences`. */
+    preferences: ObservableSnapshot<StatsPreferences>
   }
+  /**
+   * Store one table preference for every Session and the next page load.
+   * @param patch - the preferences this gesture changed.
+   */
+  setPreferences: (patch: Partial<StatsPreferences>) => void
   /**
    * Load one older history page into the published window.
    * @returns whether the page grew, exhausted history, or must be retried.
    */
   loadOlder: () => Promise<LoadOlderResult>
+  /**
+   * Publish the prepared older page.
+   * @returns whether a page was published; false when it was invalidated.
+   */
+  consumeOlder: () => boolean
   /** Cancel a pending open-window wait when this view unmounts. */
   cancel: () => void
   /**
@@ -130,9 +143,6 @@ type ImageLoad =
   | { readonly status: 'loading' }
   | { readonly status: 'failed' }
   | { readonly status: 'ready'; readonly src: string }
-
-/** Open/closed default for turns the user never toggled explicitly. */
-type ViewMode = 'newest' | 'all' | 'none'
 
 /** Step-list presentation of one turn: newest slice or all steps, plus filters. */
 export interface StepViewState {
@@ -274,6 +284,7 @@ interface CopyButtonProps {
 interface MetricCellsProps {
   readonly cells: readonly MetricCell[]
   readonly className: string | undefined
+  readonly t: StatsTranslate
 }
 
 /** Props of the context column cell. */
@@ -281,6 +292,7 @@ interface ContextCellProps {
   readonly value: number | null
   readonly className: string | undefined
   readonly delta?: number | null
+  readonly t: StatsTranslate
 }
 
 /** Props of the time-composition cell. */
@@ -868,11 +880,18 @@ function metricsCells(value: MetricsValues, t: StatsTranslate): readonly MetricC
 }
 
 /** Numeric cells after the context column. */
-function MetricCells({ cells, className }: MetricCellsProps): ReactElement {
+function MetricCells({ cells, className, t }: MetricCellsProps): ReactElement {
   return (
     <Fragment>
       {cells.slice(1).map(cell => (
-        <td key={cell.name} className={className} title={cell.title === '' ? undefined : cell.title}>
+        <td
+          key={cell.name}
+          className={className}
+          data-column={cell.name}
+          data-label={t(`column.${cell.name}`)}
+          data-missing={cell.text === DASH ? 'true' : undefined}
+          title={cell.title === '' ? undefined : cell.title}
+        >
           {cell.text}
         </td>
       ))}
@@ -881,9 +900,14 @@ function MetricCells({ cells, className }: MetricCellsProps): ReactElement {
 }
 
 /** Context column: the last measured prompt size of the row. */
-function ContextCell({ value, className, delta = null }: ContextCellProps): ReactElement {
+function ContextCell({ value, className, delta = null, t }: ContextCellProps): ReactElement {
   return (
-    <td className={className}>
+    <td
+      className={className}
+      data-column="context"
+      data-label={t('column.context')}
+      data-missing={isNumber(value) ? undefined : 'true'}
+    >
       <span className={css.num}>{formatTokensShort(value)}</span>
       {isNumber(delta) && delta !== 0
         ? (
@@ -901,7 +925,7 @@ function TimeCell({ value, scale, gap, className, trackClass, now, t }: TimeCell
   const total = totalSpan(value, now)
   if (total === null || total <= 0) {
     return (
-      <td className={className} title={t('unknown')}>
+      <td className={className} data-column="time" data-label={t('column.time')} title={t('unknown')}>
         <span className={css.timeValue}>{DASH}</span>
       </td>
     )
@@ -941,7 +965,7 @@ function TimeCell({ value, scale, gap, className, trackClass, now, t }: TimeCell
   if (gap !== undefined && gap > 0) parts.push(t('bar.gap', { value: formatMs(gap) }))
   if (running) parts.push(t('bar.running'))
   return (
-    <td className={className} title={parts.join(' · ')}>
+    <td className={className} data-column="time" data-label={t('column.time')} title={parts.join(' · ')}>
       <div className={css.timeWrap}>
         <div className={trackClass}>
           <div className={css.barFill} style={{ width: `${Math.round(share * 100)}%` }}>
@@ -983,8 +1007,8 @@ export function TotalsRow({ totals, full, t, now }: TotalsRowProps): ReactElemen
         <span className={css.totalsMeta}>{` · ${t('summary', { turns: totals.turnCount, steps: totals.stepCount })}`}</span>
       </td>
       <td className={css.turnMetric} />
-      <ContextCell value={totals.context} className={css.turnMetric} />
-      <MetricCells cells={cells} className={css.turnMetric} />
+      <ContextCell value={totals.context} className={css.turnMetric} t={t} />
+      <MetricCells cells={cells} className={css.turnMetric} t={t} />
       <TimeCell
         value={value}
         scale={totals.wall ?? 0}
@@ -1168,8 +1192,10 @@ function PromptCell({ turn, t, className, loadImage }: PromptCellProps): ReactEl
   }
   return (
     <td className={className} title={turn.prompt}>
-      <span className={css.promptText}>{turn.prompt}</span>
-      {pill}
+      <span className={css.promptClip}>
+        <span className={css.promptText}>{turn.prompt}</span>
+        {pill}
+      </span>
     </td>
   )
 }
@@ -1337,6 +1363,22 @@ function AnswerBody({ text, t }: { readonly text: string; readonly t: StatsTrans
   return <div className={css.answerBody}><MarkdownText text={text} labels={labels} variant="compact" /></div>
 }
 
+/** One tool-call block of a step, bound to the id its raw toggle flips. */
+function CallRow({ call, t, wrap, isRaw, rawRecord, onControl }: {
+  readonly call: StatsCall
+  readonly t: StatsTranslate
+  readonly wrap: boolean
+  readonly isRaw: boolean
+  /** Every call's raw toggle state, which one gesture replaces. */
+  readonly rawRecord: Readonly<Record<string, boolean>>
+  readonly onControl: (patch: Partial<StepViewState>) => void
+}): ReactElement {
+  const toggleRaw = useCallback((): void => {
+    onControl({ raw: { ...rawRecord, [call.callId]: rawRecord[call.callId] !== true } })
+  }, [call.callId, onControl, rawRecord])
+  return <CallBlock call={call} t={t} wrap={wrap} raw={isRaw} onToggleRaw={toggleRaw} />
+}
+
 function stepDetailRow(
   step: StatsStepMetrics,
   t: StatsTranslate,
@@ -1352,6 +1394,7 @@ function stepDetailRow(
     : calls.length
   const hidden = Math.max(0, allCalls - calls.length)
   const answerBody = step.answerBody ?? null
+  const chipClass = wrap ? css.chipOn : css.chip
   const hasCalls = calls.length > 0 || hidden > 0
   return (
     <tr key={`detail:${step.turn}:${step.step}`}>
@@ -1377,13 +1420,11 @@ function stepDetailRow(
             <>
               <div className={css.detailHead}>
                 <span className={css.detailTitle}>{t('detail.calls', { count: allCalls })}</span>
-                {total > 0
-                  ? <span className={css.blockMeta}>{` · ${t('detail.chars', { chars: formatTokens(total) })}`}</span>
-                  : null}
+                {total > 0 && <span className={css.blockMeta}>{` · ${t('detail.chars', { chars: formatTokens(total) })}`}</span>}
                 <span className={css.detailActions}>
                   <button
                     type="button"
-                    className={wrap ? css.chipOn : css.chip}
+                    className={chipClass}
                     title={t('detail.wrap.title')}
                     aria-pressed={wrap}
                     onClick={() => { onControl({ wrap: !wrap }) }}
@@ -1393,18 +1434,17 @@ function stepDetailRow(
                 </span>
               </div>
               {calls.map(call => (
-                <CallBlock
+                <CallRow
                   key={call.callId}
                   call={call}
                   t={t}
                   wrap={wrap}
-                  raw={raw[call.callId] === true}
-                  onToggleRaw={() => { onControl({ raw: { ...raw, [call.callId]: raw[call.callId] !== true } }) }}
+                  isRaw={raw[call.callId] === true}
+                  rawRecord={raw}
+                  onControl={onControl}
                 />
               ))}
-              {hidden > 0
-                ? <div className={css.blockEmpty}>{t('detail.hidden', { count: hidden, limit: CALL_LIMIT })}</div>
-                : null}
+              {hidden > 0 && <div className={css.blockEmpty}>{t('detail.hidden', { count: hidden, limit: CALL_LIMIT })}</div>}
             </>
           )
           : null}
@@ -1583,8 +1623,26 @@ function eventDetail(event: StatsEventMetrics, t: StatsTranslate): string {
   }
 }
 
+/**
+ * Trigger-side label of one non-step event: its provider/model route when
+ * recorded, otherwise the source its kind restates.
+ * @param event - folded non-step event.
+ * @param t - dictionary.
+ * @returns the label shown beside the event tag.
+ */
+function eventSide(event: StatsEventMetrics, t: StatsTranslate): string {
+  if (event.provider !== null && event.model !== null) return `${event.provider} / ${event.model}`
+  switch (event.kind) {
+    case 'system-prompt': return eventAction(event.surfaceOp, t)
+    case 'tool-set': return t('event.tool-set')
+    case 'context-refresh': return eventSource(event.status, t)
+    case 'approval': return eventApproval(event.status, t)
+    default: return ''
+  }
+}
+
 /** One synthetic non-step event row. */
-function eventRow(event: StatsEventMetrics, t: StatsTranslate): ReactElement {
+function eventRow(event: StatsEventMetrics, t: StatsTranslate, turnNumber: number, ordinal: number): ReactElement {
   const metrics: MetricsValues = {
     context: null,
     output: null,
@@ -1597,28 +1655,25 @@ function eventRow(event: StatsEventMetrics, t: StatsTranslate): ReactElement {
     cacheWrite: null,
   }
   const detail = eventDetail(event, t)
-  const side = event.provider !== null && event.model !== null
-    ? `${event.provider} / ${event.model}`
-    : event.kind === 'system-prompt'
-      ? eventAction(event.surfaceOp, t)
-      : event.kind === 'tool-set'
-        ? t('event.tool-set')
-        : event.kind === 'context-refresh'
-          ? eventSource(event.status, t)
-          : event.kind === 'approval' ? eventApproval(event.status, t) : ''
+  // The provider/model route is the one trigger-side fact the detail line does
+  // not restate; the card layout shows the other side labels only as the tag.
+  const route = event.provider !== null && event.model !== null
+  const side = eventSide(event, t)
   const title = event.error === null ? t('event.title') : `${t('event.title')}\n${event.error}`
   return (
-    <tr className={css.eventRow} title={title}>
+    <tr key={`event:${turnNumber}:${ordinal}:${event.kind}`} className={css.eventRow} title={title}>
       <td className={css.stepCell}>
         <span className={css.rowTagWhen}>
           <span className={css.compactionTag}>{eventLabel(event.kind, t)}</span>
           <span className={css.stepClock}>{formatClock(event.time)}</span>
         </span>
       </td>
-      <td className={css.promptCell}><span className={css.stepWhen}>{side}</span></td>
+      <td className={css.promptCell} data-route={route ? 'true' : undefined}>
+        <span className={css.stepWhen}>{side}</span>
+      </td>
       <td className={css.stepDid}>{detail}</td>
-      <ContextCell value={null} className={css.stepMetric} />
-      <MetricCells cells={metricsCells(metrics, t)} className={css.stepMetric} />
+      <ContextCell value={null} className={css.stepMetric} t={t} />
+      <MetricCells cells={metricsCells(metrics, t)} className={css.stepMetric} t={t} />
       <td className={css.stepMetric} title={t('event.title')}>{DASH}</td>
     </tr>
   )
@@ -1673,7 +1728,7 @@ function compactionRow(
     ? `${compaction.provider} / ${compaction.model}`
     : t('compaction.running')
   return (
-    <tr className={css.compactionRow} title={t('compaction.title')}>
+    <tr key={`compaction:${compaction.compactionId}`} className={css.compactionRow} title={t('compaction.title')}>
       <td className={css.stepCell}>
         <span className={css.rowTagWhen}>
           <span className={css.compactionTag}>{t('compaction.label')}</span>
@@ -1682,8 +1737,8 @@ function compactionRow(
       </td>
       <td className={cx(css.promptCell, css.stepWhen)} title={model}>{model}</td>
       <td className={css.stepDid}>{parts.join(' · ')}</td>
-      <ContextCell value={compaction.context} className={css.stepMetric} />
-      <MetricCells cells={cells} className={css.stepMetric} />
+      <ContextCell value={compaction.context} className={css.stepMetric} t={t} />
+      <MetricCells cells={cells} className={css.stepMetric} t={t} />
       <TimeCell
         value={value}
         scale={Math.max(scale, compaction.wall ?? 0)}
@@ -1726,7 +1781,7 @@ function stepRows(options: StepRowsOptions): ReactNode[] {
     while (nextEvent < events.length) {
       const event = events[nextEvent]
       if (event === undefined || event.time > (startTime ?? Number.POSITIVE_INFINITY)) break
-      rows.push(eventRow(event, t))
+      rows.push(eventRow(event, t, turn.turn, nextEvent))
       nextEvent += 1
     }
   }
@@ -1739,7 +1794,7 @@ function stepRows(options: StepRowsOptions): ReactNode[] {
     const expanded = open[step.step] === true
     const hasAnswer = step.answerBody !== null
     const hasDetail = step.calls.length > 0 || hasAnswer
-    const rowClass: (string | undefined)[] = []
+    const rowClass: (string | undefined)[] = [css.stepRow]
     if (hasDetail) rowClass.push(css.stepRowClickable)
     if (step.toolErrors > 0) rowClass.push(css.stepRowError)
     rows.push(
@@ -1812,8 +1867,9 @@ function stepRows(options: StepRowsOptions): ReactNode[] {
           value={step.context}
           className={css.stepMetric}
           delta={deltas === null ? null : deltas.get(step.step) ?? null}
+          t={t}
         />
-        <MetricCells cells={cells} className={css.stepMetric} />
+        <MetricCells cells={cells} className={css.stepMetric} t={t} />
         <TimeCell
           value={step}
           scale={stepScale}
@@ -1873,8 +1929,8 @@ export function turnRows(options: TurnRowsOptions): ReactNode[] {
       </td>
       <PromptCell turn={turn} t={t} className={css.promptCellTurn} loadImage={loadImage} />
       {turnDidCell(turn, t)}
-      <ContextCell value={turnContext(turn, contextMode)} className={css.turnMetric} delta={contextDelta} />
-      <MetricCells cells={cells} className={css.turnMetric} />
+      <ContextCell value={turnContext(turn, contextMode)} className={css.turnMetric} delta={contextDelta} t={t} />
+      <MetricCells cells={cells} className={css.turnMetric} t={t} />
       <TimeCell
         value={turn}
         scale={turnScale}

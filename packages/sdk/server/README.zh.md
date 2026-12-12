@@ -33,6 +33,8 @@ kind: "package-reference"
 
 `session/resume` 只接受 `sessionId` 和可选的 `permissionMode`，服务端会在打开历史前拒绝含未知字段的请求。可选字段 `permissionMode` 指定已配置的权限预设。服务端在打开历史前拒绝缺少权限服务或未知预设的请求；在恢复初始化期间，通过 `permissionPresets.set()` 应用预设，先于 Agent 注册和队列执行。sandbox 与审批策略的变更都会记入日志。省略该字段时保留历史权限。已被提醒任务恢复的会话会拒绝显式覆盖，因为执行可能已经开始；调用方可对运行中的会话使用 `/permission`。
 
+当组合提供 `agentPresets` 服务时（[`sdk-preset` profile](../../bundle/sdk-preset/README.zh.md) 即如此），服务端在发布 Agent 之前挂载 agent preset。新建的 Session 挂载 registry 默认值，并把它记录在 header 中。恢复的 Session 挂载其日志记录的 preset；没有记录时挂载默认值，registry 随后在该 Session 的下一个回合记录这个 preset。默认值或已记录的 preset 未知时，请求被拒绝，新 Session 不会创建 Agent。没有该服务时（如 `sdk` 与 `sdk-minimal`），Agent 直接读取宿主配置项。
+
 插件在注册提醒激活处理方后发布 `sdkSessionActivation` 就绪标记；SDK 组合让 Schedule 依赖此标记，而非 Web Session controller。定时提醒也通过同一个 SDK Session 所有者投递。启动时已到期的提醒等待 SDK 成功初始化，再使用初始化指定的提供方、模型、推理强度和输出上限恢复会话。客户端可以首次接管提醒恢复的 Session；并发的提醒与客户端恢复共用一个 handle。关闭时释放等待初始化的提醒，并等待已经接纳的恢复完成。
 
 <a id="command-input"></a>
@@ -57,7 +59,7 @@ Host 与桌面适配器共用 `dsh-commands/builtin` 的定义身份及中英文
 
 创建和编辑接受图片，作为下一轮前的参考材料；查看、暂停、恢复和清除拒绝附件，不修改目标状态。压缩和权限命令也拒绝附件。处理器拒绝后绝不回退为普通提示词；与 Desktop 相同，图片可能在处理器拒绝前已被存储。这些 SDK 输入接受栅格图片，不接受一般文件上传或客户端提供的附件引用。
 
-`session/working-directory/get` 接收 `{ sessionId }`；`session/working-directory/set` 接收 `{ sessionId, path }`。两者均返回 `{ cwd }`，并可创建未知 Session，而不启动模型轮次。读取通过工作目录服务恢复缺失目录；修改保留起始目录元数据，把 `workspace-write` 边界移到新目录，并通过已记录的用户上下文告知模型。
+`session/working-directory/get` 接收 `{ sessionId }`；`session/working-directory/set` 接收 `{ sessionId, path }`。两者均返回 `{ cwd }`，并可创建未知 Session，而不启动模型轮次。读取通过工作目录服务恢复缺失目录；修改保留起始目录元数据，把 `workspace-write` 边界移到新目录，并通过已记录的用户上下文告知模型。未挂载工作目录服务时（包括该服务重载期间），两个请求均以 `working-directory: the service is not mounted; retry after it reloads, or add the working-directory plugin to the profile` 失败；服务端保留握手状态与 Session。
 
 ### 组装
 
@@ -68,6 +70,7 @@ Host 与桌面适配器共用 `dsh-commands/builtin` 的定义身份及中英文
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `maxTokensAsSuccess` | `false` | 把 max-token 轮次或 subagent 终止报告为成功的 SDK 结果 |
+| `startupWaitMs` | `0` | `initialize` 为 Loader 完成加载后才结束的启动工作等待的最长时间（毫秒）；`0` 表示不等待 |
 
 profile 组合拥有每个根 agent 的工具。`input`、`output` 与 `exit` 是仅供测试的运行时传输钩子；生产环境使用进程 stdio 与 `process.exit`。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-sdk-jsonrpc-server)是每个受支持字段的穷尽式真源。
 
@@ -77,7 +80,7 @@ Stdout 只承载 JSON-RPC 帧，客户端可以逐字节解析；诊断信息应
 
 ### SDK 客户端可以做什么
 
-`initialize` 是运行时就绪边界：服务器由 Loader 组合挂载时，会等待当前插件树完成所有加载任务后再响应，因此首次提示词能够看到 MCP 初始工具发现等异步同级能力。握手返回协议稳定标识 `deepseek-harness-sdk-runtime`。服务器会通过所选适配器校验提供方／模型路由与可选的非空 `reasoningEffort`，再保存这些值；省略时不会保存推理强度，因此模型保留自身默认值。可选的正整数 `maxTokens` 会成为每个 SDK 创建的 agent 及其进程内后代的请求输出上限，省略时则应用所选适配器或提供方路由的默认值。JSON-RPC 请求可能并发分派，因此在一次 `initialize` 成功完成之前，`session/prompt` 会拒绝；客户端必须等待握手完成后再发送提示词。已接受的提示词会把一条带标识的用户消息排入队列，并立即返回 `{ messageId }`；服务器随后把每个持久事实作为 `session.event`、把整个 agent 生命周期的每次状态转换作为 `session.status` 流式发出。它不会把某条助手消息或 `turn/end` 归属于某个提示词，同一会话上的独立请求可以继续排入更多工作。持久化根目录与 persona 来自外围组合。
+`initialize` 是运行时就绪边界：服务器由 Loader 组合挂载时，会等待当前插件树完成所有加载任务后再响应，因此首次提示词能够看到 MCP 初始工具发现等异步同级能力。在 Loader 完成加载后才结束的启动工作，会在路由校验后另有一段最长 `startupWaitMs` 的等待：组合提供 [`mcpManager`](../../mcp/mcp-manager/README.zh.md) 时（其服务器在 Loader 完成加载后才连接），服务器等待 `whenSettled()` 报告没有受管服务器处于首次连接尝试。在此期间连上的服务器会把工具带入首次提示词；首次尝试失败同样结束等待。等待耗尽时，`initialize` 仍然成功，并把仍在连接的服务器记录到 stderr；它们连上后工具再加入工具列表。`startupWaitMs` 应小于客户端的握手超时，因为后者还包含运行时的启动时间。握手返回协议稳定标识 `deepseek-harness-sdk-runtime`。服务器会通过所选适配器校验提供方／模型路由与可选的非空 `reasoningEffort`，再保存这些值；省略时不会保存推理强度，因此模型保留自身默认值。可选的正整数 `maxTokens` 会成为每个 SDK 创建的 agent 及其进程内后代的请求输出上限，省略时则应用所选适配器或提供方路由的默认值。JSON-RPC 请求可能并发分派，因此在一次 `initialize` 成功完成之前，`session/prompt` 会拒绝；客户端必须等待握手完成后再发送提示词。已接受的提示词会把一条带标识的用户消息排入队列，并立即返回 `{ messageId }`；服务器随后把每个持久事实作为 `session.event`、把整个 agent 生命周期的每次状态转换作为 `session.status` 流式发出。它不会把某条助手消息或 `turn/end` 归属于某个提示词，同一会话上的独立请求可以继续排入更多工作。持久化根目录与 persona 来自外围组合。
 
 `session/wait` 观察已有 SDK 会话，直到受管理后代及其触发的根 Agent 后续轮次完成。它拒绝未知或已释放的根 Agent，不会创建会话，并在后代检查期间根 Agent 持续空闲后响应。收件箱消息处于停放状态的空闲子级继续驻留，但不延迟此响应；后续唤醒输入可使其继续运行。完成前发出的会话通知在 stdio 传输上先于响应到达。Agent 的运行时错误会保留在对应的确切会话中，直到后续提交的 `turn/end` 记录结果；否则等待请求会失败，即使错误发生在等待请求之前。终止事件已经记录的错误仍通过会话事件表达，后续成功的活动会清除较早的运行时错误。
 
@@ -232,7 +235,7 @@ Stdout 只承载 JSON-RPC 帧，客户端可以逐字节解析；诊断信息应
 这些限制说明本插件何时需要特别的运维注意。它们是当前包约束，不是与其他服务方式的对比或任务积压。
 
 - **协议没有逐会话关闭或提示词取消方法**——SDK 创建的 agent 会一直存活到进程关闭。
-- **没有逐提示词结果**——`MessageId` 只标识 inbox 准入；拥有自动化活动区间的客户端必须自行定义并观察该区间。
+- **没有逐提示词结果**——`MessageId` 只标识 inbox 准入。拥有自动化活动区间的客户端必须自行定义并观察该区间。如果轮次在已领取提示词的步骤开始前失败，提示词回到队首，在下一次提示词到达时运行。协议没有删除它的队列管理方法。
 - **stdout 纯净性由部署保证**——外围配置仍可能加载 stdout logger 并破坏 JSON-RPC 通道；此插件不会检查或否决同级 logger。
 - **自动挂载适配器仅支持 DeepSeek**——`initialize` 可以复用任何预先注册的模型适配器，但唯一的回退行为是挂载 DeepSeek 适配器。
 

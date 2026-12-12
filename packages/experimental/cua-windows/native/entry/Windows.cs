@@ -1,8 +1,9 @@
-// Window state belongs to one exact application identity and revalidates its own process and AUMID.
+// Window state trusts a valid HWND after its initial application association.
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using DeepSeek.Cua.Protocol;
+using Forms = System.Windows.Forms;
 
 namespace DeepSeek.Cua.Windows;
 
@@ -12,25 +13,38 @@ internal readonly record struct WindowGeometry(Win32.Rect Pixels, uint Dpi)
     internal Bounds Bounds => new(Pixels.Left, Pixels.Top, Pixels.Width, Pixels.Height);
 }
 
-internal sealed class WindowState(nint handle, int processId, long processStarted)
+internal readonly record struct WindowMouseCapture(nint Recipient, uint Buttons);
+internal readonly record struct WindowMouseDown(nint Recipient, string Button, Win32.Point Position, long Time);
+
+internal sealed class WindowState(ResolvedWindow window)
 {
     internal nint Id => Handle;
-    internal nint Handle { get; } = handle;
-    internal int ProcessId { get; } = processId;
-    internal long ProcessStarted { get; } = processStarted;
+    internal nint Handle { get; } = window.Handle;
+    internal uint ProcessId { get; } = window.ProcessId;
+    private readonly Lazy<uint?> integrityLevel = new(() => ProcessIntegrity.ReadProcess(window.ProcessId));
+    internal bool IsCurrent => Win32.GetWindowThreadProcessId(Handle, out var processId) != 0 && processId == ProcessId;
+
+    internal void RequireControl()
+    {
+        if (integrityLevel.Value is not { } level)
+            throw new NativeFailure("PERMISSION_DENIED", "The window owner's process integrity level could not be determined; only screenshots are allowed");
+        var helperLevel = ProcessIntegrity.Read(Win32.GetCurrentProcess())
+            ?? throw new NativeFailure("PERMISSION_DENIED", "The CUA helper's process integrity level is unavailable; only screenshots are allowed");
+        if (level > helperLevel)
+            throw new NativeFailure("PERMISSION_DENIED", "The window belongs to a process with higher privileges than the CUA helper; only screenshots are allowed");
+    }
+
+    internal HashSet<Forms.Keys> PressedKeys { get; } = [];
+    internal Win32.Point? MousePosition { get; set; }
+    internal WindowMouseCapture? MouseCapture { get; set; }
+    internal WindowMouseDown? LastMouseDown { get; set; }
     private WindowGeometry? observation;
 
     internal void RequireCurrent(AppState app, RequestContext context)
     {
         context.Check();
-        if (!Win32.IsWindow(Handle))
+        if (!IsCurrent)
             throw Remove(app, "The selected window is no longer available; read fresh application state");
-        var current = DesktopWindows.ResolveWindow(Handle, context);
-        if (current is null)
-            throw Remove(app, "The selected window is no longer available; read fresh application state");
-        if (!string.Equals(app.AppId, current.AppId, StringComparison.Ordinal)
-            || ProcessId != current.ProcessId || ProcessStarted != current.ProcessStarted)
-            throw Remove(app, "The selected window no longer belongs to the authorized application; read fresh application state");
     }
 
     // A stale window and its snapshots must not remain selectable after a direct operation detects the change.
@@ -65,6 +79,7 @@ internal sealed class WindowState(nint handle, int processId, long processStarte
     }
 
     internal void Observe(WindowGeometry value) => observation = value;
+    internal void InvalidateObservation() => observation = null;
 
     internal WindowGeometry RequireObservation(AppState app, RequestContext context)
     {
@@ -97,7 +112,7 @@ internal sealed class WindowState(nint handle, int processId, long processStarte
         Win32.GetWindowText(Handle, title, title.Capacity);
         return new
         {
-            windowId = Id.ToString(CultureInfo.InvariantCulture), pid = 4, appName = app.Name,
+            windowId = Id.ToString(CultureInfo.InvariantCulture), appName = app.Name,
             title = title.ToString(), bounds, isOnScreen = IsOnScreen(Handle), onCurrentSpace = (bool?)null,
         };
     }
@@ -110,37 +125,31 @@ internal static class Windows
 {
     internal static WindowState[] Refresh(AppState app, RequestContext context)
     {
-        var observation = DesktopWindows.Observe(context);
-        var current = new Dictionary<nint, WindowState>();
-        var added = new List<WindowState>();
+        context.Check();
+        foreach (var handle in app.Windows.Keys.ToArray())
+        {
+            context.Check();
+            if (app.Windows[handle].IsCurrent) continue;
+            app.Windows.Remove(handle);
+            app.Snapshots.Remove(handle);
+        }
+        var observation = DesktopWindows.Observe(context, app.Windows.Keys.ToHashSet());
         foreach (var window in observation.Windows)
         {
-            if (!string.Equals(window.AppId, app.AppId, StringComparison.Ordinal)) continue;
-            if (app.Windows.TryGetValue(window.Handle, out var existing)
-                && existing.ProcessId == window.ProcessId && existing.ProcessStarted == window.ProcessStarted)
-                current[window.Handle] = existing;
-            else
-            {
-                var state = new WindowState(window.Handle, window.ProcessId, window.ProcessStarted);
-                current[window.Handle] = state;
-                added.Add(state);
-            }
+            context.Check();
+            if (!app.Owns(window)) continue;
+            app.Snapshots.Remove(window.Handle);
+            if (app.Windows.TryGetValue(window.Handle, out var current)) current.InvalidateObservation();
+            else app.Windows[window.Handle] = new WindowState(window);
         }
-        foreach (var pair in app.Windows.ToArray())
-        {
-            if (current.TryGetValue(pair.Key, out var kept) && ReferenceEquals(kept, pair.Value)) continue;
-            app.Windows.Remove(pair.Key);
-            app.Snapshots.Remove(pair.Key);
-        }
-        foreach (var window in added) app.Windows[window.Handle] = window;
-        return current.Values.OrderBy(window => (long)window.Handle).ToArray();
+        return app.Windows.Values.OrderBy(window => (long)window.Handle).ToArray();
     }
 
     internal static WindowState Resolve(AppState app, nint id, RequestContext context)
     {
         if (app.Windows.TryGetValue(id, out var known))
         {
-            // A known target is revalidated in place; a changed or closed one is removed, never switched.
+            // Cached windows retain their initial application association while the HWND remains valid.
             known.Geometry(app, context);
             return known;
         }
@@ -148,11 +157,11 @@ internal static class Windows
         if (!DesktopWindows.Eligible(id))
             throw new NativeFailure("WINDOW_CHANGED", "Select a current window from getWindows");
         var observed = DesktopWindows.ResolveWindow(id, context);
-        if (observed is null || !string.Equals(observed.AppId, app.AppId, StringComparison.Ordinal))
+        if (observed is null || !app.Owns(observed))
             throw new NativeFailure("WINDOW_CHANGED", "The window does not belong to the authorized application; read fresh application state");
         // A newly appeared explicit window may join the application; no default target is inferred.
         app.Snapshots.Remove(id);
-        var window = new WindowState(observed.Handle, observed.ProcessId, observed.ProcessStarted);
+        var window = new WindowState(observed);
         app.Windows[id] = window;
         return window;
     }
@@ -213,26 +222,44 @@ internal static class Windows
         throw new NativeFailure("AMBIGUOUS_WINDOW", "Select a window explicitly from getWindows");
     }
 
-    internal static object Show(AppState app, nint? id, RequestContext context)
+    /// <summary>The window that <c>show</c> or <c>activate</c> acts on, before either changes anything: the selected
+    /// window, or the application's default one. Refuses an application without a window, and a window that is gone or
+    /// that this process may not control.</summary>
+    internal static WindowState ShowTarget(AppState app, nint? id, RequestContext context)
     {
         var target = id is { } selected
             ? Resolve(app, selected, context)
             : (Default(app, Refresh(app, context)) ?? throw new NativeFailure("WINDOW_NOT_FOUND", "The application has no window to show"));
-        var before = Win32.GetForegroundWindow();
+        RequireControllable(app, target, context);
+        return target;
+    }
+
+    private static void RequireControllable(AppState app, WindowState target, RequestContext context)
+    {
         target.Geometry(app, context);
+        target.RequireControl();
+    }
+
+    internal static object Show(AppState app, WindowState target, RequestContext context)
+    {
+        var before = Win32.GetForegroundWindow();
+        RequireControllable(app, target, context);
+        context.Check();
         if (!Win32.ShowWindowAsync(target.Handle, 4)) throw new NativeFailure("UNSUPPORTED", "Windows refused background restoration; explicitly activate the application if needed");
         var after = Win32.GetForegroundWindow();
         return new { dispatched = true, windowId = target.Id.ToString(CultureInfo.InvariantCulture),
             foregroundChanged = before == 0 || after == 0 ? (bool?)null : before != after };
     }
 
-    internal static void Activate(AppState app, WindowState? target, RequestContext context)
+    internal static bool Activate(AppState app, WindowState target, RequestContext context)
     {
-        target ??= Default(app, Refresh(app, context)) ?? throw new NativeFailure("WINDOW_NOT_FOUND", "The application has no window to activate");
-        target.Geometry(app, context);
-        if (Win32.IsIconic(target.Handle)) Win32.ShowWindowAsync(target.Handle, 9);
-        if (Win32.GetForegroundWindow() != target.Handle && !Win32.SetForegroundWindow(target.Handle))
+        RequireControllable(app, target, context);
+        context.Check();
+        var restored = Win32.IsIconic(target.Handle) && Win32.ShowWindowAsync(target.Handle, 9);
+        if (Win32.GetForegroundWindow() == target.Handle) return restored;
+        if (!Win32.SetForegroundWindow(target.Handle))
             throw new NativeFailure("FOREGROUND_DENIED", "Windows refused foreground access; ask the user to focus the target window");
+        return true;
     }
 
     internal static void RequireForeground(AppState app, WindowState target, RequestContext context)
@@ -241,8 +268,7 @@ internal static class Windows
         DesktopSession.RequireInteractive();
         target.Geometry(app, context);
         var foreground = Win32.GetForegroundWindow();
-        Win32.GetWindowThreadProcessId(foreground, out var pid);
-        if (pid != (uint)target.ProcessId || Win32.GetAncestor(foreground, 2) != target.Handle)
+        if (Win32.GetAncestor(foreground, 2) != target.Handle)
             throw new NativeFailure("FOREGROUND_REQUIRED", "This input needs the target in front; explain why, explicitly activate or raise it, then observe again");
     }
 }

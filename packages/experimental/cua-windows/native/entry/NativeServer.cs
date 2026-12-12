@@ -24,7 +24,11 @@ internal static class NativeServer
         await using var sta = new StaDispatcher();
         await sta.Invoke(() => { }, lifetime.Token);
         await mta.Invoke(() => true, lifetime.Token);
-        await using var executor = new DesktopExecutor(mta, sta);
+        // Observation owns a message pump independent of blocking clipboard and UIA work.
+        await using var inputThread = new StaDispatcher("dsh-cua-input");
+        var activity = new WindowActivity(DesktopActivity.GetTickCount64);
+        var observation = await inputThread.Invoke(_ => new DesktopActivity(activity), lifetime.Token);
+        await using var executor = new DesktopExecutor(mta, sta, observation, inputThread, activity);
         var clients = new ConcurrentDictionary<Task, byte>();
         NamedPipeServerStream? listener = null;
         var membership = new object();
@@ -76,7 +80,7 @@ internal static class NativeServer
         }
     }
 
-    private static void Report(string code, Exception error)
+    internal static void Report(string code, Exception error)
     {
         try { Console.Error.WriteLine($"{code}: {error.GetType().Name}"); }
         catch (Exception reportError) when (reportError is IOException or ObjectDisposedException)
@@ -85,8 +89,7 @@ internal static class NativeServer
         }
     }
 
-    private static NamedPipeServerStream NewPipe(string name) => new(name, PipeDirection.InOut,
-        NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+    private static NamedPipeServerStream NewPipe(string name) => FrameworkIpc.CreateServer(name);
 
     private static async Task Serve(NamedPipeServerStream pipe, DesktopExecutor executor,
         string instance, string runtime, int connectTimeoutMs, CancellationToken serverLifetime)
@@ -97,9 +100,10 @@ internal static class NativeServer
         {
             var state = new ClientState();
             Task? active = null;
-            TaskCompletionSource? replying = null;
+            TaskCompletionSource<bool>? replying = null;
             CancellationTokenSource? cancellation = null;
-            string? latestRequestId = null;
+            (string? Id, bool IsRead) latestRequest = default;
+            var discardCancelledRead = false;
             var closeRequested = false;
             var cleanupTimeoutMs = connectTimeoutMs;
             try
@@ -124,15 +128,20 @@ internal static class NativeServer
                     || hello.GetProperty("type").GetString() != "hello" || hello.GetProperty("protocol").GetInt32() != 1 || hello.GetProperty("runtimeKey").GetString() != runtime)
                     throw new NativeFailure("INVALID_REQUEST", "The native handshake did not match this helper");
                 var config = NativeConfig.Parse(hello.GetProperty("config"));
+                executor.Connect(state, config);
                 cleanupTimeoutMs = config.GraceMs;
+                state.OperationPrepare = new(frame => Interim(pipe, writer, frame, config, lifetime.Token));
                 await Write(pipe, writer, new { type = "ready", protocol = 1, runtimeKey = runtime, pid = Environment.ProcessId, instanceId = instance }, 8192, config.GraceMs, lifetime.Token);
                 while ((line = await reader.ReadAsync(config.MaxRequestBytes, lifetime.Token)) is not null)
                 {
                     var value = WireJson.Parse(line);
                     if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("type", out _))
                     {
-                        var control = NativeControlFrame.Parse(value, latestRequestId, active?.IsCompleted != false);
+                        var control = NativeControlFrame.Parse(value, latestRequest.Id, active?.IsCompleted != false);
                         if (control == NativeControl.Close) { closeRequested = true; break; }
+                        if (control == NativeControl.Dispatch) { state.OperationPrepare?.Dispatch(); continue; }
+                        // The client discards the matching reply even when it has already been written.
+                        discardCancelledRead = latestRequest.IsRead;
                         if (control == NativeControl.Cancel) cancellation!.Cancel();
                         continue;
                     }
@@ -144,10 +153,13 @@ internal static class NativeServer
                         continue;
                     }
                     if (active is not null) await active;
+                    // An active read can publish its snapshot until it settles.
+                    if (discardCancelledRead && state.Notifications is { } notifications) notifications.LastSnapshot = null;
+                    discardCancelledRead = false;
                     cancellation?.Dispose();
                     cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                     cancellation.CancelAfter(request.Method == "screenshot" ? Math.Min(config.TimeoutMs, config.ScreenshotTimeoutMs) : config.TimeoutMs);
-                    latestRequestId = request.Id;
+                    latestRequest = (request.Id, request.Method == "getState");
                     replying = new(TaskCreationOptions.RunContinuationsAsynchronously);
                     active = Dispatch(request, state, executor, config, pipe, writer, replying, cancellation.Token, lifetime.Token);
                 }
@@ -179,7 +191,7 @@ internal static class NativeServer
     }
 
     private static async Task Dispatch(NativeRequest request, ClientState state, DesktopExecutor executor, NativeConfig config,
-        Stream pipe, SemaphoreSlim writer, TaskCompletionSource replying, CancellationToken cancellation, CancellationToken connection)
+        Stream pipe, SemaphoreSlim writer, TaskCompletionSource<bool> replying, CancellationToken cancellation, CancellationToken connection)
     {
         var operationStop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var failure = new TaskCompletionSource<NativeFailure>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -220,7 +232,7 @@ internal static class NativeServer
                 }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
         }
-        replying.SetResult();
+        replying.SetResult(true);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(response, WireJson.Options);
         if (bytes.Length + 1 > config.MaxResponseBytes) response = Failure(request.Id, "NATIVE_RESPONSE_LIMIT", "Native response exceeded its configured byte limit");
         await Write(pipe, writer, response, config.MaxResponseBytes, config.GraceMs, connection);
@@ -244,6 +256,10 @@ internal static class NativeServer
         if (failure.IsCompleted) throw await failure;
         return await operation;
     }
+
+    /// <summary>Writes an interim frame, which the helper sends about the request in progress before that request's reply.</summary>
+    private static Task Interim(Stream pipe, SemaphoreSlim writer, object frame, NativeConfig config, CancellationToken connection) =>
+        Write(pipe, writer, frame, config.MaxResponseBytes, config.GraceMs, connection);
 
     private static async Task Write(Stream pipe, SemaphoreSlim writer, object value, int maximum, int timeoutMs, CancellationToken cancellation)
     {

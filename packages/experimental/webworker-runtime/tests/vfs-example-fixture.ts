@@ -28,6 +28,8 @@ export const VFS_EXAMPLE_SESSION_IDS = {
   oneShot: brandString<SessionId>('preview-architecture-review'),
   continuable: brandString<SessionId>('preview-follow-up-builder'),
   spacing: brandString<SessionId>('preview-turn-spacing'),
+  tables: brandString<SessionId>('preview-wide-tables'),
+  quotes: brandString<SessionId>('preview-quoted-message'),
 } as const
 
 /** Stable title rendered in the root Session list. */
@@ -35,6 +37,30 @@ export const VFS_EXAMPLE_TITLE = 'WebWorker Preview Showcase'
 
 /** Title of the multi-Turn spacing sample in the root Session list. */
 export const VFS_EXAMPLE_SPACING_TITLE = 'Turn spacing sample'
+
+/** Title of the Markdown table sample in the root Session list. */
+export const VFS_EXAMPLE_TABLES_TITLE = 'Wide table sample'
+
+/** Title of the quoted user message sample in the root Session list. */
+export const VFS_EXAMPLE_QUOTES_TITLE = 'Quoted message sample'
+
+/** Composer text for three quote groups, each followed by a question and a typed line break, then a plain last line. */
+export const VFS_EXAMPLE_QUOTES_PROMPT = [
+  '> This deterministic workspace is bundled with the browser-only preview.',
+  '',
+  'Which build step bundles it?',
+  '',
+  '',
+  '> `data/tasks.json` mirrors the completed preview checklist.',
+  '',
+  'Does the checklist cover the table sample?',
+  '',
+  '',
+  '> Spacing sample complete',
+  '',
+  'Which spacing does the sample compare?',
+  'Answer each quote in order.',
+].join('\n')
 
 /** Oldest prompt, intentionally outside the first 50-message history page. */
 export const VFS_EXAMPLE_OLDEST_MESSAGE = 'History checkpoint 01: verify deterministic preview state.'
@@ -443,8 +469,8 @@ function continuableLog(): SessionEvent[] {
   return log.events
 }
 
-/** One step of the multi-Turn spacing sample: reasoning, tool calls, or a closing body. */
-interface SpacingStep {
+/** One step of a sample Turn: reasoning, tool calls, or a closing body. */
+interface SampleStep {
   /** Assistant message id. */
   readonly id: string
   /** Reasoning text shown in the step's Think row. */
@@ -455,18 +481,19 @@ interface SpacingStep {
   readonly body?: string
 }
 
-function addSpacingTurn(
+function addSampleTurn(
   log: EventLog,
+  title: string,
   turn: number,
   prompt: { readonly id: string; readonly text: string },
-  steps: readonly SpacingStep[],
+  steps: readonly SampleStep[],
 ): void {
   log.add({ type: 'turn/start', data: { turn } })
   log.add(userMessage(prompt.id, prompt.text))
   if (turn === 1) {
     log.add({
       type: 'session/title',
-      data: { title: VFS_EXAMPLE_SPACING_TITLE, messageSeqs: [], source: { kind: 'user' } },
+      data: { title, messageSeqs: [], source: { kind: 'user' } },
     })
   }
   for (const [index, step] of steps.entries()) {
@@ -512,7 +539,7 @@ function addSpacingTurn(
  */
 function spacingLog(): SessionEvent[] {
   const log = new EventLog(CREATED_AT + 300_000)
-  addSpacingTurn(log, 1, {
+  addSampleTurn(log, VFS_EXAMPLE_SPACING_TITLE, 1, {
     id: 'preview-spacing-user-1',
     text: 'Show how multiple Turns and their process steps sit on the tightened spacing.',
   }, [
@@ -541,7 +568,7 @@ function spacingLog(): SessionEvent[] {
       body: '## Turn 1 — setup\n\nThis Turn has three steps: two process steps and one closing body. Inside an expanded group the process rows use the tightened gap, while this body keeps the reply clearance from the rows above.\n\nExpand the Turn control above to compare the tightened process rhythm with the reply rhythm.',
     },
   ])
-  addSpacingTurn(log, 2, {
+  addSampleTurn(log, VFS_EXAMPLE_SPACING_TITLE, 2, {
     id: 'preview-spacing-user-2',
     text: 'Continue the sample with a second body and a shorter process.',
   }, [
@@ -559,7 +586,7 @@ function spacingLog(): SessionEvent[] {
       body: '## Turn 2 — follow-up\n\nA shorter Turn still separates its process group from this body by the reply clearance, so consecutive Turns stay readable.\n\nThe gap between the previous Turn and this user message is the ordinary flow gap.',
     },
   ])
-  addSpacingTurn(log, 3, {
+  addSampleTurn(log, VFS_EXAMPLE_SPACING_TITLE, 3, {
     id: 'preview-spacing-user-3',
     text: 'Finish the sample with one more multi-step Turn.',
   }, [
@@ -583,6 +610,59 @@ function spacingLog(): SessionEvent[] {
       body: '## Turn 3 — closing\n\nThe last Turn has a two-step shape: one process step and one closing body.\n\nSpacing sample complete: compare these process rows with the reply clearance around each Turn body.',
     },
   ])
+  return log.events
+}
+
+/** Assistant reply showing wrapping, local overflow, natural table width, and list indentation. */
+export const VFS_EXAMPLE_TABLES_BODY = `## Wide table sample
+
+In a wide window, the five-column table wraps long entries within the reply. Narrow the window until the columns no longer fit, then scroll the table horizontally.
+
+| Region | Service | Latest change | Verification | Follow-up |
+| --- | --- | --- | --- | --- |
+| North | Session storage | Keeps completed Turns available across restarts | Restart with a saved Session and reopen it from history | Check that the oldest retained Turn still opens |
+| East | Chat rendering | Wraps longer table entries within the reply | Compare the same reply in wide and narrow windows | Scroll the table in the narrow window to reach this column |
+| West | Command execution | Reports the exit code beside each command | Review recorded output for successful and failed commands | Check that the exit code is visible on both rows |
+
+1. A table inside a list item keeps the list indentation:
+
+   | Step | Command | Expected result | Notes |
+   | --- | --- | --- | --- |
+   | Prepare | \`printf 'prepare\\n'\` | Prints the preparation marker for this sample step | Runs before the check step |
+   | Check | \`printf 'check\\n'\` | Prints the check marker for this sample step | Runs after the preparation step |
+
+A four-column table with short entries uses only the width it needs:
+
+| ID | Team | State | Tier |
+| --- | --- | --- | --- |
+| 01 | Core | Ready | 1 |
+| 02 | Web | Ready | 2 |
+
+A two-column table fills the reply width:
+
+| Item | Count |
+| --- | --- |
+| Regions | 3 |
+| Teams | 2 |
+`
+
+/** One Turn for comparing table widths in a settled reply. */
+function tablesLog(): SessionEvent[] {
+  const log = new EventLog(CREATED_AT + 400_000)
+  addSampleTurn(log, VFS_EXAMPLE_TABLES_TITLE, 1, {
+    id: 'preview-tables-user',
+    text: 'Show how Markdown tables fit in a reply.',
+  }, [{ id: 'preview-tables-body', body: VFS_EXAMPLE_TABLES_BODY }])
+  return log.events
+}
+
+/** One Turn whose user message keeps typed line breaks between quote groups. */
+function quotesLog(): SessionEvent[] {
+  const log = new EventLog(CREATED_AT + 500_000)
+  addSampleTurn(log, VFS_EXAMPLE_QUOTES_TITLE, 1, { id: 'preview-quotes-user', text: VFS_EXAMPLE_QUOTES_PROMPT }, [{
+    id: 'preview-quotes-body',
+    body: 'Each quote group in the message above starts on its own line, as it did in the composer.',
+  }])
   return log.events
 }
 
@@ -683,10 +763,28 @@ function scheduleTasks(): Readonly<Record<string, unknown>> {
   }
 }
 
+/** Projection-cache entry for a root Session whose title row is current at its last event. */
+function cachedRoot(createdAt: number, events: readonly SessionEvent[], title: string): unknown {
+  return {
+    identity: {
+      formatVersion: SESSION_FORMAT_VERSION,
+      createdAt,
+      cwd: WORKSPACE,
+      isSeeded: false,
+      inheritedEventCount: 0,
+    },
+    rows: {
+      title: { ver: 1, seq: events.at(-1)?.seq ?? -1, val: title },
+    },
+  }
+}
+
 /** Build current-generation fixture files as fixture-relative UTF-8 text; committed predecessors remain untouched. */
 export function buildVfsExampleFiles(): ReadonlyMap<string, string> {
   const main = mainLog()
   const spacing = spacingLog()
+  const tables = tablesLog()
+  const quotes = quotesLog()
   const project = projectKey(WORKSPACE)
   const sessionPath = (id: string): string =>
     `home/sessions/${project}/${id}/${generationLogFilename(SESSION_FORMAT_VERSION, 'none')}`
@@ -696,30 +794,10 @@ export function buildVfsExampleFiles(): ReadonlyMap<string, string> {
     global: null,
     tables: {
       sessions: {
-        [VFS_EXAMPLE_SESSION_IDS.main]: {
-          identity: {
-            formatVersion: SESSION_FORMAT_VERSION,
-            createdAt: CREATED_AT,
-            cwd: WORKSPACE,
-            isSeeded: false,
-            inheritedEventCount: 0,
-          },
-          rows: {
-            title: { ver: 1, seq: main.events.at(-1)?.seq ?? -1, val: VFS_EXAMPLE_TITLE },
-          },
-        },
-        [VFS_EXAMPLE_SESSION_IDS.spacing]: {
-          identity: {
-            formatVersion: SESSION_FORMAT_VERSION,
-            createdAt: CREATED_AT + 300_000,
-            cwd: WORKSPACE,
-            isSeeded: false,
-            inheritedEventCount: 0,
-          },
-          rows: {
-            title: { ver: 1, seq: spacing.at(-1)?.seq ?? -1, val: VFS_EXAMPLE_SPACING_TITLE },
-          },
-        },
+        [VFS_EXAMPLE_SESSION_IDS.main]: cachedRoot(CREATED_AT, main.events, VFS_EXAMPLE_TITLE),
+        [VFS_EXAMPLE_SESSION_IDS.spacing]: cachedRoot(CREATED_AT + 300_000, spacing, VFS_EXAMPLE_SPACING_TITLE),
+        [VFS_EXAMPLE_SESSION_IDS.tables]: cachedRoot(CREATED_AT + 400_000, tables, VFS_EXAMPLE_TABLES_TITLE),
+        [VFS_EXAMPLE_SESSION_IDS.quotes]: cachedRoot(CREATED_AT + 500_000, quotes, VFS_EXAMPLE_QUOTES_TITLE),
       },
     },
   }, null, 2)}\n`
@@ -736,6 +814,14 @@ export function buildVfsExampleFiles(): ReadonlyMap<string, string> {
     [sessionPath(VFS_EXAMPLE_SESSION_IDS.spacing), renderLog(
       header(VFS_EXAMPLE_SESSION_IDS.spacing, CREATED_AT + 300_000),
       spacing,
+    )],
+    [sessionPath(VFS_EXAMPLE_SESSION_IDS.tables), renderLog(
+      header(VFS_EXAMPLE_SESSION_IDS.tables, CREATED_AT + 400_000),
+      tables,
+    )],
+    [sessionPath(VFS_EXAMPLE_SESSION_IDS.quotes), renderLog(
+      header(VFS_EXAMPLE_SESSION_IDS.quotes, CREATED_AT + 500_000),
+      quotes,
     )],
     [sessionPath(VFS_EXAMPLE_SESSION_IDS.oneShot), renderLog(
       header(VFS_EXAMPLE_SESSION_IDS.oneShot, CREATED_AT + 100_000, {

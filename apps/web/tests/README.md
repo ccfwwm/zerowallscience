@@ -16,7 +16,11 @@ Ordinary scenarios begin with no registered Workspace or Session and a durable m
 
 Same-day message goldens use the shared `WEB_FIXTURE_TIME`: seeded transcripts pass it as `createdAt` and pin the browser calendar with `pinBrowserClock`; scenarios that submit live messages also use `pinHostClock` and restore it after teardown. These clocks advance with real elapsed time while keeping native timers intact, so midnight does not change a scenario's date labels.
 
+Before rendering a Forge review comment for an ARIA snapshot, use fixed fixture dates and set the browser clock with `await page.clock.setFixedTime(fixedTime)`. Pass the same epoch milliseconds as `{ fixedTime }` to `captureStableAria`. The helper rejects captures of visible review comments without that clock so their age labels stay exact in replay and refresh.
+
 Every scenario requires the whole client composition to activate. The product boot only warns about inactive entries outside its required list, but the `watchConsole` tripwire, the [real-host smoke](smoke-real.e2e.ts), and the [assembled jsdom boot](assembled-boot.ts) treat a `web boot: warning` as a failure. No scenario option relaxes this: an inactive plugin in a product composition is a defect to fix.
+
+The [assembled jsdom boot](assembled-boot.ts) runs the built client bundles on this process's React: its mocked shell seed installs only the modules the product shell seeds (Cordis, Zod, `client-store`), and the helper mounts the [`react-test-provider.ts`](../../../packages/test-support/client-runtime/src/assembly/react-test-provider.ts) row of the client test runtime in place of the `ui-react` row, so `@testing-library/react` shares one React with the application. Browser scenarios boot the product composition unchanged and therefore run on the React that `ui-react` provides.
 
 ## Completion observations
 
@@ -46,6 +50,6 @@ Importing a Client package — a value or a type — pulls its TypeScript projec
 
 When a scenario needs a Client-owned constant or pure function, mirror it here instead, next to the commented-out import that names the source module. A drift then surfaces as a missed selector or a stale mirrored value — a loud failure, never a silent pass. `scaffold.ts` follows this rule for the welcome-notice namespace, acknowledgement field, version, and asserted Chinese copy.
 
-The built-client harness is the exception. `assembled-boot.ts` imports `AppWebEntry`, the boot-manifest type, and `RemoteMock`; `assembled-remote.ts` imports the Client test runtime's default responses and `RemoteMock`. These packages are explicit project references for booting the real shell against a test-owned carrier. The chat scenarios mirror `conversationContextKey` in `support.ts` instead of importing its Client owner.
+The built-client harness is the exception. `assembled-boot.ts` imports `AppWebEntry`, the boot-manifest type, `RemoteMock`, and the client test runtime's React test provider; `assembled-remote.ts` imports the Client test runtime's default responses and `RemoteMock`. These packages are explicit project references for booting the real shell against a test-owned carrier. The chat scenarios mirror `conversationContextKey` in `support.ts` instead of importing its Client owner.
 
 Nothing mechanically enforces this rule; keep it in review.

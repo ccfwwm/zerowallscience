@@ -1,15 +1,107 @@
 /** Native application objects independent of evaluator ownership and persistence. */
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { z } from 'zod'
-import type { ActionResult, CapabilitiesResult, FoundAppsResult, HoverResult, SystemInputRequest, ShowResult, WindowsResult } from './protocol.ts'
+import type { CuaApplicationId } from './application-types.ts'
+import type { NativePrepare } from './native-client.ts'
+import type { ActionResult, AppsResult, CapabilitiesResult, HoverResult, SystemInputRequest, ShowResult, WindowsResult } from './protocol.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'cua-held-inputs': { kind: 'cua-held-inputs' } & Extract<ContextFormed, { form: 'notice' }>
     'cua-inputs-released': { kind: 'cua-inputs-released' } & Extract<ContextFormed, { form: 'notice' }>
+  }
+}
+
+/** One CUA operation submitted to the native client. */
+export interface CuaOperationSubmitEvent {
+  /** Session whose Agent submitted the operation. */
+  readonly sessionId: Agent['id']
+  /** Operation named by the native request. */
+  readonly method: CuaOperation['method']
+  /** Application selected by the operation's application handle; omitted when the arguments carry no handle. */
+  readonly target?: {
+    /** Application whose consent admitted the operation. */
+    readonly appId: CuaApplicationId
+    /** Application name from the authorization that admitted the operation; the name its consent decision shows. */
+    readonly appName: string
+    /** Provider-issued window identifier from the operation's arguments; omitted when they name no window. */
+    readonly windowId?: string
+  }
+  /**
+   * Input route sent with `mouseMove`, `toggleMouse`, `click`, `drag`, `pressKey` and `sendKeyEvent`: true for system
+   * keyboard or mouse input, false for the provider default. Omitted for every other method, and for a mouse-button
+   * release, which follows the route of its press.
+   */
+  readonly useSystemInput?: boolean
+  /**
+   * Resolves when this native request settles, whether it succeeded, failed or was cancelled; never rejects.
+   * `windowId` is the provider-issued identifier of the window that a successful `activate` or `show` reports having
+   * brought to the foreground or restored; omitted for every other request, and when the provider reports no window.
+   */
+  readonly finished: Promise<{ readonly windowId?: string }>
+}
+
+/**
+ * The input that a submitted operation is about to send.
+ *
+ * `pointer` is a position in the window that the operation names, in the window coordinates that the operation's own
+ * `x` and `y` arguments use, and the gesture there. `move` ends at the position. `click` presses there `count` times; a
+ * single press lasts `holdMs`. `drag` presses there and releases at (`toX`, `toY`), `durationMs` after the press. An
+ * accessibility action reports the center of its element: one `click` when the action presses the element, a `move`
+ * otherwise.
+ *
+ * `key` is the key of `pressKey` or `sendKeyEvent` as the operation named it. `modifiers` are those of `pressKey`, and
+ * `direction` is that of `sendKeyEvent`.
+ *
+ * `text` is the text of `typeText` or `paste`, exactly as the operation submitted it; it can contain passwords and other
+ * secrets.
+ */
+export type CuaOperationInput =
+  | { readonly type: 'pointer' } & NonNullable<NativePrepare['pointer']>
+  | { readonly type: 'key'; readonly key: string; readonly modifiers: readonly string[]; readonly direction?: 'down' | 'up' }
+  | { readonly type: 'text'; readonly text: string }
+
+/** A submitted operation that passed the native helper's checks and is about to act. */
+export interface CuaOperationPrepareEvent {
+  /** Session whose Agent submitted the operation. */
+  readonly sessionId: Agent['id']
+  /** Operation named by the native request. */
+  readonly method: CuaOperation['method']
+  /** Provider-issued window identifier from the operation's arguments; omitted when they name no window. */
+  readonly windowId?: string
+  /**
+   * Pointer input when the operation names a window and acts at a position inside it; otherwise the key or text of a
+   * keyboard operation. Omitted for every other operation.
+   */
+  readonly input?: CuaOperationInput
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * An Agent's CUA operation is submitted to the native client, inside or outside a turn; the native helper then
+     * validates it and resolves its target. Emitted once for each native request, after application consent admits
+     * an operation that names an application handle.
+     * @param event - Session, operation, target, input route and request completion.
+     * @mode emit
+     */
+    'cua/operation-submit'(event: CuaOperationSubmitEvent): void
+    /**
+     * The native helper has made every check that refuses a submitted operation before it acts, and is about to act;
+     * the operation can still fail afterwards. Emitted once for each native request that was submitted while this
+     * event had a listener, and never for a request that the helper refused. Only an operation with pointer input
+     * waits: the helper acts on it after every listener settles, or after its own bound on the wait. Every other
+     * operation, including a key or mouse-button release, acts without waiting for the listeners. A listener of
+     * `typeText` and `paste` receives the submitted text, which can contain secrets. A listener's rejection is logged
+     * and does not prevent the operation.
+     * @param event - Session, operation, the window it names, and its pointer, key or text input.
+     * @mode parallel
+     */
+    'cua/operation-prepare'(event: CuaOperationPrepareEvent): Promise<void> | void
   }
 }
 
@@ -26,12 +118,14 @@ type CuaParameters<M extends CuaOperation['method']> = Extract<CuaOperation, { m
 export type CuaDispatch = (operation: CuaOperation) => Promise<JsonValue>
 /** Stored screenshot returned to a program for explicit inspection. */
 export type CuaProgramImage = { readonly attachmentId: string; readonly path: string; readonly width: number; readonly height: number }
-/** Full observations of the requested content; each read replaces the application's current snapshot. */
-export interface CuaAxOptions {
+/** Accessibility observations of the requested content; each read replaces the application's current snapshot. */
+export interface CuaAccessibilityOptions {
   /** Expand menu contents. The default shows menu-bar entries only. */
   includeMenus?: boolean
   /** Include identifiers, global native bounds and complete action names. */
   details?: boolean
+  /** Request changes since the previous comparable tree. Omit or pass false to request the full tree. */
+  showDiff?: boolean
   /** Maximum nodes visited for this read. Omission uses the provider setting. */
   maxElements?: number
   /** Maximum traversal depth for this read. Omission uses the provider setting. */
@@ -44,13 +138,11 @@ export type CuaStartupCapabilities = Pick<
   CuaCapabilities,
   'platform' | 'methods' | 'appLevelAccessibility' | 'keyboard' | 'browser' | 'coordinateSpace'
 > & { systemInput?: boolean }
-/** App discovery result accepted by getApp, including the provider-reported running state. */
-export type CuaAppInfo = Pick<CuaFoundAppInfo, 'id' | 'displayName' | 'isRunning'> & {
+/** App discovery result with its running state; identity is null when no distinguishing selector is provided. */
+export type CuaAppInfo = Pick<z.output<typeof AppsResult>[number], 'id' | 'identity' | 'displayName' | 'isRunning'> & {
   /** Running process selector on macOS. */
   pid?: number | undefined
 }
-/** An installed application match with its current running state. */
-export type CuaFoundAppInfo = z.output<typeof FoundAppsResult>[number]
 /** Window bounds in the provider's global native units. Local operations use an origin of [0,0]. */
 export type CuaBounds = CuaWindowInfo['bounds']
 /** Observed window metadata; identifiers are valid only while the window exists, and null Space membership is unknown. */
@@ -94,7 +186,7 @@ export type CuaDragOptions = Pick<CuaParameters<'drag'>, 'mouseButton' | 'modifi
 export type CuaPasteOptions = Pick<CuaParameters<'paste'>, 'format'>
 /** System keyboard or mouse delivery for one supported input operation. */
 export interface CuaSystemInputOptions {
-  /** True requests system input, including keyboard modifiers, after approval; omitted or false uses the provider default. */
+  /** Level 1: use system input only when the task requires it. Omit for the provider default. */
   useSystemInput?: boolean
 }
 /** Adjacent literal context disambiguates repeated text; cursor modes collapse the matched range. */
@@ -103,11 +195,12 @@ export type CuaSelectTextOptions = Pick<CuaParameters<'selectText'>, 'prefix' | 
 export type CuaScrollOptions = Pick<CuaParameters<'scroll'>, 'x' | 'y' | 'deltaLinesX' | 'deltaLinesY'> & CuaCoordinateOptions
 /**
  * Common operations inherited by application and window objects; not a standalone object.
- * Advertised AX actions remain available; failed actions are not retried through pointer input.
+ * Advertised accessibility actions remain available; failed actions are not retried through pointer input.
  */
 export interface CuaSurface {
   /**
-   * Unhide the app and restore a minimized selected, focused, main or sole window without requesting activation.
+   * Show an application window at app scope, or the selected window at window scope.
+   * Level 3: prefer background restoration when a minimized window must be visible.
    * @returns Dispatch evidence, the selected window when available, and sampled foreground change; read fresh state before input.
    */
   show(): Promise<CuaShowResult>
@@ -115,10 +208,10 @@ export interface CuaSurface {
    * Read the accessibility tree, with menu contents collapsed by default.
    * The returned tree becomes the application's current snapshot; use element ids from its latest successful read.
    * Providers may mark unavailable branches whose contents are unknown and have no element ids.
-   * @param options - Traversal limits, menu expansion and field detail options.
-   * @returns Accessibility tree text with element ids, up to the limits for this read.
+   * @param options - Traversal limits, menu expansion, field details and optional difference output.
+   * @returns Full tree or difference text with current element ids, up to the limits for this read.
    */
-  getAccessibilityTree(options?: CuaAxOptions): Promise<string>
+  getAccessibilityTree(options?: CuaAccessibilityOptions): Promise<string>
   /**
    * List the actions currently advertised by an element, including attribute-setting operations.
    * @param elementId - Element id from the application's current snapshot.
@@ -142,7 +235,7 @@ export interface CuaSurface {
    */
   performAction(elementId: CuaElementId, action: string, argument?: JsonValue): Promise<CuaActionResult>
   /**
-   * Invoke the element's default action.
+   * Perform the element's default accessibility action without requesting foreground focus or moving the pointer.
    * If the element's type does not support a default action, the result's dispatched field is false.
    * @param elementId - Element id from the application's current snapshot.
    * @returns Whether the provider successfully executed the requested operation.
@@ -156,7 +249,7 @@ export interface CuaSurface {
    */
   setValue(elementId: CuaElementId, value: JsonValue): Promise<CuaActionResult>
   /**
-   * Select one literal text occurrence through writable AXSelectedTextRange and verify its range.
+   * Select one literal text occurrence through the provider's accessibility interface and verify its range.
    * @param elementId - Element id from the application's current snapshot.
    * @param text - Nonempty literal text; multiple matches require adjacent context.
    * @param options - Adjacent prefix/suffix and selection or cursor placement.
@@ -202,8 +295,9 @@ export interface CuaSurface {
 }
 /**
  * An explicit window with screenshot and pointer input operations.
- * Capture and pointer delivery reject known AX/display frame conflicts with WINDOW_CHANGED.
- * Coordinate input requires a successful AX observation covering the window or a screenshot, and rejects resizing since that observation.
+ * Capture and pointer delivery reject known conflicts between accessibility and displayed window bounds with WINDOW_CHANGED.
+ * Coordinate input requires a successful accessibility observation covering the window or a screenshot,
+ * and rejects resizing since that observation.
  */
 export interface CuaWindow extends CuaSurface {
   /** Opaque window identifier issued by the platform provider. */
@@ -262,8 +356,13 @@ export interface CuaWindow extends CuaSurface {
 export interface CuaApp extends CuaSurface {
   readonly appHandle: CuaAppHandle
   /**
-   * Activate this application explicitly, potentially changing the user's focused app and Space.
-   * @returns Dispatch evidence; read fresh state before further interaction.
+   * Request launch of a new instance of this application; the current App object keeps its selected target.
+   * @returns Dispatch evidence; discover applications and windows again to locate the resulting instance.
+   */
+  launch(): Promise<CuaActionResult>
+  /**
+   * Level 2: activate this application only when the operation requires foreground focus. This may change the user's focused app and Space.
+   * @returns Dispatch evidence, false when the application was already in front; read fresh state before further interaction.
    */
   activate(): Promise<CuaActionResult>
   /**
@@ -292,20 +391,34 @@ export interface CuaApi {
    */
   listApps(): Promise<CuaAppInfo[]>
   /**
-   * Search the provider's installed application locations without launching an app.
-   * @param query - Nonempty name, provider-specific application identifier or absolute application path.
-   * @returns Matching installed applications; overly broad queries reject instead of silently truncating.
+   * Search discoverable applications without launching an app.
+   * @param query - Name, provider-specific application identifier or absolute application path;
+   * an empty string or null lists all discoverable apps.
+   * @returns Discovered applications; only nonempty queries enforce the configured match-count limit, rejecting rather than truncating.
    */
-  findApps(query: string): Promise<CuaFoundAppInfo[]>
+  findApps(query: string | null): Promise<CuaAppInfo[]>
   /**
-   * Summarize provider application discovery.
-   * @returns native apps with their running state and an empty browser list.
+   * Summarize running applications exposed by the provider.
+   * @returns running applications from listApps and an empty browser list.
    */
   getState(): Promise<{ apps: CuaAppInfo[]; browsers: [] }>
   /**
-   * Select an app, obtain consent, and launch it only where the provider supports launch, without reading AX; selection never activates it.
-   * @param selector - Provider-issued ID, or a supported exact name, bundle ID or absolute path; ambiguous selectors reject.
+   * Select an app, obtain consent, and launch it only where the provider supports launch, without reading the accessibility tree.
+   * Each selection reads current provider capabilities. Selection never activates the application.
+   * @param selector - Provider-issued id or identity, or a supported exact name, bundle ID or absolute path; ambiguous selectors reject.
    * @returns An application handle tied to this process lifetime; call getAccessibilityTree explicitly before element operations.
    */
   getApp(selector: string): Promise<CuaApp>
+}
+
+/** Starts the bundled capture companion as a child of the application holding the Screen Recording grant. */
+export interface CuaCompanionLauncher {
+  /**
+   * Start one companion under the platform helper and hold it for the signal lifetime.
+   * @param kind - Bundled companion to start.
+   * @param socket - Listening Host socket for the companion's standard input and output.
+   * @param signal - Abandons startup or stops the running companion and releases the helper connection.
+   * @returns Completion after the child writes its startup handshake to the socket. A failed start rejects with the helper error.
+   */
+  startCompanion(kind: 'app-cast', socket: string, signal: AbortSignal): Promise<void>
 }

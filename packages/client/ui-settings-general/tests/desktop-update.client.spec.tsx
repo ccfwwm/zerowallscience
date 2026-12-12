@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
+import { HostRuntimeUpdateRow } from '../src/client/UpdatesSection.tsx'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { DesktopUpdateIndicator, updateCopy } from '../src/client/DesktopUpdateIndicator.tsx'
-import { HostRuntimeUpdateRow } from '../src/client/UpdatesSection.tsx'
 import type { DesktopUpdateBridge, DesktopUpdatePresentation } from '../src/types.ts'
 import { DesktopUpdateSource } from '../src/client/desktop-update-source.ts'
 import { en, zh } from '../src/client/locales.ts'

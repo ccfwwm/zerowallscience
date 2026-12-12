@@ -1,4 +1,4 @@
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { join } from 'node:path'
 import { apply } from '../src/host/index.js'

@@ -48,7 +48,7 @@
       "path": "../ui-sidebar-right"
     },
     {
-      "path": "../ui-user-questions"
+      "path": "../ui-user-questions/tsconfig.client.json"
     },
     {
       "path": "../resources"
@@ -63,7 +63,7 @@
       "path": "../../util/crypto"
     },
     {
-      "path": "../../core/tool-executor-ptc"
+      "path": "../../core/tool-registry-ptc"
     }
   ]
 }

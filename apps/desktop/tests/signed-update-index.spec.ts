@@ -25,7 +25,7 @@ async function fixture() {
   await writeFile(path, bytes)
   await writeFile(join(pending, 'update-info.json'), JSON.stringify({ fileName: 'setup.exe', sha512: payload.installer.sha512 }))
   await writeFile(receipt, JSON.stringify({ schema: 1, envelope, path }))
-  return { root, trust, payload, envelope, path, receipt }
+  return { root, trust, payload, envelope, path, receipt, pair }
 }
 
 it('authenticates file identity and rejects edits to a signed candidate', async () => {
@@ -106,4 +106,19 @@ it('snoozes only the offered version for 24 hours and preserves prepared updates
   await reopened.dismiss(ready)
   expect(reopened.prompt(ready)).toBeUndefined()
   expect(await new SignedDesktopUpdates(f.trust, f.receipt).restore('9.1.5')).toBe(true)
+})
+
+it('accepts signed Linux v2 releases only for the matching platform and repository', async () => {
+  const f = await fixture()
+  const filename = 'zerowall-science-9.1.6-linux-x64.AppImage'
+  const payload = { ...f.payload, schema: 2, dsh: '0.3.0-rc.1', hostProtocol: 5, abi: '150', platform: 'linux-x64',
+    installer: { ...f.payload.installer, url: 'https://zerowall.chengxunkeji.cn/stable/releases/9.1.6/' + filename,
+      mirror: 'https://github.com/ccfwwm/zerowallscience/releases/download/v9.1.6/' + filename } }
+  const signed = () => ({ keyId: f.trust.keyId, payload,
+    signature: sign(null, Buffer.from(JSON.stringify(payload)), f.pair.privateKey).toString('base64') })
+  expect(verifyDesktopUpdateIndex(signed(), f.trust, 'linux-x64').installer).toEqual(payload.installer)
+  expect(() => verifyDesktopUpdateIndex(signed(), f.trust)).toThrow('Invalid update index')
+  expect(() => verifyDesktopUpdateIndex(f.envelope, f.trust, 'linux-x64')).toThrow('Invalid update index')
+  payload.installer.mirror = 'https://example.com/other.AppImage'
+  expect(() => verifyDesktopUpdateIndex(signed(), f.trust, 'linux-x64')).toThrow('compatibility')
 })

@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 /** Anonymous login-page effects before the authenticated application loads. */
+import { execFileSync } from 'node:child_process'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, expect, it, vi } from 'vitest'
 import { enterAuthenticationPage, renderAuthenticationPage } from '../src/login-page.ts'
 import type { AuthenticationPageOptions } from '../src/login-page.ts'
@@ -16,8 +19,8 @@ afterEach(() => {
   document.documentElement.innerHTML = '<head></head><body></body>'
 })
 
-function page(path = `/?login=qr#${TOKEN}`, language = 'en-US') {
-  const html = new DOMParser().parseFromString(renderAuthenticationPage({ tokenLoginEnabled: true }), 'text/html')
+function page(path = `/?login=qr#${TOKEN}`, language = 'en-US', markup = renderAuthenticationPage({ tokenLoginEnabled: true })) {
+  const html = new DOMParser().parseFromString(markup, 'text/html')
   document.documentElement.innerHTML = html.documentElement.innerHTML
   history.replaceState(null, '', path)
   const actualLocation = window.location
@@ -31,6 +34,9 @@ function page(path = `/?login=qr#${TOKEN}`, language = 'en-US') {
   vi.stubGlobal('fetch', exchange)
   return {
     exchange, replace, actualLocation,
+    card: document.getElementById('auth-card') as HTMLElement,
+    pending: document.getElementById('qr-pending') as HTMLElement,
+    pendingStatus: document.getElementById('pending-status') as HTMLElement,
     status: document.getElementById('status') as HTMLElement,
     notice: document.getElementById('qr-notice') as HTMLElement,
     form: document.getElementById('token-form') as HTMLFormElement,
@@ -55,6 +61,9 @@ function authenticationPage(options: AuthenticationPageOptions = { tokenLoginEna
   vi.stubGlobal('fetch', exchange)
   return {
     exchange, replace, actualLocation,
+    card: document.getElementById('auth-card') as HTMLElement,
+    pending: document.getElementById('qr-pending') as HTMLElement,
+    pendingStatus: document.getElementById('pending-status') as HTMLElement,
     form: document.getElementById('token-form') as HTMLFormElement,
     input: document.getElementById('token') as HTMLInputElement,
     error: document.getElementById('token-error') as HTMLElement,
@@ -92,6 +101,8 @@ it.each(['en-US', 'zh-CN'])('shows the anonymous Token form without Client boot 
   expect(document.getElementById('status')?.textContent).toBe('')
   expect((document.getElementById('open') as HTMLAnchorElement).hidden).toBe(true)
   expect(fixture.exchange).not.toHaveBeenCalled()
+  expect(fixture.card.hidden).toBe(false)
+  expect(fixture.pending.hidden).toBe(true)
 })
 
 it.each([
@@ -246,12 +257,18 @@ it.each(['', '#short', `#${'a'.repeat(42)}!`])('removes an invalid fragment with
   expect(fixture.actualLocation.hash).toBe('')
   expect(fixture.actualLocation.search).toBe('')
   expect(fixture.status.textContent).toBe(loginLocales.en.invalid)
+  expect(fixture.card.hidden).toBe(false)
+  expect(fixture.pending.hidden).toBe(true)
   expect(fixture.exchange).not.toHaveBeenCalled()
   expect(fixture.replace).not.toHaveBeenCalled()
 })
 
-it('clears the credential before POST and keeps the mount prefix when opening the authenticated app', async () => {
-  const fixture = page(`/mount/?login=qr&token=unrelated&other=value#${TOKEN}`, 'ZH-cn')
+it('exchanges the scanned credential and opens the app from the source-launched login page', async ({ task }) => {
+  const entry = pathToFileURL(resolve(import.meta.dirname, '../src/login-page.ts')).href
+  const markup = execFileSync(process.execPath, ['--import', 'tsx/esm', '--input-type=module', '--eval',
+    `import { renderAuthenticationPage } from ${JSON.stringify(entry)}; process.stdout.write(renderAuthenticationPage({ tokenLoginEnabled: true, pairingEnabled: true }))`,
+  ], { encoding: 'utf8', timeout: task.timeout })
+  const fixture = page(`/mount/?login=qr&token=unrelated&other=value#${TOKEN}`, 'ZH-cn', markup)
   const pending = Promise.withResolvers<Response>()
   fixture.exchange.mockImplementation((input, init) => {
     expect(fixture.actualLocation.href).not.toContain(TOKEN)
@@ -264,12 +281,18 @@ it('clears the credential before POST and keeps the mount prefix when opening th
     expect(init?.signal).toBeInstanceOf(AbortSignal)
     return pending.promise
   })
-  enterAuthenticationPage(loginLocales)
+  window.eval(document.querySelector<HTMLScriptElement>('script:not([src])')!.text)
+  expect(fixture.exchange).toHaveBeenCalledTimes(1)
+  expect(fixture.notice.hidden).toBe(true)
+  expect(fixture.card.hidden).toBe(true)
+  expect(fixture.pending.hidden).toBe(false)
+  expect(fixture.pending.textContent).toContain(loginLocales.zh.productName)
+  expect(fixture.pendingStatus.getAttribute('role')).toBe('status')
   expect(document.documentElement.lang).toBe('zh')
   expect(document.title).toBe(loginLocales.zh.authenticationTitle)
   expect(document.getElementById('title')?.textContent).toBe(loginLocales.zh.authenticationTitle)
   expect(document.getElementById('open')?.textContent).toBe(loginLocales.zh.open)
-  expect(fixture.status.textContent).toBe(loginLocales.zh.pending)
+  expect(fixture.pendingStatus.textContent).toBe(loginLocales.zh.pending)
   expect(fixture.replace).not.toHaveBeenCalled()
   pending.resolve(new Response(null, { status: 204 }))
   await expect.poll(() => fixture.replace.mock.calls).toEqual([['./']])
@@ -286,6 +309,8 @@ it.each([410, 403, 503, 500])('reports HTTP %i without claiming login or redirec
   await expect.poll(() => fixture.status.textContent).toBe(message)
   expect(fixture.status.getAttribute('role')).toBe('alert')
   expect(fixture.notice.hidden).toBe(false)
+  expect(fixture.card.hidden).toBe(false)
+  expect(fixture.pending.hidden).toBe(true)
   expect(fixture.form).not.toBeNull()
   expect(fixture.submit.disabled).toBe(false)
   expect(document.title).toBe(loginLocales.en.authenticationTitle)
@@ -300,12 +325,14 @@ it('reports a lost response as an unknown outcome and keeps the app recovery lin
   fixture.exchange.mockRejectedValue(new TypeError('connection closed'))
   enterAuthenticationPage(loginLocales)
   await expect.poll(() => fixture.status.textContent).toBe(loginLocales.en.networkFailed)
+  expect(fixture.card.hidden).toBe(false)
+  expect(fixture.pending.hidden).toBe(true)
   expect(fixture.replace).not.toHaveBeenCalled()
   expect(document.getElementById('open')?.getAttribute('href')).toBe('./')
   expect(fixture.actualLocation.href).not.toContain(TOKEN)
 })
 
-it('aborts the owned exchange when the browser leaves the page', async () => {
+it('aborts the exchange and restores recovery choices before the page enters the back-forward cache', async () => {
   const fixture = page()
   let signal: AbortSignal | undefined
   fixture.exchange.mockImplementation((_input, init) => new Promise<Response>((_resolve, reject) => {
@@ -317,7 +344,12 @@ it('aborts the owned exchange when the browser leaves the page', async () => {
   window.dispatchEvent(new Event('pagehide'))
   expect(signal?.aborted).toBe(true)
   await expect(fixture.exchange.mock.results[0]?.value).rejects.toMatchObject({ name: 'AbortError' })
-  expect(fixture.status.textContent).toBe(loginLocales.en.pending)
+  expect(fixture.pending.hidden).toBe(true)
+  expect(fixture.card.hidden).toBe(false)
+  expect(fixture.status.textContent).toBe(loginLocales.en.networkFailed)
+  expect((document.getElementById('open') as HTMLAnchorElement).hidden).toBe(false)
+  window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+  expect(fixture.exchange).toHaveBeenCalledTimes(1)
   expect(fixture.replace).not.toHaveBeenCalled()
 })
 
@@ -332,11 +364,13 @@ it('does not navigate when a completed QR request settles after the page leaves'
   window.dispatchEvent(new Event('pagehide'))
   expect(signal?.aborted).toBe(true)
   await pending.promise
-  expect(fixture.status.textContent).toBe(loginLocales.en.pending)
+  expect(fixture.pending.hidden).toBe(true)
+  expect(fixture.card.hidden).toBe(false)
+  expect(fixture.status.textContent).toBe(loginLocales.en.networkFailed)
   expect(fixture.replace).not.toHaveBeenCalled()
 })
 
-it('exchanges QR credentials while retaining the ordinary page when Token sign-in is unavailable', async () => {
+it('shows the QR exchange status when Token sign-in is unavailable', async () => {
   const fixture = authenticationPage({ tokenLoginEnabled: false })
   history.replaceState(null, '', `/mount/?login=qr#${TOKEN}`)
   fixture.exchange.mockResolvedValue(new Response(null, { status: 204 }))
@@ -344,7 +378,7 @@ it('exchanges QR credentials while retaining the ordinary page when Token sign-i
   expect(document.getElementById('title')?.textContent).toBe(loginLocales.en.authenticationTitle)
   expect(document.getElementById('description')?.textContent).toBe(loginLocales.en.authenticationUnavailable)
   expect(document.getElementById('token-form')).toBeNull()
-  expect(document.getElementById('status')?.textContent).toBe(loginLocales.en.pending)
+  expect(fixture.pendingStatus.textContent).toBe(loginLocales.en.pending)
   await expect.poll(() => fixture.replace.mock.calls).toEqual([['./']])
 })
 

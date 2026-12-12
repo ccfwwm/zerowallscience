@@ -22,8 +22,8 @@ import {
   type JsonTreeLabels,
   SegmentedControl,
   type SegmentedControlOption,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PluginDetailProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import {
   ZOTERO_REMOTE_PACKAGE,

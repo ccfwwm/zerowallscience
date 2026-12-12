@@ -20,15 +20,17 @@ import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk, ToolCallBlock 
 import NodeRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
-import SessionStore, { pluginRecordOf, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore, { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { Session } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as ShellEnv from '@deepseek-ai/dsh-shell-env'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as ToolBash from '@deepseek-ai/dsh-tool-bash'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import * as PtcToolExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import { GH_COMMANDS } from '@deepseek-ai/dsh-experimental-forge-github/src/commands.ts'
@@ -39,6 +41,7 @@ import type { SessionChangeRequest, SessionChangeRequestsListener } from '../src
 import type { ShellExecution } from '@deepseek-ai/dsh-shell'
 import type { ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * GitHub CLI fixture: `pr create` prints PR 8; `pr view` prints PR 9, whose description links PR 6;
@@ -98,7 +101,14 @@ const node = (number) => ({
   mergeStateStatus: number === 7 ? 'BLOCKED' : 'CLEAN',
   reviewDecision: null,
   viewerCanUpdateBranch: false,
+  viewerCanUpdate: false,
+  viewerCanClose: false,
+  viewerCanReopen: false,
   canBeRebased: false,
+  viewerCanEnableAutoMerge: false,
+  viewerCanDisableAutoMerge: false,
+  isMergeQueueEnabled: false,
+  autoMergeRequest: null,
   reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
   reviewRequests: { totalCount: 0, nodes: [] },
   latestReviews: { totalCount: 0, nodes: [] },
@@ -152,6 +162,7 @@ for (const [name, iid] of Object.entries(variables)) {
     detailedMergeStatus: 'MERGEABLE', mergeStatusEnum: 'CAN_BE_MERGED', conflicts: false, divergedFromTargetBranch: false, rebaseInProgress: false,
     squash: false, squashOnMerge: false, squashReadOnly: false, approved: false, resolvableDiscussionsCount: 0, resolvedDiscussionsCount: 0,
     userPermissions: { canMerge: true, pushToSourceBranch: true, updateMergeRequest: true },
+    autoMergeEnabled: false, availableAutoMergeStrategies: [], mergeUser: null,
     approvedBy: { pageInfo: { hasNextPage: false }, nodes: [] }, reviewers: { pageInfo: { hasNextPage: false }, nodes: [] },
     headPipeline: { id: 'gid://gitlab/Ci::Pipeline/1', status: 'SUCCESS', userPermissions: { updatePipeline: true },
       jobs: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [
@@ -166,6 +177,13 @@ process.stdout.write(JSON.stringify({ data }))
 const FAKE_GIT = `#!/bin/sh
 printf 'To github.com:octo/demo.git\\n * [new branch]      feat -> feat\\n' >&2
 `
+
+/**
+ * Deadline of one forge-session discovery or reference lookup in this composition. Lookups run after the tool result
+ * that starts them, often past the end of the turn, and one that exceeds this deadline fails without a binding, so
+ * waits for the bindings lookups record take the same bound.
+ */
+const LOOKUP_TIMEOUT_MS = 20_000
 
 /** One scripted model step: the tool call it makes, or the final text when undefined. */
 type ScriptedCall = Omit<ToolCallBlock, 'type' | 'id'> | undefined
@@ -225,7 +243,7 @@ const PTC_MODULES = [
   ['@deepseek-ai/dsh-sandbox-local', LocalSandbox],
   ['@deepseek-ai/dsh-sandbox-policy', SandboxPolicy],
   ['@deepseek-ai/dsh-ptc-runtime-node', NodeRuntime],
-  ['@deepseek-ai/dsh-tool-executor-ptc', PtcToolExecutor],
+  ['@deepseek-ai/dsh-tool-registry-ptc', PtcToolRegistry],
 ] as const
 
 /**
@@ -247,13 +265,14 @@ async function load(mode: 'native' | 'ptc' = 'native') {
 
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-llm', LlmRuntime],
-    ['@deepseek-ai/dsh-session', SessionStore],
+    ['@deepseek-ai/dsh-session-store', SessionStore],
+    ['@deepseek-ai/dsh-session-data-persisted', PersistedSessionDataService],
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-fs-local', LocalFileSystem],
     ['@deepseek-ai/dsh-working-directory', WorkingDirectoryService],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
-    ...mode === 'native' ? [['@deepseek-ai/dsh-tool-executor-native', NativeToolExecutor] as const] : PTC_MODULES,
+    ...mode === 'native' ? [['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry] as const] : PTC_MODULES,
     ['@deepseek-ai/dsh-agent', AgentRegistry],
     ['@deepseek-ai/dsh-agent-loop', AgentLoop],
     ['@deepseek-ai/dsh-subprocess-local', LocalSubprocessRuntime],
@@ -266,14 +285,13 @@ async function load(mode: 'native' | 'ptc' = 'native') {
     ['@deepseek-ai/dsh-experimental-forge-session', ForgeSessionService],
   ])
   const configs: Record<string, readonly string[]> = {
-    '@deepseek-ai/dsh-agent-loop': ['agents: []'],
     '@deepseek-ai/dsh-shell-env': [`dshHome: ${JSON.stringify(join(root, 'dsh-home'))}`],
     '@deepseek-ai/dsh-sandbox-policy': ['mode: danger-full-access'],
     '@deepseek-ai/dsh-bash-local': ['timeoutMs: 20000'],
     '@deepseek-ai/dsh-experimental-forge': ['activeIntervalMs: 600000', 'idleIntervalMs: 600000'],
     '@deepseek-ai/dsh-experimental-forge-github': [`ghCommand: ${JSON.stringify(join(bin, 'gh'))}`],
     '@deepseek-ai/dsh-forge-gitlab': [`glabCommand: ${JSON.stringify(join(bin, 'glab'))}`, 'hosts: [gitlab.example.test]'],
-    '@deepseek-ai/dsh-experimental-forge-session': ['discoveryTimeoutMs: 20000'],
+    '@deepseek-ai/dsh-experimental-forge-session': [`discoveryTimeoutMs: ${LOOKUP_TIMEOUT_MS}`],
   }
   const configPath = join(root, 'cordis.yml')
   await writeFile(configPath, [...modules.keys()].flatMap(name => [
@@ -366,10 +384,12 @@ async function expectScriptedBindings(ctx: Context, session: Session, root: stri
     const record = pluginRecordOf(event)
     return record === undefined ? [] : [record.data]
   })
+  // The push's discovery and the view's reference lookup each run a `gh` process; a program's lookups start only once
+  // its root call settles.
   await vi.waitFor(() => { expect(records()).toEqual(expect.arrayContaining([
     { action: 'discover', url: 'https://github.com/octo/demo/pull/7' },
     { action: 'reference', url: 'https://github.com/octo/demo/pull/9' },
-  ])) })
+  ])) }, { timeout: LOOKUP_TIMEOUT_MS })
   const github = (number: number) => ({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number })
   expect(byUrl(ctx.forgeSession.changeRequests(session))).toEqual([
     { url: 'https://github.com/octo/demo/pull/7', origin: 'discovered', ref: github(7), update: null },
@@ -485,10 +505,10 @@ suite('forge-session through a real cordis.yml Loader composition', () => {
       : null)).toEqual([['Change 7', 'pending'], ['Change 8', 'success'], ['Change 9', 'success']]) })
 
     const entry = [...ctx.loader.entries()].find(candidate => candidate.options.name === 'cordis:@deepseek-ai/dsh-experimental-forge-session')
-    const row = ctx.sessionProjections.checkpoint(agent.session).forgeChangeRequests
+    const row = checkpointRowsOf(ctx, agent.session).forgeChangeRequests
     await entry?.fiber?.dispose()
-    expect(ctx.sessionProjections.checkpoint(agent.session)).toHaveProperty('forgeChangeRequests', row)
-    expect(ctx.sessionProjections.checkpoint(ctx.sessions.create())).not.toHaveProperty('forgeChangeRequests')
+    expect(checkpointRowsOf(ctx, agent.session)).toHaveProperty('forgeChangeRequests', row)
+    expect(checkpointRowsOf(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('forge-after-unit-unload') }))).not.toHaveProperty('forgeChangeRequests')
   }, 60_000)
 
   it('binds the pull requests that shell calls inside a PTC program push, create, and view', async () => {
@@ -514,20 +534,20 @@ suite('forge-session through a real cordis.yml Loader composition', () => {
       return loaded
     }
     const { ctx } = await started()
-    const session = ctx.sessions.create()
-    expect(ctx.sessionProjections.checkpoint(session).forgeChangeRequests?.ver).toBe(version)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('forge-rule-folding') })
+    expect(checkpointRowsOf(ctx, session).forgeChangeRequests?.ver).toBe(version)
     // Providers unload before forge-session at shutdown; the folded rules, and so the checkpointed version, stay.
     for (const entry of ctx.loader.entries()) {
       if (/forge-git(?:hub|lab)'?$/.test(entry.options.name)) await entry.fiber?.dispose()
     }
     await new Promise((resolve) => { setImmediate(resolve) })
     expect(ctx.forge.changeRequestFromUrl('https://github.com/octo/demo/pull/1')).toBeUndefined()
-    expect(ctx.sessionProjections.checkpoint(session).forgeChangeRequests?.ver).toBe(version)
+    expect(checkpointRowsOf(ctx, session).forgeChangeRequests?.ver).toBe(version)
     await ctx.fiber.dispose()
     context = undefined
     if (root !== undefined) await rm(root, { recursive: true, force: true })
     const restarted = await started()
-    expect(restarted.ctx.sessionProjections.checkpoint(restarted.ctx.sessions.create()).forgeChangeRequests?.ver).toBe(version)
+    expect(checkpointRowsOf(restarted.ctx, await createLiveSession(restarted.ctx, { id: brandString<SessionId>('forge-rule-folding-restarted') })).forgeChangeRequests?.ver).toBe(version)
   }, 60_000)
 
   it.each(['native', 'ptc'] as const)('binds the merge requests glab creates and views through the %s executor, and polls them through the GitLab provider', async (mode) => {
@@ -552,7 +572,8 @@ suite('forge-session through a real cordis.yml Loader composition', () => {
       url: `https://gitlab.example.test/group/app/-/merge_requests/${number}`,
       ref: { repository: { forge: 'gitlab', host: 'gitlab.example.test', owner: 'group', name: 'app' }, number },
     })
-    await vi.waitFor(() => { expect(ctx.forgeSession.changeRequests(agent.session)).toHaveLength(5) })
+    // Two of the five are bound by shell lookups, and a program's lookups start only once its root call settles.
+    await vi.waitFor(() => { expect(ctx.forgeSession.changeRequests(agent.session)).toHaveLength(5) }, { timeout: LOOKUP_TIMEOUT_MS })
     expect(byUrl(ctx.forgeSession.changeRequests(agent.session))).toEqual([5, 6, 7, 8, 9].map(number => ({
       ...merge(number), origin: number === 5 ? 'created' : 'referenced', update: null,
     })))

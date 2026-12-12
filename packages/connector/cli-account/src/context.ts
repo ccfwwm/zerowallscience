@@ -3,6 +3,8 @@
 import { posix, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-system-prompt'
+import type {} from '@deepseek-ai/dsh-tool-exec-host'
+import type {} from '@deepseek-ai/dsh-working-directory'
 
 /** What one app plugin states about its CLI. */
 export interface CliPathContext {
@@ -14,8 +16,6 @@ export interface CliPathContext {
   readonly executable: string
   /** Whether the plugin's skill has scripts that run {@link program} by name; the text then gives their PATH prefix. */
   readonly scripts?: boolean
-  /** Whether the executable is installed; the context contributes nothing while it returns false. Absent means always. */
-  readonly ready?: () => boolean
 }
 
 /**
@@ -51,20 +51,29 @@ function pwshLiteral(text: string): string {
 /**
  * Register required runtime context that tells the model to run the CLI by its absolute path, not by name, and, when
  * the skill has scripts, to put the executable's directory first on PATH only in the commands that run them. The text
- * uses the Host platform's shell dialect ({@link cliPathContextText}) and is never interpolated.
+ * uses the Host platform's shell dialect ({@link cliPathContextText}) and is never interpolated. An Agent whose only
+ * machine is a selected execution host, because `ctx.toolExecHosts` reports that the model cannot switch hosts,
+ * receives nothing: the CLI is on this machine.
  * @param ctx - the registering plugin's context, which reaches `systemPrompt`; disposing it removes the context.
  * @param name - the runtime-context name, unique across plugins, such as `feishu:cli`.
  * @param cli - the CLI to describe.
+ * @param ready - tells whether the CLI and what it needs are in place; the context contributes nothing while it returns
+ *   false. Absent means always.
  * @returns the registration's effect disposer.
  */
-export function registerCliPathContext(ctx: Context, name: string, cli: CliPathContext): () => void {
+export function registerCliPathContext(ctx: Context, name: string, cli: CliPathContext, ready?: () => boolean): () => void {
   const text = cliPathContextText(cli, process.platform)
-  const { ready } = cli
   return ctx.systemPrompt.context({
     name,
     order: ctx.systemPrompt.getContextOrder('PLUGIN_CLIS'),
     required: true,
     interpolate: false,
-    text: ready === undefined ? text : () => (ready() ? text : ''),
+    text: ({ agent }) => {
+      if (ready !== undefined && !ready()) return ''
+      if (agent === undefined || ctx.get('toolExecHosts')?.allowHostSwitch !== false) return text
+      // The CLI is on this machine, which an Agent whose only machine is a selected execution host does not reach.
+      if (ctx.get('workingDirectory')?.host(agent.session) === undefined) return text
+      return ''
+    },
   })
 }

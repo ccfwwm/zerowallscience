@@ -1,7 +1,7 @@
 /** Search, preview and explicit management actions for the shared skill registry. */
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Input, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, Input, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PluginDetailProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { ImportPreview, ManagedSkill, SkillsRequest, SkillsResponse } from '../shared/types.js'
 import type { NS, SkillsKey } from './locales.js'

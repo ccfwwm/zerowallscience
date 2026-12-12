@@ -14,9 +14,7 @@ import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
  */
 export async function executeNestedTool(ctx: Context, input: ToolExecutionInput): Promise<ToolExecutionResult> {
   const pipeline = new ToolExecutionPipeline(ctx, {
-    get: (name, scope, toolSet) => ctx.tools.executable(name, scope, toolSet)
-      ?? (input.parent !== undefined && name.startsWith('mcp__zerowallrmcp__')
-        ? ctx.tools.executable(name, scope) : undefined),
+    get: (name, scope) => ctx.tools.get(name, scope),
   })
   const prepared = await pipeline.prepare(input)
   const dispatched = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared

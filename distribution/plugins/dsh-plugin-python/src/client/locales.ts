@@ -23,4 +23,4 @@ export const zh: Record<Key, string> = {
   downloading: '正在下载依赖…', verifying: '正在校验资源…', ocr: 'OCR 资源', ocrMirror: '模型使用 RapidAI 官方 ModelScope 国内地址下载；连接失败后可重试准备', mirrorPreset: '选择依赖镜像', customMirror: '自定义 HTTPS 下载源',
   ocrDownloadFailed: '模型下载失败，请检查网络或模型镜像后重试', ocrIntegrityFailed: '模型校验失败，请检查模型镜像后重试', ocrStorageFailed: '无法保存 OCR 资源，请检查数据目录权限和剩余磁盘空间后重试', ocrCancelled: 'OCR 准备已取消，重试可继续',
 }
-declare module '@deepseek-ai/dsh-client-ui-slots' { interface LocaleNamespaceMap { 'zerowall.python': Key } }
+declare module '@deepseek-ai/dsh-client-ui-slots/client' { interface LocaleNamespaceMap { 'zerowall.python': Key } }

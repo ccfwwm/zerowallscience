@@ -14,6 +14,7 @@ export const skillCatalogSchema = z.object({ schemaVersion: z.literal(1), skills
   id: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u), version: z.string().refine(value => semver.valid(value) === value),
   title: localized, description: localized, url: httpsUrl, bytes: z.number().int().positive(),
   sha256: z.string().regex(/^[a-f0-9]{64}$/u), names: z.array(z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u)).min(1),
+  includeInUpdates: z.boolean().optional(),
 })) }).superRefine((value, context) => {
   if (new Set(value.skills.map(row => row.id)).size !== value.skills.length) context.addIssue({ code: 'custom', message: 'Repeated skill id' })
   for (const row of value.skills) if (new Set(row.names).size !== row.names.length) context.addIssue({ code: 'custom', message: 'Repeated skill name' })

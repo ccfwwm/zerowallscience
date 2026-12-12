@@ -3,7 +3,7 @@ import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
   PropsLocale, PropsRenderFactories, PropsRuntime,
-} from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ApprovalKey } from '../locales.ts'
 
 /* jscpd:ignore-start -- Approval and Question intentionally own independent pending-settlement lifecycles. */
@@ -26,7 +26,7 @@ declare module '@deepseek-ai/dsh-client-ui-session/client' {
   }
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Approval prompt copy. */
     approval: ApprovalKey
@@ -217,7 +217,7 @@ export interface ApprovalCardInput {
   subject?: { name: string; icon?: string }
   /** Optional tool-owned detail rendered through the existing child slot. */
   callId?: ToolCallId
-  /** Caller-specific scope label; ordinary approvals use Allow once. */
+  /** Caller-specific scope label; ordinary approvals use Allow once and rememberable approvals use Allow. */
   allowLabel?: string
   /** Whether the caller still accepts an answer. */
   canAnswer: () => boolean
@@ -225,6 +225,11 @@ export interface ApprovalCardInput {
   onAllow: () => Promise<void>
   /** Refuse this request. */
   onReject: () => Promise<void>
-  /** Explicit persistent choice; absent when the caller cannot save permission. */
-  onAlways?: () => Promise<void>
+  /** Persistent choices paired with the remember checkbox; absent when the caller cannot save decisions. */
+  remember?: {
+    /** Grant persistently when the remember checkbox is checked. */
+    onAllow: () => Promise<void>
+    /** Refuse persistently when the remember checkbox is checked. */
+    onReject: () => Promise<void>
+  }
 }

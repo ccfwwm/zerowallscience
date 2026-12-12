@@ -5,7 +5,7 @@
  * @module dsh-zotero/client/components/workspace/SourceExports
  */
 
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SourceItem } from '../../sources/model.ts'
 import { ExportSections } from '../ExportSections.tsx'
 import css from './workspace.module.css'

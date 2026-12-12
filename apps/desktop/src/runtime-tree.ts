@@ -206,7 +206,7 @@ export function readDesktopRuntime(root: string): DesktopRuntimeDescriptor {
 /**
  * Verify every packaged runtime file against its recorded bytes and permissions at build time.
  * @param root - Materialized runtime resources.
- * @param expectedVersion - Product version; legacy descriptors use their single release version.
+ * @param expectedVersion - Product version the bundled runtime must declare.
  * @param target - Required execution target; defaults to the current process.
  * @returns Validated runtime descriptor.
  */

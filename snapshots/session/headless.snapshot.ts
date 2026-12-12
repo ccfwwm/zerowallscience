@@ -9,7 +9,8 @@ import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from 'n
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import ts from 'typescript'
-import { deriveEventMessage, foldSurface, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { deriveEventMessage, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { foldSurface } from '@deepseek-ai/dsh-session-store'
 import { releasedV0SessionFormatCodec } from '@deepseek-ai/dsh-session-format-v0-to-v1'
 import type { SessionFormatEvent, SessionFormatMigrationContext } from '@deepseek-ai/dsh-session-format'
 import { assertWorkspaceOutsideTemp, outsideTempWorkspaceParent } from '../../scripts/snapshot-workspace-parent.ts'
@@ -96,14 +97,41 @@ interface SessionLog {
   readonly header: JsonObject
 }
 
-/** Keep the cwd text priced by compaction independent of the platform's temporary-root length. */
-async function compactionWorkspaceOptions(): Promise<{ tempDirParent: string; tempDirPrefix: string }> {
+/** The recorded size of a scenario's JSON-quoted cwd text, in the unit that scenario's output counts. */
+interface FixedCwdLength {
+  readonly length: number
+  /** `chars` for UTF-16 code units; `utf8` for UTF-8 bytes. */
+  readonly unit: 'chars' | 'utf8'
+}
+
+/**
+ * Scenarios whose recorded output counts the bytes of text that serializes the
+ * cwd, with the JSON-quoted cwd length each was recorded at. Compaction prices
+ * the runtime context in characters. The session-reference spill records the
+ * UTF-8 byte size of a transcript that serializes the source's cwd verbatim;
+ * its 360-byte preview budget holds the source's whole latest message beside a
+ * cwd of at most 176 bytes, so 128 keeps that preview intact while covering
+ * every CI temporary root.
+ */
+const FIXED_CWD_LENGTHS: ReadonlyMap<string, FixedCwdLength> = new Map([
+  ['compaction-recovery', { length: 192, unit: 'chars' }],
+  ['session-reference-spill', { length: 128, unit: 'utf8' }],
+])
+
+/**
+ * Keep the JSON-quoted cwd text at one recorded size, independent of the platform's temporary-root length.
+ * @param fixed - the recorded size of the JSON-quoted cwd and its unit.
+ * @returns the temporary-directory parent and padded prefix for `runLoaderSmoke`.
+ */
+async function fixedCwdLengthWorkspaceOptions(fixed: FixedCwdLength): Promise<{ tempDirParent: string; tempDirPrefix: string }> {
   const tempDirParent = await realpath(tmpdir())
   const prefix = 'dsh-log-snap-'
   // mkdtemp appends six characters; JSON quoting is part of the runtime-context text.
-  const unpaddedLength = JSON.stringify(join(tempDirParent, `${prefix}XXXXXX`)).length
-  const paddingLength = 192 - unpaddedLength
-  if (paddingLength < 0) throw new Error('compaction snapshot temporary root exceeds its fixed cwd text length')
+  const quoted = JSON.stringify(join(tempDirParent, `${prefix}XXXXXX`))
+  const unpaddedLength = fixed.unit === 'utf8' ? Buffer.byteLength(quoted, 'utf8') : quoted.length
+  // The ASCII padding adds one byte per character under either unit.
+  const paddingLength = fixed.length - unpaddedLength
+  if (paddingLength < 0) throw new Error('snapshot temporary root exceeds its fixed cwd text length')
   return { tempDirParent, tempDirPrefix: prefix + '-'.repeat(paddingLength) }
 }
 
@@ -196,7 +224,17 @@ function contextOf(logs: readonly string[]): NormalizeContext {
   }
 }
 
-async function persistedSessions(cwd: string): Promise<SessionLog[]> {
+/**
+ * Read every persisted Session of a run, primary first. The primary is the
+ * root Session carrying `task`, the scenario's user task; a scenario that
+ * seeds other root Sessions before its conversation (the session-list tools)
+ * lists them after it as child roles in creation order. Without `task` the
+ * earliest root Session is the primary.
+ * @param cwd - the run's working directory.
+ * @param task - the scenario task text that identifies the primary Session.
+ * @returns the persisted logs in fixture-role order.
+ */
+async function persistedSessions(cwd: string, task?: string): Promise<SessionLog[]> {
   const root = join(cwd, '.dsh', 'sessions')
   const files = latestPersistedSessionPaths(await readdir(root, { recursive: true }))
   const logs = await Promise.all(files.map(async (file): Promise<SessionLog> => {
@@ -220,6 +258,9 @@ async function persistedSessions(cwd: string): Promise<SessionLog[]> {
       const childOrder = (catalogOrder?.get(left.header.id) ?? Infinity) - (catalogOrder?.get(right.header.id) ?? Infinity)
       if (childOrder) return childOrder
     }
+    const leftPrimary = task !== undefined && taskFromSession(left.content) === task
+    const rightPrimary = task !== undefined && taskFromSession(right.content) === task
+    if (leftPrimary !== rightPrimary) return leftPrimary ? -1 : 1
     return Number(left.header.createdAt) - Number(right.header.createdAt)
   })
 }
@@ -498,6 +539,8 @@ async function seedWorkspace(scenario: HeadlessScenario, cwd: string): Promise<v
 
 const WORKTREE_CHECKOUT_FILTER = "printf 'FILTERED CHECKOUT CONTENT\\n'"
 const WORKTREE_CHECKOUT_ATTRIBUTES = 'tracked.txt filter=dsh-snapshot-checkout\n'
+/** The `.git` file of a checkout in the default worktree pool. */
+const WORKTREE_GIT_POINTER = /^\.agents\/worktrees\/[^/]+\/\.git$/
 
 const workspaceSetups: Record<string, (cwd: string) => Promise<void>> = {
   async 'readonly-patch-directory'(cwd) {
@@ -515,7 +558,11 @@ const workspaceSetups: Record<string, (cwd: string) => Promise<void>> = {
     await cp(join(source, face), join(target, face), { recursive: true })
     await copyFile(join(source, 'package.json'), join(target, 'package.json'))
     await symlink(join(source, 'node_modules'), join(target, 'node_modules'), 'dir')
-    await copyFile(join(repoRoot, `packages/experimental/cua-macos/${guidanceDirectory}/guidance.${extension}`), join(target, `guidance.${extension}`))
+    const macos = join(repoRoot, 'packages/experimental/cua-macos', guidanceDirectory)
+    for (const module of ['guidance', 'input-gap']) {
+      const filename = `${module}.${extension}`
+      await copyFile(join(macos, filename), join(target, filename))
+    }
   },
   async 'dsh-doc-resources'(cwd) {
     await cp(join(repoRoot, 'packages/preset/agent-preset/skills/dsh-doc'), join(cwd, '.dsh/skills/dsh-doc'), { recursive: true })
@@ -662,7 +709,10 @@ function pinOf(scenario: HeadlessScenario): HeadlessScenario {
   return pin
 }
 
-function spillReferenceSource(events: readonly JsonObject[], label: string): JsonObject {
+/** The stored `reference-source` fixture is the scenario's second Session role, so id redaction names it `{{session:2}}`. */
+const SPILL_SOURCE_ID = '{{session:2}}'
+
+function spillReferenceSource(events: readonly JsonObject[], label: string, sourceId: string): JsonObject {
   const messages = events.filter((event) => {
     const source = (event.data as JsonObject | undefined)?.source as JsonObject | undefined
     return event.type === 'user/message' && source?.kind === 'session-reference'
@@ -672,15 +722,17 @@ function spillReferenceSource(events: readonly JsonObject[], label: string): Jso
   expect(source).toMatchObject({ kind: 'session-reference', form: 'recall', version: 1 })
   const references = source.references as JsonObject[]
   expect(references, `${label}: referenced Session count`).toHaveLength(1)
-  expect(references[0]?.sessionId, `${label}: referenced Session id`).toBe('reference-source')
+  expect(references[0]?.sessionId, `${label}: referenced Session id`).toBe(sourceId)
   return references[0]!
 }
 
-function sessionReferenceSpillExpected(actual: readonly JsonObject[], expectedLog: string, recordedVersion: number): JsonObject[] {
+function sessionReferenceSpillExpected(
+  actual: readonly JsonObject[], expectedLog: string, recordedVersion: number, sourceId: string,
+): JsonObject[] {
   const expected = records(expectedLog)
-  const actualReference = spillReferenceSource(actual, 'actual session-reference-spill')
-  const expectedReference = spillReferenceSource(expected, 'expected session-reference-spill')
-  // source-session.ts creates reference-source anew with Session.create() for each run.
+  const actualReference = spillReferenceSource(actual, 'actual session-reference-spill', sourceId)
+  const expectedReference = spillReferenceSource(expected, 'expected session-reference-spill', sourceId)
+  // source-session.ts builds reference-source anew through Session data for each run.
   expect(actualReference.capturedFormatVersion, 'fresh reference-source generation').toBe(SESSION_FORMAT_VERSION)
   expect(expectedReference.capturedFormatVersion, 'recorded reference-source generation').toBe(recordedVersion)
   expectedReference.capturedFormatVersion = SESSION_FORMAT_VERSION
@@ -969,6 +1021,15 @@ async function verifyWorktree(log: string, cwd: string): Promise<void> {
   ])
 }
 
+/** Verify in Git that the Session's commit landed on the worktree's branch and left the source checkout's branch where it was. */
+function verifyWorktreeCommit(cwd: string): void {
+  const checkout = join(cwd, '.agents', 'worktrees', 'committing')
+  expect(snapshotGit(checkout, ['log', '-1', '--format=%s'])).toBe('Add note')
+  expect(snapshotGit(cwd, ['show', '--format=', '--name-only', 'refs/heads/committing'])).toBe('note.txt')
+  expect(snapshotGit(cwd, ['rev-parse', 'refs/heads/committing~1'])).toBe(snapshotGit(cwd, ['rev-parse', 'refs/heads/main']))
+  expect(snapshotGit(checkout, ['status', '--porcelain=v1'])).toBe('')
+}
+
 /** Exercise provider-cwd adoption through the shipped launcher without normalizing away the observation. */
 async function verifyProviderCwdResume(
   scenario: HeadlessScenario,
@@ -1036,8 +1097,11 @@ async function verifyProviderCwdResume(
   }
 }
 
-async function verifyHeaders(scenario: HeadlessScenario, actualLogs: readonly SessionLog[], ctx: NormalizeContext): Promise<void> {
+async function verifyHeaders(
+  scenario: HeadlessScenario, actualLogs: readonly SessionLog[], ctx: NormalizeContext, expectedLogs: readonly string[],
+): Promise<void> {
   const pin = pinOf(scenario)
+  const expectedContext = contextOf(expectedLogs)
   const fixture = await readFile(join(pin.dir, await primaryFixtureFile(pin.dir)), 'utf8')
   const pinned = normalizedHeaders(fixture, fixtureContext(fixture))
   const changes = pin.manifest.header.changes ?? 0
@@ -1069,17 +1133,21 @@ async function verifyHeaders(scenario: HeadlessScenario, actualLogs: readonly Se
 
   for (const [logIndex, log] of actualLogs.entries()) {
     const headers = normalizedHeaders(log.content, ctx)
+    const childHeaders = logIndex === 0 ? [] : normalizedHeaders(expectedLogs[logIndex]!, expectedContext)
     const prompts = normalizedSystemPrompts(log.content, ctx)
     const promptChanges = scenario.manifest.header.promptChanges ?? pin.manifest.header.promptChanges ?? 0
     if (headers.length > 0) {
       expect(systemPromptPrecedesRequests(log.content), `${scenario.name}: a system/message precedes the first request/header`).toBe(true)
       expect(prompts.length, `${scenario.name}: system/message count`)
-        .toBe(1 + (logIndex === 0 ? promptChanges : 0))
+        .toBe(logIndex === 0 ? 1 + (promptChanges)
+          : normalizedSystemPrompts(expectedLogs[logIndex]!, expectedContext).length)
     }
     for (const [index, header] of headers.entries()) {
       const selectedSchemas = childSchemas.get(logIndex)?.[index]
       const base = reconstructed[index] ?? reconstructed[0]
-      const expected = selectedSchemas === undefined ? base : { ...base as JsonObject, tools: selectedSchemas }
+      // Child model choices are pinned by their complete Session; shared pins own prompt and tool declarations.
+      const configured = logIndex === 0 ? base : { ...base as JsonObject, config: (childHeaders[index] as JsonObject).config }
+      const expected = selectedSchemas === undefined ? configured : { ...configured as JsonObject, tools: selectedSchemas }
       expect(header, `${scenario.name}: request header ${index + 1}`).toEqual(expected)
     }
     if (prompts.length > 0) {
@@ -1360,16 +1428,18 @@ describe('headless recorded-session snapshots', () => {
     const fixture = await readFile(join(snapshotsRoot, 'session-reference-spill/session.v3.jsonl'), 'utf8')
     const recordedVersion = sessionHeaderVersion(fixture, 'session-reference-spill fixture')
     expect(recordedVersion).toBe(3)
+    // The retained V3 generation recorded an unstored source under its literal id.
+    const sourceId = 'reference-source'
     const normalized = normalizeSessionSnapshots([fixture], contextOf([fixture]))[0]!
     const actual = records(normalized)
-    spillReferenceSource(actual, 'fresh source').capturedFormatVersion = SESSION_FORMAT_VERSION
+    spillReferenceSource(actual, 'fresh source', sourceId).capturedFormatVersion = SESSION_FORMAT_VERSION
 
-    expect(sessionReferenceSpillExpected(actual, normalized, recordedVersion)).toEqual(actual)
-    expect(() => sessionReferenceSpillExpected(records(normalized), normalized, recordedVersion))
+    expect(sessionReferenceSpillExpected(actual, normalized, recordedVersion, sourceId)).toEqual(actual)
+    expect(() => sessionReferenceSpillExpected(records(normalized), normalized, recordedVersion, sourceId))
       .toThrow('fresh reference-source generation')
-    expect(() => sessionReferenceSpillExpected(actual, normalized, SESSION_FORMAT_VERSION))
+    expect(() => sessionReferenceSpillExpected(actual, normalized, SESSION_FORMAT_VERSION, sourceId))
       .toThrow('recorded reference-source generation')
-    expect(spillReferenceSource(records(normalized), 'unchanged fixture').capturedFormatVersion).toBe(3)
+    expect(spillReferenceSource(records(normalized), 'unchanged fixture', sourceId).capturedFormatVersion).toBe(3)
     expect(await readFile(join(snapshotsRoot, 'session-reference-spill/session.v3.jsonl'), 'utf8')).toBe(fixture)
   })
 
@@ -1441,12 +1511,13 @@ describe('headless recorded-session snapshots', () => {
       const locatorRoot = snapshotSpillRoot(fixturePath)
       const mcpDemo = ['plugin-manager-mcp', 'mcp-template-error', 'mcp-oauth-error', 'mcp-tool-loading', 'linear-plugin', 'notion-plugin', 'tencent-docs-plugin'].includes(scenario.name)
         ? await startHttpMcpFixture({ rejectToolCalls: scenario.name === 'mcp-template-error', authorizationFailure: scenario.name === 'mcp-oauth-error' }) : undefined
+      const fixedCwdLength = FIXED_CWD_LENGTHS.get(scenario.name)
       let result: Awaited<ReturnType<typeof runLoaderSmoke>>
       try {
         result = await runLoaderSmoke({
           label: `${scenario.name} headless snapshot`,
           tempDirPrefix: 'dsh-log-snap-',
-          ...(scenario.name === 'compaction-recovery' ? await compactionWorkspaceOptions() : {}),
+          ...(fixedCwdLength === undefined ? {} : await fixedCwdLengthWorkspaceOptions(fixedCwdLength)),
           ...(scenario.manifest.workspace?.parent === 'outside-temp' ? { tempDirParent: outsideTempWorkspaceParent() } : {}),
           binScript: dshBin,
           sourceImport: 'tsx/esm',
@@ -1517,7 +1588,7 @@ describe('headless recorded-session snapshots', () => {
             })
           },
           inspect: async (cwd) => {
-            actualLogs = await persistedSessions(cwd)
+            actualLogs = await persistedSessions(cwd, task)
             if (scenario.name === 'empty-response-retry-current') {
               const events = parseSessionLog(actualLogs[0]!.content)
               expect(events.filter(event => event.type === 'assistant/attempt' || event.type === 'llm/retry'
@@ -1596,7 +1667,7 @@ describe('headless recorded-session snapshots', () => {
               const log = actualLogs[0]!.content
               const results = parseSessionLog(log).flatMap(event => event.type === 'tool/result' ? [event.data.message] : [])
               if (scenario.name === 'office-progressive-native') {
-                // office_render refuses a render for a model route without image input.
+                // document_render refuses a render for a model route without image input.
                 const render = results.pop()
                 expect(render?.isError).toBe(true)
                 expect(render?.content).toEqual([{
@@ -1625,6 +1696,24 @@ describe('headless recorded-session snapshots', () => {
                 .toMatchObject({ name: 'snapshot:complete', state: 'retired' })
             }
             if (scenario.manifest.composition === 'advanced-toolchain') verifyAdvancedToolchain(actualLogs)
+            if (scenario.name === 'subagent-durable-model-selection') {
+              const parentEvents = parseSessionLog(actualLogs[0]!.content)
+              const results = parentEvents.filter(event => event.type === 'tool/result').map(event => event.data.message)
+              expect(results.map(message => message.isError), JSON.stringify(results.map(message => message.content))).toEqual([false])
+              expect(actualLogs).toHaveLength(3)
+              const childEvents = parseSessionLog(actualLogs[1]!.content)
+              expect(childEvents.filter(event => event.type === 'request/header').map(event => event.data.header.config.model))
+                .toEqual(['deepseek-v4-pro', 'deepseek-v4-flash'])
+              expect(childEvents.filter(event => event.type === 'turn/end').map(event => event.data.reason.kind))
+                .toEqual(['completed', 'completed'])
+              // The maintenance restoration records the resume marker and resume-time policy facts, then the choice.
+              const legacyEvents = parseSessionLog(actualLogs[2]!.content)
+              expect(legacyEvents.map(event => event.type)).toEqual([
+                'subagent/descriptor', 'session/end-seed', 'permission/preset', 'sandbox/mode', 'approval/policy', 'model/selection',
+              ])
+              expect(legacyEvents[0]?.data).toEqual({ version: 3, mode: 'continuable', provider: 'spawn', label: 'Legacy child' })
+              expect(legacyEvents.at(-1)?.data).toEqual({ provider: 'deepseek-official', model: 'deepseek-v4-flash' })
+            }
             if (scenario.name === 'subagent-depth-two-rejection') {
               expect(actualLogs).toHaveLength(3)
               const leaf = actualLogs[2]!
@@ -1658,12 +1747,13 @@ describe('headless recorded-session snapshots', () => {
             if (scenario.name === 'worktree') {
               await verifyWorktree(actualLogs[0]!.content, await realpath(cwd))
             }
+            if (scenario.name === 'worktree-commit') verifyWorktreeCommit(await realpath(cwd))
             finalWorkspace = await captureWorkspaceSnapshot(cwd, {
               ignoredRootEntries: ignoredWorkspaceEntries,
             })
-            if (scenario.name === 'worktree') {
-              // The linked checkout's .git pointer contains the temporary source path; Git assertions verify it separately.
-              finalWorkspace = finalWorkspace.filter(entry => entry.path !== '.agents/worktrees/isolated/.git')
+            if (scenario.manifest.workspace?.setup === 'git-worktree') {
+              // A linked checkout's .git pointer contains the temporary source path; Git assertions verify it separately.
+              finalWorkspace = finalWorkspace.filter(entry => !WORKTREE_GIT_POINTER.test(entry.path))
             }
           },
         })
@@ -1720,11 +1810,12 @@ describe('headless recorded-session snapshots', () => {
             actualRecords,
             expectedSnapshots[index] as string,
             sessionHeaderVersion(expected[index] as string, 'session-reference-spill fixture'),
+            SPILL_SOURCE_ID,
           )
           : records(expectedSnapshots[index] as string)
         expect(actualRecords, `${scenario.name}: session ${index}`).toEqual(expectedRecords)
       }
-      await verifyHeaders(scenario, actualLogs, actualContext)
+      await verifyHeaders(scenario, actualLogs, actualContext, expected)
 
       if (initialWorkspace === undefined || finalWorkspace === undefined) {
         throw new Error(`${scenario.name}: workspace was not captured around the profile run`)

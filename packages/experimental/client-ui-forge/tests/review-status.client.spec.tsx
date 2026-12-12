@@ -27,13 +27,18 @@ function reviewer(login: string, overrides: Partial<ChangeRequestReviewer> = {})
   return { kind: 'user', login, avatarUrl: null, requested: false, codeOwner: false, verdict: null, reviewedSha: null, ...overrides }
 }
 
-/** Render the status column of #7 with the given snapshot and the actions a surface offers besides links. */
-function renderStatus(value: ChangeRequestSnapshot, actions: Partial<ChangeRequestActions> = {}) {
+/**
+ * Render the status column of #7 with the given snapshot, the actions a surface offers besides links, and whether the
+ * primary pointer is coarse.
+ */
+function renderStatus(value: ChangeRequestSnapshot, actions: Partial<ChangeRequestActions> = {}, coarsePointer = false) {
   const openLink = vi.fn<(url: string) => void>()
   const full: ChangeRequestActions = { openLink, copyLink: vi.fn(), retry: vi.fn(), ...actions }
   const frame = reviewed(7, value)
-  const column = (next: ChangeRequestSnapshot): React.ReactNode =>
-    <ReviewStatus frame={reviewed(7, next)} snapshot={next} name="#7" now={NOW} actions={full} locale="en" t={t} />
+  const column = (next: ChangeRequestSnapshot): React.ReactNode => (
+    <ReviewStatus frame={reviewed(7, next)} snapshot={next} name="#7" now={NOW} actions={full} locale="en"
+      coarsePointer={coarsePointer} t={t} />
+  )
   const view = render(column(value))
   const block = (name: 'merge' | 'checks' | 'reviewers' | 'changes' | 'finished'): HTMLElement => {
     const found = view.container.querySelector(`[data-forge-review-${name}]`)
@@ -49,15 +54,46 @@ async function wait(ms = 0): Promise<void> {
 }
 
 describe('ReviewStatus blocks', () => {
-  it('shows the merge state, the checks, the reviewers, and the changes of an open change request, in that order', () => {
-    const b = renderStatus(snapshot(7, { closingIssues: [{ repository: snapshot(7).ref.repository, number: 3, title: 'Bug', url: 'https://github.com/octo/demo/issues/3', state: 'open' }] }))
-    expect([...b.view.container.children].map(child => Object.keys((child as HTMLElement).dataset)[0])).toEqual([
-      'forgeReviewMerge', 'forgeReviewChecks', 'forgeReviewReviewers', 'forgeReviewChanges',
-    ])
+  it('leaves the row that opens the changes out for a surface that is the changes view itself, and keeps the linked issues', () => {
+    const issue = { repository: snapshot(7).ref.repository, number: 3, title: 'Bug', url: 'https://github.com/octo/demo/issues/3', state: 'open' as const }
+    const blocks = (value: ChangeRequestSnapshot): HTMLElement => render(
+      <ReviewStatus frame={reviewed(7, value)} snapshot={value} name="#7" now={NOW} actions={{ openLink: vi.fn() }} locale="en"
+        coarsePointer={false} threads={false} t={t} />,
+    ).container
+    // Without linked issues the last block would be empty, so it does not show.
+    expect(blocks(snapshot(7, { unresolvedThreads: 2 })).querySelector('[data-forge-review-changes]')).toBeNull()
+    const linked = blocks(snapshot(7, { unresolvedThreads: 2, closingIssues: [issue] })).querySelector('[data-forge-review-changes]')
+    expect(linked?.textContent).toBe('Linked issues #3')
+    const finished = blocks(snapshot(7, { state: 'merged', closedAt: '2026-10-09T00:00:00Z', unresolvedThreads: 2 }))
+      .querySelector('[data-forge-review-finished]')
+    expect(finished?.textContent).toContain('Merged into')
+    expect(finished?.textContent).not.toContain('unresolved')
+  })
+
+  it('shows the merge state, the checks, the reviewers, and the unresolved threads with the linked issues of an open change request, in that order', () => {
+    const issue = { repository: snapshot(7).ref.repository, number: 3, title: 'Bug', url: 'https://github.com/octo/demo/issues/3', state: 'open' as const }
+    const viewChanges = vi.fn<NonNullable<ChangeRequestActions['viewChanges']>>()
+    const b = renderStatus(snapshot(7, { unresolvedThreads: 2, closingIssues: [issue] }), { viewChanges })
+    const kinds = (): (string | undefined)[] => [...b.view.container.children].map(child => Object.keys((child as HTMLElement).dataset)[0])
+    expect(kinds()).toEqual(['forgeReviewMerge', 'forgeReviewChecks', 'forgeReviewReviewers', 'forgeReviewChanges'])
     expect(b.block('merge').textContent).toContain('No conflicts')
     expect(b.block('merge').hasAttribute('data-tone')).toBe(false)
-    expect(b.block('changes').textContent).toContain('+12')
-    expect(b.block('changes').querySelector('[data-forge-closing-issues]')?.textContent).toContain('#3')
+    // The row names the threads and opens the changes; the changed lines are on the surface's changes tab.
+    const row = within(b.block('changes')).getByRole('button')
+    expect(row.textContent).toContain('2 unresolved threads')
+    expect(b.block('changes').textContent).not.toContain('+12')
+    expect(b.block('changes').querySelector('[data-forge-closing-issues]')?.textContent).toBe('Linked issues #3')
+    fireEvent.click(row)
+    expect(viewChanges).toHaveBeenCalledWith(b.frame)
+    // A count the provider read only in part shows as it does elsewhere.
+    b.rerender(snapshot(7, { unresolvedThreads: 30, threadsTruncated: true }))
+    expect(b.block('changes').textContent).toContain('30+ unresolved threads')
+    // Without unresolved threads the row leaves, and without linked issues too the block does.
+    b.rerender(snapshot(7, { closingIssues: [issue] }))
+    expect(within(b.block('changes')).queryByRole('button')).toBeNull()
+    expect(b.block('changes').textContent).toBe('Linked issues #3')
+    b.rerender(snapshot(7))
+    expect(kinds()).toEqual(['forgeReviewMerge', 'forgeReviewChecks', 'forgeReviewReviewers'])
   })
 
   it('tints the merge block when the change request conflicts with its base', () => {
@@ -66,14 +102,16 @@ describe('ReviewStatus blocks', () => {
     expect(b.block('merge').textContent).toContain('Conflicts with main')
   })
 
-  it('shows how a finished change request ended with its changes, and its reviewers without an outcome or a request', () => {
+  it('shows how a finished change request ended with its unresolved threads, and its reviewers without an outcome or a request', () => {
     const merged = snapshot(7, {
       state: 'merged', closedAt: '2026-10-09T01:00:00Z', canRequestReviews: true, reviewDecision: 'approved',
       reviewers: [reviewer('mona', { verdict: 'approved', reviewedSha: HEAD })],
     })
     const b = renderStatus(merged, { requestReviews: vi.fn(async () => {}), reviewerCandidates: vi.fn(async () => []) })
-    expect(b.block('finished').textContent).toContain('Merged into main')
-    expect(b.block('finished').textContent).toContain('+12')
+    expect(b.block('finished').textContent).toBe('Merged into main · 1 h ago')
+    b.rerender({ ...merged, unresolvedThreads: 1 })
+    expect(b.block('finished').textContent).toContain('1 unresolved threads')
+    expect(b.block('finished').textContent).not.toContain('+12')
     expect(b.view.container.querySelector('[data-forge-review-merge], [data-forge-review-checks]')).toBeNull()
     const reviewers = b.block('reviewers')
     expect(reviewers.querySelector('h3')?.textContent).toBe('Review')
@@ -213,6 +251,22 @@ describe('ReviewStatus reviewers', () => {
     expect(block.querySelector('[data-forge-review-request]')).toBeNull()
   })
 
+  it('names an awaited reviewer in the heading while the host reports no decision, and says none is requested only when that is so', () => {
+    const heading = (reviewers: readonly ChangeRequestReviewer[], reviewDecision: ChangeRequestSnapshot['reviewDecision'] = 'none'): string | null => {
+      const b = renderStatus(snapshot(7, { reviewers, reviewDecision }))
+      const text = b.block('reviewers').querySelector('h3')?.textContent ?? null
+      cleanup()
+      return text
+    }
+    expect(heading([reviewer('mona', { requested: true })])).toBe('ReviewWaiting for mona')
+    // Those who reviewed without being asked now are not awaited.
+    expect(heading([reviewer('kai', { verdict: 'commented' }), reviewer('octo/forge', { kind: 'team', requested: true }), reviewer('lin', { requested: true }),
+      reviewer('mona', { requested: true })])).toBe('ReviewWaiting for octo/forge and 2 more')
+    expect(heading([reviewer('kai', { verdict: 'commented' })])).toBe('ReviewNo review requested')
+    // A decision of the host's is the outcome, whoever is asked.
+    expect(heading([reviewer('mona', { requested: true })], 'review-required')).toBe('ReviewReview required')
+  })
+
   it('shows only the outcome when there is no reviewer and no review can be requested', () => {
     const b = renderStatus(snapshot(7, { canRequestReviews: true }), { requestReviews: vi.fn(async () => {}) })
     expect(b.block('reviewers').querySelector('h3')?.textContent).toBe('ReviewNo review requested')
@@ -220,13 +274,12 @@ describe('ReviewStatus reviewers', () => {
   })
 
   it('asks a reviewer again or searches for someone else from the request menu, one request at a time', async () => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
     const done = Promise.withResolvers<undefined>()
     const requestReviews = vi.fn<NonNullable<ChangeRequestActions['requestReviews']>>(() => done.promise)
     const candidates: ForgeReviewerCandidate[] = [{ login: 'ada', name: 'Ada', avatarUrl: null, suggested: true }]
     const reviewerCandidates = vi.fn<NonNullable<ChangeRequestActions['reviewerCandidates']>>(async () => candidates)
     const value = snapshot(7, { canRequestReviews: true, reviewers: [reviewer('mona', { verdict: 'commented' })] })
-    const b = renderStatus(value, { requestReviews, reviewerCandidates })
+    const b = renderStatus(value, { requestReviews, reviewerCandidates }, true)
     const request = b.block('reviewers').querySelector('[data-forge-review-request]') as HTMLElement
     expect(request.textContent).toBe('Request a review')
 
@@ -255,13 +308,13 @@ describe('ReviewStatus reviewers', () => {
     expect(screen.getByRole('menuitem', { name: 'Re-request a review from mona' })).toBeTruthy()
   })
 
-  it('opens the search at once when no reviewer can be asked again', async () => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
+  it('opens the search at once when no reviewer can be asked again, leaving its field unfocused on a coarse pointer', async () => {
     const reviewerCandidates = vi.fn<NonNullable<ChangeRequestActions['reviewerCandidates']>>(async () => [])
-    const b = renderStatus(snapshot(7, { canRequestReviews: true }), { requestReviews: vi.fn(async () => {}), reviewerCandidates })
+    const b = renderStatus(snapshot(7, { canRequestReviews: true }), { requestReviews: vi.fn(async () => {}), reviewerCandidates }, true)
     fireEvent.click(b.block('reviewers').querySelector('[data-forge-review-request]') as HTMLElement)
     await wait()
-    expect(screen.getByRole('textbox', { name: en['reviewers.search'] })).toBeTruthy()
+    const field = screen.getByRole('textbox', { name: en['reviewers.search'] })
+    expect(document.activeElement).not.toBe(field)
     expect(reviewerCandidates).toHaveBeenCalledWith(snapshot(7).url, '', expect.any(AbortSignal))
   })
 })

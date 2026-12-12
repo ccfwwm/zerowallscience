@@ -8,9 +8,9 @@
  * empty fields keep the inherited values.
  */
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Checkbox } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Checkbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { ModelsKey } from './locales.ts'
 import styles from './ModelsSection.module.css'
@@ -36,6 +36,7 @@ const MODE_HINTS: ReadonlyMap<string, ModelsKey> = new Map([['always', 'retryAlw
 /** Labels of known failure codes; a code without one shows verbatim. */
 const CODE_LABELS: ReadonlyMap<string, ModelsKey> = new Map([
   ['EMPTY_RESPONSE', 'retryCodeEmptyResponse'],
+  ['INVALID_TOOL_ARGUMENTS', 'retryCodeInvalidToolArguments'],
   ['RATE_LIMIT', 'retryCodeRateLimit'],
   ['SERVER', 'retryCodeServer'],
   ['TIMEOUT', 'retryCodeTimeout'],
@@ -212,8 +213,6 @@ export interface RetryPolicyEditorProps {
   failure: RetryPolicyFailure | undefined
   /** Id of the element showing the failure message. */
   failureId: string
-  /** Show the failure message below the fields; otherwise the owner shows it. */
-  showFailure: boolean
   /** Section copy. */
   t: (key: ModelsKey) => string
   /** Disable edits. */
@@ -237,6 +236,49 @@ function withField(policy: Record<string, unknown>, path: readonly string[], val
   if (next === undefined || (isRecord(next) && Object.keys(next).length === 0)) Reflect.deleteProperty(result, key)
   else result[key] = next
   return result
+}
+
+/**
+ * Write one code selection into the drafted policy.
+ * @param policy - drafted policy object.
+ * @param path - the field's schema path.
+ * @param next - the codes to store.
+ * @param inherited - codes the inherited policy declares.
+ * @param onChange - replaces the drafted policy.
+ */
+function writeCodes(
+  policy: Record<string, unknown>,
+  path: readonly string[],
+  next: readonly string[],
+  inherited: readonly string[],
+  onChange: (value: Record<string, unknown> | undefined) => void,
+): void {
+  // Selecting exactly the inherited codes keeps the field inherited.
+  const inherits = next.length === inherited.length && next.every(value => inherited.includes(value))
+  onChange(withField(policy, path, inherits ? undefined : [...next]))
+}
+
+/**
+ * One retryable-code checkbox; its toggle rewrites the whole selected set.
+ * @param props - the code, its labels and state, and the draft it edits.
+ * @returns the checkbox for that code.
+ */
+function RetryCodeCheckbox({ code, labelText, checked, disabled, choices, selected, policy, path, inherited, onChange }: {
+  readonly code: string
+  readonly labelText: string
+  readonly checked: boolean
+  readonly disabled: boolean
+  readonly choices: readonly string[]
+  readonly selected: readonly string[]
+  readonly policy: Record<string, unknown>
+  readonly path: readonly string[]
+  readonly inherited: readonly string[]
+  readonly onChange: (value: Record<string, unknown> | undefined) => void
+}) {
+  const toggle = useCallback((next: boolean): void => {
+    writeCodes(policy, path, choices.filter(value => value === code ? next : selected.includes(value)), inherited, onChange)
+  }, [choices, code, inherited, onChange, path, policy, selected])
+  return <Checkbox label={labelText} checked={checked} disabled={disabled} onChange={toggle} />
 }
 
 /**
@@ -294,17 +336,12 @@ export function RetryPolicyEditor(props: RetryPolicyEditorProps): ReactNode {
     // Codes added during this edit stay listed after they are unchecked.
     const choices = [...new Set([...choicesOf(node), ...inherited, ...selected, ...added[id] ?? []])]
     const invalid = invalidAt(path)
-    const select = (next: readonly string[]): void => {
-      // Selecting exactly the inherited codes keeps the field inherited.
-      const inherits = next.length === inherited.length && next.every(value => inherited.includes(value))
-      props.onChange(withField(current, path, inherits ? undefined : [...next]))
-    }
     const draftCode = (texts[id] ?? '').trim()
     const add = (): void => {
       if (draftCode.length === 0) return
       setAdded(previous => ({ ...previous, [id]: [...new Set([...previous[id] ?? [], draftCode])] }))
       setTexts(previous => ({ ...previous, [id]: '' }))
-      if (!selected.includes(draftCode)) select([...selected, draftCode])
+      if (!selected.includes(draftCode)) writeCodes(current, path, [...selected, draftCode], inherited, props.onChange)
     }
     return (
       <fieldset
@@ -318,15 +355,19 @@ export function RetryPolicyEditor(props: RetryPolicyEditorProps): ReactNode {
           {choices.map((code) => {
             const labelKey = CODE_LABELS.get(code)
             return (
-              <Checkbox
+              <RetryCodeCheckbox
                 key={code}
+                code={code}
                 // A code the list does not name shows verbatim.
-                label={labelKey === undefined ? code : t(labelKey)}
+                labelText={labelKey === undefined ? code : t(labelKey)}
                 checked={selected.includes(code)}
                 disabled={disabled || (selected.length === 1 && selected.includes(code))}
-                onChange={(checked) => {
-                  select(choices.filter(value => value === code ? checked : selected.includes(value)))
-                }}
+                choices={choices}
+                selected={selected}
+                policy={current}
+                path={path}
+                inherited={inherited}
+                onChange={props.onChange}
               />
             )
           })}
@@ -409,7 +450,7 @@ export function RetryPolicyEditor(props: RetryPolicyEditorProps): ReactNode {
       </select>
       {hint === undefined ? null : <span className={styles['advancedHint']}>{t(hint)}</span>}
       {branch === undefined ? null : <div className={styles['retryBody']}>{fields(branch, branch, [])}</div>}
-      {failure === undefined || !props.showFailure
+      {failure === undefined
         ? null
         : <p id={props.failureId} className={styles['error']}>{failure.message}</p>}
     </div>

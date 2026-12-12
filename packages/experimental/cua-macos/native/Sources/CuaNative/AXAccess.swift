@@ -5,10 +5,15 @@ import Darwin
 
 private typealias AXWindowFunction = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
 
+/// Complete trees have a scope header and may end with a menu-disclosure line.
+enum AXTreeFrame { case noWindowRoot, tree, menusCollapsed }
+
 struct AXProjection {
-    let tree: String
-    let elements: [JSONValue]
-    let indexed: [Int: AXUIElement]
+    let frame: AXTreeFrame
+    var tree: String
+    let lines: [AXTreeLine]
+    var elements: [JSONValue]
+    var indexed: [Int: AXUIElement]
     let focusedWindowID: UInt32?
     let truncated: Bool
     let hasUnreadableElements: Bool
@@ -17,12 +22,15 @@ struct AXProjection {
 struct AXNodeObservation {
     let role: String
     let attribute: (String) throws -> CFTypeRef?
+    let boolean: (String) throws -> Bool?
 }
 
 /// Attribute-setting action names are exactly `Role.Attribute.Set`; every other name is a native action.
 struct AXAttributeSetTarget: Sendable {
     let role: String
     let attribute: String
+
+    var parameter: AXSetterParameter { AXSetterParameter.resolve(role: role, attribute: attribute) }
 
     init?(_ action: String) {
         let parts = action.split(separator: ".", omittingEmptySubsequences: false)
@@ -86,6 +94,11 @@ final class AXAccess {
     private let windowFunction: AXWindowFunction?
     private var enabledProcesses: Set<ProcessIdentityKey> = []
 
+    /// Bound each focus query used to attribute input so a busy app cannot stall the event tap or key dispatch.
+    static func forInputObservation(cancellation: CancellationLatch = CancellationLatch()) -> AXAccess {
+        AXAccess(timeout: 0.05, cancellation: cancellation)
+    }
+
     init(timeout: Float, cancellation: CancellationLatch) {
         self.timeout = timeout
         self.cancellation = cancellation
@@ -96,9 +109,9 @@ final class AXAccess {
     }
     deinit { if let framework { dlclose(framework) } }
 
-    private func prepare(_ element: AXUIElement) throws {
+    private func prepare(_ element: AXUIElement, timeout limit: Float? = nil) throws {
         try cancellation.check()
-        let error = AXUIElementSetMessagingTimeout(element, timeout)
+        let error = AXUIElementSetMessagingTimeout(element, limit ?? timeout)
         guard error == .success else { throw failure(error, "set AX messaging timeout") }
     }
     func failure(_ error: AXError, _ operation: String, attribute: String? = nil) -> NativeFailure {
@@ -147,13 +160,25 @@ final class AXAccess {
         guard let value = try attribute(element, name) else { return nil }
         return try elementValue(value, name)
     }
-    func element(at point: CGPoint, owner: ProcessIdentity) throws -> AXUIElement? {
-        let app = AXUIElementCreateApplication(owner.pid)
-        try prepare(app)
+    func hoverElement(at point: WindowPoint, in route: WindowRoute, deadline: ContinuousClock.Instant,
+                      isolation: isolated (any Actor)? = #isolation) async throws -> AXUIElement? {
+        let app = AXUIElementCreateApplication(route.owner.pid)
+        let limit = min(deadline, ContinuousClock.now + .seconds(Double(timeout)))
         var hit: AXUIElement?
-        let error = AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit)
-        if absent(error) { return nil }
+        let error = try await AXHover.hitTest(until: limit, pause: cancellation.pause) { remaining in
+            try cancellation.check()
+            try NativePlatform.verify(route.owner)
+            let window = try NativePlatform.ownedWindow(route.owner.pid, route.windowID)
+            try WindowGeometry.validateObservedSize(observed: route.bounds, current: window.bounds)
+            try prepare(app, timeout: Float(remaining / .seconds(1)))
+            hit = nil
+            return AXUIElementCopyElementAtPosition(app, Float(window.bounds.x + point.x), Float(window.bounds.y + point.y), &hit)
+        }
+        try cancellation.check()
+        // No window of the app at the point, such as a window on another Space, reports an illegal argument.
+        if absent(error) || error == .illegalArgument { return nil }
         guard error == .success else { throw failure(error, "find element at hover point") }
+        guard let hit, try hoverWindowID(hit) == route.windowID else { return nil }
         return hit
     }
     func children(_ element: AXUIElement, _ name: String = "AXChildren") throws -> [AXUIElement] {
@@ -225,35 +250,125 @@ final class AXAccess {
         guard error == .success else { throw failure(error, "resolve window ID") }
         return id == 0 ? nil : id
     }
+    /// If the direct window ID query returns kAXErrorIllegalArgument, use the hit element’s top-level element or window.
+    func hoverWindowID(_ hit: AXUIElement) throws -> UInt32? {
+        do { return try windowID(hit) }
+        catch let failure as NativeFailure where failure.accessibilityError == AXError.illegalArgument.rawValue {
+            guard let container = try element(hit, kAXTopLevelUIElementAttribute) ?? element(hit, kAXWindowAttribute) else { throw failure }
+            return try windowID(container)
+        }
+    }
     func focusedWindowID(_ pid: Int32) throws -> UInt32? {
         guard let focused = try element(AXUIElementCreateApplication(pid), "AXFocusedWindow") else { return nil }
         return try windowID(focused)
     }
-    /// Restore a selected or unambiguous window without raising it or requesting application activation.
-    func restoreWindow(_ requested: UInt32?, owner: ProcessIdentity) throws -> UInt32? {
-        let app = AXUIElementCreateApplication(owner.pid)
-        try clearBooleanAttribute(app, "AXHidden")
-        let windows = try children(app, "AXWindows")
-        let selected: AXUIElement?
-        if let requested {
-            _ = try NativePlatform.ownedWindow(owner.pid, requested)
-            selected = try windows.first { try windowID($0) == requested }
-            guard selected != nil else { throw NativeFailure(code: "WINDOW_UNAVAILABLE", message: "Window is not exposed for restoration; read fresh state before deciding whether to activate") }
-        } else {
-            selected = try element(app, "AXFocusedWindow") ?? element(app, "AXMainWindow") ?? (windows.count == 1 ? windows[0] : nil)
-        }
-        guard let selected else { return nil }
-        try clearBooleanAttribute(selected, "AXMinimized")
-        return try windowID(selected)
+    /// A Stage Manager thumbnail can be on screen while its application's full-size window is off stage.
+    func displayedForShow(_ info: WindowInfo, window: AXUIElement?, shelf: StageManagerShelf?, piles: [StageManagerShelf.Pile]) throws -> Bool {
+        guard info.isOnScreen else { return false }
+        guard shelf != nil else { return true }
+        guard !piles.contains(where: { $0.ids.contains(info.windowID) }),
+              let window, let actual = try bounds(window) else { return false }
+        return StageManagerShelf.matchesWindowSize(info.bounds, actual)
     }
-    private func clearBooleanAttribute(_ element: AXUIElement, _ name: String) throws {
-        guard try boolean(element, name) == true else { return }
-        guard try writable(element, name) == true else {
-            throw NativeFailure(code: "UNSUPPORTED", message: "Cannot restore \(name) without activation; read fresh state before deciding whether to activate")
+
+    /// Windows Accessibility exposes for the app, each ID once. AXWindows usually lists only windows on the current Space;
+    /// the focused and main windows can be elsewhere.
+    func exposedWindows(_ pid: Int32) throws -> [(id: UInt32, element: AXUIElement)] {
+        let app = AXUIElementCreateApplication(pid)
+        return try exposedWindows(app, listed: children(app, "AXWindows"))
+    }
+    private func exposedWindows(_ app: AXUIElement, listed: [AXUIElement]) throws -> [(id: UInt32, element: AXUIElement)] {
+        var result: [(id: UInt32, element: AXUIElement)] = []
+        for window in try [element(app, "AXFocusedWindow"), element(app, "AXMainWindow")].compactMap({ $0 }) + listed {
+            if let id = try windowID(window), !result.contains(where: { $0.id == id }) { result.append((id, window)) }
         }
-        try prepare(element)
-        let error = AXUIElementSetAttributeValue(element, name as CFString, kCFBooleanFalse)
-        guard error == .success else { throw failure(error, "clear \(name)") }
+        return result
+    }
+
+    /// App-scoped show can reopen the app. A window-scoped request can only display its original WindowServer ID.
+    /// Windows on the current Space take precedence over windows that WindowServer places on another Space.
+    func selectWindowForShow(_ requested: UInt32?, owner: ProcessIdentity, shelf: StageManagerShelf?) throws -> WindowForShow {
+        let app = AXUIElementCreateApplication(owner.pid)
+        let windows = try children(app, "AXWindows")
+        let observed = NativePlatform.applicationWindows(owner.pid)
+        let piles = try shelf?.piles(self) ?? []
+        let shelved = Set(piles.flatMap(\.ids))
+        let spaces = WindowSpaces()
+        func exposed() throws -> [(id: UInt32, element: AXUIElement)] { try exposedWindows(app, listed: windows) }
+        func classify(_ owned: WindowInfo, _ match: AXUIElement?) throws -> OtherSpaceWindow {
+            let actual = try match.flatMap { try bounds($0) }
+            return OtherSpaceWindow.classify(orderedIn: spaces.isOrderedIn(owned.windowID), exposed: match != nil,
+                minimized: try match.flatMap { try boolean($0, "AXMinimized") }, stageManager: shelf != nil,
+                fullSize: actual.map { StageManagerShelf.matchesWindowSize(owned.bounds, $0) } ?? false)
+        }
+        func selectOtherSpace(_ candidates: [(id: UInt32, owned: WindowInfo, match: AXUIElement?)]) throws -> WindowForShow? {
+            guard let picked = try OtherSpaceWindow.select(candidates, classify: { try classify($0.owned, $0.match) }) else {
+                return nil
+            }
+            switch picked.state {
+            case .displayed: return .visible(picked.item.id)
+            case .minimized:
+                if let match = picked.item.match { return .needs(.otherSpace(picked.item.id, match)) }
+                throw elsewhere("Cannot confirm whether window \(picked.item.id) on another Space is minimized or closed.")
+            case .strip: return .expandElsewhere(picked.item.id)
+            case .unknown: throw elsewhere("Cannot confirm whether window \(picked.item.id) on another Space is minimized or closed.")
+            case .closed: return nil
+            }
+        }
+        if let requested {
+            let missing = NativeFailure(code: "WINDOW_UNAVAILABLE",
+                message: "The selected window is no longer available. Use app.show() to reopen the app, then select a current window from app.getWindows().")
+            guard let owned = observed.first(where: { $0.windowID == requested }) else { throw missing }
+            if owned.onCurrentSpace == false {
+                let match = try exposed().first { $0.id == requested }?.element
+                guard let selected = try selectOtherSpace([(requested, owned, match)]) else { throw missing }
+                return selected
+            }
+            if shelved.contains(requested) { return .needs(.shelf(requested)) }
+            let match = try windows.first(where: { try windowID($0) == requested })
+            let minimized = try match.flatMap { try boolean($0, "AXMinimized") }
+            if minimized != true, try displayedForShow(owned, window: match, shelf: shelf, piles: piles) { return .visible(requested) }
+            guard let match, minimized != nil else { throw missing }
+            if shelf != nil && owned.isOnScreen && minimized == false { return .needs(.shelf(requested)) }
+            return .needs(.window(requested, match))
+        }
+
+        let candidates = try exposed()
+        var minimized: (UInt32, AXUIElement)?
+        var inPile: UInt32?
+        for (id, window) in candidates {
+            guard let owned = observed.first(where: { $0.windowID == id && $0.layer == 0 }), owned.onCurrentSpace != false else { continue }
+            let state = try boolean(window, "AXMinimized")
+            if state != true, try displayedForShow(owned, window: window, shelf: shelf, piles: piles) { return .visible(id) }
+            if shelved.contains(id) || (shelf != nil && owned.isOnScreen && state == false) { inPile = inPile ?? id }
+            if minimized == nil && state == true && owned.onCurrentSpace == true { minimized = (id, window) }
+        }
+        let seen = Set(candidates.map(\.id))
+        if shelf == nil, let other = observed.first(where: { $0.layer == 0 && $0.isOnScreen && !seen.contains($0.windowID) }) {
+            return .visible(other.windowID)
+        }
+        let ownedIDs = Set(observed.map(\.windowID))
+        let movable = Set(piles.filter { $0.ids.allSatisfy(ownedIDs.contains) }.flatMap(\.ids))
+        if let id = inPile, movable.contains(id) { return .needs(.shelf(id)) }
+        if let member = observed.first(where: { movable.contains($0.windowID) }) { return .needs(.shelf(member.windowID)) }
+        if let (id, window) = minimized { return .needs(.window(id, window)) }
+        if let id = inPile ?? observed.first(where: { shelved.contains($0.windowID) })?.windowID { return .needs(.shelf(id)) }
+
+        let otherSpace = observed
+            .filter { $0.layer == 0 && $0.onCurrentSpace == false }
+            .map { owned in (owned.windowID, owned, candidates.first { $0.id == owned.windowID }?.element) }
+        if let selected = try selectOtherSpace(otherSpace) { return selected }
+        return .needs(.application)
+    }
+    /// An unsupported raise permits explicit deminimization. Other AX failures can have an unknown outcome.
+    func raiseForShow(_ window: AXUIElement) throws -> Bool {
+        guard try actions(window).contains("AXRaise") else { return false }
+        try requireEnabled(window)
+        try prepare(window)
+        let status = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        if status == .actionUnsupported || status == .notImplemented { return false }
+        guard status == .success else { throw failure(status, "raise window") }
+        return true
     }
     func actions(_ element: AXUIElement, requireKnown: Bool = false) throws -> [String] {
         try prepare(element)
@@ -271,16 +386,24 @@ final class AXAccess {
     func listActions(_ element: AXUIElement) throws -> [String] {
         let advertised = try actions(element)
         let attributes = try writableAttributes(element)
-        guard !attributes.isEmpty else { return advertised }
-        let role = try string(element, "AXRole")
-        return try Self.listActionNames(actions: advertised, role: role, writableAttributes: attributes)
+        let role = attributes.isEmpty ? nil : try string(element, "AXRole")
+        return try Self.listActionNames(actions: advertised, role: role, writableAttributes: attributes) {
+            try attribute(element, $0)
+        }
     }
-    static func listActionNames(actions: [String], role: String?, writableAttributes: [String]) throws -> [String] {
-        guard !writableAttributes.isEmpty else { return actions }
+    static func listActionNames(actions: [String], role: String?, writableAttributes: [String],
+                                read: (String) throws -> CFTypeRef?) throws -> [String] {
+        // Schema lookup and dispatch reserve Role.Attribute.Set for attribute writes.
+        let native = actions.filter { AXAttributeSetTarget($0) == nil }
+        guard !writableAttributes.isEmpty else { return native }
         guard let role, !role.isEmpty else {
             throw NativeFailure(code: "NATIVE_ERROR", message: "Cannot name attribute-setting operations without an accessibility role")
         }
-        return actions + writableAttributes.map { "\(role).\($0).Set" }
+        return native + (try writableAttributes.compactMap { attribute in
+            let name = "\(role).\(attribute).Set"
+            guard let target = AXAttributeSetTarget(name), try target.parameter.canList(attribute: attribute, read: { try read(attribute) }) else { return nil }
+            return name
+        })
     }
     func writableAttributes(_ element: AXUIElement) throws -> [String] {
         try prepare(element)
@@ -342,7 +465,18 @@ final class AXAccess {
               let after = readSize(), after.width > 0, after.height > 0, before != after else { return result }
         return .success
     }
+    /// An element change that passed every check made before it; `apply` makes it.
+    enum ElementChange {
+        case set(AXUIElement, attribute: String, value: CFTypeRef)
+        case perform(AXUIElement, action: String)
+        /// Select `range` of a text that read `original` when the selection was resolved.
+        case select(AXUIElement, range: CFRange, value: AXValue, original: String)
+    }
     func setAttribute(_ element: AXUIElement, _ attributeName: String, _ value: JSONValue?, expectedRole: String? = nil) throws {
+        try apply(resolveSetAttribute(element, attributeName, value, expectedRole: expectedRole))
+    }
+    /// Validate an attribute write without changing the element.
+    func resolveSetAttribute(_ element: AXUIElement, _ attributeName: String, _ value: JSONValue?, expectedRole: String? = nil) throws -> ElementChange {
         guard let value, value != .null else {
             throw RequestParameters.invalid("\(attributeName) requires a value")
         }
@@ -357,129 +491,39 @@ final class AXAccess {
         guard try writable(element, attributeName) == true else {
             throw RequestParameters.invalid("\(attributeName) is not writable on this element")
         }
-        let current = try attribute(element, attributeName)
-        let converted = try Self.attributeValue(attribute: attributeName, argument: value, current: current)
+        let parameter = AXSetterParameter.resolve(role: expectedRole, attribute: attributeName)
+        let converted = try parameter.encode(value, attribute: attributeName) { try attribute(element, attributeName) }
         try requireEnabled(element)
-        try prepare(element)
-        let error = AXUIElementSetAttributeValue(element, attributeName as CFString, converted)
-        guard error == .success else { throw failure(error, "set \(attributeName)") }
+        return .set(element, attribute: attributeName, value: converted)
     }
-    /// Perform an action, including attribute-setting operations.
-    func performAction(_ element: AXUIElement, action: String, argument: JSONValue?) throws {
+    /// Validate an action, including attribute-setting operations, without changing the element.
+    func resolveAction(_ element: AXUIElement, action: String, argument: JSONValue?) throws -> ElementChange {
         guard let target = AXAttributeSetTarget(action) else {
             guard argument == nil || argument == .null else {
                 throw RequestParameters.invalid("\(action) is not an attribute-setting action and accepts no argument")
             }
+            try requireEnabled(element)
+            return .perform(element, action: action)
+        }
+        return try resolveSetAttribute(element, target.attribute, argument, expectedRole: target.role)
+    }
+    func apply(_ change: ElementChange) throws {
+        switch change {
+        case .set(let element, let attributeName, let value):
+            try prepare(element)
+            let error = AXUIElementSetAttributeValue(element, attributeName as CFString, value)
+            guard error == .success else { throw failure(error, "set \(attributeName)") }
+        case .perform(let element, let action):
             try perform(element, action)
-            return
-        }
-        try setAttribute(element, target.attribute, argument, expectedRole: target.role)
-    }
-    enum AttributeValueKind: CaseIterable {
-        case string, boolean, number, point, size, range
-    }
-    /// Convert one direct JSON argument to the Core Foundation value expected by the attribute's live type.
-    static func attributeValue(attribute: String, argument: JSONValue, current: CFTypeRef?) throws -> CFTypeRef {
-        let kind = try valueKind(attribute: attribute, argument: argument, current: current)
-        switch kind {
-        case .string:
-            guard case .string(let text) = argument else { throw RequestParameters.invalid("\(attribute) requires a string value") }
-            return text as CFString
-        case .boolean:
-            guard case .bool(let flag) = argument else { throw RequestParameters.invalid("\(attribute) requires a boolean value") }
-            return flag ? kCFBooleanTrue! : kCFBooleanFalse!
-        case .number:
-            guard case .number(let number) = argument, number.isFinite else {
-                throw RequestParameters.invalid("\(attribute) requires a finite number")
-            }
-            return NSNumber(value: number)
-        case .point:
-            let values = try fields(argument, attribute: attribute, keys: ["x", "y"])
-            var point = CGPoint(x: try finite(values["x"], name: "x", attribute: attribute),
-                                y: try finite(values["y"], name: "y", attribute: attribute))
-            guard let value = AXValueCreate(.cgPoint, &point) else {
-                throw NativeFailure(code: "NATIVE_ERROR", message: "Could not create \(attribute)")
-            }
-            return value
-        case .size:
-            let values = try fields(argument, attribute: attribute, keys: ["width", "height"])
-            var size = CGSize(width: try dimension(values["width"], name: "width", attribute: attribute),
-                              height: try dimension(values["height"], name: "height", attribute: attribute))
-            guard let value = AXValueCreate(.cgSize, &size) else {
-                throw NativeFailure(code: "NATIVE_ERROR", message: "Could not create \(attribute)")
-            }
-            return value
-        case .range:
-            let values = try fields(argument, attribute: attribute, keys: ["location", "length"])
-            let location = try nonnegativeInteger(values["location"], name: "location", attribute: attribute)
-            let length = try nonnegativeInteger(values["length"], name: "length", attribute: attribute)
-            guard location <= Int.max - length else { throw RequestParameters.invalid("\(attribute) range is too large") }
-            var range = CFRange(location: location, length: length)
-            guard let value = AXValueCreate(.cfRange, &range) else {
-                throw NativeFailure(code: "NATIVE_ERROR", message: "Could not create \(attribute)")
-            }
-            return value
-        }
-    }
-    /// The value kind the attribute name determines without an observed element.
-    static func knownValueKind(attribute: String) -> AttributeValueKind? {
-        switch attribute {
-        case "AXPosition": return .point
-        case "AXSize": return .size
-        case "AXSelectedTextRange": return .range
-        default: return nil
-        }
-    }
-    private static func valueKind(attribute: String, argument: JSONValue, current: CFTypeRef?) throws -> AttributeValueKind {
-        if let known = knownValueKind(attribute: attribute) { return known }
-        if let current { return try inferredKind(current, attribute: attribute) }
-        switch argument {
-        case .string: return .string
-        case .bool: return .boolean
-        case .number: return .number
-        default:
-            throw NativeFailure(code: "UNSUPPORTED", message: "Accessibility \(attribute) has no known value type for this JSON argument")
-        }
-    }
-    private static func inferredKind(_ value: CFTypeRef, attribute: String) throws -> AttributeValueKind {
-        let type = CFGetTypeID(value)
-        if type == CFStringGetTypeID() { return .string }
-        if type == CFBooleanGetTypeID() { return .boolean }
-        if type == CFNumberGetTypeID() { return .number }
-        if type == AXValueGetTypeID() {
-            switch AXValueGetType(unsafeDowncast(value, to: AXValue.self)) {
-            case .cgPoint: return .point
-            case .cgSize: return .size
-            case .cfRange: return .range
-            default: break
+        case .select(let element, let range, let value, let original):
+            try prepare(element)
+            let error = AXUIElementSetAttributeValue(element, "AXSelectedTextRange" as CFString, value)
+            guard error == .success else { throw failure(error, "set text selection") }
+            let actual = try textRange(attribute(element, "AXSelectedTextRange"))
+            guard actual?.location == range.location, actual?.length == range.length, try string(element, "AXValue") == original else {
+                throw NativeFailure(code: "SELECTION_CHANGED", message: "The requested selection was not retained; read fresh state before input")
             }
         }
-        throw NativeFailure(code: "UNSUPPORTED", message: "Accessibility \(attribute) value type is not supported for attribute-setting arguments")
-    }
-    private static func fields(_ argument: JSONValue, attribute: String, keys: Set<String>) throws -> [String: JSONValue] {
-        guard case .object(let values) = argument, Set(values.keys) == keys else {
-            throw RequestParameters.invalid("\(attribute) requires exactly \(keys.sorted().joined(separator: ", "))")
-        }
-        return values
-    }
-    private static func finite(_ value: JSONValue?, name: String, attribute: String) throws -> Double {
-        guard let value, case .number(let number) = value, number.isFinite else {
-            throw RequestParameters.invalid("\(attribute) \(name) must be a finite number")
-        }
-        return number
-    }
-    private static func dimension(_ value: JSONValue?, name: String, attribute: String) throws -> Double {
-        let number = try finite(value, name: name, attribute: attribute)
-        guard number >= 0 else { throw RequestParameters.invalid("\(attribute) \(name) must be nonnegative") }
-        return number
-    }
-    private static func nonnegativeInteger(_ value: JSONValue?, name: String, attribute: String) throws -> Int {
-        guard let value, case .number(let number) = value, number.isFinite,
-              number.rounded(.towardZero) == number, number >= 0, number <= Double(Int.max),
-              let integer = Int(exactly: number) else {
-            throw RequestParameters.invalid("\(attribute) \(name) must be a nonnegative integer")
-        }
-        return integer
     }
     func pasteCommand(_ pid: Int32, maxElements: Int, maxDepth: Int) throws -> AXUIElement {
         guard let menu = try element(AXUIElementCreateApplication(pid), "AXMenuBar") else {
@@ -523,7 +567,8 @@ final class AXAccess {
         guard let found else { throw NativeFailure(code: "UNSUPPORTED", message: "No standard Paste command is available") }
         return found
     }
-    func selectText(_ element: AXUIElement, text: String, prefix: String?, suffix: String?, mode: String) throws {
+    /// Find the requested text and validate its selection without changing the element.
+    func resolveSelectText(_ element: AXUIElement, text: String, prefix: String?, suffix: String?, mode: String) throws -> ElementChange {
         try requireEnabled(element)
         guard try writable(element, "AXSelectedTextRange") == true, let original = try string(element, "AXValue") else {
             throw NativeFailure(code: "UNSUPPORTED", message: "This control does not expose writable text selection")
@@ -535,13 +580,7 @@ final class AXAccess {
         guard try string(element, "AXValue") == original else {
             throw NativeFailure(code: "STALE_SNAPSHOT", message: "Text changed before selection; read fresh state")
         }
-        try prepare(element)
-        let error = AXUIElementSetAttributeValue(element, "AXSelectedTextRange" as CFString, value)
-        guard error == .success else { throw failure(error, "set text selection") }
-        let actual = try textRange(attribute(element, "AXSelectedTextRange"))
-        guard actual?.location == range.location, actual?.length == range.length, try string(element, "AXValue") == original else {
-            throw NativeFailure(code: "SELECTION_CHANGED", message: "The requested selection was not retained; read fresh state before input")
-        }
+        return .select(element, range: range, value: value, original: original)
     }
     private func textRange(_ raw: CFTypeRef?) throws -> CFRange? {
         guard let raw else { return nil }
@@ -668,8 +707,15 @@ final class AXAccess {
             guard let value = attributes[name] else { throw NativeFailure(code: "NATIVE_ERROR", message: "Missing requested observation attribute") }
             return try Self.batchAttribute(value, name: name)
         }
+        func boolean(_ name: String) throws -> Bool? {
+            // Maps can return a CFNumber in a batch where an individual read supplies the CFBoolean.
+            if let value = attributes?[name], CFGetTypeID(value) == CFNumberGetTypeID() {
+                return try self.booleanValue(fallback(name), attribute: name)
+            }
+            return try self.booleanValue(observed(name), attribute: name)
+        }
         let role = try stringValue(observed("AXRole"), attribute: "AXRole") ?? "AXUnknown"
-        return AXNodeObservation(role: role, attribute: observed)
+        return AXNodeObservation(role: role, attribute: observed, boolean: boolean)
     }
 
     private func enableAX(_ app: AXUIElement, identity: ProcessIdentity) throws {
@@ -682,7 +728,7 @@ final class AXAccess {
         if error == .success { enabledProcesses.insert(key) }
     }
 
-    func project(identity: ProcessIdentity, windowID requested: UInt32?, maxElements: Int, maxDepth: Int, includeMenus: Bool = false, details: Bool = false) throws -> AXProjection {
+    func project(identity: ProcessIdentity, windowID requested: UInt32?, maxElements: Int, maxDepth: Int, includeMenus: Bool = false, details: Bool = false, numbered: Bool = false) throws -> AXProjection {
         let app = AXUIElementCreateApplication(identity.pid)
         try enableAX(app, identity: identity)
         var budget = AXChildRecoveryBudget(maxElements: maxElements, timeout: timeout)
@@ -741,7 +787,7 @@ final class AXAccess {
                 var lines: [String] = []
                 if hasUnreadableElements { lines.append(AXTextFormatter.incompleteDiscovery) }
                 if limited { lines.append(AXTextFormatter.truncation(maxElements: maxElements, maxDepth: nil)) }
-                return AXProjection(tree: lines.joined(separator: "\n"), elements: [], indexed: [:], focusedWindowID: focusedID,
+                return AXProjection(frame: .noWindowRoot, tree: lines.joined(separator: "\n"), lines: [], elements: [], indexed: [:], focusedWindowID: focusedID,
                                     truncated: limited, hasUnreadableElements: hasUnreadableElements)
             }
             let dialog = try matches.contains { root in
@@ -764,7 +810,7 @@ final class AXAccess {
             parentIncomplete: requested == nil ? appChildren.parentIncomplete : appChildren.hasUnreadableElements,
             elementLimitReached: appChildren.elementLimitReached)
         return try AXTreeProjection.project(roots: rootObservation, focusedWindowID: focusedID, windowScoped: requested != nil,
-            maxElements: maxElements, maxDepth: maxDepth, includeMenus: includeMenus, details: details,
+            maxElements: maxElements, maxDepth: maxDepth, includeMenus: includeMenus, details: details, numbered: numbered,
             checkCancellation: { try self.cancellation.check() }, read: { element in
                 if let failure = rootDiscovery.invalidRoots[element] { throw failure }
                 return try self.readNode(element, includeMenus: includeMenus, readChildren: { observation in
@@ -785,8 +831,8 @@ final class AXAccess {
         let actionNames = try self.actions(element)
         let writability = try Self.observationWritability(role: role) { try writable(element, $0, forDiscovery: $1) }
         let valueWritable = writability.value
-        let enabled = try booleanValue(observed("AXEnabled"), attribute: "AXEnabled")
-        let selected = try booleanValue(observed("AXSelected"), attribute: "AXSelected")
+        let enabled = try observation.boolean("AXEnabled")
+        let selected = try observation.boolean("AXSelected")
         let selectionWritable = writability.selection
         let selectedRange = AXTextNode.textRoles.contains(role) ? try textRange(observed("AXSelectedTextRange")) : nil
         let selectedText = AXTextNode.textRoles.contains(role) ? try stringValue(observed("AXSelectedText"), attribute: "AXSelectedText") : nil
@@ -797,8 +843,8 @@ final class AXAccess {
         let url: String?
         if let rawURL, CFGetTypeID(rawURL) == CFURLGetTypeID() { url = (rawURL as? URL)?.absoluteString }
         else { url = try stringValue(rawURL, attribute: "AXURL") }
-        let focused = try booleanValue(observed("AXFocused"), attribute: "AXFocused")
-        let expanded = try booleanValue(observed("AXExpanded"), attribute: "AXExpanded")
+        let focused = try observation.boolean("AXFocused")
+        let expanded = try observation.boolean("AXExpanded")
         var node = AXTextNode(index: nil, role: role, title: title, value: value, description: description,
                               actions: actionNames, enabled: enabled, valueWritable: valueWritable,
                               selectionWritable: selectionWritable, selected: selected, selectedRange: selectedRange,

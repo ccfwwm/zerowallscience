@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
-import { Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { AlertTriangle, ExternalLink, ImageIcon, LoaderCircle } from 'lucide-react'
 import type { UiConversation } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
