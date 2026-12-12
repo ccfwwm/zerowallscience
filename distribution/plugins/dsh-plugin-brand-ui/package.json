@@ -76,14 +76,14 @@
     "prepublishOnly": "npm run check && npm run test:package"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": ">=4.1.0",
+    "@deepseek-ai/cordis": ">=4.2.0",
     "@deepseek-ai/dsh-client-ui-theme": ">=0.3.0-rc.1",
     "@deepseek-ai/dsh-client-ui-sidebar": ">=0.3.0-rc.1",
     "@deepseek-ai/dsh-client-ui-renderer": ">=0.3.0-rc.1",
     "@deepseek-ai/dsh-client-ui-conversation": ">=0.3.0-rc.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-client-ui-theme": "0.3.0-rc.1",
     "@deepseek-ai/dsh-client-ui-sidebar": "0.3.0-rc.1",
     "@deepseek-ai/dsh-client-ui-renderer": "0.3.0-rc.1",

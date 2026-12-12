@@ -74,7 +74,7 @@
     "prepack": "pnpm run build"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": ">=4.1.0",
+    "@deepseek-ai/cordis": ">=4.2.0",
     "@deepseek-ai/dsh-agent": ">=0.3.0-rc.1",
     "@deepseek-ai/dsh-api-session-controller": ">=0.3.0-rc.1",
     "@deepseek-ai/dsh-client-store": ">=0.3.0-rc.1",
@@ -108,7 +108,7 @@
     "@deepseek-ai/dsh-client-locale": ">=0.3.0-rc.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-agent": "0.3.0-rc.1",
     "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.1",
     "@deepseek-ai/dsh-client-store": "0.3.0-rc.1",

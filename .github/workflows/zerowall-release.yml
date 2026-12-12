@@ -61,14 +61,11 @@ jobs:
       - run: node distribution/scripts/sync-update-policy.mjs --check
       - run: pnpm run zerowall:verify-formal
       - name: Build and smoke test the packaged runtime
-        shell: bash
-        run: |
-          command=(pnpm --dir apps/desktop run package:zerowall:stable --target "$TARGET")
-          if [[ "$TARGET" == linux-x64 ]]; then
-            xvfb-run -a "${command[@]}"
-          else
-            "${command[@]}"
-          fi
+        if: runner.os != 'Linux'
+        run: pnpm --dir apps/desktop run package:zerowall:stable --target ${{ matrix.target }}
+      - name: Build and smoke test the AppImage under Xvfb
+        if: runner.os == 'Linux'
+        run: xvfb-run -a pnpm --dir apps/desktop run package:zerowall:stable --target linux-x64
       - name: Check startup, migration and update recovery
         run: >-
           pnpm exec vitest run apps/desktop-host/tests/profile.spec.ts

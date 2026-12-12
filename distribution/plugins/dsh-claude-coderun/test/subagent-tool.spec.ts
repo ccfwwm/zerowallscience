@@ -17,7 +17,7 @@ async function fixture(enabled: boolean | null = true) {
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
   if (enabled !== null) await ctx.plugin(SubagentModelSelection, { enabled, allowedModels: [{ provider: 'anthropic-route', model: 'configured-claude' }] })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   provideWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
   const requests: ResolvedSubagentStartRequest[] = []
@@ -43,7 +43,7 @@ async function fixture(enabled: boolean | null = true) {
 
 it('registers official Claude delegation beside existing tools, selects only an allowed child route, and disposes cleanly', async () => {
   const f = await fixture()
-  const schemas = f.ctx.tools.schemas(f.parent)
+  const schemas = f.ctx.tools.getAll(f.parent)
   expect(schemas.map(tool => tool.name)).toEqual(expect.arrayContaining(['existing_subagent', 'list_subagent_models', 'claude_subagent', 'claude_list_subagent_models']))
   const schema = schemas.find(tool => tool.name === 'claude_subagent')!
   expect(schemas.find(tool => tool.name === 'claude_list_subagent_models')).toBeDefined()
@@ -61,13 +61,13 @@ it('registers official Claude delegation beside existing tools, selects only an 
   expect(denied.isError).toBe(true)
   expect(f.requests).toHaveLength(1)
   await f.mounting.dispose()
-  expect(f.ctx.tools.schemas(f.parent).map(tool => tool.name)).not.toContain('claude_subagent')
-  expect(f.ctx.tools.schemas(f.parent).map(tool => tool.name)).toContain('existing_subagent')
+  expect(f.ctx.tools.getAll(f.parent).map(tool => tool.name)).not.toContain('claude_subagent')
+  expect(f.ctx.tools.getAll(f.parent).map(tool => tool.name)).toContain('existing_subagent')
 })
 
 it('keeps the official model-selection preference disabled and rejects route arguments when disabled', async () => {
   const f = await fixture(false)
-  const schema = f.ctx.tools.schemas(f.parent).find(tool => tool.name === 'claude_subagent')!
+  const schema = f.ctx.tools.getAll(f.parent).find(tool => tool.name === 'claude_subagent')!
   expect((schema.parameters as { properties: object }).properties).toHaveProperty('provider')
   expect(f.parent.session.snapshotEvents().some(event => event.type === 'subagent/model-selection-policy')).toBe(false)
   const resultBatch = await f.ctx.tools.execute({ signal: new AbortController().signal, calls: [{ type: 'tool-call', id: ToolCallId('disabled-route'), name: 'claude_subagent', arguments: JSON.stringify({ description: 'Invalid override', prompt: 'Review', provider: 'anthropic-route', model: 'configured-claude' }) }], agent: f.parent })
@@ -78,7 +78,7 @@ it('keeps the official model-selection preference disabled and rejects route arg
 
 it('still mounts inherited-route delegation when the optional model-selection service is absent', async () => {
   const f = await fixture(null)
-  const schema = f.ctx.tools.schemas(f.parent).find(tool => tool.name === 'claude_subagent')!
+  const schema = f.ctx.tools.getAll(f.parent).find(tool => tool.name === 'claude_subagent')!
   expect(schema).toBeDefined()
   expect((schema.parameters as { properties: object }).properties).toHaveProperty('provider')
   const resultBatch = await f.ctx.tools.execute({ signal: new AbortController().signal, calls: [{ type: 'tool-call', id: ToolCallId('inherited-route'), name: 'claude_subagent', arguments: JSON.stringify({ description: 'Inherited route', prompt: 'Review' }) }], agent: f.parent })

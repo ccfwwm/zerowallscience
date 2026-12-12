@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { installPresentationGuidance } from './presentation-guidance.js'
-import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+
 import { executeNestedTool } from './tool-dispatch.js'
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises'
@@ -337,7 +338,7 @@ export async function installPresentationWorkflow(ctx: Context): Promise<void> {
     const callId = `presentation-${randomUUID()}` as any
     if (internal) bypass.add(String(callId))
     try {
-      const result = await executeNestedTool(ctx, { callId, name, arguments: args, ...(exec.agent ? { agent: exec.agent } : {}), parent: exec.token, toolStep: exec.toolStep, signal: exec.signal, rootCallId: exec.rootCallId })
+      const result = await executeNestedTool(ctx, { callId, name, arguments: args, ...(exec.agent ? { agent: exec.agent } : {}), parent: { token: exec.token, host: exec.host }, toolStep: exec.toolStep, signal: exec.signal, rootCallId: exec.rootCallId })
       if (result.isError) throw new Error(`${name}: ${result.error.message}`)
       const value: any = result.value
       if (value?.ok === false) throw new Error(`${name}: ${value.error?.message ?? 'tool returned failure'}`)

@@ -103,6 +103,8 @@ export function sessionOf(overrides: Partial<SessionSnapshot> = {}): SessionSnap
     openState: 'open',
     openError: null,
     hasMore: false,
+    historyWasPartial: false,
+    historyLoadStatus: 'idle',
     loadingOlder: false,
     promptError: null,
     blank: false,

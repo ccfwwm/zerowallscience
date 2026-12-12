@@ -53,7 +53,7 @@ export function AccountOnboarding({ surface, useSurface, complete }: PropsRuntim
 
 /** Settings owns the viewport; the plugin-lifetime controller owns its contents. */
 export function AccountSection({ surface }: { surface: AccountSurface }) {
-  const cleanup = useRef<(() => void) | undefined>()
+  const cleanup = useRef<(() => void) | undefined>(undefined)
   const attach = useCallback((node: HTMLDivElement | null) => {
     cleanup.current?.()
     cleanup.current = node === null ? undefined : surface.attach(node)

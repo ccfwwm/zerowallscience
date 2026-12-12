@@ -114,7 +114,7 @@
     "prepublishOnly": "npm run check && npm run test:package"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": ">=4.1.0",
+    "@deepseek-ai/cordis": ">=4.2.0",
     "@deepseek-ai/dsh-agent": ">=0.3.0-rc.1",
     "@deepseek-ai/dsh-api-remotes": ">=0.3.0-rc.1",
     "@deepseek-ai/dsh-api-session-controller": ">=0.3.0-rc.1",
@@ -134,7 +134,7 @@
     "@deepseek-ai/schemastery": ">=3.19.0"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-agent": "0.3.0-rc.1",
     "@deepseek-ai/dsh-api-remotes": "0.3.0-rc.1",
     "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.1",
@@ -165,7 +165,7 @@
     "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.1"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.5.2",
+    "@earendil-works/pi-ai": "1.9.0",
     "lucide-react": "^0.468.0",
     "qrcode": "^1.5.4",
     "zod": "4.6.6",

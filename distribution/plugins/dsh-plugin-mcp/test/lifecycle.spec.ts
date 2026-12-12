@@ -557,7 +557,7 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
       const reloaded = await ctx.zerowallMcp.reload(created.id)
       expect(reloaded.runtimeState, reloaded.runtimeError).toBe('active')
       expect(reloaded.tools).toEqual(created.tools)
-      expect(ctx.tools.schemas().filter(tool => tool.name === 'mcp__fixture__add')).toHaveLength(1)
+      expect(ctx.tools.getAll().filter(tool => tool.name === 'mcp__fixture__add')).toHaveLength(1)
 
       const disabled = await ctx.zerowallMcp.update({ id: created.id, changes: { enabled: false } })
       expect(disabled.runtimeState).toBe('disabled')
@@ -615,7 +615,7 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
         name: 'mcp__zerowallrmcp__echo', description: 'fixture description',
         inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Search phrase' } }, required: ['query'] },
       }])
-      expect(ctx.tools.schemas().filter(tool => tool.name === 'mcp__zerowallrmcp__echo')).toHaveLength(1)
+      expect(ctx.tools.getAll().filter(tool => tool.name === 'mcp__zerowallrmcp__echo')).toHaveLength(1)
     } finally {
       await ctx.fiber.dispose()
     }

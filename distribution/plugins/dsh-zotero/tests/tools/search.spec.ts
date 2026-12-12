@@ -62,7 +62,7 @@ describe('zotero_search tool', () => {
   it('registers and exposes its schema to the assembly', () => {
     const definition = lane.tool('zotero_search')
     expect(definition).toBeDefined()
-    expect(lane.ctx.tools.schemas().some((schema) => schema.name === 'zotero_search')).toBe(true)
+    expect(lane.ctx.tools.getAll().some((schema) => schema.name === 'zotero_search')).toBe(true)
   })
 
   it('executes a library search and renders a compact list', async () => {

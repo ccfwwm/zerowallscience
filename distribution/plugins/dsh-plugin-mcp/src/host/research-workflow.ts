@@ -683,7 +683,7 @@ export function registerResearchWorkflow(ctx: Context, mcp: ZeroWallMcpService, 
         name: 'r_download_workspace',
         arguments: { source: 'project', project_id: projectId, job_id: jobId, download_all: true },
         ...(exec.agent ? { agent: exec.agent } : {}),
-        parent: exec.token, toolStep: exec.toolStep,
+        parent: { token: exec.token, host: exec.host }, toolStep: exec.toolStep,
         rootCallId: exec.rootCallId ?? exec.callId,
         signal: exec.signal,
       })

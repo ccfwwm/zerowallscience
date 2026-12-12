@@ -72,7 +72,7 @@ describe('zotero_changes tool', () => {
 
   it('registers and exposes its schema to the assembly', () => {
     expect(lane.tool('zotero_changes')).toBeDefined()
-    expect(lane.ctx.tools.schemas().some((schema) => schema.name === 'zotero_changes')).toBe(true)
+    expect(lane.ctx.tools.getAll().some((schema) => schema.name === 'zotero_changes')).toBe(true)
   })
 
   it('takes a baseline reading end to end and mints the cursor', async () => {

@@ -34,7 +34,7 @@ afterEach(async () => {
 describe('zotero_children tool', () => {
   it('registers and exposes its schema to the assembly', () => {
     expect(lane.tool('zotero_children')).toBeDefined()
-    expect(lane.ctx.tools.schemas().some((schema) => schema.name === 'zotero_children')).toBe(true)
+    expect(lane.ctx.tools.getAll().some((schema) => schema.name === 'zotero_children')).toBe(true)
   })
 
   it('explores an item graph end to end and renders the three sections', async () => {

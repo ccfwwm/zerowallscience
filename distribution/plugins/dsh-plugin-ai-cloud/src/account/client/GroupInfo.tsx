@@ -19,7 +19,7 @@ export function GroupInfo({ name, group, cloud = true, media = false, t = defaul
   const anchor = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
-  const hideTimer = useRef<number>()
+  const hideTimer = useRef<number | undefined>(undefined)
   const restoringFocus = useRef(false)
   const id = useId()
   const position = useFloatingPanel(open, anchor, panel)

@@ -34,7 +34,7 @@ it('routes a Host workflow to R tools discovered after admission, retaining guar
         }))
       }
       const result = await executeNestedTool(ctx, { name: target, arguments: { action: args.operation },
-        callId: ToolCallId(`${exec.callId}:runtime`), parent: exec.token, toolStep: exec.toolStep,
+        callId: ToolCallId(`${exec.callId}:runtime`), parent: { token: exec.token, host: exec.host }, toolStep: exec.toolStep,
         agent: exec.agent, signal: exec.signal, rootCallId: exec.callId,
       })
       if (result.isError) throw new Error(result.content.map(block => block.type === 'text' ? block.text : '').join(''))

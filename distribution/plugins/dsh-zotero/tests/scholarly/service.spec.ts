@@ -168,7 +168,7 @@ describe('ScholarlyService construction', () => {
       'scholarly_verify',
       'scholarly_save_to_zotero',
     ])
-    const registered = ctx.tools.schemas().map((schema) => schema.name)
+    const registered = ctx.tools.getAll().map((schema) => schema.name)
     expect([...registered].sort()).toEqual([...SCHOLARLY_TOOL_NAMES].sort())
     expect(service.store).toBeDefined()
     expect(service.http).toBeDefined()
@@ -181,13 +181,13 @@ describe('ScholarlyService construction', () => {
 
     const email = createVolatile<string>('a@example.com')
     new ScholarlyService(ctx, { email })
-    const registered = ctx.tools.schemas().map((schema) => schema.name)
+    const registered = ctx.tools.getAll().map((schema) => schema.name)
     expect(registered).toHaveLength(7)
 
     // The component holds no listener for the loader's config event: it reads
     // the live values per call.
     writeVolatile(email, 'b@example.com')
-    expect(ctx.tools.schemas().map((schema) => schema.name)).toEqual(registered)
+    expect(ctx.tools.getAll().map((schema) => schema.name)).toEqual(registered)
     expect(new Set(registered).size).toBe(7)
   })
 

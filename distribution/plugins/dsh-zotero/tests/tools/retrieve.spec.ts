@@ -90,7 +90,7 @@ const RETRIEVE_ATTACHMENT_CHILDREN = [
 describe('zotero_retrieve tool', () => {
   it('registers and exposes its schema to the assembly', () => {
     expect(lane.tool('zotero_retrieve')).toBeDefined()
-    expect(lane.ctx.tools.schemas().some((schema) => schema.name === 'zotero_retrieve')).toBe(true)
+    expect(lane.ctx.tools.getAll().some((schema) => schema.name === 'zotero_retrieve')).toBe(true)
   })
 
   it('returns ranked evidence and coverage', async () => {

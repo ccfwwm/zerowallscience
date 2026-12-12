@@ -176,7 +176,7 @@ export function useLibraryFeed(
   currentLibraryRef.current = currentLibrary
   const selectedRefRef = useRef(selectedRef)
   selectedRefRef.current = selectedRef
-  const restoredServer = useRef<string>()
+  const restoredServer = useRef<string | undefined>(undefined)
   const [hydratedServer, setHydratedServer] = useState<string>()
   const active = enabled && (serverId === undefined || hydratedServer === serverId)
 
@@ -466,7 +466,7 @@ export function useLibraryFeed(
     listRetry,
   ])
 
-  const lastInspectorKey = useRef<string>()
+  const lastInspectorKey = useRef<string | undefined>(undefined)
 
   // The inspector: one detail per selected row, all child kinds included.
   useEffect(() => {

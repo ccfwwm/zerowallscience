@@ -55,7 +55,7 @@ const GET_PARENT = {
 describe('zotero_get tool', () => {
   it('registers and exposes its schema to the assembly', () => {
     expect(lane.tool('zotero_get')).toBeDefined()
-    expect(lane.ctx.tools.schemas().some((schema) => schema.name === 'zotero_get')).toBe(true)
+    expect(lane.ctx.tools.getAll().some((schema) => schema.name === 'zotero_get')).toBe(true)
   })
 
   it('reads metadata with a single request by default', async () => {

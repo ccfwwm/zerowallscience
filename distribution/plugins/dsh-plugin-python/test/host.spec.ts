@@ -1,3 +1,4 @@
+import PersistedSessionDataService from '../../../../packages/session/session-data-persisted/src/index.ts'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -39,6 +40,7 @@ it('registers Python output and releases all tools when disabled', async () => {
   vi.spyOn(UvRuntime.prototype, 'prepare').mockResolvedValue(paths)
   const ctx = new Context()
   try {
+    await ctx.plugin(PersistedSessionDataService).await()
     await ctx.plugin(SessionProjectionRegistry).await()
     await ctx.plugin(SystemPrompt).await()
     await ctx.plugin(ToolRuntime).await()
@@ -49,7 +51,7 @@ it('registers Python output and releases all tools when disabled', async () => {
     expect(environmentTool).toBeDefined()
     expect({ description: environmentTool?.description, parameters: environmentTool?.parameters }).toMatchSnapshot()
     vi.spyOn(ctx.zerowallPython, 'run').mockResolvedValue({ exitCode: 0, timedOut: false, cancelled: false, stdout: 'mcp ready', stderr: '', python: 'carrier-selected-python' })
-    const pipeline = new ToolExecutionPipeline(ctx)
+    const pipeline = new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.tools.get(name, scope) })
     const prepared = await pipeline.prepare({ name: 'python', arguments: { code: 'import mcp', description: 'Probe core dependencies' }, callId: ToolCallId('python-output-contract'), signal: new AbortController().signal, agent: { session: { header: {} } } as never })
     const result = await pipeline.complete(prepared.exec, prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared)
     expect(result.isError).toBe(false)

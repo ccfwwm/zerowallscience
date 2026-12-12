@@ -1,6 +1,6 @@
 import schema from '@deepseek-ai/schemastery'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import { appendPluginRecord } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import { readClaudePermission, readClaudeTranscript } from '../shared/records.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent'
@@ -31,7 +31,7 @@ import { mountClaudeSubagentTools } from './subagent-tool.js'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { setApprovalPolicy, type ApprovalService } from '@deepseek-ai/dsh-user-approval'
 import type { PermissionPresetService } from '@deepseek-ai/dsh-permission-presets'
-import type { ToolRuntime } from '@deepseek-ai/dsh-tools'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { SANDBOX_BY_CLAUDE_MODE, isClaudePermissionMode, CLAUDE_MODE_BY_SANDBOX } from './permission-mode.js'
 import { ClaudeSessionBindings, inputKey, type ClaudeSessionBinding } from './session-binding.js'
 import { createHostToolBridge, hostToolApproval, managedSdkSpawner, sdkGenerationEnvironment, sdkInput, sdkSystemPrompt, startSdkQuery, type Query, type Options as ClaudeSdkOptions } from './sdk-driver.js'
@@ -467,7 +467,7 @@ export class ClaudeCodeService extends TypertRemoteService {
     const selected = this.subagentSelection(request.parent, request.agentOptions)
     let turn: OwnedTurn
     try {
-      const input = { messages: [{ role: 'user', content: request.prompt }], tools: (request.parent.ctx.get('tools') as ToolRuntime | undefined)?.schemas(request.parent) ?? [] } as unknown as GenerateOptions
+      const input = { messages: [{ role: 'user', content: request.prompt }], tools: ToolStep.capture(request.parent.ctx.tools, request.parent).declarations } as unknown as GenerateOptions
       turn = await this.launch(agent, text, selected, { cwd: request.cwd, signal: request.signal, scope: request.parent, request: input })
     } catch (error) {
       this.sessions.delete(id)
@@ -808,7 +808,7 @@ export class ClaudeCodeService extends TypertRemoteService {
         if (!skillRegistry) throw new Error('The Skills registry is unavailable.')
         let skillCatalog = JSON.stringify((await skillsRegistry.snapshot({ cwd, scope: bridgeAgent })).skills)
         const bridge = createHostToolBridge(bridgeAgent, schemas, cancel.signal, route, bridgeState,
-          () => (bridgeAgent.ctx.get('tools') as ToolRuntime).schemas(bridgeAgent), async () => {
+          () => ToolStep.capture(bridgeAgent.ctx.tools, bridgeAgent).declarations, async () => {
             const current = await skillsRegistry.snapshot({ cwd, scope: bridgeAgent })
             if (!current.complete) throw new Error('The Skills catalog is incomplete.')
             if (JSON.stringify(current.skills) !== skillCatalog) {
@@ -817,7 +817,7 @@ export class ClaudeCodeService extends TypertRemoteService {
               skillCatalog = JSON.stringify(current.skills)
               turn.view.skills = skills.skills.length
             }
-            const tools = (bridgeAgent.ctx.get('tools') as ToolRuntime).schemas(bridgeAgent)
+            const tools = ToolStep.capture(bridgeAgent.ctx.tools, bridgeAgent).declarations
             const runtime = await (this.ctx.get('zerowallMcp') as { list(): Promise<Array<{ serverName: string; runtimeState: string }>> } | undefined)?.list() ?? []
             const inventory = await skillRegistry.inventory({ cwd })
             const disabled = inventory.entries.filter(entry => entry.effective && !entry.enabled).map(entry => entry.skill.name)

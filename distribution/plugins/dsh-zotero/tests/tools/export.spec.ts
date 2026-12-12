@@ -40,7 +40,7 @@ afterEach(async () => {
 describe('zotero_export tool', () => {
   it('registers and exposes its schema to the assembly', () => {
     expect(lane.tool('zotero_export')).toBeDefined()
-    expect(lane.ctx.tools.schemas().some((schema) => schema.name === 'zotero_export')).toBe(true)
+    expect(lane.ctx.tools.getAll().some((schema) => schema.name === 'zotero_export')).toBe(true)
   })
 
   it('exports paired citations ordered as requested', async () => {

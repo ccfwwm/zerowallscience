@@ -133,7 +133,7 @@ export function AiCloudAccountButton(props: Props) {
   const [qrImage, setQrImage] = useState<string>()
   const [balancePrompt, setBalancePrompt] = useState(false)
   const balanceDialog = useRef<HTMLDialogElement>(null)
-  const balancePrompted = useRef<string>()
+  const balancePrompted = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (codeCooldown <= 0 && resetCooldown <= 0) return
     const codeUntil = Date.now() + codeCooldown * 1000

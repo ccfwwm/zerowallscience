@@ -46,7 +46,7 @@ describe('zotero_attachment tool', () => {
 
   it('registers and exposes its schema to the assembly', () => {
     expect(lane.tool('zotero_attachment')).toBeDefined()
-    expect(lane.ctx.tools.schemas().some((schema) => schema.name === 'zotero_attachment')).toBe(
+    expect(lane.ctx.tools.getAll().some((schema) => schema.name === 'zotero_attachment')).toBe(
       true,
     )
   })

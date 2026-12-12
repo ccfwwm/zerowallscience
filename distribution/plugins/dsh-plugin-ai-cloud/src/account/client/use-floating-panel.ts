@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState, type RefObject, type CSSProperties } from 'react'
 
 /** Keep portaled menus above their trigger where possible and inside the viewport. */
-export function useFloatingPanel(open: boolean, anchor: RefObject<HTMLElement>, panel: RefObject<HTMLElement>) {
+export function useFloatingPanel(open: boolean, anchor: RefObject<HTMLElement | null>, panel: RefObject<HTMLElement | null>) {
   const [position, setPosition] = useState<CSSProperties>({ visibility: 'hidden', left: 0, top: 0 })
   useLayoutEffect(() => {
     if (!open) return

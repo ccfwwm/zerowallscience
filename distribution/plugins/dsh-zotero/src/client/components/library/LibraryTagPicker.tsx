@@ -59,7 +59,7 @@ export function LibraryTagPicker({
   const seq = useRef(0)
   const debounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   /** The library the current rows were loaded for; a switch invalidates them. */
-  const rowsLibrary = useRef<SupportedLocalLibrary>()
+  const rowsLibrary = useRef<SupportedLocalLibrary | undefined>(undefined)
   const triggerRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
 

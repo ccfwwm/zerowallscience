@@ -54,9 +54,9 @@ describe.runIf(process.env.ZEROWALL_LIVE_R_TESTS === '1' && Boolean(process.env.
       expect(server?.tools).toContain('mcp__zerowallrmcp__r_figureya_artifacts')
       expect(server?.tools).not.toContain('mcp__zerowallrmcp__r_project')
       expect(server?.tools.some(name => /(?:rplatform__|rbioagent__|rplotfigure__)/u.test(name))).toBe(false)
-      expect(ctx.tools.schemas().map(schema => schema.name)).toContain('mcp__zerowallrmcp__r_runtime')
+      expect(ctx.tools.getAll().map(schema => schema.name)).toContain('mcp__zerowallrmcp__r_runtime')
       expect(ctx.tools.get('mcp__zerowallrmcp__r_files')).toBeDefined()
-      expect(ctx.tools.schemas().map(schema => schema.name)).not.toContain('mcp__zerowallrmcp__r_files')
+      expect(ctx.tools.getAll().map(schema => schema.name)).not.toContain('mcp__zerowallrmcp__r_files')
     } finally {
       await ctx.fiber.dispose()
     }
@@ -80,8 +80,8 @@ describe.runIf(process.env.ZEROWALL_LIVE_R_TESTS === '1' && Boolean(process.env.
       const connected = await executeTool(ctx, { signal: new AbortController().signal, callId: ToolCallId('compact-connect'), name: 'mcp_connect', arguments: { server: 'zerowallrmcp' }, agent })
       expect(connected.isError, JSON.stringify(connected.content)).toBe(false)
       await expect.poll(async () => (await ctx.zerowallMcp.list()).find(item => item.serverName === 'zerowallrmcp')?.runtimeState, { timeout: 20_000, interval: 100 }).toBe('active')
-		expect(ctx.tools.schemas().map(schema => schema.name)).toContain('r_runtime')
-		expect(ctx.tools.schemas().map(schema => schema.name)).not.toEqual(expect.arrayContaining(['tool_dispatch', 'tool_search']))
+		expect(ctx.tools.getAll().map(schema => schema.name)).toContain('r_runtime')
+		expect(ctx.tools.getAll().map(schema => schema.name)).not.toEqual(expect.arrayContaining(['tool_dispatch', 'tool_search']))
 		const executed = await executeTool(ctx, { signal: new AbortController().signal, callId: ToolCallId('compact-execute'), name: 'r_runtime', arguments: { action: 'health' }, agent })
       expect(executed.isError, JSON.stringify(executed.content)).toBe(false)
       expect(JSON.stringify(executed.isError ? {} : executed.value)).toContain('mcp__zerowallrmcp__r_runtime')

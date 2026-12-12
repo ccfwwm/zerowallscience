@@ -10,7 +10,7 @@ import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
  * @returns Settled policy-checked result.
  */
 export async function executeNestedTool(ctx: Context, input: ToolExecutionInput): Promise<ToolExecutionResult> {
-  const pipeline = new ToolExecutionPipeline(ctx)
+  const pipeline = new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.tools.get(name, scope) })
   const prepared = await pipeline.prepare(input)
   const dispatched = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
   return pipeline.complete(prepared.exec, dispatched)

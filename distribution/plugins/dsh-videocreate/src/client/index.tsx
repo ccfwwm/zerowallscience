@@ -23,7 +23,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' { interface SlotMap { '
 import type { Call } from './components.js'
 export * from './components.js'
 export function TaskObserver({sessionId,call,reveal}:PropsRuntime<'oh-story.workspace'>&{call:Call;reveal:(sessionId:string)=>void}) {
- const seen=useRef<Set<string>>()
+ const seen=useRef<Set<string> | undefined>(undefined)
  useEffect(()=>{let cancelled=false,running=false;const started=Date.now();seen.current=undefined
  const poll=async()=>{if(running)return;running=true;try{const data=await call(sessionId,'list');if(cancelled)return;const ids=new Set<string>((data.jobs??[]).map((job:MediaJob)=>job.id));for(const job of data.compositions??[])ids.add('render:'+job.id);for(const project of data.projects??[])for(const asset of [...project.assets,...project.outputs])ids.add('asset:'+asset.path);if(seen.current?[...ids].some(id=>!seen.current!.has(id)):(data.jobs??[]).some((job:MediaJob)=>Date.parse(job.createdAt)>=started))reveal(sessionId);seen.current=ids}catch{}finally{running=false}}
  void poll();const timer=setInterval(()=>void poll(),2500);return()=>{cancelled=true;clearInterval(timer)}
