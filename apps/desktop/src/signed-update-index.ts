@@ -1,4 +1,5 @@
 /** Authenticated, bounded Qiniu discovery and offline recovery of an authorized installer. */
+import { DesktopUpdateHttpExecutor } from './updates/electron-updater/http-executor.ts'
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile, mkdir, rename, writeFile, stat, rm } from 'node:fs/promises'
@@ -83,6 +84,11 @@ export class SignedDesktopUpdates {
    * @param updater - Main-owned platform updater.
    */
   configure(updater: AppUpdater): void {
+    const transport = (updater as AppUpdater & { httpExecutor?: DesktopUpdateHttpExecutor }).httpExecutor
+    if (transport instanceof DesktopUpdateHttpExecutor) {
+      updater.disableDifferentialDownload = true
+      transport.installer = () => this.index?.installer
+    }
     const latest = () => this.latest()
     class SignedProvider extends Provider<UpdateInfo> {
       constructor(_options: object, _updater: AppUpdater, runtime: ProviderRuntimeOptions) { super(runtime) }
@@ -108,16 +114,7 @@ export class SignedDesktopUpdates {
     }
     const index = this.index
     if (index === undefined) throw new Error('No authenticated update index')
-    let url = index.installer.url
-    if (!this.offline && index.installer.mirror !== undefined) {
-      try {
-        const probe = await fetch(url, { method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(5_000) })
-        if (!probe.ok) url = index.installer.mirror
-      } catch (_error) {
-        // A transport failure can use only the mirror authenticated by this same envelope.
-        url = index.installer.mirror
-      }
-    }
+    const url = index.installer.url
     return { version: index.version, path: url, sha512: index.installer.sha512,
       releaseDate: index.releaseDate, releaseNotes: index.releaseNotes,
       files: [{ url, size: index.installer.bytes, sha512: index.installer.sha512 }] }

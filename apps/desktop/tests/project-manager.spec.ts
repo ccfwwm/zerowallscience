@@ -61,7 +61,7 @@ describe('desktop external plugin profile', () => {
       }))
       writeFileSync(join(installed, 'bundle.yml'), '[]\n')
       const original = JSON.stringify({
-        dependencies: { [legacy]: '0.6.3', unrelated: '1.0.0' },
+        dependencies: { [legacy]: '0.6.3', [replacement]: '0.6.6', unrelated: '1.0.0' },
         dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', ...(enabled ? [legacy] : [])] } },
         zerowall: { defaultBundles: [...ZEROWALL_DEFAULT_BUNDLES, legacy] },
       })
@@ -93,6 +93,33 @@ describe('desktop external plugin profile', () => {
       expect(readFileSync(path, 'utf8')).toBe(disabled)
     },
   )
+
+  it('retires only the old catalog and personal WeChat while preserving the original profile and patch', async () => {
+    const { manager } = setup()
+    await manager.applyRelease()
+    const base = manager.paths.profile
+    const path = join(base, 'package.json')
+    const patch = join(base, 'cordis.patch.yml')
+    const original = JSON.stringify({
+      dependencies: { 'dsh-wechat': '0.17.1', other: '1.0.0' },
+      optionalDependencies: { '@zerowall/dsh-plugin-online-catalog': '0.1.1' },
+      dsh: { profile: { bundles: ['dsh-wechat', '@zerowall/dsh-plugin-online-catalog', 'other'] } },
+      zerowall: { defaultBundles: ['dsh-wechat'] },
+    })
+    const yaml = '- insert:\n    - name: dsh-wechat\n      config:\n        account: preserved\n    - name: other\n      disabled: false\n'
+    writeFileSync(path, original)
+    writeFileSync(patch, yaml)
+    await manager.applyRelease()
+    await manager.applyRelease()
+    const updated = readFileSync(path, 'utf8')
+    expect(updated).not.toContain('dsh-wechat')
+    expect(updated).not.toContain('dsh-plugin-online-catalog')
+    expect(JSON.parse(updated).dependencies).toEqual({ other: '1.0.0' })
+    expect(readFileSync(join(base, 'package.before-zerowall-9.2.json'), 'utf8')).toBe(original)
+    expect(readFileSync(patch + '.before-zerowall-9.2', 'utf8')).toBe(yaml)
+    expect(readFileSync(patch, 'utf8')).toContain('account: preserved\n      disabled: true')
+    expect(readFileSync(patch, 'utf8')).toContain('name: other\n      disabled: false')
+  })
 
   it('seeds the ZeroWall bundle once, retaining later user choices', async () => {
     const { manager } = setup()

@@ -3,7 +3,8 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { DesktopUpdateHttpExecutor } from '../src/updates/electron-updater/http-executor.ts'
+import { afterEach, expect, it, vi } from 'vitest'
 import { NsisUpdater } from 'electron-updater/out/NsisUpdater.js'
 import { SignedDesktopUpdates, verifyDesktopUpdateIndex, type DesktopUpdateIndex } from '../src/signed-update-index.ts'
 import { DesktopUpdateReminders } from '../src/update-reminders.ts'
@@ -121,4 +122,42 @@ it('accepts signed Linux v2 releases only for the matching platform and reposito
   expect(() => verifyDesktopUpdateIndex(f.envelope, f.trust, 'linux-x64')).toThrow('Invalid update index')
   payload.installer.mirror = 'https://example.com/other.AppImage'
   expect(() => verifyDesktopUpdateIndex(signed(), f.trust, 'linux-x64')).toThrow('compatibility')
+})
+
+it('uses the signed primary and mirror through the NSIS download and verification path', async () => {
+  const f = await fixture()
+  const config = join(f.root, 'app-update.yml')
+  await writeFile(config, 'updaterCacheDirName: fresh\n')
+  const forbidden = () => { throw new Error('Unexpected install attempt') }
+  const updater = new NsisUpdater(undefined, {
+    version: '9.1.5', name: 'signed-update-download', isPackaged: true,
+    appUpdateConfigPath: config, userDataPath: f.root, baseCachePath: f.root,
+    whenReady: async () => {}, quit: forbidden, relaunch: forbidden, onQuit: forbidden,
+  })
+  updater.logger = null
+  updater.autoDownload = false
+  updater.autoInstallOnAppQuit = false
+  updater.disableWebInstaller = true
+  const mirror = 'https://github.com/ccfwwm/zerowallscience/releases/download/v9.1.6/zerowall-science-9.1.6-win-x64.exe'
+  const payload = { ...f.payload, schema: 2, dsh: '0.3.0-rc.1', abi: '145', hostProtocol: 1, installer: { ...f.payload.installer, mirror } }
+  const signature = sign(null, Buffer.from(JSON.stringify(payload)), f.pair.privateKey).toString('base64')
+  const request = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === payload.installer.url) return new Response('MZ')
+    expect(url).toBe(mirror)
+    expect(init.headers).toEqual({ Range: 'bytes=2-' })
+    return new Response('verified-installer', { status: 206, headers: { 'Content-Range': 'bytes 2-19/20' } })
+  })
+  Object.assign(updater, { httpExecutor: new DesktopUpdateHttpExecutor(5000, undefined, request) })
+  const updates = new SignedDesktopUpdates(f.trust, f.receipt)
+  updates.configure(updater)
+  vi.stubGlobal('fetch', async () => Response.json({ keyId: f.trust.keyId, payload, signature }))
+  try {
+    expect((await updater.checkForUpdates())?.isUpdateAvailable).toBe(true)
+    const paths = await updater.downloadUpdate()
+    expect(request).toHaveBeenCalledTimes(2)
+    await updates.prepared(paths, payload.version)
+    expect(await updates.installer(payload.version)).toBe(paths[0])
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

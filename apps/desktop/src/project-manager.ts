@@ -188,6 +188,11 @@ function migrateWindowsComputerUse(projectDir: string): void {
     changed = true
   }
   for (const dependencies of [manifest?.dependencies, manifest?.optionalDependencies]) {
+    // Released standalone 0.6 builds precede the bundled DSH 0.3 integration despite their larger version.
+    if (dependencies && ['0.6.5', '0.6.6'].includes(dependencies[WINDOWS_COMPUTER_USE] ?? '')) {
+      delete dependencies['@zerowall/dsh-computer-use-win']
+      changed = true
+    }
     if (dependencies && Object.hasOwn(dependencies, LEGACY_WINDOWS_COMPUTER_USE)) {
       delete dependencies['dsh-computer-use-win']
       changed = true
@@ -316,6 +321,7 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
 export function createPluginProfile(projectDir: string, windowsComputerUse = false): void {
   const fresh = !existsSync(join(projectDir, 'package.json'))
   if (!fresh) migrateZeroWallBundleNames(projectDir)
+  for (const directory of [projectDir, dirname(dirname(projectDir))]) disableRetiredEntries(join(directory, 'cordis.patch.yml'))
   const hasPatch = existsSync(join(projectDir, 'cordis.patch.yml'))
   const hasWorkspace = existsSync(join(projectDir, 'pnpm-workspace.yaml'))
   initProfile(projectDir, ZEROWALL_BUNDLES)
@@ -354,19 +360,65 @@ function reconcileDefaultPlugins(projectDir: string, enable: boolean, windowsCom
   writeJson(path, manifest)
 }
 
-/** Rename built-in plugin bundles while retaining disabled plugins and user overrides. */
+const retiredPlugins = new Set(['dsh-wechat', '@zerowall/dsh-plugin-online-catalog'])
+
+function disableRetiredEntries(path: string): void {
+  if (!existsSync(path)) return
+  const original = readFileSync(path, 'utf8')
+  if (![...retiredPlugins].some(name => original.includes(name))) return
+  const document = parseDocument(original, {
+    customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => value }],
+  })
+  if (document.errors[0]) throw document.errors[0]
+  if (!isSeq(document.contents)) return
+  let changed = false
+  function disable(entry: unknown): void {
+    if (!isMap(entry)) return
+    const name = entry.get('name')
+    if (typeof name === 'string' && retiredPlugins.has(name) && entry.get('disabled') !== true) {
+      entry.set('disabled', true)
+      changed = true
+    }
+    const insert = entry.get('insert', true)
+    if (isSeq(insert)) for (const child of insert.items) disable(child)
+  }
+  for (const entry of document.contents.items) disable(entry)
+  if (!changed) return
+  const backup = path + '.before-zerowall-9.2'
+  if (!existsSync(backup)) writeFileSync(backup, original, { flag: 'wx', mode: 0o600 })
+  writeFileAtomicSync(path, String(document), { mode: 0o600 })
+}
+
+/** Retain selection order and user overrides for every active bundle. */
 function migrateZeroWallBundleNames(projectDir: string): void {
   const path = join(projectDir, 'package.json')
-  const manifest = JSON.parse(readFileSync(path, 'utf8')) as { dependencies?: Record<string, string>; dsh?: { profile?: { bundles?: string[] } } }
-  const bundles = manifest.dsh?.profile?.bundles
-  if (bundles === undefined) return
+  const manifest = JSON.parse(readFileSync(path, 'utf8')) as {
+    dependencies?: Record<string, string>
+    optionalDependencies?: Record<string, string>
+    dsh?: { profile?: { bundles?: string[] } }
+    zerowall?: { defaultBundles?: string[] }
+  }
+  const bundles = manifest.dsh?.profile?.bundles ?? []
   if (!Array.isArray(bundles) || !bundles.every(name => typeof name === 'string')) {
     throw new Error('desktop profile: dsh.profile.bundles must be an array of package names')
   }
-  const retired = new Set(['dsh-wechat', '@zerowall/dsh-plugin-online-catalog'])
-  const renamed = bundles.filter(name => !retired.has(name))
+  let changed = false
+  for (const section of [manifest.dependencies, manifest.optionalDependencies]) {
+    if (!section) continue
+    if (Object.hasOwn(section, 'dsh-wechat') || Object.hasOwn(section, '@zerowall/dsh-plugin-online-catalog')) {
+      delete section['dsh-wechat']
+      delete section['@zerowall/dsh-plugin-online-catalog']
+      changed = true
+    }
+  }
+  const defaults = manifest.zerowall?.defaultBundles
+  if (manifest.zerowall && defaults?.some(name => retiredPlugins.has(name))) {
+    manifest.zerowall.defaultBundles = defaults.filter(name => !retiredPlugins.has(name))
+    changed = true
+  }
+  const renamed = bundles.filter(name => !retiredPlugins.has(name))
     .map(name => manifest.dependencies?.[name] === undefined ? ZEROWALL_PACKAGE_RENAMES[name] ?? name : name)
-  if (renamed.length === bundles.length && renamed.every((name, index) => name === bundles[index])) return
+  if (!changed && renamed.length === bundles.length && renamed.every((name, index) => name === bundles[index])) return
   const backup = join(projectDir, 'package.before-zerowall-9.2.json')
   if (!existsSync(backup)) writeFileSync(backup, readFileSync(path), { flag: 'wx', mode: 0o600 })
   bundles.splice(0, bundles.length, ...new Set(renamed))

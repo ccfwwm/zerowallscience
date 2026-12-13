@@ -1160,6 +1160,7 @@ async function main(): Promise<void> {
         publishHostRuntime()
       }
     }
+    updateJournal?.action('renderer-ready')
     if (migrationNoticePending && migrationResult !== undefined) {
       migrationNoticePending = false
       const summary = migrationResult
@@ -1183,6 +1184,7 @@ async function main(): Promise<void> {
       throw new Error('dsh desktop: rejected startup failure from a non-primary frame')
     }
     if (typeof message !== 'string') throw new Error('dsh desktop: startup failure must be text')
+    updateJournal?.action('renderer-failed')
     const state = readBusinessUpdateState(activeProject)
     const runtimeState = await readHostRuntimeState(hostRuntimeRoot)
     const runtimeCandidate = runtimeState?.pending?.phase === 'activating'

@@ -80,6 +80,7 @@ jobs:
           pnpm exec vitest run apps/desktop-host/tests/profile.spec.ts
           apps/desktop/tests/upgrade-backup.spec.ts apps/desktop/tests/project-manager.spec.ts
           apps/desktop/tests/main-startup.spec.ts apps/desktop/tests/signed-update-index.spec.ts
+          apps/desktop/tests/resumable-installer.spec.ts apps/desktop/tests/update-http-executor.spec.ts
           apps/desktop/tests/update-coordinator.spec.ts apps/desktop/tests/update-settings.spec.ts
           apps/desktop/tests/settings.spec.ts packages/client/ui-plugin-manager/tests/manager-store.client.spec.ts
       - name: Replay session fixture
@@ -92,6 +93,16 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - run: node distribution/scripts/desktop-assets.mjs
+      - name: Install and launch the desktop in a Unicode directory
+        if: runner.os != 'Linux'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node distribution/scripts/check-desktop-launch.mjs
+      - name: Launch the extracted AppImage as the hosted runner user
+        if: runner.os == 'Linux'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: xvfb-run -a node distribution/scripts/check-desktop-launch.mjs
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: science-${{ matrix.target }}
