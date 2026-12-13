@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-MinerU remote document parsing for ZeroWallScience, DSH 0.2.2-rc.1 and Node.js 24.9 or later. Install this npm plugin through the DSH plugin manager, or update the Science bundle. It supplies the existing parsing tools and the discoverable `mineru-document-parser` skill; no separate Python MinerU installation is needed.
+MinerU remote document parsing for ZeroWallScience, DSH 0.3.0-rc.1 and Node.js 24.22.3. Install this npm plugin through the DSH plugin manager, or update the Science bundle. It supplies the existing parsing tools and the discoverable `mineru-document-parser` skill; no separate Python MinerU installation is needed.
 
 Credentials resolve from the saved MinerU token first, then the environment settings variable. Without the environment plugin, the standard DSH credential resolver and launch environment provide `MINERU_API_TOKEN` (or the configured `tokenCredential` name). Environment-service deletions remain authoritative. Keys never enter tool arguments, status responses or artifacts.
 

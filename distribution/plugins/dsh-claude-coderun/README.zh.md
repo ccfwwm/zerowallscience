@@ -10,7 +10,7 @@
 
 ## 使用
 
-ZeroWall Desktop 根据安装清单选择此包。打开「插件 → Claude Code 运行器」查看运行时状态、安装或更新 CLI，以及管理插件设置。在会话模式选择器中选择 Claude Code 即可在会话中使用它。验证基线为 DSH 0.2.2-rc.1 和 Node.js 24.9 或更新版本。更新时保留已有配置与数据。
+ZeroWall Desktop 根据安装清单选择此包。打开「插件 → Claude Code 运行器」查看运行时状态、安装或更新 CLI，以及管理插件设置。在会话模式选择器中选择 Claude Code 即可在会话中使用它。ZeroWall Science 9.2 使用 DSH 0.3.0-rc.1 和 Node.js 24.22.3。更新时保留已有配置与数据。
 
 详细工作流及历史平台要求见[保留的迁移参考](migration-reference.md)。当前依赖版本以包清单为准。
 
@@ -22,12 +22,7 @@ ZeroWall Desktop 根据安装清单选择此包。打开「插件 → Claude Cod
 
 ## 开发
 
-在仓库根目录构建并检查压缩包：
-
-```sh
-pnpm run zerowall:build
-pnpm run zerowall:pack
-```
+在仓库根目录运行 `pnpm run zerowall:build` 编译插件。GitHub Actions 的 ZeroWall Science desktop 工作流负责打包并在独立目录中验证安装。
 
 再发行时保留包内 LICENSE 及第三方声明。
 

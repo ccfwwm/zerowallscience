@@ -153,6 +153,7 @@
     "resources/runtime/base-constraints.txt",
     "resources/runtime/uv.exe",
     "resources/runtime/uv",
+    "resources/runtime/targets",
     "resources/runtime/licenses",
     "resources/runtime/ocr-v5.json",
     "resources/runtime/skill-capabilities.json"

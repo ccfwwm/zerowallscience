@@ -22,7 +22,7 @@ Desktop 通过 `DSH_PYTHON_EXECUTABLE` 提供基础解释器。npm 包携带 uv�
 
 在线“科学研究技能套装”使用 `python_environment` 操作 `resolve_capability` 和 `prepare_capability`。能力 ID、Python 版本、依赖及模块探测项只来自包内 `resources/runtime/science-capabilities.json`，不会接受导入技能自行声明的依赖。解析不会安装软件包；准备操作会启动由 `task_status` 查询的任务。每项能力使用独立的哈希锁定环境和回执；新环境原子发布，不会改变当前或上一代核心环境。普通套装使用内置 Python 3.12.14；AlphaGenome Atlas 使用单独由 uv 管理的 Python 3.14.0，首次选用时下载。下载解释器与软件包需要网络。可选能力准备失败时，核心 Python 和已成功提交的能力环境仍然可用。
 
-技能套装与 Python 插件版本不匹配时，请同时更新两者。Python 插件 0.1.4 新增了这些可选操作，并继续兼容现有技能。当前能力声明适用于 Windows x64；其他载体平台须另行验证对应的依赖 wheel 与运行时。
+技能套装与 Python 插件版本不匹配时，请同时更新两者。桌面安装包内置当前平台的 uv 和核心依赖锁文件。npm 插件按系统和架构选择 Windows x64、Linux x64、macOS Intel 或 Apple 芯片的资源。可选功能还需要相应平台的依赖 wheel。
 
 路径由环境变量或 profile 提供：
 
@@ -46,12 +46,7 @@ Desktop 通过 `DSH_PYTHON_EXECUTABLE` 提供基础解释器。npm 包携带 uv�
 
 ## 开发
 
-在仓库根目录构建并检查压缩包：
-
-```sh
-pnpm run zerowall:build
-pnpm run zerowall:pack
-```
+在仓库根目录运行 `pnpm run zerowall:build` 编译插件。GitHub Actions 的 ZeroWall Science desktop 工作流负责打包并在独立目录中验证安装。
 
 使用 `node distribution/scripts/prepare-python-runtime.mjs --python <absolute-target-interpreter> --target win-x64 --refresh-lock` 重新生成平台资源。省略 `--refresh-lock` 时保留已提交的锁文件。`--download-wheels` 将可选验收文件写到发布资源之外的 `.artifacts/python-downloads`。再发行时保留 uv 与 OCR 的许可证。
 

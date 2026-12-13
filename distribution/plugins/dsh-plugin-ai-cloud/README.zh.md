@@ -28,18 +28,13 @@ AI 云平台为新会话初始化默认模型时，从可用 GPT 分组中选择
 
 每次启动立即使用内置或缓存的容量信息，并异步刷新 models.dev，网络超时为 20 秒。刷新失败保留可用数据。验证后的缓存原子写入 DSH 主目录下的缓存目录；释放插件时取消刷新并等待完成。
 
-ZeroWall Desktop 根据安装清单选择此包。在插件页检查状态和插件提供的配置。验证基线为 DSH 0.2.2-rc.1 和 Node.js 24.9 或更新版本。更新时保留已有配置与数据。
+ZeroWall Desktop 根据安装清单选择此包。在插件页检查状态和插件提供的配置。ZeroWall Science 9.2 使用 DSH 0.3.0-rc.1 和 Node.js 24.22.3。更新时保留已有配置与数据。
 
 详细工作流及历史平台要求见[保留的迁移参考](migration-reference.md)。当前依赖版本以包清单为准。
 
 ## 开发
 
-在仓库根目录构建并检查压缩包：
-
-```sh
-pnpm run zerowall:build
-pnpm run zerowall:pack
-```
+在仓库根目录运行 `pnpm run zerowall:build` 编译插件。GitHub Actions 的 ZeroWall Science desktop 工作流负责打包并在独立目录中验证安装。
 
 再发行时保留包内 LICENSE 及第三方声明。
 

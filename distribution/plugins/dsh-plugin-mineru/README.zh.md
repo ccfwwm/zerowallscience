@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-面向 ZeroWallScience 的 MinerU 远程文档解析插件，要求 DSH 0.2.2-rc.1 和 Node.js 24.9 或更新版本。通过 DSH 插件管理器安装 npm 插件，或更新 Science 组合包。插件提供现有解析工具和可检索的 `mineru-document-parser` 技能；无需另行安装 Python MinerU。
+面向 ZeroWallScience 的 MinerU 远程文档解析插件，要求 DSH 0.3.0-rc.1 和 Node.js 24.22.3。通过 DSH 插件管理器安装 npm 插件，或更新 Science 组合包。插件提供现有解析工具和可检索的 `mineru-document-parser` 技能；无需另行安装 Python MinerU。
 
 密钥优先使用已保存的 MinerU Token，其次使用环境设置中的变量。未启用环境插件时，通过标准 DSH 凭据解析器和启动环境读取 `MINERU_API_TOKEN`（或 `tokenCredential` 指定的名称）。环境服务中的显式删除保持有效。密钥不进入工具参数、状态响应或产物。
 

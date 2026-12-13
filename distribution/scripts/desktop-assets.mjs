@@ -27,10 +27,3 @@ if (!/^\d+$/.test(abi)) throw new Error('Unknown Electron ABI')
 const { release } = await read(join(paths.dsh, 'desktop-runtime.json'))
 await writeFile(join(dir, target + '.json'), JSON.stringify({ target, version, dsh, plugins, abi,
   hostProtocol: release.hostProtocolVersion, commit: process.env.GITHUB_SHA, preview: target.startsWith('mac-') }) + '\n')
-if (windows) {
-  for (const file of await readdir('.artifacts/zerowall-npm')) {
-    if (file.endsWith('.tgz') || file === 'manifest.json' || file === 'installed-validation.json') {
-      await copyFile(join('.artifacts/zerowall-npm', file), join(dir, file))
-    }
-  }
-}

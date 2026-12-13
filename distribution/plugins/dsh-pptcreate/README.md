@@ -8,7 +8,7 @@ Presentation creation. Provides editable and image presentations, OCR reconstruc
 
 ## Use
 
-ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. The tested baseline is DSH 0.2.2-rc.1 and Node.js 24.9 or later. Preserve existing configuration and data when updating.
+ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.2 targets DSH 0.3.0-rc.1 and Node.js 24.22.3. Preserve existing configuration and data when updating.
 
 Startup loads the workbench routes and bundled instructions before reporting readiness. Missing resources fail plugin loading with a reinstall message. Desktop keeps this package outside ASAR and verifies its physical files against the prepared npm package. The npm archive includes reconstruction scripts and model locks, without model binaries. First launch prepares OCR dependencies and models through the Python plugin; the PPT panel shows progress and a retry action.
 
@@ -20,11 +20,6 @@ See the [retained migration reference](migration-reference.md) for detailed work
 
 ## Development
 
-Build and inspect archives from the repository root:
-
-```sh
-pnpm run zerowall:build
-pnpm run zerowall:pack
-```
+Run `pnpm run zerowall:build` from the repository root to compile the plugins. The ZeroWall Science desktop workflow on GitHub Actions builds the archives and verifies installation in an isolated directory.
 
 Keep the package LICENSE and any third-party notices with redistributions.

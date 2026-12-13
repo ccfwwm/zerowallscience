@@ -40,18 +40,13 @@ After preparation, the service publishes `ZEROWALL_PYTHON_ENV_ROOT`, `ZEROWALL_P
 
 The online Science research skills suite uses `python_environment` actions `resolve_capability` and `prepare_capability`. Capability ids, Python versions, dependency requirements and module probes come only from packaged `resources/runtime/science-capabilities.json`, never from imported skill instructions. Resolution does not install packages; preparation starts a task reported by `task_status`. Each capability uses an independent hash-locked environment and receipt, and installs atomically without changing the active or previous core generation. The regular suite uses bundled Python 3.12.14; AlphaGenome Atlas uses an independently managed Python 3.14.0 downloaded by uv when first selected. Dependency and interpreter downloads require network access. A failed optional preparation leaves core Python and previously committed capability generations available.
 
-Update the Python plugin and skill suite together when a suite revision mismatch is reported. Python plugin 0.1.4 adds these optional actions and remains compatible with existing skills. The packaged capability declarations support Windows x64; another carrier platform needs matching dependency wheels and runtime verification.
+Update the Python plugin and skill suite together when a suite revision mismatch is reported. Desktop bundles native uv and a matching core lock for its platform. The npm package selects resources for Windows x64, Linux x64 or macOS on Intel or Apple silicon. Optional capabilities also require compatible wheels.
 
 Target metadata currently covers Windows x64; prepare matching resources before shipping another platform. OCR V5 resources use versioned RapidAI ModelScope URLs with pinned byte counts and SHA-256. The user-writable model store defaults under `DSH_HOME`; `ZEROWALL_OCR_MODELS_ROOT` overrides it and `ZEROWALL_OCR_MODEL_MIRROR` supplies a compatible HTTPS mirror directory. Partial downloads never become ready models. Transfers retry at most `downloadAttempts` times (default 3); `timeoutMs` bounds each transfer. Disabling the plugin cancels and awaits preparation.
 
 ## Development
 
-Build and inspect archives from the repository root:
-
-```sh
-pnpm run zerowall:build
-pnpm run zerowall:pack
-```
+Run `pnpm run zerowall:build` from the repository root to compile the plugins. The ZeroWall Science desktop workflow on GitHub Actions builds the archives and verifies installation in an isolated directory.
 
 Regenerate target resources with `node distribution/scripts/prepare-python-runtime.mjs --python <absolute-target-interpreter> --target win-x64 --refresh-lock`. Omit `--refresh-lock` to retain the checked lock. `--download-wheels` writes optional acceptance artifacts under `.artifacts/python-downloads`, outside published resources. Keep uv and OCR licenses with redistributions.
 

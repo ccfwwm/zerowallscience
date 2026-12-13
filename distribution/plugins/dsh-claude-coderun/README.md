@@ -10,7 +10,7 @@ Claude Code runtime. Preserves the customized Claude CLI, native session recover
 
 ## Use
 
-ZeroWall Desktop selects this package from its installation manifest. Open Plugins → Claude Code runner to inspect the runtime status, install or update the CLI, or manage plugin settings. Choose Claude Code from the conversation mode picker to use it in a conversation. The tested baseline is DSH 0.2.2-rc.1 and Node.js 24.9 or later. Preserve existing configuration and data when updating.
+ZeroWall Desktop selects this package from its installation manifest. Open Plugins → Claude Code runner to inspect the runtime status, install or update the CLI, or manage plugin settings. Choose Claude Code from the conversation mode picker to use it in a conversation. ZeroWall Science 9.2 targets DSH 0.3.0-rc.1 and Node.js 24.22.3. Preserve existing configuration and data when updating.
 
 See the [retained migration reference](migration-reference.md) for detailed workflows and historical platform requirements. The package manifest owns current dependency versions.
 
@@ -22,12 +22,7 @@ Runtime preparation uses the Desktop carrier's standalone Node and pnpm paths, n
 
 ## Development
 
-Build and inspect archives from the repository root:
-
-```sh
-pnpm run zerowall:build
-pnpm run zerowall:pack
-```
+Run `pnpm run zerowall:build` from the repository root to compile the plugins. The ZeroWall Science desktop workflow on GitHub Actions builds the archives and verifies installation in an isolated directory.
 
 Keep the package LICENSE and any third-party notices with redistributions.
 

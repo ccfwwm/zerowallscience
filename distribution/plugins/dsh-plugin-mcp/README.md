@@ -12,7 +12,7 @@ Standard conversations default to `toolLoading: on-demand`: basic tools and `too
 
 Set `alwaysAvailableTools` to replace the basic tool-name list, or set `toolLoading: all` on the MCP plugin entry to retain full presentation and automatic connection during prompt assembly. Restart Desktop after updating this plugin.
 
-ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. The tested baseline is DSH 0.2.2-rc.1 and Node.js 24.9 or later. Preserve existing configuration and data when updating.
+ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.2 targets DSH 0.3.0-rc.1 and Node.js 24.22.3. Preserve existing configuration and data when updating.
 
 Python MCP connections wait for the Python dependency service before launching. The interpreter, environment and packages use `ZEROWALL_PYTHON_EXECUTABLE`, `ZEROWALL_PYTHON_ENV_ROOT` and `ZEROWALL_PYTHON_SITE_PACKAGES`. Node and HTTP connections do not wait for Python. Dependency failures remain visible in connection status; retry the Python preparation before reconnecting.
 
@@ -26,12 +26,7 @@ See the [retained migration reference](migration-reference.md) for detailed work
 
 ## Development
 
-Build and inspect archives from the repository root:
-
-```sh
-pnpm run zerowall:build
-pnpm run zerowall:pack
-```
+Run `pnpm run zerowall:build` from the repository root to compile the plugins. The ZeroWall Science desktop workflow on GitHub Actions builds the archives and verifies installation in an isolated directory.
 
 Keep the package LICENSE and any third-party notices with redistributions.
 

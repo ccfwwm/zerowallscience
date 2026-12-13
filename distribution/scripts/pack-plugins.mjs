@@ -46,6 +46,15 @@ for (const directory of directories) {
   }
   if (manifest.name === '@zerowall/dsh-pptcreate' && entries.some(entry => entry.endsWith('.onnx'))) throw new Error('PPT npm archives must download OCR models after launch.')
   if (manifest.name === '@zerowall/dsh-plugin-skills' && entries.some(entry => entry.includes('/plugin-help/'))) throw new Error('Plugin instructions must be shipped by their owner, without duplicate plugin-help resources.')
+  if (manifest.name === '@zerowall/dsh-plugin-python') {
+    for (const target of ['darwin-arm64', 'darwin-x64', 'linux-x64']) {
+      for (const file of ['uv', 'runtime.json', 'core.lock', 'ocr-v5.json', 'skill-capabilities.json', 'science-capabilities.json']) {
+        if (!entries.includes('package/resources/runtime/targets/' + target + '/' + file)) {
+          throw new Error('Python archive is missing ' + target + '/' + file)
+        }
+      }
+    }
+  }
   if (manifest.name === '@zerowall/dsh-plugin-python' && entries.some(entry => /\/wheels\/|\.whl$/u.test(entry))) throw new Error('Python npm archives must not contain offline extension wheels.')
   if (manifest.name === '@zerowall/dsh-plugin-mcp' && manifest.dependencies?.['scimaster-cli'] !== undefined) throw new Error('MCP archives ship the SciMaster server; its CLI must remain a build dependency to avoid a second React runtime.')
   for (const section of ['dependencies', 'peerDependencies', 'optionalDependencies']) {

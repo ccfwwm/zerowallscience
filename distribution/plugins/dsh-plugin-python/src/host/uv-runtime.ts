@@ -1,6 +1,7 @@
 /** uv owns fresh dependency generations; a committed environment is never modified. */
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { cp, lstat, mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -29,6 +30,7 @@ export class UvRuntime {
   private running: Promise<void> = Promise.resolve()
   private readonly commands = new Set<Promise<string>>()
   private payload: Payload | undefined
+  private executable: string | undefined
   private wheelhouse: string | undefined
   private base = ''
   private identity = ''
@@ -65,7 +67,7 @@ export class UvRuntime {
       catch (error) { throw new Error('Python dependency resource manifest is invalid. Restore matching resources before retrying.') }
       if (payload.platform !== process.platform || payload.arch !== process.arch) throw new Error('Python dependency resources do not match this platform.')
       if (hash(await readFile(this.asset(payload.requirements))) !== payload.revision) throw new Error('Python core lock checksum mismatch.')
-      if (!this.config.uv && hash(await readFile(this.asset(payload.uv))) !== payload.uvSha256) throw new Error('uv executable checksum mismatch.')
+      this.executable = this.config.uv || await verifiedUvExecutable(this.asset(payload.uv), payload.uvSha256, this.config.environmentRoot)
       this.payload = payload
       this.wheelhouse = await this.resolveWheelhouse(payload)
       if ((await this.command(this.uv(), ['--version'])).trim().split(' ').slice(0, 2).join(' ') !== `uv ${payload.uvVersion}`) throw new Error('The configured uv version does not match the dependency payload.')
@@ -102,7 +104,10 @@ export class UvRuntime {
   /** @returns The version reported by the verified uv executable. */
   async uvVersion(): Promise<string> { await this.prepare(); return (await this.command(this.uv(), ['--version'])).trim() }
 
-  private uv(): string { return this.config.uv || this.asset(this.payload!.uv) }
+  private uv(): string {
+    if (!this.executable) throw new Error('Python dependency preparation has not verified uv.')
+    return this.executable
+  }
 
   private async resolveWheelhouse(payload: Payload): Promise<string | undefined> {
     const configured = this.config.wheelhouse
@@ -542,5 +547,44 @@ print("DSH_PYTHON_IMPORTS=" + json.dumps(failures))`
   async dispose(): Promise<void> { this.controller.abort(); await Promise.allSettled([this.pending, this.running, ...this.commands]) }
 }
 
-/** Resolve package assets or the carrier's separately supplied target resources. */
-export function defaultAssetsRoot(): string { return fileURLToPath(new URL('../resources/runtime/', import.meta.url)).replace(/\.asar([\\/])/u, '.asar.unpacked$1') }
+/**
+ * Select the installed architecture in a universal npm package or the single Desktop payload.
+ * @param root - Root directory of the Python resources.
+ * @param target - Node platform and CPU architecture.
+ * @returns The matching runtime directory. A missing platform in a universal package fails on manifest read.
+ */
+export function runtimeAssetsRoot(root: string, target: string): string {
+  const targets = join(root, 'targets')
+  if (target === 'win32-x64' || !existsSync(targets)) return root
+  return join(targets, target)
+}
+
+/** @returns Resources for this Host, including unpacked Electron files. */
+export function defaultAssetsRoot(): string {
+  const root = fileURLToPath(new URL('../resources/runtime/', import.meta.url)).replace(/\.asar([\\/])/u, '.asar.unpacked$1')
+  return runtimeAssetsRoot(root, process.platform + '-' + process.arch)
+}
+
+/**
+ * Keep read-only npm installations usable when the archive lost its Unix execute bits.
+ * @param source - Packaged uv file.
+ * @param digest - Expected SHA-256 of the executable.
+ * @param environmentRoot - Private Python dependency directory.
+ * @returns A verified executable path.
+ */
+export async function verifiedUvExecutable(source: string, digest: string, environmentRoot: string): Promise<string> {
+  const bytes = await readFile(source)
+  if (hash(bytes) !== digest) throw new Error('uv executable checksum mismatch.')
+  if (process.platform === 'win32' || ((await stat(source)).mode & 0o100) !== 0) return source
+  const directory = join(environmentRoot, 'bin')
+  await mkdir(directory, { recursive: true, mode: 0o700 })
+  const executable = join(directory, 'uv-' + digest)
+  const temporary = join(directory, randomUUID())
+  try {
+    await writeFile(temporary, bytes, { mode: 0o700, flag: 'wx', flush: true })
+    await rename(temporary, executable)
+  } finally {
+    await rm(temporary, { force: true })
+  }
+  return executable
+}

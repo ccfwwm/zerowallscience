@@ -58,12 +58,14 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: pnpm install --frozen-lockfile
+      - run: node distribution/scripts/restore-mcp-assets.mjs
       - run: node distribution/scripts/sync-update-policy.mjs --check
       - run: pnpm run zerowall:verify-formal
       - name: Verify the Skills registry and the shipped instruction files
         run: |
           node distribution/plugins/dsh-plugin-skills/scripts/sync-registry.mjs --check
           pnpm --filter @zerowall/dsh-plugin-skills exec vitest run test/catalog-sources.spec.ts
+      - run: pnpm --filter @zerowall/dsh-plugin-python exec vitest run test/runtime-assets.spec.ts
       - name: Build and smoke test the packaged runtime
         if: runner.os != 'Linux'
         run: pnpm --dir apps/desktop run package:zerowall:stable --target ${{ matrix.target }}
@@ -83,12 +85,12 @@ jobs:
       - name: Replay session fixture
         if: runner.os == 'Linux'
         run: pnpm run test:snapshot -t cordis-inspect-jsdoc
-      - name: Assemble plugin archives
-        if: runner.os == 'Windows'
-        run: pnpm run zerowall:pack
-      - name: Install and load plugin archives
-        if: runner.os == 'Windows'
-        run: pnpm run zerowall:isolated
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: python-${{ matrix.target }}
+          path: distribution/plugins/dsh-plugin-python/resources/runtime/
+          if-no-files-found: error
+          retention-days: 3
       - run: node distribution/scripts/desktop-assets.mjs
       - uses: actions/upload-artifact@v7.0.1
         with:
@@ -98,13 +100,47 @@ jobs:
           compression-level: 0
           retention-days: 21
 
+  plugins:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+      - uses: pnpm/action-setup@v5.0.0
+      - run: pnpm install --frozen-lockfile
+      - run: node distribution/scripts/restore-mcp-assets.mjs
+      - run: pnpm run build:artifacts
+      - run: pnpm run zerowall:build
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: python-*
+          path: .artifacts/python-inputs
+      - run: node distribution/scripts/assemble-python-assets.mjs
+      - run: pnpm run zerowall:pack
+      - run: pnpm run zerowall:isolated
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: science-plugins
+          path: |
+            .artifacts/zerowall-npm/*.tgz
+            .artifacts/zerowall-npm/manifest.json
+            .artifacts/zerowall-npm/installed-validation.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 21
+
   publish:
     if: >-
       always() && github.event_name == 'workflow_dispatch' &&
       github.repository == 'ccfwwm/zerowallscience' && github.ref == 'refs/heads/main' &&
-      ((inputs.operation == 'candidate' && needs.build.result == 'success') ||
+      ((inputs.operation == 'candidate' && needs.build.result == 'success' && needs.plugins.result == 'success') ||
       (inputs.operation == 'promote' && needs.build.result == 'skipped'))
-    needs: build
+    needs: [build, plugins]
     environment: ${{ inputs.operation == 'promote' && 'zerowall-production' || 'zerowall-candidate' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
