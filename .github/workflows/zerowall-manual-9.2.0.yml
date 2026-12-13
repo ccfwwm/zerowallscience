@@ -1,0 +1,152 @@
+name: Stage ZeroWall Science 9.2.0 for manual download
+on:
+  push:
+    branches: [codex/manual-9.2.0]
+    paths: [.github/workflows/zerowall-manual-9.2.0.yml]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency: zerowall-manual-9.2.0
+
+jobs:
+  stage:
+    if: github.repository == 'ccfwwm/zerowallscience'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check the pinned archives and upload only to the existing draft
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          """Transfer verified Actions artifacts to one draft. Publication is a separate operation."""
+          import base64
+          import hashlib
+          import json
+          import re
+          import shutil
+          import subprocess
+          import zipfile
+          from pathlib import Path
+
+          repo = 'repos/ccfwwm/zerowallscience'
+          release = 'releases/480321990'
+          desktop = 'c3130cb0b4f209f155952d7f018d9752bd168ec8'
+          plugins = '8bc0f0b17bf2a6b2e40de3c5ec6c0a3ed532ae27'
+          dsh = '0.3.0-rc.1'
+          version = '9.2.0'
+          stem = 'zerowall-science-' + version + '-'
+          archives = {
+              'win-x64': (16656929097, '1000387dbd204d951d333fc2ef5d3efba1aeaa117714f4319c195aa4e0c1f5d7', ['exe', 'exe.blockmap', 'exe.plugins.json']),
+              'linux-x64': (16656949133, '28b8475a5de0e4c402bc32bff20504a25e284b272ac0f970125d81bde36abd15', ['AppImage']),
+              'mac-arm64': (16659963677, 'b89d31d0e29c547713b37d2fb38cca0f220583b8e30a282d2688835acc813d7e', ['dmg', 'zip']),
+              'mac-x64': (16665930245, 'f760d660a26ddea8857923cdc9fa129c840d0868cd7b04521e6157d5e9df91fc', ['dmg', 'zip']),
+              'plugins': (16666901769, 'c589d42e70068a748095e5ef0aa5fc80edc9de27eb05cecd050263ef266f8b5f', []),
+          }
+
+          def require(ok, reason):
+              if not ok:
+                  raise ValueError(reason)
+
+          def api(path):
+              return json.loads(subprocess.check_output(['gh', 'api', repo + '/' + path]))
+
+          def draft():
+              data = api(release)
+              require(data['draft'] and data['prerelease'] and data['tag_name'] == 'v' + version
+                      and data['target_commitish'] == plugins, 'Unexpected release or published draft')
+              return {item['name']: item for item in data['assets']}
+
+          def digest(path):
+              with path.open('rb') as source:
+                  return hashlib.file_digest(source, 'sha256').hexdigest()
+
+          def check_desktop(info, target):
+              require(info['commit'] == desktop and info['target'] == target and info['version'] == version
+                      and info['dsh'] == dsh and info['hostProtocol'] == 5 and info['abi'].isdigit()
+                      and info['preview'] == target.startswith('mac-'), 'Incompatible runtime ' + target)
+              bundled = info['plugins']
+              require(bundled.get('@zerowall/dsh-bundle-science') == '0.2.0'
+                      and not any('wechat' in name or 'online-catalog' in name for name in bundled),
+                      'Unexpected bundled plugins ' + target)
+
+          def check_plugins(archive):
+              records = json.loads(archive.read('manifest.json'))['packages']
+              report = json.loads(archive.read('installed-validation.json'))
+              names = {p['name'] for p in records}
+              require(len(names) == len(records) == 16 and report['dshVersions'] == [dsh]
+                      and sorted((p['name'], p['version']) for p in report['packages'])
+                      == sorted((name, '0.2.0') for name in names), 'Incomplete plugin validation')
+              expected = ['manifest.json', 'installed-validation.json']
+              for row in records:
+                  name = row['name']
+                  filename = name[1:].replace('/', '-') + '-0.2.0.tgz'
+                  require(re.fullmatch(r'@zerowall/[a-z0-9-]+', name) and row['version'] == '0.2.0'
+                          and row['file'] == filename, 'Unexpected package ' + name)
+                  with archive.open(filename) as package:
+                      hashed = hashlib.file_digest(package, 'sha512').digest()
+                  require('sha512-' + base64.b64encode(hashed).decode() == row['integrity'], filename)
+                  expected.append(filename)
+              require(sorted(archive.namelist()) == sorted(expected), 'Unexpected plugin files')
+              return names
+
+          def check_upload(item, path, sha):
+              require(item['state'] == 'uploaded' and item['size'] == path.stat().st_size
+                      and item['digest'] == 'sha256:' + sha, 'Upload mismatch ' + path.name)
+
+          draft()
+          output = Path('assets')
+          output.mkdir()
+          platforms = {}
+          for target, (identifier, sha, extensions) in archives.items():
+              run, commit = (49090684176, plugins) if target == 'plugins' else (49067877866, desktop)
+              path = f'actions/artifacts/{identifier}'
+              metadata = api(path)
+              require(not metadata['expired'] and metadata['digest'] == 'sha256:' + sha
+                      and metadata['name'] == 'science-' + target and metadata['workflow_run']['id'] == run
+                      and metadata['workflow_run']['head_sha'] == commit, 'Unexpected artifact ' + target)
+              source = Path(target + '.zip')
+              with source.open('xb') as handle:
+                  subprocess.run(['gh', 'api', repo + '/' + path + '/zip'], stdout=handle, check=True)
+              require(digest(source) == sha, 'Artifact checksum mismatch ' + target)
+              with zipfile.ZipFile(source) as archive:
+                  if target == 'plugins':
+                      owned = check_plugins(archive)
+                  else:
+                      expected = [target + '.json'] + [stem + target + '.' + ext for ext in extensions]
+                      require(sorted(archive.namelist()) == sorted(expected), 'Unexpected files for ' + target)
+                      info = json.loads(archive.read(target + '.json'))
+                      check_desktop(info, target)
+                      platforms[target] = info
+                      for filename in expected:
+                          with archive.open(filename) as src, (output / filename).open('xb') as dst:
+                              shutil.copyfileobj(src, dst)
+              if target == 'plugins':
+                  source.rename(output / (stem + 'plugins.zip'))
+              print('Verified', target, sha, flush=True)
+
+          for target, info in platforms.items():
+              required = owned if target == 'win-x64' else owned - {'@zerowall/dsh-computer-use-win'}
+              actual = {name: v for name, v in info['plugins'].items() if name.startswith('@zerowall/')}
+              require(actual == dict.fromkeys(required, '0.2.0'), 'Plugin mismatch on ' + target)
+          win = json.loads((output / (stem + 'win-x64.exe.plugins.json')).read_bytes())
+          require(win['plugins'] == platforms['win-x64']['plugins'] and win['dsh'] == dsh, 'Windows manifest')
+          hashes = {path.name: digest(path) for path in sorted(output.iterdir())}
+          checksums = output / 'SHA256SUMS.txt'
+          checksums.write_text(''.join(f'{sha}  {name}\n' for name, sha in hashes.items()))
+          hashes[checksums.name] = digest(checksums)
+
+          assets = draft()
+          require(assets.keys() <= hashes.keys(), 'Unknown asset on draft')
+          for name, sha in hashes.items():
+              file = output / name
+              if name not in assets:
+                  url = f'https://uploads.github.com/{repo}/{release}/assets?name={name}'
+                  subprocess.run(['gh', 'api', '--method', 'POST', '-H', 'Content-Type: application/octet-stream',
+                                  '--input', str(file), '--silent', url], check=True)
+                  assets = draft()
+              check_upload(assets[name], file, sha)
+              print(sha, name, flush=True)
+          require(draft().keys() == hashes.keys(), 'Incomplete release')
