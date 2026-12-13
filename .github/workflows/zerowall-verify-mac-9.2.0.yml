@@ -1,0 +1,128 @@
+name: Verify ZeroWall Science 9.2.0 macOS downloads
+on:
+  push:
+    branches: [codex/verify-mac-9.2.0]
+    paths: [.github/workflows/zerowall-verify-mac-9.2.0.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'ccfwwm/zerowallscience'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            target: mac-arm64
+            kind: dmg
+            sha256: c36f2dd66ab834c370f7db13a76826a65e65aa8e0ea20adc27453533dcd8f3c4
+          - runner: macos-26
+            target: mac-arm64
+            kind: zip
+            sha256: bc1d3998bdb0a58cf98b9120737c5ad178bb7792aa3566ea2924e8b3837487e3
+          - runner: macos-26-intel
+            target: mac-x64
+            kind: dmg
+            sha256: 2de1b6398ea208d0510dc3f20a6ec93fcb4493d238642a53b034c8354e1612d0
+          - runner: macos-26-intel
+            target: mac-x64
+            kind: zip
+            sha256: 606dcd6ba5e84b0cf6edf21cc37efe289cb538142dd1f5c0e541733ad567db73
+    runs-on: ${{ matrix.runner }}
+    name: Verify ${{ matrix.target }} ${{ matrix.kind }}
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ matrix.target }}
+      KIND: ${{ matrix.kind }}
+      SHA256: ${{ matrix.sha256 }}
+    steps:
+      - name: Verify the public download and copy the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          filename="zerowall-science-9.2.0-$TARGET.$KIND"
+          curl --fail --silent --show-error --location --proto '=https' --retry 2 --max-time 420 \
+            "https://github.com/ccfwwm/zerowallscience/releases/download/v9.2.0/$filename" -o "$filename"
+          printf '%s  %s\n' "$SHA256" "$filename" | shasum -a 256 -c -
+          mkdir -p "$HOME/Applications"
+          root=$(mktemp -d "$HOME/Applications/科研 安装.XXXXXX")
+          bundle='ZeroWall Science.app'
+          case "$KIND" in
+            dmg)
+              hdiutil verify "$filename"
+              mount=$(mktemp -d "$RUNNER_TEMP/volume.XXXXXX")
+              hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$filename"
+              trap 'hdiutil detach "$mount"' EXIT
+              ditto "$mount/$bundle" "$root/$bundle"
+              hdiutil detach "$mount"
+              trap - EXIT
+              ;;
+            zip) ditto -x -k "$filename" "$root" ;;
+            *) exit 1 ;;
+          esac
+          echo "APP=$root/$bundle" >> "$GITHUB_ENV"
+      - name: Verify installed bundle, nested signatures and native architecture
+        shell: bash
+        run: |
+          set -euo pipefail
+          plist="$APP/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.zerowall.science
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = 9.2.0
+          case "$TARGET" in
+            mac-arm64) arch=arm64 ;;
+            mac-x64) arch=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          test "$(uname -m)" = "$arch"
+          test "$(lipo -archs "$APP/Contents/MacOS/ZeroWall Science")" = "$arch"
+          details=$(codesign --display --verbose=4 "$APP" 2>&1)
+          printf '%s\n' "$details"
+          grep -Fx 'Signature=adhoc' <<< "$details"
+          grep -Fx 'Identifier=com.zerowall.science' <<< "$details"
+          codesign --verify --deep --strict --verbose=1 "$APP"
+      - name: Start the installed app and wait for the workspace and renderer
+        shell: python3 {0}
+        run: |
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import tempfile
+          import time
+
+          root = Path(tempfile.mkdtemp(prefix='试用 数据 ', dir=os.environ['RUNNER_TEMP']))
+          journal = root / 'journal'
+          journal.mkdir()
+          app = Path(os.environ['APP']) / 'Contents/MacOS/ZeroWall Science'
+          env = dict(os.environ, DSH_HOME=str(root / 'home'), DSH_DESKTOP_UPDATE_JOURNAL_DIR=str(journal))
+          child = subprocess.Popen([str(app)], cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+          events = set()
+          deadline = time.monotonic() + 150
+          try:
+              while time.monotonic() < deadline:
+                  if child.poll() is not None:
+                      raise RuntimeError(f'Exited during launch: {child.returncode}')
+                  for file in journal.glob('*.jsonl'):
+                      for line in file.read_bytes().split(b'\n')[:-1]:
+                          record = json.loads(line)
+                          if record['version'] != '9.2.0':
+                              raise ValueError('Installed version mismatch')
+                          events.add(record['event'])
+                  if events & {'workspace-failed', 'renderer-failed'}:
+                      raise RuntimeError(f'Startup failed: {sorted(events)}')
+                  if {'workspace-ready', 'renderer-ready'} <= events:
+                      print('9.2.0 workspace-ready renderer-ready')
+                      break
+                  time.sleep(0.5)
+              else:
+                  raise TimeoutError(f'Startup events: {sorted(events)}')
+          finally:
+              if child.poll() is None:
+                  child.terminate()
+              try:
+                  child.wait(timeout=10)
+              except subprocess.TimeoutExpired:
+                  child.kill()
+                  child.wait(timeout=10)
