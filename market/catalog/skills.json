@@ -78,18 +78,18 @@
     },
     {
       "id": "zerowall-cellgemma",
-      "version": "1.0.8",
+      "version": "2.0.0",
       "title": {
         "en": "CellGemma",
         "zh": "CellGemma 细胞扰动预测"
       },
       "description": {
-        "zh": "按 GPU 配置并行运行 CellGemma 批次，重试失败或截断靶点，并下载按基因命名的结果与图表。",
-        "en": "Run CellGemma batches across GPUs, retry failed or truncated targets, and download gene-named results and plots."
+        "zh": "查询 CellGemma 价格，提交已授权的计算订单，跟踪进度与消费，恢复下载并核对最终账单。",
+        "en": "Review CellGemma prices, submit authorized orders, resume downloads and check the final statement."
       },
-      "url": "https://zerowall.chengxunkeji.cn/stable/catalog/skills/zerowall-cellgemma/1.0.8.zip",
-      "bytes": 3029,
-      "sha256": "bfcd884041114c7882c95f8b6c4865708d70502fc90e8abd00f727ac592de6c3",
+      "url": "https://zerowall.chengxunkeji.cn/stable/catalog/skills/zerowall-cellgemma/2.0.0.zip",
+      "bytes": 2794,
+      "sha256": "6db904baea72df3d3fd79d962b272f0c60a418c6d264e3bafac6bb79c9a588ed",
       "names": [
         "zerowall-cellgemma"
       ],

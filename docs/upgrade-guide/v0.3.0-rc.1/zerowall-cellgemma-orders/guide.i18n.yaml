@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.1/zerowall-cellgemma-orders/guide.md
+/:
+  en: 204893d56a628675
+  zh: 18c4e247579a76a7
+/cellgemma-orders:
+  en: c971139443d7b473
+  zh: eb0307cbc2d89ceb
+/cellgemma-orders/change:
+  en: 84b40eba00828b36
+  zh: d0d451aae953e51f
+/cellgemma-orders/migration:
+  en: 48c41b49579ebfd7
+  zh: f8c487e9217cd423

@@ -97,6 +97,7 @@ export function apply(ctx: ClientContext): void {
         unwrapRemoteResult('zerowall.account.modelCatalog', await sessionRemote.modelCatalog())
       },
       checkoutInfo: async () => unwrapRemoteResult('zerowall.account.checkoutInfo', await requireAccountRemote().checkoutInfo()),
+      computeSettings: async (input) => unwrapRemoteResult('zerowall.account.computeSettings', await requireAccountRemote().computeSettings(input)),
       listOrders: async () => unwrapRemoteResult('zerowall.account.listOrders', await requireAccountRemote().listOrders()),
       createOrder: async (amount: number, paymentType: string) => unwrapRemoteResult('zerowall.account.createOrder', await requireAccountRemote().createOrder({ amount, paymentType })),
       getOrder: async (orderId: number) => unwrapRemoteResult('zerowall.account.getOrder', await requireAccountRemote().getOrder({ orderId })),

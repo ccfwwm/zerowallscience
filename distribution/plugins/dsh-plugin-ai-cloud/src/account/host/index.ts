@@ -1,3 +1,4 @@
+import type { ComputePreferences } from '../shared/compute.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { DshSecretStore } from '../../secrets/host/index.js'
@@ -412,6 +413,35 @@ export class AiCloudClient {
     return snapshot(updated, 'current')
   }
 
+  /** Returns only user-facing authorization settings and debt. */
+  async computeSettings(input?: ComputePreferences): Promise<ComputePreferences> {
+    const session = await this.requireSession()
+    const revision = this.identityRevision
+    const options: RequestOptions = { token: session.accessToken }
+    if (input) {
+      if (![input.order_alert, input.daily_alert].every(v => Number.isFinite(v) && v >= 0)) throw new Error('INVALID_ALERT')
+      options.method = 'PUT'
+      options.body = { ...input, order_alert: String(input.order_alert), daily_alert: String(input.daily_alert) }
+    }
+    const { body } = await this.request(session.baseUrl, '/service-billing/' + (input ? 'authorizations/cellgemma' : 'account'), options)
+    if (revision !== this.identityRevision) throw new Error('ACCOUNT_CHANGED')
+    const data = envelope(body)
+    const p = Array.isArray(data.authorizations) ? data.authorizations.find(x => x.product === 'cellgemma') : undefined
+    return { enabled: p?.enabled === true, order_alert: Number(p?.order_alert ?? 50), daily_alert: Number(p?.daily_alert ?? 200), warn_low: p?.warn_low !== false, warn_limit: p?.warn_limit !== false, show_summary: p?.show_summary !== false, outstanding: Number(data.outstanding ?? 0) }
+  }
+
+  /** A short grant for a single binding. Never expose this as a Remote method. */
+  async computeGrant(scope: string, binding: string): Promise<string> {
+    const revision = this.identityRevision
+    const session = await this.requireSession()
+    const { body } = await this.request(session.baseUrl, '/service-billing/grants', {
+      method: 'POST', token: session.accessToken, body: { product: 'cellgemma', scope, binding },
+    })
+    const grant = envelope(body).grant
+    if (revision !== this.identityRevision || typeof grant !== 'string' || !/^[a-f0-9]{64}$/u.test(grant)) throw new Error('BILLING_AUTH_REQUIRED')
+    return grant
+  }
+
   async listOrders(): Promise<AiCloudPaymentOrder[]> {
     const session = await this.requireSession()
     const { body } = await this.request(session.baseUrl, '/payment/orders/my?page=1&page_size=10', { token: session.accessToken })
@@ -676,6 +706,7 @@ export class AiCloudClient {
   private async rawRequest(url: string, options: RequestOptions = {}): Promise<string> {
     const response = await this.fetcher(url, {
       method: options.method ?? 'GET',
+      redirect: 'error',
       headers: {
         ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
         ...(options.token === undefined ? {} : { authorization: `Bearer ${options.token}` }),
@@ -721,7 +752,7 @@ function parseMediaCapabilities(body: string, group: AvailableGroup, baseUrl: st
   })
 }
 
-interface RequestOptions { method?: 'POST'; body?: Record<string, unknown>; token?: string }
+interface RequestOptions { method?: 'POST' | 'PUT'; body?: Record<string, unknown>; token?: string }
 class GatewayHttpError extends Error { constructor(readonly status: number, message: string) { super(message) } }
 
 declare module '@deepseek-ai/cordis' {
@@ -782,6 +813,9 @@ export class ZeroWallAccountService extends TypertRemoteService {
     return snapshot
   }
   @Remote('listOrders') listOrders(): Promise<AiCloudPaymentOrder[]> { return this.client.listOrders() }
+  /** Supplies a scoped grant only to the trusted Host transport. */
+  computeGrant(scope: string, binding: string): Promise<string> { return this.client.computeGrant(scope, binding) }
+  @Remote('computeSettings') computeSettings(input?: ComputePreferences): Promise<ComputePreferences> { return this.client.computeSettings(input) }
   @Remote('checkoutInfo') checkoutInfo(): Promise<AiCloudCheckoutInfo> { return this.client.checkoutInfo() }
   @Remote('createOrder') createOrder(input: AiCloudCreateOrderRequest): Promise<AiCloudPaymentOrder> { return this.client.createOrder(input) }
   @Remote('getOrder') getOrder(input: AiCloudGetOrderRequest): Promise<AiCloudPaymentOrder> { return this.client.getOrder(input) }

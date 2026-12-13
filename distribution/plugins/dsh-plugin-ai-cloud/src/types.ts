@@ -2,3 +2,4 @@
 export type * from './account/shared/types.js'
 export type * from './cloud/shared/media.js'
 export type * from './cloud/shared/images.js'
+export type { ComputePreferences } from './account/shared/compute.js'

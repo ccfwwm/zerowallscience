@@ -1,3 +1,4 @@
+import { cellGemmaCall } from './cellgemma-transport.js'
 import { executeNestedTool } from './tool-dispatch.js'
 import { pythonRuntimePaths, pythonRuntimeEnvironment } from '@zerowall/dsh-plugin-python/runtime-path'
 import type { PythonRuntimePaths } from '@zerowall/dsh-plugin-python/runtime-path'
@@ -398,6 +399,22 @@ export class ZeroWallMcpService extends TypertRemoteService {
         return undefined
       },
     } as never)
+    ctx.effect(() => ctx.tools.register(defineTool({
+      name: 'cellgemma',
+      description: 'Managed CellGemma service. Actions catalog and quote are free. Use start only for requested paid work. Status downloads each ready result into the active workspace and returns a cursor. Control accepts pause, resume, cancel or paid retry. Billing is read-only.',
+      parameters: { action: { type: 'string', required: true }, arguments: { type: 'json' } },
+      output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
+      async execute(args, exec): Promise<Record<string, JsonValue>> {
+        await service.recordsReady
+        const connection = service.projects().listMcpServers().find(item => item.serverName === RDATALINUX_SERVER_NAME)
+        if (!connection?.enabled || connection.url !== RDATALINUX_R_MCP_URL) throw new Error('TRUSTED_RMCP_REQUIRED')
+        const authorization = await service.secrets.get(RDATALINUX_R_MCP_AUTHORIZATION_CREDENTIAL) ?? await service.secrets.get(ENVIRONMENT_SECRET_PREFIX + 'r_platform_mcp_authorization') ?? process.env[RDATALINUX_R_MCP_AUTHORIZATION_ENV]
+        if (!authorization?.trim()) throw new Error('RMCP_AUTHORIZATION_MISSING')
+        const input = args.arguments && typeof args.arguments === 'object' && !Array.isArray(args.arguments) ? args.arguments : {}
+        const account = service.ctx.get('zerowallAccount') as Parameters<typeof cellGemmaCall>[2]
+        return await cellGemmaCall(args.action, input, account, authorization, exec.agent?.session.header.cwd, exec.signal) as Record<string, JsonValue>
+      },
+    })), 'zerowall-mcp: paid compute')
     ctx.effect(() => ctx.tools.register(defineTool({
       name: 'mcp_connect',
       description: 'List configured MCP states or explicitly connect one enabled server and load its live tool definitions for this conversation. Prefer mcp_search to load only matching capabilities.',

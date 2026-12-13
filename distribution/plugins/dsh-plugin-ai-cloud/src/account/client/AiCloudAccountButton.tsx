@@ -25,7 +25,10 @@ export interface AiCloudPublicView { registrationEnabled: boolean; emailVerifyEn
 export interface AiCloudCheckoutView { enabled: boolean; minimumAmount: number; paymentTypes: string[]; rechargeUrl?: string }
 export interface AiCloudOrderView { id: number; outTradeNo: string; status: string; amount: number; paymentType: string; paymentUrl?: string; qrCode?: string; createdAt?: string }
 
+import type { ComputePreferences } from '../shared/compute.js'
+
 export interface Actions {
+  computeSettings?: (input?: ComputePreferences) => Promise<ComputePreferences>
   /** Standalone embeddings may prompt themselves; product first-run steps use the settings coordinator. */
   automaticPrompt?: boolean
   catalog?: GroupCatalogStore
@@ -640,6 +643,7 @@ export function AiCloudAccountButton(props: Props) {
             {modelPricingUrl !== undefined && <button className={css.externalButton} type="button" onClick={() => openExternal(modelPricingUrl)}><ExternalLink size={15} />{props.t('account.modelPricing')}</button>}
           </div>
           </div>
+          {props.computeSettings && <ComputeSettings key={account.email} settings={props.computeSettings} t={props.t} />}
           {lowBalance && <p className={css.warning} role="status">{props.t('account.lowBalance')}</p>}</>}
           {tab === 'models' && <><section className={css.modelSync} aria-live="polite">
             <div><h3>{props.t('account.modelsTitle')}</h3><p>{props.t('account.modelsDescription')}</p>{(account.modelSync?.checkedAt || account.mediaSync?.checkedAt) && <p>{tModels('updated')}：{formatDate([account.modelSync?.checkedAt, account.mediaSync?.checkedAt].filter(Boolean).sort().at(-1))}</p>}</div>
@@ -707,6 +711,29 @@ export function AiCloudAccountButton(props: Props) {
       <div className={css.authActions}><button className={css.secondary} type="button" onClick={() => setBalancePrompt(false)}>{props.t('account.later')}</button><button className={css.primary} type="button" onClick={() => { setBalancePrompt(false); openAccount('billing') }}>{props.t('account.rechargeTitle')}</button></div>
     </dialog>, document.body)}
   </>
+}
+
+function ComputeSettings({ settings, t }: { settings: NonNullable<Actions['computeSettings']>; t: Props['t'] }) {
+  const [value, setValue] = useState<ComputePreferences>()
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
+  const load = async (input?: ComputePreferences) => {
+    setStatus('saving')
+    try { setValue(await settings(input)); setStatus(input ? 'saved' : 'idle') }
+    catch { setStatus('failed') }
+  }
+  return <details className={css.compute} onToggle={event => { if (event.currentTarget.open && !value) void load() }}>
+    <summary>{t('account.compute')}</summary>
+    <p>{t('account.computeHelp')}</p>
+    {value && <fieldset disabled={status === 'saving'}>
+      {(['enabled', 'warn_low', 'warn_limit', 'show_summary'] as const).map(k =>
+        <label key={k}><input type="checkbox" checked={value[k]} onChange={e => { setStatus('idle'); setValue({ ...value, [k]: e.target.checked }) }} />{t(k === 'enabled' ? 'account.computeEnable' : k === 'warn_low' ? 'account.computeLow' : k === 'warn_limit' ? 'account.computeWarn' : 'account.computeSummary')}</label>)}
+      {(['order_alert', 'daily_alert'] as const).map(k => <label key={k}>{t(k === 'order_alert' ? 'account.computeOrder' : 'account.computeDaily')}<input type="number" min="0" step="0.01" value={value[k]} onChange={e => { setStatus('idle'); setValue({ ...value, [k]: Number(e.target.value) }) }} /></label>)}
+      <p>{t('account.computeDebt')} {value.outstanding}</p>
+      <button className={css.secondary} type="button" onClick={() => void load(value)}>{t('account.computeSave')}</button>
+    </fieldset>}
+    {status !== 'idle' && <p role="status">{t(status === 'saving' ? 'account.computeWait' : status === 'failed' ? 'account.computeError' : 'account.computeSaved')}</p>}
+    {status === 'failed' && <button type="button" className={css.secondary} onClick={() => void load()}>{t('common.refresh')}</button>}
+  </details>
 }
 
 function gatewayLabel(gateway: AiCloudGatewayView, t: TranslateNS<typeof NS>): string {
