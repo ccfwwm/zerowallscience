@@ -53,7 +53,7 @@ it('uses the desktop client packages rather than published peers of bundled plug
   write(join(profileDir, 'package.json'), { name: 'desktop', private: true, dsh: { profile: { bundles: [] } } })
   const { profile, installAnchor } = loadDesktopProfile(root, profileDir)
   const resolution = await createRuntimeResolution({ installAnchor, profile, home: join(root, 'home') })
-  expect(resolution.entries.find(entry => entry.name === client)?.packageDir).toBe(realpathSync(desktopClient))
+  expect(resolution.entries.find(entry => entry.name === client)?.packageDir).toBe(realpathSync.native(desktopClient))
 })
 
 it('retires the duplicate catalog page while retaining its package and skill receipts', () => {

@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: zerowall-${{ inputs.operation == 'promote' && 'production' || (github.event_name == 'push' && 'platform-verification' || github.ref) }}
+  group: zerowall-${{ inputs.operation == 'promote' && 'production' || (github.event_name == 'push' && 'installer-verification' || github.ref) }}
   cancel-in-progress: false
 env:
   CI: '1'
@@ -66,6 +66,7 @@ jobs:
           node distribution/plugins/dsh-plugin-skills/scripts/sync-registry.mjs --check
           pnpm --filter @zerowall/dsh-plugin-skills exec vitest run test/catalog-sources.spec.ts
       - run: pnpm --filter @zerowall/dsh-plugin-python exec vitest run test/runtime-assets.spec.ts
+      - run: pnpm exec vitest run apps/desktop-host/tests/profile.spec.ts
       - name: Build and smoke test the packaged runtime
         if: runner.os != 'Linux'
         run: pnpm --dir apps/desktop run package:zerowall:stable --target ${{ matrix.target }}
@@ -77,7 +78,7 @@ jobs:
         run: git status --porcelain=v1 --untracked-files=normal
       - name: Check startup, migration and update recovery
         run: >-
-          pnpm exec vitest run apps/desktop-host/tests/profile.spec.ts
+          pnpm exec vitest run
           apps/desktop/tests/upgrade-backup.spec.ts apps/desktop/tests/project-manager.spec.ts
           apps/desktop/tests/main-startup.spec.ts apps/desktop/tests/signed-update-index.spec.ts
           apps/desktop/tests/resumable-installer.spec.ts apps/desktop/tests/update-http-executor.spec.ts
