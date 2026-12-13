@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -53,7 +53,7 @@ it('uses the desktop client packages rather than published peers of bundled plug
   write(join(profileDir, 'package.json'), { name: 'desktop', private: true, dsh: { profile: { bundles: [] } } })
   const { profile, installAnchor } = loadDesktopProfile(root, profileDir)
   const resolution = await createRuntimeResolution({ installAnchor, profile, home: join(root, 'home') })
-  expect(resolution.entries.find(entry => entry.name === client)?.packageDir).toBe(desktopClient)
+  expect(resolution.entries.find(entry => entry.name === client)?.packageDir).toBe(realpathSync(desktopClient))
 })
 
 it('retires the duplicate catalog page while retaining its package and skill receipts', () => {
