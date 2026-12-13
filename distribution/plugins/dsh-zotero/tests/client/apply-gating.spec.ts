@@ -12,7 +12,7 @@ import { fakeScope } from './helpers/fake-scope.ts'
 
 // The page imports primitive icons; stub them with the shared DOM face so
 // this wiring-level spec does not load the real bundle (katex css, shiki, …).
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async (importOriginal) => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async (importOriginal) => {
   const { primitivesWithRealForm } = await import('./helpers/primitives-stub.ts')
   return primitivesWithRealForm(importOriginal)
 })

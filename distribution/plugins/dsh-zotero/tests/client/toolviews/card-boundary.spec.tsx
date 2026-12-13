@@ -18,7 +18,7 @@ import { createToolViewProps } from '../helpers/mock-disclosure.ts'
 import { setErrorReporter } from '../../../src/client/actions/error-reporter.ts'
 import { zh } from '../../../src/client/locales.ts'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   return primitivesStub()
 })

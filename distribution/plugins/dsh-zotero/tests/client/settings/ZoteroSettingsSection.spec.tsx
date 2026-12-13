@@ -37,7 +37,7 @@ import { makeTranslate } from '../helpers/mock-translate.ts'
 
 // The real primitives bundle pulls heavy dependencies (katex, shiki); the page
 // only needs the pending capsule, so stub it with the shared DOM face.
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async (importOriginal) => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async (importOriginal) => {
   const { primitivesWithRealForm } = await import('../helpers/primitives-stub.ts')
   return primitivesWithRealForm(importOriginal)
 })

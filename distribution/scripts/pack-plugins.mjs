@@ -5,6 +5,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { packedJson, packedManifest, tarballFiles } from '../../scripts/release/tarball.ts'
 import { assertMinimumCompatibility } from './plugin-compatibility.mjs'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const formalVersion = value => typeof value === 'string' && /^\d+\.\d+\.\d+$/u.test(value)
@@ -24,8 +25,8 @@ for (const directory of directories) {
   execFileSync(process.execPath, [manager, '--config.ignore-scripts=true', 'pack', '--pack-destination', destination], { cwd: directory, env: { ...process.env, npm_config_ignore_scripts: 'true' }, stdio: 'pipe' })
   const filename = source.name.replace('@', '').replace('/', '-') + '-' + source.version + '.tgz'
   const archive = join(destination, filename)
-  const entries = execFileSync('tar', ['-tf', archive], { encoding: 'utf8' }).trim().split(/\r?\n/)
-  const manifest = JSON.parse(execFileSync('tar', ['-xOf', archive, 'package/package.json'], { encoding: 'utf8' }))
+  const entries = tarballFiles(archive)
+  const manifest = packedManifest(archive)
   if (manifest.name?.startsWith('@zerowall/')) assertMinimumCompatibility(manifest)
   if (manifest.name?.startsWith('@zerowall/') && (!formalVersion(manifest.version) || manifest.version !== source.version)) {
     throw new Error(source.name + ' must use its declared stable release version')
@@ -38,7 +39,7 @@ for (const directory of directories) {
   }
   const pluginMetadata = entries.find(entry => entry.endsWith('/zerowall.plugin.json'))
   if (manifest.name?.startsWith('@zerowall/') && pluginMetadata !== undefined) {
-    const plugin = JSON.parse(execFileSync('tar', ['-xOf', archive, pluginMetadata], { encoding: 'utf8' }))
+    const plugin = packedJson(archive, pluginMetadata)
     assertMinimumCompatibility(plugin)
     if (plugin.version !== manifest.version) throw new Error(source.name + ' plugin metadata must match its package version')
     if (plugin.profiles?.includes('preview')) throw new Error(source.name + ' plugin metadata must not declare preview as a release profile')
@@ -65,7 +66,7 @@ for (const directory of directories) {
   }
   const details = []
   for (const entry of entries.filter(file => /^package\/locale\/[^/]+\.json$/.test(file))) {
-    const locale = JSON.parse(execFileSync('tar', ['-xOf', archive, entry], { encoding: 'utf8' }))
+    const locale = packedJson(archive, entry)
     if (locale.meta?.detail === undefined) continue
     const detail = locale.meta.detail
     if (typeof detail !== 'string' || !entries.includes('package/' + detail)) throw new Error(source.name + ' is missing localized detail ' + detail)

@@ -22,7 +22,7 @@ import { CONNECTED, mountView } from '../helpers/workspace-harness.tsx'
 // portal machinery); the view needs the shared DOM face. Its toolbar menu is
 // the one surface this spec drives through the primitive's own callbacks, so
 // it swaps in the interactive variant instead of the display-only default.
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   const { interactiveMenu } = await import('../helpers/menu-stub.tsx')
   return primitivesStub({ Menu: interactiveMenu })

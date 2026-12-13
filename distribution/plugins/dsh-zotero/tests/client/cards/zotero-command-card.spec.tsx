@@ -20,7 +20,7 @@ import type { ZoteroStatusView } from '../../../src/contract.ts'
 import { withStandardProps } from '../helpers/command-card-props.ts'
 import { mockT } from '../helpers/mock-translate.ts'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   return primitivesStub()
 })

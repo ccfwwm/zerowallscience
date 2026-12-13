@@ -14,7 +14,7 @@ import { deferred } from '../../helpers/sync.ts'
 
 // The visual primitives are stubbed; the positioning and dismiss hooks stay
 // real, because this spec is what proves the popover's placement and closing.
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async (importOriginal) => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   return { ...actual, ...primitivesStub() }

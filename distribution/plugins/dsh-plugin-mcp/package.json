@@ -94,7 +94,7 @@
     "restartRequired": true,
     "rollbackSupported": true,
     "build": {
-      "assets": {
+      "checkedAssets": {
         "src/scimaster/zerowall-mcp-launcher.cjs": "resources/sci/zerowall-mcp-launcher.cjs",
         "node_modules/scimaster-cli/dist/mcp.cjs": "resources/sci/dist/mcp.cjs",
         "node_modules/scimaster-cli/LICENSE": "resources/sci/LICENSE"

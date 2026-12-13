@@ -1,10 +1,10 @@
-import { execFileSync } from 'node:child_process'
+import { create } from 'tar'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { capture, pnpmCommand } from './process.ts'
-import { packedIdentity, tarballFiles } from './tarball.ts'
+import { packedIdentity, packedJson, tarballFiles } from './tarball.ts'
 
 const directories: string[] = []
 
@@ -24,7 +24,8 @@ async function packedTarball(name: string, version: string): Promise<string> {
   await writeFile(join(contents, 'package.json'), JSON.stringify({ name, version }))
   await writeFile(join(contents, 'index.js'), '')
   const archive = join(directory, `${name.replaceAll('/', '-').replace('@', '')}-${version}.tgz`)
-  execFileSync('tar', ['-czf', basename(archive), 'package'], { cwd: dirname(archive) })
+  await writeFile(join(contents, '科研 技能.json'), JSON.stringify({ title: '数据分析' }))
+  await create({ file: archive, gzip: true, cwd: directory }, ['package'])
   return archive
 }
 
@@ -39,9 +40,15 @@ describe('release process helpers', () => {
 
 describe('release tarball readers', () => {
   it('lists members of an archive under an absolute path', async () => {
-    // GNU tar reads the colon in a Windows drive path as a remote host, so the readers run beside the archive.
     const archive = await packedTarball('@deepseek-ai/dsh-probe', '1.2.3')
     expect(tarballFiles(archive)).toEqual(expect.arrayContaining(['package/package.json', 'package/index.js']))
+  })
+
+  it('reads UTF-8 filenames and rejects absent metadata', async () => {
+    const archive = await packedTarball('@deepseek-ai/dsh-probe', '1.2.3')
+    expect(tarballFiles(archive)).toContain('package/科研 技能.json')
+    expect(packedJson(archive, 'package/科研 技能.json')).toEqual({ title: '数据分析' })
+    expect(() => packedJson(archive, 'package/absent.json')).toThrow('missing')
   })
 
   it('reads what an archive declares about itself', async () => {

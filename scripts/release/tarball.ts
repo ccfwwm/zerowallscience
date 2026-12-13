@@ -7,8 +7,8 @@
  */
 
 import { readFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
-import { capture } from './process.ts'
+import { join } from 'node:path'
+import { list } from 'tar'
 
 /** Name of the file recording the order in which a packed family uploads. */
 export const PUBLISH_ORDER_FILE = 'publish-order.txt'
@@ -27,8 +27,31 @@ export interface PackedIdentity {
  * @returns Every path inside the archive.
  */
 export function tarballFiles(tarball: string): string[] {
-  // GNU tar reads the colon in a Windows drive path as a remote-host separator, so tar runs beside the tarball.
-  return capture('tar', ['-tzf', basename(tarball)], { cwd: dirname(tarball) }).split(/\r?\n/u).filter(line => line !== '')
+  const files: string[] = []
+  list({ file: tarball, sync: true, strict: true, onReadEntry(entry) { files.push(entry.path) } })
+  return files
+}
+
+/**
+ * Read one JSON file from an npm archive without extracting files or using the platform code page.
+ * @param tarball - Absolute tarball path.
+ * @param path - Exact member path including the package directory.
+ * @returns The parsed JSON value.
+ */
+export function packedJson(tarball: string, path: string): unknown {
+  const chunks: Buffer[] = []
+  let found = false
+  list({
+    file: tarball, sync: true, strict: true,
+    onReadEntry(entry) {
+      if (entry.path !== path) return
+      if (found || entry.type !== 'File') throw new Error(`${tarball} has an invalid or duplicate ${path}`)
+      found = true
+      entry.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+    },
+  })
+  if (!found) throw new Error(`${tarball} is missing ${path}`)
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
 }
 
 /**
@@ -37,7 +60,7 @@ export function tarballFiles(tarball: string): string[] {
  * @returns The packed package.json object.
  */
 export function packedManifest(tarball: string): Record<string, unknown> {
-  const manifest: unknown = JSON.parse(capture('tar', ['-xOzf', basename(tarball), 'package/package.json'], { cwd: dirname(tarball) }))
+  const manifest = packedJson(tarball, 'package/package.json')
   if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error(`${tarball} has no manifest`)
   return manifest as Record<string, unknown>
 }

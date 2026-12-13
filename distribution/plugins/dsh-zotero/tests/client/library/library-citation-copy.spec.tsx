@@ -13,13 +13,11 @@ import { zh } from '../../../src/client/locales.ts'
 
 beforeEach(() => {
   localStorage.clear()
-  vi.useFakeTimers({ shouldAdvanceTime: true })
 })
 
 afterEach(() => {
-  // Fake timers defeat the automatic cleanup scheduling; drop the tree now.
   cleanup()
-  vi.useRealTimers()
+  Reflect.deleteProperty(navigator, 'clipboard')
   vi.restoreAllMocks()
 })
 
@@ -41,7 +39,7 @@ describe('the inspector copies citations through the panel export face', () => {
       row.click()
     })
     const copy = await screen.findByRole('button', { name: zh.libraryCopyCitation })
-    act(() => {
+    await act(async () => {
       copy.click()
     })
     await waitFor(() => {

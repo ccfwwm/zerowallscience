@@ -54,6 +54,13 @@ ${js}
 const plugin=module.exports;return {...plugin,apply(ctx,config){${styles}return plugin.apply(ctx,config)}};}});
 `)
 }
+// Tracked assets keep their checkout permissions, including npm bin files on Unix.
+for (const [source, destination] of Object.entries(pkg.zerowall.build.checkedAssets ?? {})) {
+  const expected = await readFile(resolve(root, source))
+  if (!expected.equals(await readFile(resolve(root, destination)))) {
+    throw new Error(`Stale plugin resource ${destination}. Sync it from ${source} before building.`)
+  }
+}
 for (const [source, destination] of Object.entries(pkg.zerowall.build.assets ?? {})) {
   await cp(resolve(root, source), resolve(root, destination), { recursive: true })
 }

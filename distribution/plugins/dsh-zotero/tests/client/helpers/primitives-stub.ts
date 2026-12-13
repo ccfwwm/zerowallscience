@@ -5,7 +5,7 @@
  * imports, so a spec must reach this module through a dynamic import inside
  * its own factory, a module-scope binding would be initialized too late:
  *
- *     vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+ *     vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
  *       const { primitivesStub } = await import('./helpers/primitives-stub.ts')
  *       return primitivesStub()
  *     })
@@ -17,7 +17,7 @@
  * (the settings page and the entry wiring) keep the stubbed visuals but take
  * the real form logic through `primitivesWithRealForm`:
  *
- *     vi.mock('@deepseek-ai/dsh-client-ui-primitives', async (importOriginal) => {
+ *     vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async (importOriginal) => {
  *       const { primitivesWithRealForm } = await import('./helpers/primitives-stub.ts')
  *       return primitivesWithRealForm(importOriginal)
  *     })
@@ -26,13 +26,13 @@
 
 import { Fragment, createElement, useEffect, memo, useRef, type ReactElement } from 'react'
 import { vi, type MockedFunction } from 'vitest'
-import type { SettingsFormLabels } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { SettingsFormLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TagStub } from './tag-stub.tsx'
 import { staticMenu, type MenuStubProps } from './menu-stub.tsx'
 import { primitivesIcons } from './primitives-icons.ts'
 
 /** The real clipboard writer, reached through the mocked module. */
-type WriteClipboard = (typeof import('@deepseek-ai/dsh-client-ui-primitives'))['writeClipboard']
+type WriteClipboard = (typeof import('@deepseek-ai/dsh-client-ui-primitives/client'))['writeClipboard']
 
 /** Props the `SettingsForm` stub reads: the official component's full surface. */
 export interface SettingsFormStubProps {
@@ -52,7 +52,7 @@ export interface SettingsFormStubProps {
 
 /** The harness's own staged-form model and field specs, taken real. */
 type RealForm = Pick<
-  typeof import('@deepseek-ai/dsh-client-ui-primitives'),
+  typeof import('@deepseek-ai/dsh-client-ui-primitives/client'),
   'SettingsFormModel' | 'settingsNumberField' | 'settingsTextField' | 'SettingsValueField'
 >
 
@@ -598,7 +598,7 @@ export function primitivesStub(overrides: Partial<PrimitivesStub> = {}): Primiti
  * @returns the module shape the spec's `vi.mock` factory returns.
  */
 export async function primitivesWithRealForm(
-  importOriginal: () => Promise<typeof import('@deepseek-ai/dsh-client-ui-primitives')>,
+  importOriginal: () => Promise<typeof import('@deepseek-ai/dsh-client-ui-primitives/client')>,
   overrides: Partial<PrimitivesStub> = {},
 ): Promise<PrimitivesStub> {
   const original = await importOriginal()
@@ -617,8 +617,8 @@ export async function primitivesWithRealForm(
  * @returns the spy, typed as the real writer it replaces.
  */
 export async function writeClipboardSpy(): Promise<MockedFunction<WriteClipboard>> {
-  const primitives = await vi.importMock<typeof import('@deepseek-ai/dsh-client-ui-primitives')>(
-    '@deepseek-ai/dsh-client-ui-primitives',
+  const primitives = await vi.importMock<typeof import('@deepseek-ai/dsh-client-ui-primitives/client')>(
+    '@deepseek-ai/dsh-client-ui-primitives/client',
   )
   return vi.mocked(primitives.writeClipboard)
 }

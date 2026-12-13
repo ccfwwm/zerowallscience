@@ -16,7 +16,7 @@ import {
 } from '../../../src/client/components/workspace/SourceOverview.tsx'
 import { searchOf, sourceOf } from '../helpers/source-fixtures.ts'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   return primitivesStub()
 })

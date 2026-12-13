@@ -33,7 +33,7 @@ import {
 
 // The real primitives bundle pulls heavy dependencies (katex, shiki, the
 // portal machinery); the tab only needs the shared DOM face.
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   return primitivesStub()
 })

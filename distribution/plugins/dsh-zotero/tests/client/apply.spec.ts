@@ -25,7 +25,7 @@ import { searchResult } from '../helpers/library-fixtures.ts'
 
 // The page imports primitive icons; stub them with the shared DOM face so
 // this wiring-level spec does not load the real bundle (katex css, shiki, …).
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async (importOriginal) => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async (importOriginal) => {
   const { primitivesWithRealForm } = await import('./helpers/primitives-stub.ts')
   return primitivesWithRealForm(importOriginal)
 })
@@ -74,12 +74,13 @@ describe('the browser-half entry', () => {
     ])
   })
 
-  it('mounts the zotero Remote namespace contribution', async () => {
+  it('mounts both the PubMed and Zotero Remote namespaces', async () => {
     const world = fakeWorld()
     await applyEntry(world)
-    expect(world.mounts).toHaveLength(1)
-    const contribution = world.mounts[0] as { package: string }
-    expect(contribution.package).toBe('dsh-zotero')
+    expect(world.mounts).toMatchObject([
+      { package: '@zerowall/dsh-zotero/pubmed' },
+      { package: 'dsh-zotero' },
+    ])
   })
 
   it('registers all plugin surfaces synchronously on apply', async () => {

@@ -12,7 +12,7 @@ import { BooleanField } from '../../src/client/fields.tsx'
 
 // The real primitives bundle pulls heavy dependencies (katex, shiki); the
 // fields only need the shared tag capsule, so stub it with its DOM face.
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub } = await import('./helpers/primitives-stub.ts')
   return primitivesStub()
 })

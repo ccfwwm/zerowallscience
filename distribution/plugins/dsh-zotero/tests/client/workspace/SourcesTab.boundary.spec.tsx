@@ -24,7 +24,7 @@ import {
 } from '../helpers/sources-tab-harness.tsx'
 import { mockT } from '../helpers/mock-translate.ts'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   return primitivesStub()
 })
@@ -229,12 +229,9 @@ describe('the Sources tab keeps its registration when its body throws', () => {
     const view = render(<SourcesTab {...props} />)
     const readButton = await screen.findByRole('button', { name: mockT('readPdf') })
     fireEvent.click(readButton)
-    // A path inside the session's workspace root is stripped of that root, so
-    // the address carries the workspace-relative spelling and stays in the
-    // session scope: the sidebar resolves it against the root it holds for this
-    // Session rather than the filesystem's.
+    // DSH resolves the absolute path before encoding the session file address.
     expect(openResource).toHaveBeenCalledWith(
-      'dsh-resource://file/session/sess-1/storage/paper.pdf',
+      'dsh-resource://file/session/sess-1//ws/project/storage/paper.pdf',
     )
     view.unmount()
   })

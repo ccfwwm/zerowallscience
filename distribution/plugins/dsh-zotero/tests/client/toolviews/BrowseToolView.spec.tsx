@@ -14,7 +14,7 @@ import { createToolViewProps, mockUseDisclosure } from '../helpers/mock-disclosu
 import { running, settled } from '../helpers/blocks.ts'
 import { writeClipboardSpy } from '../helpers/primitives-stub.ts'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   return primitivesStub()
 })

@@ -25,7 +25,7 @@ import { settled } from '../helpers/blocks.ts'
 // factory assigns: the same shape `writeClipboardSpy` uses in reverse.
 var counterRef: { renders: () => number } | undefined
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub, countingDisclosure } = await import('../helpers/primitives-stub.ts')
   const counter = countingDisclosure()
   counterRef = counter

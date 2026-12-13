@@ -12,7 +12,7 @@ import { ZoteroActivationGuide } from '../../../src/client/components/plugin/Zot
 import { CONNECTED, UNAVAILABLE } from '../helpers/sources-tab-harness.tsx'
 import { mockT } from '../helpers/mock-translate.ts'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { createElement: create } = await import('react')
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   return {

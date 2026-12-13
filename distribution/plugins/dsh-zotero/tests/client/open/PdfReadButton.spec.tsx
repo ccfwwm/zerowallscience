@@ -13,7 +13,7 @@ import { PdfReadButton } from '../../../src/client/components/open/PdfReadButton
 import { setAttachmentResolver } from '../../../src/client/actions/attachment-resolver.ts'
 import { deferred } from '../../helpers/sync.ts'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   return primitivesStub()
 })

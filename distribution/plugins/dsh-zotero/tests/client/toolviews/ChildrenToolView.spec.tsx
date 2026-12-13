@@ -14,7 +14,7 @@ import { createToolViewProps, mockUseDisclosure } from '../helpers/mock-disclosu
 import { running, settled } from '../helpers/blocks.ts'
 import { writeClipboardSpy } from '../helpers/primitives-stub.ts'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   return primitivesStub()
 })
@@ -303,7 +303,7 @@ describe('ChildrenToolView (zotero_children & zotero_attachment)', () => {
     for (const color of ['#ffd400', '#fff', '#ffff', '#ffd400ff', '#FFD400']) {
       expect(swatchFor(color), color).toContain('zotero-annotation')
     }
-    for (const color of ['#ffff0', '#fffff00', 'ffd400', 'red', '#gggggg', '', null]) {
+    for (const color of ['#ffff0', '#' + 'f'.repeat(7), 'ffd400', 'red', '#gggggg', '', null]) {
       expect(swatchFor(color), String(color)).toBeNull()
     }
   })

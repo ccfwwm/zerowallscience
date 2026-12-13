@@ -12,7 +12,7 @@ import { ZoteroToolRow } from '../../../src/client/toolviews/ZoteroToolRow.tsx'
 import { mockT } from '../helpers/mock-translate.ts'
 import { preparing, running, settled } from '../helpers/blocks.ts'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   return primitivesStub()
 })

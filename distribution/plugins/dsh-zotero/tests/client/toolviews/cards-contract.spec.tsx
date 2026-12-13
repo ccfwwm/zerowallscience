@@ -21,7 +21,7 @@ import {
 } from '../helpers/toolview-fixtures.ts'
 import { CANONICAL_SEARCH_META, GET_META } from '../sources/reducer-fixtures.ts'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { primitivesStub } = await import('../helpers/primitives-stub.ts')
   return primitivesStub()
 })
