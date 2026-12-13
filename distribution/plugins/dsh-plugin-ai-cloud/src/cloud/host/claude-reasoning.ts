@@ -14,7 +14,7 @@ export function claudeReasoning(modelId: string): Pick<ModelProfile, 'reasoningE
   const model = catalog.find(entry => entry.id === id)
     ?? catalog.filter(entry => id.startsWith(entry.id + '-') || id.startsWith(entry.id + ':'))
       .sort((left, right) => right.id.length - left.id.length)[0]
-  const legacy = /^claude-(?:3-7-sonnet|(?:opus|sonnet)-4(?:-1)?)(?:$|-\d{8}$)/u.test(id)
+  const legacy = /^claude-(?:3-7-sonnet|(?:opus|sonnet)-4(?:-1)?|sonnet-4-5)(?:$|-\d{8}$)/u.test(id)
   if (!model?.reasoning && !legacy) return {}
   const adaptive = model?.compat?.forceAdaptiveThinking === true
   return {

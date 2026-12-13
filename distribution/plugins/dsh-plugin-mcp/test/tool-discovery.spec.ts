@@ -2,7 +2,9 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import LlmRuntime, { createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools, { defineTool } from '@deepseek-ai/dsh-tools'
@@ -18,8 +20,8 @@ afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.di
 async function fixture(config: ToolDiscoveryConfig = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  for (const plugin of [LlmRuntime, SessionStore, SessionProjections, SystemPrompt, Tools, NativeExecutor, AgentRegistry]) await ctx.plugin(plugin).await()
-  await ctx.plugin(AgentLoop, { agents: [] }).await()
+  for (const plugin of [LlmRuntime, SessionStore, PersistedSessionDataService, SessionProjections, SystemPrompt, Tools, NativeExecutor, AgentRegistry]) await ctx.plugin(plugin).await()
+  await ctx.plugin(AgentLoop, {}).await()
   const discovery = ctx.plugin({ inject: ['tools', 'systemPrompt', 'agents'], apply(scope: Context) { installToolDiscovery(scope, config) } })
   await discovery.await()
   for (const name of ['read', 'db_query', 'db_export', 'presentation_prepare']) {
@@ -57,7 +59,7 @@ it('loads only searched definitions in the next real Agent step and logs the sel
   expect(await names(restored.agent)).toEqual(['db_query', 'read', 'tool_search'])
 })
 
-it('bounds broad searches without revoking executable native capabilities', async () => {
+it('requires an exact search before invoking a tool omitted from a limited result', async () => {
   const { ctx, agent } = await fixture({ toolSearchLimit: 1 })
   const result = await ctx.tools.execute({ agent, signal: new AbortController().signal,
     calls: [{ type: 'tool-call', id: 'search' as never, name: 'tool_search', arguments: '{"query":"database"}' }],
@@ -65,6 +67,15 @@ it('bounds broad searches without revoking executable native capabilities', asyn
   expect(result.results[0]?.result).toMatchObject({ isError: false, value: { loadedToolNames: ['db_export'] } })
   const assembly = await ctx.systemPrompt.assemble({ scope: agent })
   expect(assembly.tools.map(tool => tool.name)).toEqual(['db_export', 'read', 'tool_search'])
+  const hidden = await ctx.tools.execute({ agent, signal: new AbortController().signal,
+    calls: [{ type: 'tool-call', id: 'hidden' as never, name: 'db_query', arguments: '{}' }],
+  })
+  expect(hidden.results[0]?.result).toMatchObject({ isError: true, error: { info: { code: 'UNKNOWN_TOOL' } } })
+  const exact = await ctx.tools.execute({ agent, signal: new AbortController().signal,
+    calls: [{ type: 'tool-call', id: 'exact' as never, name: 'tool_search', arguments: '{"query":"db_query"}' }],
+  })
+  expect(exact.results[0]?.result).toMatchObject({ isError: false, value: { loadedToolNames: ['db_query'] } })
+  await ctx.systemPrompt.assemble({ scope: agent })
   const native = await ctx.tools.execute({ agent, signal: new AbortController().signal,
     calls: [{ type: 'tool-call', id: 'nested' as never, name: 'db_query', arguments: '{}' }],
   })
