@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: zerowall-${{ inputs.operation == 'promote' && 'production' || github.ref }}
+  group: zerowall-${{ inputs.operation == 'promote' && 'production' || (github.event_name == 'push' && 'platform-verification' || github.ref) }}
   cancel-in-progress: false
 env:
   CI: '1'
