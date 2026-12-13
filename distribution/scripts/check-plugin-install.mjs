@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { load } from 'js-yaml'
+import { verifyOfficeVersions } from './office-versions.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { manifest: { type: 'string' }, output: { type: 'string' } } })
@@ -39,8 +40,8 @@ const resolvedVersions = (matches) => [...new Set(Object.entries(lock.packages).
 }))]
 const dshVersions = resolvedVersions(name => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-'))
 if (dshVersions.length !== 1 || dshVersions[0] !== dshVersion) throw new Error('Isolated installation has inconsistent DSH releases: ' + dshVersions.join(', '))
-const engineVersions = resolvedVersions(name => name.startsWith('@deepseek-ai/libreoffice-kit'))
-if (engineVersions.length !== 1 || engineVersions[0] !== officeDependencies['@deepseek-ai/libreoffice-kit']) throw new Error('Isolated installation has inconsistent LibreOffice kit releases: ' + engineVersions.join(', '))
-const report = { packages, dshVersions, engineVersions }
+const wrapper = JSON.parse(await readFile(join(root, 'packages/document/office-kit/node_modules/@deepseek-ai/libreoffice-kit/package.json'), 'utf8'))
+const officeVersions = verifyOfficeVersions(lock.packages, officeDependencies['@deepseek-ai/libreoffice-kit'], wrapper)
+const report = { packages, dshVersions, officeVersions }
 await writeFile(resolve(values.output ?? join(root, '.artifacts/zerowall-npm/installed-validation.json')), JSON.stringify(report, null, 2) + '\n')
-console.log('Validated installed Host exports for ' + packages.length + ' packages; DSH ' + dshVersions[0] + ', LibreOffice kit ' + engineVersions[0])
+console.log('Validated installed Host exports for ' + packages.length + ' packages; DSH ' + dshVersions[0] + ', LibreOffice kit ' + wrapper.version)

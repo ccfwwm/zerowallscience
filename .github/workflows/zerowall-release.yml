@@ -31,8 +31,40 @@ env:
   RC_TAG: ${{ inputs.candidate || 'v9.2.0-rc.1' }}
 
 jobs:
-  build:
+  inputs:
+    runs-on: ubuntu-24.04
     if: github.repository == 'ccfwwm/zerowallscience' && inputs.operation != 'promote'
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      previous: ${{ steps.select.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: select
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git diff --name-only HEAD^ HEAD | grep -Ev '^(distribution/scripts/(check-plugin-install|office-versions(\.test)?)\.mjs|\.github/workflows/zerowall-release\.yml)$'; then
+            exit 0
+          fi
+          parent=$(git rev-parse HEAD^)
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/zerowall-release.yml/runs?event=push&head_sha=$parent" --jq '.workflow_runs[0].id // empty')
+          if [ -z "$run" ]; then exit 0; fi
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '[.jobs[] | select((.name | startswith("build (")) and .conclusion == "success")] | length')
+          assets=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select((.name | startswith("python-")) and .expired == false)] | length')
+          if [ "$passed" = 4 ] && [ "$assets" = 4 ]; then
+            echo "previous=$run" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: inputs
+    if: needs.inputs.outputs.previous == '' && inputs.operation != 'promote'
     timeout-minutes: 180
     strategy:
       fail-fast: false
@@ -113,7 +145,13 @@ jobs:
           retention-days: 21
 
   plugins:
-    needs: build
+    needs: [inputs, build]
+    if: >-
+      always() && !cancelled() && needs.inputs.result == 'success' &&
+      (needs.build.result == 'success' || (github.event_name == 'push' && needs.inputs.outputs.previous != '' && needs.build.result == 'skipped'))
+    permissions:
+      contents: read
+      actions: read
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -130,10 +168,13 @@ jobs:
       - run: pnpm run zerowall:build
       - uses: actions/download-artifact@v8
         with:
+          run-id: ${{ needs.inputs.outputs.previous || github.run_id }}
+          github-token: ${{ github.token }}
           pattern: python-*
           path: .artifacts/python-inputs
       - run: node distribution/scripts/assemble-python-assets.mjs
       - run: pnpm run zerowall:pack
+      - run: node --test distribution/scripts/office-versions.test.mjs
       - run: pnpm run zerowall:isolated
       - uses: actions/upload-artifact@v7.0.1
         with:
