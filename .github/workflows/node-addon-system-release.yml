@@ -55,7 +55,7 @@ jobs:
         with:
           package_json_file: package.json
 
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7
         with:
           node-version: '^24.22.3'
           cache: pnpm
@@ -102,7 +102,7 @@ jobs:
         with:
           package_json_file: package.json
 
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7
         with:
           node-version: '^24.22.3'
           cache: pnpm
@@ -165,7 +165,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7
         with:
           node-version: '^24.22.3'
           registry-url: https://registry.npmjs.org
