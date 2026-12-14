@@ -36,7 +36,7 @@
     "./locale/*.json": "./locale/*.json"
   },
   "dependencies": {
-    "yaml": "2.8.1",
+    "yaml": "2.8.3",
     "@deepseek-ai/dsh-atomic-write": ">=0.3.0-rc.1",
     "@deepseek-ai/dsh-app-boot": ">=0.3.0-rc.1",
     "@deepseek-ai/dsh-plugin-market": ">=0.3.0-rc.1",
