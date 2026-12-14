@@ -27,6 +27,7 @@ import { readDesktopRuntime } from './runtime-tree.ts'
 import { resetBusinessUpdate, initProfile, readProfileManifest, writeProfileBundles, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES, type ProfileTemplate } from '@deepseek-ai/dsh-official-bundles'
 import {
+  DESKTOP_REQUIRED_BUNDLES,
   LEGACY_WINDOWS_COMPUTER_USE,
   WINDOWS_COMPUTER_USE,
   ZEROWALL_DEFAULT_BUNDLES,
@@ -90,7 +91,7 @@ export class DesktopProjectManager {
       if (existsSync(join(this.paths.profile, 'package.json'))) {
         reconcileDefaultPlugins(this.paths.profile, false, this.hasBundledWindowsComputerUse())
       }
-      const backup = sanitizeProfile('dsh', this.paths.profile, WEB_PROFILE.bundles)
+      const backup = sanitizeProfile('dsh', this.paths.profile, [...DESKTOP_BUNDLES, ...DESKTOP_REQUIRED_BUNDLES])
       resetBusinessUpdate(this.paths.profile)
       return backup
     })
@@ -321,7 +322,7 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
 export function createPluginProfile(projectDir: string, windowsComputerUse = false): void {
   const fresh = !existsSync(join(projectDir, 'package.json'))
   if (!fresh) migrateZeroWallBundleNames(projectDir)
-  for (const directory of [projectDir, dirname(dirname(projectDir))]) disableRetiredEntries(join(directory, 'cordis.patch.yml'))
+  for (const directory of [projectDir, dirname(dirname(projectDir))]) reconcileDesktopEntries(join(directory, 'cordis.patch.yml'))
   const hasPatch = existsSync(join(projectDir, 'cordis.patch.yml'))
   const hasWorkspace = existsSync(join(projectDir, 'pnpm-workspace.yaml'))
   initProfile(projectDir, ZEROWALL_BUNDLES)
@@ -332,7 +333,7 @@ export function createPluginProfile(projectDir: string, windowsComputerUse = fal
   if (fresh && !hasPatch) writeFileSync(join(projectDir, 'cordis.patch.yml'), '[]\n', { mode: 0o600 })
 }
 
-/** Record offered defaults once so later starts preserve plugin switches and recovery choices. */
+/** Offer optional plugins once. Repair required Desktop features on every launch. */
 function reconcileDefaultPlugins(projectDir: string, enable: boolean, windowsComputerUse: boolean): void {
   const path = join(projectDir, 'package.json')
   const original = readFileSync(path, 'utf8')
@@ -351,38 +352,50 @@ function reconcileDefaultPlugins(projectDir: string, enable: boolean, windowsCom
   }
   const defaults = windowsComputerUse ? [...ZEROWALL_DEFAULT_BUNDLES, WINDOWS_COMPUTER_USE] : ZEROWALL_DEFAULT_BUNDLES
   const added = defaults.filter(name => !previous.includes(name))
-  if (added.length === 0) return
   const explicit = new Set(Object.keys(manifest.dependencies ?? {}).map(name => ZEROWALL_PACKAGE_RENAMES[name] ?? name))
-  if (enable) bundles.push(...added.filter(name => !bundles.includes(name) && (name !== WINDOWS_COMPUTER_USE && !explicit.has(name))))
+  const missing = defaults.filter(name => !bundles.includes(name) && (DESKTOP_REQUIRED_BUNDLES.has(name)
+    || (added.includes(name) && name !== WINDOWS_COMPUTER_USE && !explicit.has(name))))
+  if (added.length === 0 && (!enable || missing.length === 0)) return
+  if (enable) bundles.push(...missing)
   manifest.zerowall = { ...manifest.zerowall, defaultBundles: [...previous, ...added] }
   const backup = join(projectDir, 'package.before-default-plugins.json')
   if (!existsSync(backup)) writeFileSync(backup, original, { flag: 'wx', mode: 0o600 })
-  writeJson(path, manifest)
+  writeFileAtomicSync(path, JSON.stringify(manifest, undefined, 2) + '\n', { mode: 0o600 })
 }
 
 const retiredPlugins = new Set(['dsh-wechat', '@zerowall/dsh-plugin-online-catalog'])
+const requiredEntries = new Set([
+  '@ccfwwm/dsh-plugin-ai-cloud', '@ccfwwm/dsh-plugin-brand-ui',
+  '@zerowall/dsh-plugin-ai-cloud', '@zerowall/dsh-plugin-brand-ui', 'web-search-free', 'better-sidebar',
+])
 
-function disableRetiredEntries(path: string): void {
+function reconcileDesktopEntries(path: string): void {
   if (!existsSync(path)) return
   const original = readFileSync(path, 'utf8')
-  if (![...retiredPlugins].some(name => original.includes(name))) return
+  if (![...retiredPlugins, ...requiredEntries].some(name => original.includes(name))) return
   const document = parseDocument(original, {
     customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => value }],
   })
   if (document.errors[0]) throw document.errors[0]
   if (!isSeq(document.contents)) return
   let changed = false
-  function disable(entry: unknown): void {
+  function reconcile(entry: unknown): void {
     if (!isMap(entry)) return
     const name = entry.get('name')
+    const id = entry.get('id')
+    if (typeof id === 'string' && requiredEntries.has(id) && entry.get('disabled') === true
+      && (name === undefined || (typeof name === 'string' && DESKTOP_REQUIRED_BUNDLES.has(name)))) {
+      entry.set('disabled', false)
+      changed = true
+    }
     if (typeof name === 'string' && retiredPlugins.has(name) && entry.get('disabled') !== true) {
       entry.set('disabled', true)
       changed = true
     }
     const insert = entry.get('insert', true)
-    if (isSeq(insert)) for (const child of insert.items) disable(child)
+    if (isSeq(insert)) for (const child of insert.items) reconcile(child)
   }
-  for (const entry of document.contents.items) disable(entry)
+  for (const entry of document.contents.items) reconcile(entry)
   if (!changed) return
   const backup = path + '.before-zerowall-9.2'
   if (!existsSync(backup)) writeFileSync(backup, original, { flag: 'wx', mode: 0o600 })
@@ -403,11 +416,19 @@ function migrateZeroWallBundleNames(projectDir: string): void {
     throw new Error('desktop profile: dsh.profile.bundles must be an array of package names')
   }
   let changed = false
-  for (const section of [manifest.dependencies, manifest.optionalDependencies]) {
+  for (const field of ['dependencies', 'optionalDependencies'] as const) {
+    const section = manifest[field]
     if (!section) continue
-    if (Object.hasOwn(section, 'dsh-wechat') || Object.hasOwn(section, '@zerowall/dsh-plugin-online-catalog')) {
-      delete section['dsh-wechat']
-      delete section['@zerowall/dsh-plugin-online-catalog']
+    // Old profiles may reference an uninstalled plugin or an obsolete package scope.
+    // Keep the installed files for rollback but let the shipped package supply these entries.
+    const kept = Object.entries(section).filter(([name]) => {
+      const canonical = ZEROWALL_PACKAGE_RENAMES[name] ?? name
+      if (retiredPlugins.has(name)) return false
+      return !DESKTOP_REQUIRED_BUNDLES.has(canonical) ||
+        (canonical === name && existsSync(join(projectDir, 'node_modules', name, 'package.json')))
+    })
+    if (kept.length !== Object.keys(section).length) {
+      manifest[field] = Object.fromEntries(kept)
       changed = true
     }
   }
@@ -418,11 +439,11 @@ function migrateZeroWallBundleNames(projectDir: string): void {
   }
   const renamed = bundles.filter(name => !retiredPlugins.has(name))
     .map(name => manifest.dependencies?.[name] === undefined ? ZEROWALL_PACKAGE_RENAMES[name] ?? name : name)
-  if (!changed && renamed.length === bundles.length && renamed.every((name, index) => name === bundles[index])) return
+  if (!changed && new Set(renamed).size === bundles.length && renamed.every((name, index) => name === bundles[index])) return
   const backup = join(projectDir, 'package.before-zerowall-9.2.json')
   if (!existsSync(backup)) writeFileSync(backup, readFileSync(path), { flag: 'wx', mode: 0o600 })
   bundles.splice(0, bundles.length, ...new Set(renamed))
-  writeJson(path, manifest)
+  writeFileAtomicSync(path, JSON.stringify(manifest, undefined, 2) + '\n', { mode: 0o600 })
 }
 
 /** Initialize the desktop profile and retain its private bundle in existing compositions. */

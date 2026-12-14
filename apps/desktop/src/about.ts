@@ -13,8 +13,9 @@ const en = {
   migration: 'Imported {files} files · {conflicts} conflicts retained · {credentials} encrypted credentials · {failures} credentials need a new sign-in',
   migrationPartial: 'Migration partly completed. You can use the workspace.',
   migrationComplete: 'Your data has been imported',
-  migrationRetry: '{failures} import operations could not finish. Source data is retained. Unfinished items retry on the next launch. You can sign in again if credentials could not be recovered.',
+  migrationRetry: '{failures} imports could not finish. The originals are safe. Use the application menu to retry.',
   migrationReport: 'Open migration records',
+  retryHistory: 'Restart and retry importing old conversations',
 }
 const zh = {
   description: '科研工作台：AI 对话、文献整理、科学工具和自动化工作流。',
@@ -24,8 +25,9 @@ const zh = {
   migration: '已导入 {files} 个文件 · 保留 {conflicts} 项冲突 · {credentials} 项凭据已加密迁移 · {failures} 项凭据需重新登录',
   migrationPartial: '部分数据已迁移，可以继续使用工作台',
   migrationComplete: '数据迁移完成',
-  migrationRetry: '有 {failures} 项迁移操作未完成。旧数据已保留，未完成项将在下次启动重试。凭据无法恢复时可以重新登录。',
+  migrationRetry: '有 {failures} 项导入未完成。旧数据已保留，可从“应用”菜单手动重试。',
   migrationReport: '打开迁移记录',
+  retryHistory: '重启并重试导入旧会话',
 }
 /** @param locale - Active shell locale. @returns Complete About labels. */
 export function aboutCopy(locale: string): typeof en { return locale.startsWith('zh') ? zh : en }

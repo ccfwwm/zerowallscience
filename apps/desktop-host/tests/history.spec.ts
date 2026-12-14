@@ -63,6 +63,27 @@ it('keeps the preferred Session, imports numbered recovery data and records conf
   expect(await prepareDesktopHistory(root)).toMatchObject({ imported: 0, failures: [] })
 })
 
+it('opens a fixed home without re-importing partial legacy history until explicitly requested', async () => {
+  const f = await fixture()
+  const home = join(f.root, 'harness')
+  const records = join(home, '.migration', 'zerowall-v9', 'history-v1')
+  const legacy = join(f.root, 'harness-v9', 'sessions', '_no-cwd', 'later')
+  const live = join(home, 'sessions-desktop')
+  for (const path of [records, legacy, live]) await mkdir(path, { recursive: true })
+  await writeFile(join(home, '.migration', 'desktop-home.json'), '{"schema":1}\n')
+  const report = join(records, 'fixed-home-result.json')
+  const previous = '{"schema":1,"imported":1,"failures":["legacy"],"conflicts":[]}\n'
+  await writeFile(report, previous)
+  const name = `session.v${sessionFormatCatalog.currentVersion}.jsonl`
+  await writeFile(join(legacy, name), f.bytes('later'))
+  expect(await prepareDesktopHistory(home)).toEqual({ root: live, imported: 0, failures: [] })
+  expect(await readFile(report, 'utf8')).toBe(previous)
+  expect(await readdir(live)).toEqual([])
+  expect(await prepareDesktopHistory(home, true)).toMatchObject({ imported: 1, failures: [] })
+  expect(await readFile(join(legacy, name))).toEqual(f.bytes('later'))
+  expect(await prepareDesktopHistory(home)).toMatchObject({ imported: 0, failures: [] })
+})
+
 it('normalizes raw and compressed histories, preserving sources and every successful import across restarts', async () => {
   const f = await fixture()
   const raw = f.bytes('raw'), compressed = await compress(f.bytes('compressed'), { params: { [constants.ZSTD_c_checksumFlag]: 1 } })

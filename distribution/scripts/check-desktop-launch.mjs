@@ -1,6 +1,6 @@
-/** Exercise the actual installer outputs with a fresh profile on an ephemeral hosted runner. */
+/** Exercise installer outputs with a 9.1.14 profile that has lost its selected bundles. */
 import { execFileSync, spawn } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readdir, readFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { once } from 'node:events'
@@ -30,7 +30,17 @@ if (target === 'win-x64') {
   executable = join(root, 'ZeroWall Science.app', 'Contents', 'MacOS', 'ZeroWall Science')
 } else throw new Error('Unexpected installer target')
 
-const env = { ...process.env, DSH_HOME: join(root, '用户 数据'), DSH_DESKTOP_UPDATE_JOURNAL_DIR: journal }
+const home = join(root, '用户 数据')
+const profile = join(home, 'profiles', 'desktop')
+const science = JSON.parse(await readFile('distribution/science/package.json', 'utf8'))
+await mkdir(profile, { recursive: true })
+await writeFile(join(profile, 'package.json'), JSON.stringify({
+  private: true, name: 'dsh-profile-desktop', dependencies: {},
+  dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+  zerowall: { defaultBundles: [...science.zerowall.defaultBundles, 'dsh-wechat', science.name] },
+}))
+await writeFile(join(profile, 'cordis.patch.yml'), '- id: "@ccfwwm/dsh-plugin-ai-cloud"\n  disabled: true\n')
+const env = { ...process.env, DSH_HOME: home, DSH_DESKTOP_UPDATE_JOURNAL_DIR: journal, ZEROWALL_VERIFY_DESKTOP: '1' }
 delete env.NODE_OPTIONS
 delete env.ELECTRON_RUN_AS_NODE
 const child = spawn(executable, [], { cwd: root, env, stdio: 'ignore', windowsHide: true })
@@ -60,7 +70,11 @@ try {
   if (!events.has('workspace-ready') || !events.has('renderer-ready')) {
     throw new Error('Installed desktop did not reach the workspace. Events received ' + [...events].join(', '))
   }
-  console.log('Installed Host and desktop renderer started on ' + target + ' in a Unicode path with spaces.')
+  const selected = JSON.parse(await readFile(join(profile, 'package.json'), 'utf8')).dsh.profile.bundles
+  for (const name of [science.name, '@zerowall/dsh-plugin-brand-ui', '@zerowall/dsh-plugin-ai-cloud', 'dsh-free-search', 'dsh-better-sidebar']) {
+    if (selected.filter(item => item === name).length !== 1) throw new Error('Required Desktop plugin selection failed for ' + name)
+  }
+  console.log('Installed Host and desktop renderer started after 9.1.14 profile repair on ' + target + ' in a Unicode path with spaces.')
 } finally {
   if (child.exitCode === null && child.signalCode === null) child.kill()
   await Promise.race([closed, delay(10_000, undefined, { ref: false })])

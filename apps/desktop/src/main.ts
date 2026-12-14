@@ -460,14 +460,16 @@ async function main(): Promise<void> {
   let migrationResult: MigrationResult | undefined
   let migrationNoticePending = false
   let historyImportPending = false
+  const retryHistory = process.argv.includes('--zerowall-retry-history')
   const prepareMigration = async (): Promise<void> => {
     if (!app.isPackaged) return
     const home = resolveDshHome()
     if (!migrateDefaultHome) return
     const versionedHome = join(app.getPath('userData'), 'harness-v9')
     await prepareFixedDesktopHome(home, versionedHome)
-    historyImportPending = !existsSync(join(home, '.migration', 'zerowall-v9', 'history-v1', 'fixed-home-completed.json'))
-      && (existsSync(versionedHome) || existsSync(home + '.before-fixed-home'))
+    const records = join(home, '.migration', 'zerowall-v9', 'history-v1')
+    historyImportPending = retryHistory || !existsSync(join(home, 'sessions-desktop')) ||
+      (!existsSync(join(records, 'fixed-home-completed.json')) && !existsSync(join(records, 'fixed-home-result.json')))
   }
   if (app.isPackaged) await backupBeforeUpgrade(resolveDshHome(), app.getPath('userData'))
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
@@ -725,7 +727,8 @@ async function main(): Promise<void> {
     let starting = true
     const makeHost = () => new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
       inspectPort: developmentHostInspectPort(development),
-      environment: { ...hostEnvironment, ...(historyImportPending ? { DSH_DESKTOP_HOST_START_TIMEOUT_MS: '900000' } : {}), DSH_CLIENT_VERSION: desktopClientVersion() },
+      environment: { ...hostEnvironment, ...(historyImportPending ? { DSH_DESKTOP_HOST_START_TIMEOUT_MS: '900000' } : {}),
+        ZEROWALL_RETRY_HISTORY: retryHistory ? '1' : '0', DSH_CLIENT_VERSION: desktopClientVersion() },
       primaryRuntime,
       packageManager: resources,
       frameReceiverPath: resources.frameReceiverPath,
@@ -771,7 +774,7 @@ async function main(): Promise<void> {
           }
         }
         starting = false
-        try {
+        if (historyImportPending) try {
           const report: unknown = JSON.parse(await readFile(join(resolveDshHome(), '.migration/zerowall-v9/history-v1/result.json'), 'utf8'))
           if (typeof report === 'object' && report !== null && 'failures' in report && Array.isArray(report.failures) && report.failures.length > 0) {
             migrationNoticePending = true
@@ -1425,7 +1428,7 @@ async function main(): Promise<void> {
     })
   })
   let featureRestart: Promise<void> | undefined
-  const restartApplication = async (): Promise<void> => {
+  const restartApplication = async (recoverHistory = false): Promise<void> => {
     featureRestart ??= withRestartTransaction(async () => {
       const host = backend.host
       if (host === undefined || quitting) throw new Error('Desktop Host is unavailable')
@@ -1449,7 +1452,9 @@ async function main(): Promise<void> {
         await backend.stop()
         const stopFailure = updateStopFailure as DesktopHostUncleanExitError | undefined
         if (stopFailure !== undefined) throw stopFailure
-        app.relaunch()
+        const args = process.argv.slice(1).filter(arg => arg !== '--zerowall-retry-history')
+        if (recoverHistory) args.push('--zerowall-retry-history')
+        app.relaunch({ args })
         quitWithoutConfirmation()
       } catch (error) {
         await host.updateTasks('unlock').catch((unlockError: unknown) => { console.error('Could not unlock tasks after feature restart failed',
@@ -1463,8 +1468,8 @@ async function main(): Promise<void> {
     assertProductSender(event)
     await restartApplication()
   })
-  const requestApplicationRestart = (): void => {
-    void restartApplication().catch(async (error: unknown) => {
+  const requestApplicationRestart = (recoverHistory = false): void => {
+    void restartApplication(recoverHistory).catch(async (error: unknown) => {
       console.error('Application restart failed', error)
       await ordinaryMessageBox({ type: 'error', title: locale.messages.restartApplication,
         message: locale.messages.restartFailed, buttons: [locale.messages.updateLater] })
@@ -1732,7 +1737,8 @@ async function main(): Promise<void> {
     ...process.platform === 'darwin' || process.platform === 'win32'
       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
     { type: 'separator' },
-    { label: currentDesktopLocale().messages.restartApplication, click: requestApplicationRestart },
+    { label: currentDesktopLocale().messages.restartApplication, click: () => requestApplicationRestart() },
+    ...migrateDefaultHome ? [{ label: aboutCopy(locale.id).retryHistory, click: () => requestApplicationRestart(true) }] : [],
     ...development ? [
       { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
     ] : [],
@@ -1762,7 +1768,7 @@ async function main(): Promise<void> {
     try {
       tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
         open: () => { focusPrimaryWindow() }, quit: () => { app.quit() },
-        restart: requestApplicationRestart })
+        restart: () => requestApplicationRestart() })
     } catch (error) { console.warn('desktop tray: unavailable', error) }
   }
   const backgroundNotice = process.platform === 'win32'

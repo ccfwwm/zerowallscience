@@ -6,7 +6,7 @@ import { resolveDesktopPaths } from '../src/paths.ts'
 import { createPluginProfile, DesktopProjectManager } from '../src/project-manager.ts'
 import { readProfileManifest, writeProfileManifest, readProfilePlugins } from '@deepseek-ai/dsh-app-boot'
 import { runtimeFixture } from './runtime-fixture.ts'
-import { ZEROWALL_DEFAULT_BUNDLES } from '../src/default-plugins.ts'
+import { DESKTOP_REQUIRED_BUNDLES, ZEROWALL_DEFAULT_BUNDLES } from '../src/default-plugins.ts'
 
 const roots: string[] = []
 function temporaryRoot(): string {
@@ -44,6 +44,33 @@ afterEach(() => {
 })
 
 describe('desktop external plugin profile', () => {
+  it('repairs a 9.1.14 profile even when every default was already offered and account pins are stale', async () => {
+    const { manager } = setup()
+    const profile = manager.paths.profile
+    const home = dirname(dirname(profile))
+    mkdirSync(profile, { recursive: true })
+    const original = {
+      dependencies: { '@zerowall/dsh-plugin-ai-cloud': '0.1.0', unrelated: '1.0.0' },
+      zerowall: { defaultBundles: [...ZEROWALL_DEFAULT_BUNDLES, 'dsh-wechat'] },
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'unrelated'] } },
+    }
+    const path = join(profile, 'package.json')
+    writeFileSync(path, JSON.stringify(original))
+    const disabled = '- id: "@ccfwwm/dsh-plugin-ai-cloud"\n  disabled: true\n  config: { keep: true }\n- id: other\n  disabled: true\n'
+    for (const base of [profile, home]) writeFileSync(join(base, 'cordis.patch.yml'), disabled)
+    await manager.applyRelease()
+    const first = readFileSync(path, 'utf8')
+    const repaired = readProfileManifest('test', profile)
+    expect(repaired.dependencies).toEqual({ unrelated: '1.0.0' })
+    expect(repaired.dsh?.profile?.bundles).toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app',
+      '@deepseek-ai/dsh-desktop-host', 'unrelated', ...DESKTOP_REQUIRED_BUNDLES])
+    for (const base of [profile, home]) {
+      expect(readFileSync(join(base, 'cordis.patch.yml.before-zerowall-9.2'), 'utf8')).toBe(disabled)
+      expect(readFileSync(join(base, 'cordis.patch.yml'), 'utf8')).toBe(disabled.replace('disabled: true', 'disabled: false'))
+    }
+    await manager.applyRelease()
+    expect(readFileSync(path, 'utf8')).toBe(first)
+  })
   it.skipIf(process.platform !== 'win32').each([true, false])(
     'preserves the Windows computer-use choice when the legacy selection was %s',
     async (enabled) => {
@@ -121,7 +148,7 @@ describe('desktop external plugin profile', () => {
     expect(readFileSync(patch, 'utf8')).toContain('name: other\n      disabled: false')
   })
 
-  it('seeds the ZeroWall bundle once, retaining later user choices', async () => {
+  it('repairs the required Science bundle after a partially applied upgrade', async () => {
     const { manager } = setup()
     await manager.applyRelease()
     const path = join(manager.paths.profile, 'package.json')
@@ -133,7 +160,7 @@ describe('desktop external plugin profile', () => {
     writeFileSync(path, JSON.stringify(manifest))
     writeFileSync(patch, '[]\n')
     await manager.applyRelease()
-    expect(readFileSync(path, 'utf8')).toBe(JSON.stringify(manifest))
+    expect(readProfileManifest('test', manager.paths.profile).dsh?.profile?.bundles).toContain('@zerowall/dsh-bundle-science')
     expect(readFileSync(patch, 'utf8')).toBe('[]\n')
   })
   it('preserves installed packages, profile state, and the lockfile when preparing a launch', async () => {
@@ -212,7 +239,7 @@ describe('desktop external plugin profile', () => {
     expect(readFileSync(path, 'utf8')).toBe(once)
   })
 
-  it('keeps legacy recovery selections disabled on the next launch', async () => {
+  it('keeps optional bundles disabled after recovery but restores the Desktop account and branding', async () => {
     const { manager } = setup()
     await manager.applyRelease()
     const path = join(manager.paths.profile, 'package.json')
@@ -221,10 +248,10 @@ describe('desktop external plugin profile', () => {
     await manager.applyRelease()
     const manifest = JSON.parse(readFileSync(path, 'utf8')) as { dsh: { profile: { bundles: string[] } } }
     expect(manifest.dsh.profile.bundles).not.toContain('@zerowall/dsh-plugin-environment')
-    expect(manifest.dsh.profile.bundles).not.toContain('@zerowall/dsh-plugin-ai-cloud')
+    expect(manifest.dsh.profile.bundles).toEqual(expect.arrayContaining([...DESKTOP_REQUIRED_BUNDLES]))
   })
 
-  it('retains explicitly installed versions and deduplicates unpinned renamed bundles', async () => {
+  it('backs up obsolete account pins and deduplicates renamed bundles', async () => {
     const { manager } = setup()
     await manager.applyRelease()
     const path = join(manager.paths.profile, 'package.json')
@@ -236,8 +263,9 @@ describe('desktop external plugin profile', () => {
     writeFileSync(path, JSON.stringify(manifest))
     await manager.applyRelease()
     const migrated = JSON.parse(readFileSync(path, 'utf8')) as typeof manifest
-    expect(migrated.dependencies).toEqual(manifest.dependencies)
-    expect(migrated.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-desktop-host', '@ccfwwm/dsh-plugin-ai-cloud', '@zerowall/dsh-zotero',
+    expect(migrated.dependencies).toEqual({})
+    expect(readFileSync(join(manager.paths.profile, 'package.before-zerowall-9.2.json'), 'utf8')).toBe(JSON.stringify(manifest))
+    expect(migrated.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-desktop-host', '@zerowall/dsh-plugin-ai-cloud', '@zerowall/dsh-zotero',
       ...ZEROWALL_DEFAULT_BUNDLES.filter(name => !['@zerowall/dsh-plugin-ai-cloud', '@zerowall/dsh-zotero'].includes(name))])
     const once = readFileSync(path, 'utf8')
     await manager.applyRelease()
@@ -524,6 +552,6 @@ it('adds the Desktop bundle to an existing profile before third-party overrides 
   createPluginProfile(root)
   createPluginProfile(root)
   expect(readProfileManifest('test', root).dsh?.profile?.bundles).toEqual([
-    '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host', 'third-party',
+    '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host', 'third-party', ...DESKTOP_REQUIRED_BUNDLES,
   ])
 })

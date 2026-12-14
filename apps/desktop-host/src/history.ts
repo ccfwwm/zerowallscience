@@ -93,11 +93,12 @@ async function encodedGeneration(source: string, path: string, version: number):
 /**
  * Import retained Desktop histories with checksummed copies and per-source checkpoints.
  * @param home - Desktop Harness home, prepared before the Host launches.
- * @returns active root and safe failure ids; unreadable items are skipped and retried on a later launch.
+ * @param retryImport - Explicitly revisit retained sources after a partial import.
+ * @returns active root and safe failure ids. The fixed desktop home reuses prior imports.
  * An unusable active directory selects the stable recovery directory; retained data is never removed.
  * @throws when neither persistent storage directory can be used.
  */
-export async function prepareDesktopHistory(home: string): Promise<DesktopHistoryPreparation> {
+export async function prepareDesktopHistory(home: string, retryImport = false): Promise<DesktopHistoryPreparation> {
   const primaryRoot = join(home, 'sessions-desktop')
   const recoveryRoot = join(home, 'sessions-desktop-recovery')
   const receipts = join(home, '.migration', 'zerowall-v9', 'history-v1')
@@ -106,6 +107,13 @@ export async function prepareDesktopHistory(home: string): Promise<DesktopHistor
   let imported = 0
   await mkdir(home, { recursive: true })
   const fixed = await exists(join(home, '.migration', 'desktop-home.json'))
+  // The fixed 9.1.14 home already owns this directory. Do not walk all sessions, re-encode
+  // retained generations or replace the last diagnostic report on every normal launch.
+  if (fixed && !retryImport && await exists(primaryRoot) &&
+    (await exists(join(receipts, 'fixed-home-completed.json')) || await exists(join(receipts, 'fixed-home-result.json')))) {
+    await usableRoot(primaryRoot)
+    return { root: primaryRoot, imported: 0, failures: [] }
+  }
   const recoveryNames = (await readdir(home)).filter(name => /^sessions-desktop-recovery(?:-[2-9]\d*|-1\d+)?$/u.test(name))
     .sort((left, right) => Number(right.split('recovery-')[1] ?? 1) - Number(left.split('recovery-')[1] ?? 1))
   let root: string | undefined
@@ -258,7 +266,7 @@ export async function prepareDesktopHistory(home: string): Promise<DesktopHistor
   const result = { root, imported, failures }
   try { await writeFile(join(receipts, 'result.json'), JSON.stringify({ schema: 1, imported, failures }) + '\n', { mode: 0o600 }) }
   catch (_error) { failures.push('report') }
-  if (failures.length > 0) console.warn(`Desktop history: ${failures.length} items unavailable; available history remains active. Retained sources will retry on next launch.`)
+  if (failures.length > 0) console.warn(`Desktop history: ${failures.length} items unavailable; retained sources remain available for recovery.`)
   return result
 }
 

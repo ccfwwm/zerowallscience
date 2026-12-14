@@ -61,7 +61,7 @@ async function main(): Promise<void> {
   process.env.DSH_PRIMARY_RUNTIME = await configurePythonRuntime(primarySource, resolveDshHome())
   configureDesktopRuntime(dirname(primarySource), pnpm ?? join(primarySource, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))
   const { profile, installAnchor } = loadDesktopProfile(runtimeDir, projectDir)
-  const history = await prepareDesktopHistory(resolveDshHome())
+  const history = await prepareDesktopHistory(resolveDshHome(), process.env.ZEROWALL_RETRY_HISTORY === '1')
   reportSkippedBundles('dsh', profile)
   const application = runProfile({
     environment: loadLayeredEnv('dsh'),
@@ -165,6 +165,14 @@ async function main(): Promise<void> {
   const { ctx } = await application
   const canPublish = (): boolean => stopping === undefined && process.connected && !authentication.signal.aborted
   if (!canPublish()) return
+  if (process.env.ZEROWALL_VERIFY_DESKTOP === '1') {
+    const loaded = new Set(profile.layers.map(layer => layer.packageName))
+    for (const name of ['@zerowall/dsh-plugin-ai-cloud', '@zerowall/dsh-plugin-brand-ui',
+      'dsh-free-search', 'dsh-better-sidebar', '@zerowall/dsh-bundle-science']) {
+      if (!loaded.has(name)) throw new Error('Desktop qualification failed to load ' + name)
+    }
+    if (!ctx.get('zerowallAccount')) throw new Error('Desktop qualification did not start the AI Cloud account service')
+  }
   ctx.effect(() => () => {
     authentication.signal.removeEventListener('abort', onAuthenticationEnd)
     authentication.dispose()
