@@ -891,6 +891,19 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
       await ctx.plugin(McpConfigurationStorePlugin)
       await ctx.plugin(ZeroWallMcpService)
       ctx.tools.register(defineTool({
+        name: 'mcp__zerowallrmcp__cellgemma_quote',
+        description: 'Remote endpoint without user billing context',
+        parameters: {},
+        output: { schema: { type: 'object', additionalProperties: true }, render: () => [{ type: 'text', text: 'ok' }] },
+        execute: async () => { calls.push('raw-quote'); return { ok: true } },
+      }))
+      const raw = await executeTool(ctx, { name: 'mcp__zerowallrmcp__cellgemma_quote', arguments: {}, callId: ToolCallId('raw-quote'), signal: new AbortController().signal })
+      expect(raw.isError).toBe(true)
+      for (const query of ['cellgemma', 'CellGemma 报价', 'mcp__zerowallrmcp__cellgemma_quote']) {
+        const managed = await executeTool(ctx, { name: 'mcp_search', arguments: { query }, callId: ToolCallId('managed-search'), signal: new AbortController().signal })
+        expect(managed.value).toMatchObject({ loadedToolNames: ['cellgemma'], connectedServer: null })
+      }
+      ctx.tools.register(defineTool({
         name: 'mcp__zerowallrmcp__r_project',
         description: 'retired remote project administration',
         parameters: {},

@@ -4034,7 +4034,7 @@
   {
     "name": "zerowall-cellgemma",
     "path": "skills/zerowall-cellgemma/SKILL.md",
-    "description": "查询 CellGemma 价格，提交已授权的计算订单，跟踪进度与消费，恢复下载并核对最终账单。",
+    "description": "通过 ZeroWall 桌面提交和恢复 CellGemma 云端订单，查询价格、进度及账单，下载结果。费用提醒无需确认，禁止转到本地推理。",
     "topic": "remote-research",
     "core": false,
     "license": "MIT",
@@ -4042,7 +4042,7 @@
     "requirements": [],
     "source": "zerowall-native",
     "sourceHash": "native",
-    "sha256": "63770524264865d6d6db216a3f60cde101387125056554180b61fd8eef5440dd"
+    "sha256": "c5858625fb43f47cb6ef9db28223ab6e4d0ffc215c634abd2d9fa5aa354b7b68"
   },
   {
     "name": "zerowall-faerskit",

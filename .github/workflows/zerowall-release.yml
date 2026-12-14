@@ -12,7 +12,7 @@ on:
       candidate:
         description: Candidate tag
         type: string
-        default: v9.2.1-rc.1
+        default: v9.2.2-rc.1
         required: true
       acceptance:
         description: Approved acceptance report SHA-256 for promotion
@@ -27,8 +27,8 @@ env:
   CI: '1'
   NODE_OPTIONS: --max-old-space-size=6144
   DSH_CLIENT_TITLE: ZeroWall Science
-  DSH_CLIENT_VERSION: 9.2.1
-  RC_TAG: ${{ inputs.candidate || 'v9.2.1-rc.1' }}
+  DSH_CLIENT_VERSION: 9.2.2
+  RC_TAG: ${{ inputs.candidate || 'v9.2.2-rc.1' }}
 
 jobs:
   inputs:
@@ -96,7 +96,8 @@ jobs:
       - name: Verify the Skills registry and the shipped instruction files
         run: |
           node distribution/plugins/dsh-plugin-skills/scripts/sync-registry.mjs --check
-          pnpm --filter @zerowall/dsh-plugin-skills exec vitest run test/catalog-sources.spec.ts
+          pnpm --filter @zerowall/dsh-plugin-skills exec vitest run test/catalog-sources.spec.ts test/management.spec.ts
+          pnpm --filter @zerowall/dsh-plugin-mcp exec vitest run test/cellgemma.spec.ts
       - run: pnpm --filter @zerowall/dsh-plugin-python exec vitest run test/runtime-assets.spec.ts
       - run: pnpm exec vitest run apps/desktop-host/tests/profile.spec.ts
       - name: Build and smoke test the packaged runtime

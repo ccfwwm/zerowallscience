@@ -5,7 +5,7 @@ import type { PythonRuntimePaths } from '@zerowall/dsh-plugin-python/runtime-pat
 import { PACKAGE_ROOT } from '../root.js'
 import type {} from '@zerowall/dsh-plugin-python'
 import { ManagedGenerations } from './managed-generations.js'
-import { BASE_TOOLS, installToolDiscovery, type ToolDiscoveryConfig } from './tool-discovery.js'
+import { BASE_TOOLS, installToolDiscovery, rawCellGemma, type ToolDiscoveryConfig } from './tool-discovery.js'
 import { normalizeJsonArguments, registerResearchWorkflow } from './research-workflow.js'
 import { McpConfigurationStoreService } from './configuration-store.js'
 import z from '@deepseek-ai/schemastery'
@@ -326,6 +326,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
     registerResearchWorkflow(ctx, this, ctx.zerowallMcpConfigurationStore.databasePath)
     const service = this
     ctx.effect(() => ctx.tools.guard(exec => {
+      if (rawCellGemma(exec.name)) return 'Use tool_search for cellgemma and call the managed desktop tool. Raw MCP lacks billing identity. Keep all computation remote.'
       if (exec.name === RETIRED_R_PROJECT_TOOL && !service.internalProjectBootstrapCalls.has(String(exec.callId))) return 'Remote R project administration is Host-managed; use research_workflow or r_files for conversation-bound project operations.'
       const prefix = `mcp__${GPSADB_SERVER_NAME}__`
       if (!exec.name.startsWith(prefix)) return undefined
@@ -401,7 +402,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
     } as never)
     ctx.effect(() => ctx.tools.register(defineTool({
       name: 'cellgemma',
-      description: 'Managed CellGemma service. Actions catalog and quote are free. Use start only for requested paid work. Status downloads each ready result into the active workspace and returns a cursor. Control accepts pause, resume, cancel or paid retry. Billing is read-only.',
+      description: 'Cloud-only CellGemma. Never download weights or switch to local inference. For requested execution use start directly with request_id, job and confirm:true. Billing alerts need no reply. For price inquiries use quote only. Catalog is free. Reuse request_id on transport retry. Status downloads verified results. Control pauses, resumes, cancels or retries selected items for a new fee. Billing is read-only.',
       parameters: { action: { type: 'string', required: true }, arguments: { type: 'json' } },
       output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
       async execute(args, exec): Promise<Record<string, JsonValue>> {
@@ -453,6 +454,14 @@ export class ZeroWallMcpService extends TypertRemoteService {
       output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
       async execute(args, exec): Promise<Record<string, JsonValue>> {
         const query = args.query.trim().toLocaleLowerCase()
+        if (/(?:^|[^a-z0-9])cell[-_ ]?gemma(?:$|[^a-z0-9])/u.test(query)) {
+          service.includeToolsForAgent(exec.agent, ['cellgemma'])
+          return {
+            loadedToolNames: ['cellgemma'], connectedServer: null, toolCount: 1,
+            matches: [{ name: 'cellgemma', description: 'Managed ZeroWall cloud orders, progress and billing.' }],
+            instruction: 'Use the desktop cellgemma tool. Do not guess remote names, run local inference or download weights.',
+          }
+        }
         const servers = (await service.list()).filter(item => item.enabled || item.serverName === RDATALINUX_SERVER_NAME)
         const ranked = servers.map(item => {
           const indexed = [...service.mcpToolIndex.values()].filter(tool => tool.server === item.serverName)
@@ -1138,7 +1147,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
     const live = new Set(this.ctx.tools.getAll().map(tool => projectToolSchema(tool, false)).map(schema => schema.name))
     const source = candidates ?? this.toolNames(serverName)
     return [...new Set(source)]
-      .filter(name => name.startsWith(prefix) && name !== RETIRED_R_PROJECT_TOOL && live.has(name))
+      .filter(name => name.startsWith(prefix) && name !== RETIRED_R_PROJECT_TOOL && !rawCellGemma(name) && live.has(name))
       .sort((left, right) => left.localeCompare(right))
   }
 
@@ -2153,7 +2162,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
   }
 
   private indexMcpTools(serverName: string, names: string[]): void {
-    const visibleNames = names.filter(name => name !== RETIRED_R_PROJECT_TOOL)
+    const visibleNames = names.filter(name => name !== RETIRED_R_PROJECT_TOOL && !rawCellGemma(name))
     const schemas = new Map(this.ctx.tools.getAll().map(tool => projectToolSchema(tool, false)).filter(schema => visibleNames.includes(schema.name)).map(schema => [schema.name, schema]))
     for (const name of visibleNames) {
       const schema = schemas.get(name)
@@ -2184,7 +2193,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
     for (const record of this.projects().listMcpServers()) {
       const entry = cache.servers[record.id]
       if (!entry || entry.signature !== this.cacheSignature(record) || !/^[a-f0-9]{64}$/u.test(entry.schemaHash ?? '') || !Array.isArray(entry.tools)) continue
-      const tools = entry.tools.filter(tool => tool !== null && typeof tool === 'object' && typeof tool.name === 'string' && tool.name !== RETIRED_R_PROJECT_TOOL && tool.name.startsWith(`mcp__${record.serverName}__`) && typeof tool.description === 'string')
+      const tools = entry.tools.filter(tool => tool !== null && typeof tool === 'object' && typeof tool.name === 'string' && tool.name !== RETIRED_R_PROJECT_TOOL && !rawCellGemma(tool.name) && tool.name.startsWith(`mcp__${record.serverName}__`) && typeof tool.description === 'string')
         .map(tool => ({ name: tool.name!, description: tool.description!.slice(0, 400) }))
       for (const tool of tools) this.mcpToolIndex.set(tool.name, { server: record.serverName, ...tool })
     }

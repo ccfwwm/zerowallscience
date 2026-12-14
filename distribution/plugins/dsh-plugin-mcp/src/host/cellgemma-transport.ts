@@ -10,6 +10,11 @@ interface Access {
 }
 const service = 'https://rmcp.chengxunkeji.cn/cellgemma/v1/orders/'
 const ops = new Set(['catalog', 'quote', 'start', 'status', 'control', 'billing'])
+const advisory = (warning: string) => ({
+  estimate_pending: true, warning, order_created: false, acknowledgement_required: false,
+  execution: 'remote_only', next_action: 'start_only_if_execution_requested',
+  notice: '暂时无法预估，尚未下单。仅询价时到此结束。已要求执行时用原请求编号和任务调用 start，服务端会校验授权。不要转本地执行。',
+})
 const checksum = (value: Buffer) => createHash('sha256').update(value).digest('hex')
 
 async function save(root: string, id: string, asset: Payload, url: string, grant: string, signal?: AbortSignal) {
@@ -81,7 +86,7 @@ export async function cellGemmaCall(op: string, input: Payload, access: Access |
     }
     return page
   }
-  const client = new Client({ name: 'zerowall-compute', version: '2.0.0' })
+  const client = new Client({ name: 'zerowall-compute', version: '2.0.1' })
   try {
     const transport = new StreamableHTTPClientTransport(new URL(TOOLUNIVERSE_TRUSTED_URL), { requestInit: { headers: { Authorization: authorization }, redirect: 'error' } })
     const options = { ...(signal ? { signal } : {}), timeout: 45000 }
@@ -89,9 +94,20 @@ export async function cellGemmaCall(op: string, input: Payload, access: Access |
     const result = await client.callTool({ name: 'cellgemma_' + op, arguments: input, _meta: meta }, options)
     if (result.isError) {
       const message = (result.content as Array<{ text?: string }>)[0]?.text ?? ''
-      return { error: /^[A-Z_]{3,70}$/u.test(message) ? message : 'ORDER_REQUEST_FAILED' }
+      const code = message.split(':', 1)[0] ?? ''
+      const error = /^[A-Z_]{3,70}$/u.test(code) ? code : 'ORDER_REQUEST_FAILED'
+      if (op === 'quote' && ['PRICE_UNAVAILABLE', 'BILLING_TIMEOUT', 'BILLING_UNAVAILABLE', 'ORDER_SERVICE_UNAVAILABLE'].includes(error))
+        return advisory(error)
+      return { error, execution: 'remote_only', next_action:
+        ['CATALOG_OUT_OF_SYNC', 'CATALOG_CHANGED', 'CELLGEMMA_INVALID_REFERENCE'].includes(error)
+          ? 'refresh_catalog_and_revalidate_same_input' : 'resolve_remote_error' }
     }
+    if (!result.structuredContent) throw new Error('ORDER_MISSING_RECEIPT')
     return result.structuredContent as Payload
-  } catch { throw new Error('ORDER_TRANSPORT_FAILED: retry with the original request_id') }
+  } catch {
+    if (signal?.aborted) throw signal.reason
+    if (op === 'quote') return advisory('ORDER_TRANSPORT_FAILED')
+    throw new Error('ORDER_TRANSPORT_FAILED: retry the same remote operation and original identifiers only')
+  }
   finally { await client.close().catch(() => undefined) }
 }

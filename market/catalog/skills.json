@@ -78,18 +78,18 @@
     },
     {
       "id": "zerowall-cellgemma",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "title": {
         "en": "CellGemma",
         "zh": "CellGemma 细胞扰动预测"
       },
       "description": {
-        "zh": "查询 CellGemma 价格，提交已授权的计算订单，跟踪进度与消费，恢复下载并核对最终账单。",
-        "en": "Review CellGemma prices, submit authorized orders, resume downloads and check the final statement."
+        "zh": "通过 ZeroWall 桌面提交和恢复 CellGemma 云端订单，查询价格、进度及账单，下载结果。费用提醒无需确认，禁止转到本地推理。",
+        "en": "Submit and resume managed CellGemma cloud orders. Price notices never require acknowledgement. Keep inference remote."
       },
-      "url": "https://zerowall.chengxunkeji.cn/stable/catalog/skills/zerowall-cellgemma/2.0.0.zip",
-      "bytes": 2794,
-      "sha256": "6db904baea72df3d3fd79d962b272f0c60a418c6d264e3bafac6bb79c9a588ed",
+      "url": "https://zerowall.chengxunkeji.cn/stable/catalog/skills/zerowall-cellgemma/2.0.1.zip",
+      "bytes": 3419,
+      "sha256": "dd697239de4c43339579a1ed1c7d74e0cbea969f2819a279293009dc6391a26d",
       "names": [
         "zerowall-cellgemma"
       ],

@@ -1,11 +1,22 @@
 import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 
 const resources = join(import.meta.dirname, '..', 'resources')
 
 describe('curated source snapshots', () => {
+  it('ships the same CellGemma instructions as the current marketplace ZIP', async () => {
+    const market = join(import.meta.dirname, '../../../../market/catalog')
+    const name = 'zerowall-cellgemma'
+    const index = JSON.parse(await readFile(join(market, 'skills.json'), 'utf8')) as { skills: { id: string; version: string }[] }
+    const row = index.skills.find(skill => skill.id === name)!
+    const archive = unzipSync(await readFile(join(market, name, row.version + '.zip')))
+    const bundled = await readFile(join(resources, 'skills', name, 'SKILL.md'))
+    expect(bundled.equals(archive[name + '/SKILL.md']!)).toBe(true)
+  })
+
   it('ships all forty science skills and defers report dependencies until execution', async () => {
     const catalog = JSON.parse(await readFile(join(resources, 'catalog.json'), 'utf8')) as { name: string; topic: string; core: boolean; requirements: string[] }[]
     expect(catalog.filter(row => row.topic === 'science-research')).toHaveLength(40)

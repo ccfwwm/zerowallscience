@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { unzipSync } from 'fflate'
 import SkillRegistry from '../src/host/registry.js'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -26,6 +27,32 @@ async function setup(home?: string, providerOwners: Record<string, string> = {})
   return { root, ctx, service: ctx.zerowallSkills }
 }
 describe('shared management policy', () => {
+  it('uses bundled CellGemma over older market imports while keeping user edits and disablement', async () => {
+    const { root } = await setup()
+    const name = 'zerowall-cellgemma'
+    const bundled = join(root, 'resources', 'current.md')
+    await writeFile(bundled, '---\nname: zerowall-cellgemma\ndescription: Current\n---\nCurrent release\n')
+    await writeFile(join(root, 'resources/catalog.json'), JSON.stringify([
+      { name, path: 'current.md', description: 'Current', topic: 'remote-research', core: false, license: 'MIT', capabilityId: name, requirements: [] },
+    ]))
+    const path = join(root, 'old.md')
+    const old = unzipSync(await readFile(join(import.meta.dirname, '../../../../market/catalog', name, '2.0.0.zip')))
+    const content = Buffer.from(old[name + '/SKILL.md']!).toString('utf8').replaceAll('\n', '\r\n')
+    await writeFile(path, content)
+    await writeFile(join(root, 'zerowall-skills/state.json'), JSON.stringify({
+      version: 1, overrides: {}, workspaceOverrides: {}, topics: [],
+      imports: [{ id: 'previous', name, description: 'Previous', path, root, source: 'archive' }],
+    }))
+    const { ctx, service } = await setup(root)
+    expect((await ctx.skills.get(name, { invocation: 'model' }))?.path).toBe(bundled)
+    expect(await readFile(path, 'utf8')).toBe(content)
+    await service.request({ action: 'set-enabled', name, enabled: false })
+    expect(await ctx.skills.get(name, { invocation: 'model' })).toBeUndefined()
+    await writeFile(path, content + '\nCustom instructions\n')
+    const updated = await setup(root)
+    await updated.service.request({ action: 'set-enabled', name, enabled: true })
+    expect((await updated.ctx.skills.get(name, { invocation: 'model' }))?.path).toBe(path)
+  })
   it('starts missing workflow dependencies in the background and supplies Python tool discovery instructions', async () => {
     const first = await setup()
     const resources = join(first.root, 'resources/catalog.json')

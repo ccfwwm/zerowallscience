@@ -7,6 +7,15 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import { matchMcpCapabilities } from './capability-match.js'
 
+/**
+ * The desktop binds billing identity only on its managed CellGemma transport.
+ * @param name - A registered tool name, including the remote server prefix.
+ * @returns Whether the raw transport would omit the desktop grant.
+ */
+export function rawCellGemma(name: string): boolean {
+  return name.startsWith('mcp__zerowallrmcp__cellgemma_')
+}
+
 /** Deployment defaults for tools shown before a capability search. */
 export const BASE_TOOLS = [
   'read', 'write', 'edit', 'glob', 'grep', 'pwsh', 'bash',
@@ -49,7 +58,7 @@ class DiscoveryRegistry extends NativeToolRegistry {
   constructor(private readonly selected: Set<string>, private readonly baseline: Set<string>) { super() }
 
   catalog(scope?: Agent): readonly ToolDefinition[] {
-    return super.getAll(scope)
+    return super.getAll(scope).filter(tool => !rawCellGemma(tool.name))
   }
 
   override getAll(scope?: Agent): readonly ToolDefinition[] {
@@ -57,7 +66,7 @@ class DiscoveryRegistry extends NativeToolRegistry {
   }
 
   override get(name: string, scope?: Agent): ToolDefinition | undefined {
-    return this.baseline.has(name) || this.selected.has(name) ? super.get(name, scope) : undefined
+    return !rawCellGemma(name) && (this.baseline.has(name) || this.selected.has(name)) ? super.get(name, scope) : undefined
   }
 }
 
@@ -114,8 +123,9 @@ export function installToolDiscovery(ctx: Context, config: ToolDiscoveryConfig):
     output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args, exec) {
       const root = exec.agent && registries.get(exec.agent)
-      const tools = (root?.catalog(exec.agent) ?? ctx.tools.getAll(exec.agent)).map(tool => projectToolSchema(tool, false))
-      const exact = tools.find(tool => tool.name === args.query.trim())
+      const tools = (root?.catalog(exec.agent) ?? ctx.tools.getAll(exec.agent)).map(tool => projectToolSchema(tool, false)).filter(tool => !rawCellGemma(tool.name))
+      const query = args.query.trim()
+      const exact = tools.find(tool => tool.name === (rawCellGemma(query) ? 'cellgemma' : query))
       const matches = exact === undefined
         ? matchMcpCapabilities(args.query, '', '', tools).tools.slice(0, config.toolSearchLimit ?? 5)
         : [exact]

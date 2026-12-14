@@ -1,5 +1,5 @@
 /** Curated skills, inert imports and one persistent enablement policy for every skill consumer. */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,6 +24,19 @@ export const inject = ['skills']
 export const Config = configSchema.object({ home: configSchema.string(), resources: configSchema.string(), providerOwners: configSchema.dict(configSchema.string()), searchLimit: configSchema.natural().min(1).max(50).default(10), priorityLimit: configSchema.natural().min(1).max(100).default(10) })
 /** Configured storage and shipped resource roots; neither depends on an installation directory. */
 export interface Config { home?: string; resources?: string; providerOwners?: Record<string, string>; searchLimit?: number; priorityLimit?: number }
+
+// Only supersede unmodified global copies from earlier marketplace archives.
+const legacyCellGemma = new Set([
+  'a7f53ed53ca3502b4df66807d8554637a91a99f9eda2e5560e9590efb9c9b6e1', // 1.0.0
+  'afdf2ce4e3be9ef2909022ef3f0f3d66456bfcb7b6453d3d42f3b14fb09ef546', // 1.0.1
+  '47d89b2a022e08e4cdd53e58e4eccacefc3e0667b4819e8795ac34764907b4b5', // 1.0.2
+  'a0f898ffc89922413b25e4f236fa9d0aefaac4199b16139a178dc1a26cf421eb', // 1.0.3
+  'acb1775a4bb0590a2b442128047f50e4f0cda60e2f935b36bd208e6be75d5a3f', // 1.0.4
+  'b1b109dcadc5421af37c66c54a1ab37388eadb4f8eb7e714e7594a7b5a0d5c1a', // 1.0.6
+  '6c653ee4a84551a01b41ab793adf3e28d7b4f3e43f9acd663bb17e99e3e08ee3', // 1.0.7
+  '12b7e6a376c0938f5923bc4d4fc21824c81a82ba1f86a11e95a31e51f6c0092f', // 1.0.8
+  '63770524264865d6d6db216a3f60cde101387125056554180b61fd8eef5440dd', // 2.0.0
+])
 
 const requestSchema = z.object({ action: z.enum(['list', 'detail', 'set-enabled', 'set-topic', 'preview', 'install', 'remove', 'activate']), cwd: z.string().optional(), id: z.string().optional(), name: z.string().optional(), enabled: z.boolean().optional(), topic: z.string().optional(), source: z.string().optional(), scope: z.enum(['workspace', 'global']).optional(), replace: z.boolean().optional() })
 const importSchema = z.object({ id: z.string(), name: z.string(), description: z.string(), path: z.string(), root: z.string(), source: z.string(), cwd: z.string().optional(), commit: z.string().optional() })
@@ -116,7 +129,12 @@ export class SkillsManagement extends TypertRemoteService {
   }
 
   private async candidate(name: string, description: string, path: string, source: string, rank: number, metadata: Record<string, unknown>): Promise<SkillCandidate> {
-    const { invocation } = parseInstruction(await readFile(path, 'utf8'))
+    const content = await readFile(path, 'utf8')
+    const { invocation } = parseInstruction(content)
+    if (source === 'user-dsh' && name === 'zerowall-cellgemma' && this.catalog.some(row => row.name === name)
+      && legacyCellGemma.has(createHash('sha256').update(content.replaceAll('\r\n', '\n')).digest('hex'))) {
+      rank = BUNDLED_SKILL_RANK + 1
+    }
     return { name, description, path, source, provider: 'zerowall-curated', rank, locator: path, resourceBase: { kind: 'directory', path: dirname(path) }, invocation, metadata }
   }
 

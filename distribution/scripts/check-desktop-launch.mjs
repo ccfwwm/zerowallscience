@@ -1,7 +1,8 @@
 /** Exercise installer outputs with a 9.1.14 profile that has lost its selected bundles. */
 import { execFileSync, spawn } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { checkCellGemma } from './check-cellgemma.mjs'
+import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { once } from 'node:events'
 
@@ -29,6 +30,10 @@ if (target === 'win-x64') {
   install('ditto', ['-x', '-k', base + '.zip', root])
   executable = join(root, 'ZeroWall Science.app', 'Contents', 'MacOS', 'ZeroWall Science')
 } else throw new Error('Unexpected installer target')
+
+const resources = target.startsWith('mac-') ? join(dirname(executable), '../Resources') : join(dirname(executable), 'resources')
+const plugins = join(resources, 'app.asar.unpacked/dsh/node_modules/@zerowall')
+await checkCellGemma(join(plugins, 'dsh-plugin-skills'), join(plugins, 'dsh-plugin-mcp'))
 
 const home = join(root, '用户 数据')
 const profile = join(home, 'profiles', 'desktop')
