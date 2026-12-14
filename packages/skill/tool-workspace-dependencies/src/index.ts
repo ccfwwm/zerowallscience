@@ -267,8 +267,15 @@ export async function resolvePrimaryRuntime(source: string): Promise<WorkspaceDe
   return paths
 }
 
+function samePayload(installed: PrimaryRuntimeManifest, bundled: PrimaryRuntimeManifest): boolean {
+  // Legacy installations lack a content digest, so their release number still participates in identity.
+  if (bundled.payloadDigest === undefined) return JSON.stringify(installed) === JSON.stringify(bundled)
+  return JSON.stringify(installed) === JSON.stringify({ ...bundled, desktopVersion: installed.desktopVersion })
+}
+
 /**
- * Install the application-owned payload locally, retaining a complete previous tree on copy failure.
+ * Reuse a verified payload across Desktop releases when its locked inputs match.
+ * Replace changed payloads at the fixed path and recover an interrupted swap on the next install.
  * @param source - Payload carried by the current installation.
  * @param root - Fixed primary runtime directory under the Harness home.
  * @returns Paths into the installed payload; no PATH or package-manager configuration is changed.
@@ -281,10 +288,14 @@ export async function installPrimaryRuntime(source: string, root: string): Promi
   const previousExists = await exists(previous)
   const rootExists = await exists(root)
   if (!rootExists && previousExists) await rename(previous, root)
-  if (await exists(join(root, 'runtime.json')) && JSON.stringify(await readPrimaryRuntime(root)) === JSON.stringify(manifest)) {
+  if (await exists(join(root, 'runtime.json')) && samePayload(await readPrimaryRuntime(root), manifest)) {
     await primaryRuntimePythonAliases(root, manifest)
     const paths = workspaceDependencyPaths(root, manifest)
     await validatePayloadEntries(paths)
+    if (rootExists && previousExists && await exists(join(previous, 'runtime.json'))) {
+      await readPrimaryRuntime(previous)
+      await rm(previous, { recursive: true, force: true })
+    }
     return paths
   }
   const staging = await mkdtemp(join(dirname(root), '.primary-runtime-'))

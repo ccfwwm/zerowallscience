@@ -1,5 +1,6 @@
 /** Immutable business package generations activated only while the Desktop Host is stopped. */
-import { existsSync, readFileSync, writeFileSync, readdirSync, lstatSync, realpathSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, readSync, writeFileSync, readdirSync, lstatSync, realpathSync } from 'node:fs'
+import { setImmediate } from 'node:timers/promises'
 import { writeFileAtomicSync } from '@deepseek-ai/dsh-atomic-write'
 import { join, relative, isAbsolute } from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
@@ -79,32 +80,28 @@ export function businessGenerationDependencies(profileDir: string): Record<strin
 /**
  * Activate one prepared generation, or restore an interrupted activation, before spawning a Host.
  * @param profileDir - Profile whose Host has stopped.
- * @returns True when this startup must verify a candidate or a recovery.
+ * @returns After file verification, true when this startup must confirm a candidate or a recovery.
  */
-export function activateBusinessUpdate(profileDir: string): boolean {
+export async function activateBusinessUpdate(profileDir: string): Promise<boolean> {
   const state = readBusinessUpdateState(profileDir)
   if (state === undefined) return false
-  if (state.phase === 'activating') {
-    restoreBusinessUpdate(profileDir)
-    const restored = readBusinessUpdateState(profileDir)
-    try { if (restored?.active !== undefined) verifyBusinessGeneration(profileDir, restored.active) }
-    catch (error) { confirmBusinessUpdate(profileDir, false); throw error }
-    return true
-  }
+  if (state.phase === 'activating') return recoverBusinessUpdate(profileDir)
   if (state.pending === undefined) {
-    if (state.active !== undefined) verifyBusinessGeneration(profileDir, state.active)
+    if (state.active !== undefined) await verifyBusinessGeneration(profileDir, state.active)
     return state.phase === 'restored' || state.phase === 'restore-failed'
   }
   const { pending, active } = state
   writeBusinessUpdateState(profileDir, { schemaVersion: 1, active: pending, ...active === undefined ? {} : { previous: active }, phase: 'activating' })
-  try { verifyBusinessGeneration(profileDir, pending) }
-  catch (_error) {
-    // Candidate bytes are untrusted; verify recovery before a Host can start.
-    restoreBusinessUpdate(profileDir)
-    const restored = readBusinessUpdateState(profileDir)
-    try { if (restored?.active !== undefined) verifyBusinessGeneration(profileDir, restored.active) }
-    catch (error) { confirmBusinessUpdate(profileDir, false); throw error }
-  }
+  try { await verifyBusinessGeneration(profileDir, pending) }
+  catch (_error) { return recoverBusinessUpdate(profileDir) }
+  return true
+}
+
+async function recoverBusinessUpdate(profileDir: string): Promise<boolean> {
+  restoreBusinessUpdate(profileDir)
+  const restored = readBusinessUpdateState(profileDir)
+  try { if (restored?.active !== undefined) await verifyBusinessGeneration(profileDir, restored.active) }
+  catch (error) { confirmBusinessUpdate(profileDir, false); throw error }
   return true
 }
 
@@ -145,11 +142,11 @@ export function resetBusinessUpdate(profileDir: string): void {
   writeBusinessUpdateState(profileDir, { schemaVersion: 1, phase: 'restored' })
 }
 
-/** Hash all generation files and contained symlinks; external links are refused. */
-function generationDigest(directory: string): string {
+/** Match the original seal byte order while bounding reads of large runtime archives. */
+function* generationContents(directory: string): Generator<string | Buffer> {
   const root = realpathSync(directory)
-  const hash = createHash('sha256')
-  const walk = (path: string): void => {
+  const buffer = Buffer.allocUnsafe(256 * 1024)
+  function* walk(path: string): Generator<string | Buffer> {
     for (const name of readdirSync(path).sort()) {
       if (path === root && name === 'seal.json') continue
       const entry = join(path, name)
@@ -158,14 +155,18 @@ function generationDigest(directory: string): string {
       if (stat.isSymbolicLink()) {
         const target = relative(root, realpathSync(entry))
         if (target === '..' || target.startsWith('..\\') || target.startsWith('../') || isAbsolute(target)) throw new Error('Business generation links outside its directory')
-        hash.update(JSON.stringify(['link', key, target.replaceAll('\\', '/')]))
-      } else if (stat.isDirectory()) walk(entry)
-      else if (stat.isFile()) { hash.update(JSON.stringify(['file', key, stat.size])); hash.update(readFileSync(entry)) }
-      else throw new Error('Business generation contains unsupported files')
+        yield JSON.stringify(['link', key, target.replaceAll('\\', '/')])
+      } else if (stat.isDirectory()) yield* walk(entry)
+      else if (stat.isFile()) {
+        yield JSON.stringify(['file', key, stat.size])
+        const fd = openSync(entry, 'r')
+        try {
+          for (let size = readSync(fd, buffer); size > 0; size = readSync(fd, buffer)) yield buffer.subarray(0, size)
+        } finally { closeSync(fd) }
+      } else throw new Error('Business generation contains unsupported files')
     }
   }
-  walk(root)
-  return hash.digest('hex')
+  yield* walk(root)
 }
 
 /**
@@ -175,17 +176,29 @@ function generationDigest(directory: string): string {
  */
 export function sealBusinessGeneration(profileDir: string, id: string): void {
   const directory = businessGenerationDir(profileDir, id)
-  writeFileSync(join(directory, 'seal.json'), JSON.stringify({ schemaVersion: 1, sha256: generationDigest(directory) }) + '\n', { flag: 'wx', flush: true })
+  const hash = createHash('sha256')
+  for (const chunk of generationContents(directory)) hash.update(chunk)
+  writeFileSync(join(directory, 'seal.json'), JSON.stringify({ schemaVersion: 1, sha256: hash.digest('hex') }) + '\n', { flag: 'wx', flush: true })
 }
 
 /**
  * Refuse missing, modified, or externally linked candidate files before starting a Host.
  * @param profileDir - User profile owning the generation.
  * @param id - Generation UUID.
+ * @returns Resolves after the complete digest matches, yielding between batches for Desktop input.
  */
-export function verifyBusinessGeneration(profileDir: string, id: string): void {
+export async function verifyBusinessGeneration(profileDir: string, id: string): Promise<void> {
   const directory = businessGenerationDir(profileDir, id)
   const seal: unknown = JSON.parse(readFileSync(join(directory, 'seal.json'), 'utf8'))
+  const hash = createHash('sha256')
+  let batchStart = performance.now()
+  for (const chunk of generationContents(directory)) {
+    hash.update(chunk)
+    if (performance.now() - batchStart >= 16) {
+      await setImmediate()
+      batchStart = performance.now()
+    }
+  }
   if (typeof seal !== 'object' || seal === null || !('schemaVersion' in seal) || seal.schemaVersion !== 1
-    || !('sha256' in seal) || seal.sha256 !== generationDigest(directory)) throw new Error('Business update files failed integrity verification')
+    || !('sha256' in seal) || seal.sha256 !== hash.digest('hex')) throw new Error('Business update files failed integrity verification')
 }

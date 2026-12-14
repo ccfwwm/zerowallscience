@@ -25,9 +25,9 @@ kind: "package-library"
 <a id="use-this-package"></a>
 ## 使用本包
 
-白名单内的配置副本仅在版本不低于随包版本时覆盖安装目录。应用升级后，较新的随包插件直接生效，不改写保留的配置代际；较新的独立更新继续被选用。
+白名单内的配置副本仅在版本不低于随包版本时覆盖安装目录。应用升级后，较新的随包插件直接生效。独立更新的版本更高时，继续使用独立更新。
 
-业务插件更新状态采用刷新后的原子替换，并对 Windows 瞬时共享占用执行有界重试。确认阶段未变时不重复写入。
+业务插件更新状态采用刷新后的原子替换，并对 Windows 瞬时共享占用执行有界重试。确认阶段未变时不重复写入。启动 Host 前必须等待 `activateBusinessUpdate()` 完成。它分块读取所选文件，按原有的 SHA-256 封存记录校验，并在批次之间让出事件循环。
 
 安装可通过 `dsh.installation.profileOverrides` 允许业务包覆盖。只有白名单内、由 profile 或其活动 `.business-updates` 代明确声明的包才覆盖随应用副本。Bundle patch 与 Host、Client、Worker、资源解析器共享生效版本。覆盖包缺失或代文件损坏时停止启动，不选择旧副本。核心运行时包不能进入白名单。Desktop 负责激活与独立的 Client 就绪确认；恢复方式见[业务更新操作](../../../docs/developer/zerowall/desktop-updates.zh.md)。
 

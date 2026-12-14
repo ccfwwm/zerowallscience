@@ -77,7 +77,6 @@ import { DesktopPolicyTestAuth } from './policy-test-auth.ts'
 import { readDesktopSettings } from './settings.ts'
 import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.ts'
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
-import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
@@ -254,25 +253,6 @@ function runtimeResources(): RuntimeResources {
   const nativeRoot = development ? app.getAppPath() : join(process.resourcesPath, 'app.asar.unpacked')
   const frameReceiverPath = join(nativeRoot, 'lib', 'native', `${process.platform}-${process.arch}`, 'frame-forwarding.node')
   return { node, nodeBin, pnpm, dsh, frameReceiverPath }
-}
-
-function hostRuntimeTrust(): string | undefined {
-  try {
-    const manifest: unknown = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'))
-    if (typeof manifest !== 'object' || manifest === null || !('zerowallHostRuntimeTrust' in manifest)) return undefined
-    const trust = manifest.zerowallHostRuntimeTrust
-    if (typeof trust !== 'object' || trust === null || !('publicKey' in trust) || typeof trust.publicKey !== 'string') return undefined
-    return trust.publicKey
-  } catch (_error) { return undefined }
-}
-
-function hostRuntimeTrustKeyId(): string | undefined {
-  try {
-    const manifest: unknown = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'))
-    if (typeof manifest !== 'object' || manifest === null || !('zerowallHostRuntimeTrust' in manifest)) return undefined
-    const trust = manifest.zerowallHostRuntimeTrust
-    return typeof trust === 'object' && trust !== null && 'keyId' in trust && typeof trust.keyId === 'string' ? trust.keyId : undefined
-  } catch (_error) { return undefined }
 }
 
 function developmentPrimaryRuntime(): string {
@@ -489,13 +469,19 @@ async function main(): Promise<void> {
   const updateJournal = journalDirectory === undefined ? undefined : new DesktopUpdateJournal(journalDirectory, app.getVersion())
   const resources = runtimeResources()
   const paths = resolveDesktopPaths()
+  const manager = new DesktopProjectManager(paths, resources)
   const development = !app.isPackaged
   const primaryRuntime = development
     ? developmentPrimaryRuntime()
     : join(process.resourcesPath, 'runtime', 'primary-runtime')
   const hostRuntimeRoot = join(resolveDshHome(), 'zerowall', 'host-runtimes')
-  const hostRuntimeTrustKey = hostRuntimeTrust()
-  const hostRuntimeKeyId = hostRuntimeTrustKeyId()
+  const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
+  const runtimeTrust = typeof manifest === 'object' && manifest !== null && 'zerowallHostRuntimeTrust' in manifest
+    ? manifest.zerowallHostRuntimeTrust : undefined
+  const hostRuntimeTrustKey = typeof runtimeTrust === 'object' && runtimeTrust !== null &&
+    'publicKey' in runtimeTrust && typeof runtimeTrust.publicKey === 'string' ? runtimeTrust.publicKey : undefined
+  const hostRuntimeKeyId = typeof runtimeTrust === 'object' && runtimeTrust !== null &&
+    'keyId' in runtimeTrust && typeof runtimeTrust.keyId === 'string' ? runtimeTrust.keyId : undefined
   const runtimeTarget = hostRuntimeTarget(process.platform, process.arch, app.getVersion())
   const hostRuntimeFeedUrl = runtimeTarget === undefined ? undefined
     : process.env.ZEROWALL_HOST_RUNTIME_FEED_URL ?? `https://zerowall.chengxunkeji.cn/${runtimeTarget.prefix}/latest.json`
@@ -510,7 +496,7 @@ async function main(): Promise<void> {
     if (!runtimeTarget) throw new Error('Unsupported Host Runtime platform')
     return {
       productVersion: app.getVersion(),
-      dshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : '0.3.0-rc.1',
+      dshVersion: app.isPackaged ? manager.bundledRelease().version : '0.3.0-rc.1',
       hostProtocolVersion: String(DESKTOP_HOST_PROTOCOL_VERSION),
       electronVersion: process.versions.electron,
       nodeAbi: process.versions.modules,
@@ -532,7 +518,7 @@ async function main(): Promise<void> {
     const resolution = await resolveHostRuntime({
       storeRoot: hostRuntimeRoot,
       bundledRoot: resources.dsh,
-      bundledVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.hostRuntimeVersion ?? app.getVersion() : app.getVersion(),
+      bundledVersion: app.isPackaged ? manager.bundledRelease().hostRuntimeVersion ?? app.getVersion() : app.getVersion(),
       expected: hostRuntimeExpected(),
       ...(hostRuntimeKeyId === undefined ? {} : { keyId: hostRuntimeKeyId }),
       ...(hostRuntimeTrustKey === undefined ? {} : { publicKey: hostRuntimeTrustKey }),
@@ -543,9 +529,8 @@ async function main(): Promise<void> {
   }
   const hostRuntimeUpdates = new HostRuntimeUpdateCoordinator()
   const activeProject = paths.profile
-  const restartActivation = new DesktopRestartActivation(hostRuntimeRoot, activeProject)
+  const restartActivation = new DesktopRestartActivation(hostRuntimeRoot, activeProject, resources.dsh)
   let lastStartedHostRuntime: { readonly source: 'bundled' | 'external'; readonly version?: string } | undefined
-  const manager = new DesktopProjectManager(paths, resources)
   // Dock and Finder launches inherit only launchd's environment; every Host shares one login-shell read.
   const loginShellRead = new AbortController()
   // The probe runs in its own process group, which outlives Desktop unless the read is aborted.
@@ -753,7 +738,7 @@ async function main(): Promise<void> {
         await restartActivation.begin()
         let ready
         try {
-          restartActivation.activateBusiness()
+          await restartActivation.activateBusiness()
           ready = await host.start()
         }
         catch (error) {
@@ -767,7 +752,10 @@ async function main(): Promise<void> {
           }
           else throw error
           host = makeHost()
-          try { ready = await host.start() }
+          try {
+            await restartActivation.activateBusiness()
+            ready = await host.start()
+          }
           catch (restoreError) {
             confirmBusinessUpdate(activeProject, false)
             throw new AggregateError([error, restoreError], 'Host Runtime or business update recovery failed')
@@ -971,7 +959,6 @@ async function main(): Promise<void> {
     return startup
   }
 
-  const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
   const defaultChannel = typeof manifest === 'object' && manifest !== null
     && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
   const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), defaultChannel)
@@ -984,9 +971,8 @@ async function main(): Promise<void> {
     ...(initialChannel.kind === 'error' ? { error: configurationFailure(initialChannel.error) } : {}),
   }
   const updateChannel = initialChannel.kind === 'ready' ? initialChannel.channel : 'stable'
-  let cachedBundledDshVersion: string | undefined
   const readBundledDshVersion = (): string =>
-    cachedBundledDshVersion ??= app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion()
+    app.isPackaged ? manager.bundledRelease().version : app.getVersion()
   let resourceTrust: ResourceUpdateTrust | undefined
   if (typeof manifest === 'object' && manifest !== null && 'zerowallOfficialUnsigned' in manifest && manifest.zerowallOfficialUnsigned === true) {
     const trust = 'zerowallResourceTrust' in manifest ? manifest.zerowallResourceTrust : undefined
@@ -1164,6 +1150,7 @@ async function main(): Promise<void> {
       }
     }
     updateJournal?.action('renderer-ready')
+    void restartActivation.prune().catch((error: unknown) => { console.warn('Could not clean up old plugin updates', error) })
     if (migrationNoticePending && migrationResult !== undefined) {
       migrationNoticePending = false
       const summary = migrationResult
@@ -1737,8 +1724,8 @@ async function main(): Promise<void> {
     ...process.platform === 'darwin' || process.platform === 'win32'
       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
     { type: 'separator' },
-    { label: currentDesktopLocale().messages.restartApplication, click: () => requestApplicationRestart() },
-    ...migrateDefaultHome ? [{ label: aboutCopy(locale.id).retryHistory, click: () => requestApplicationRestart(true) }] : [],
+    { label: currentDesktopLocale().messages.restartApplication, click: () => { requestApplicationRestart() } },
+    ...migrateDefaultHome ? [{ label: aboutCopy(locale.id).retryHistory, click: () => { requestApplicationRestart(true) } }] : [],
     ...development ? [
       { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
     ] : [],
@@ -1768,7 +1755,7 @@ async function main(): Promise<void> {
     try {
       tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
         open: () => { focusPrimaryWindow() }, quit: () => { app.quit() },
-        restart: () => requestApplicationRestart() })
+        restart: () => { requestApplicationRestart() } })
     } catch (error) { console.warn('desktop tray: unavailable', error) }
   }
   const backgroundNotice = process.platform === 'win32'

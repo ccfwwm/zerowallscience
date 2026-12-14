@@ -65,7 +65,7 @@ describe('desktop external plugin profile', () => {
     expect(repaired.dsh?.profile?.bundles).toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app',
       '@deepseek-ai/dsh-desktop-host', 'unrelated', ...DESKTOP_REQUIRED_BUNDLES])
     for (const base of [profile, home]) {
-      expect(readFileSync(join(base, 'cordis.patch.yml.before-zerowall-9.2'), 'utf8')).toBe(disabled)
+      expect(existsSync(join(base, 'cordis.patch.yml.before-zerowall-9.2'))).toBe(false)
       expect(readFileSync(join(base, 'cordis.patch.yml'), 'utf8')).toBe(disabled.replace('disabled: true', 'disabled: false'))
     }
     await manager.applyRelease()
@@ -109,10 +109,10 @@ describe('desktop external plugin profile', () => {
       expect(manifest.dsh.profile.bundles).not.toContain(legacy)
       expect(manifest.dsh.profile.bundles.includes(replacement)).toBe(enabled)
       expect(manifest.zerowall.defaultBundles).toContain(replacement)
-      expect(readFileSync(path + '.before-windows-computer-use-migration', 'utf8')).toBe(original)
+      expect(existsSync(path + '.before-windows-computer-use-migration')).toBe(false)
       expect(readFileSync(patch, 'utf8')).toBe('- id: mcp-dsh-computer-use-win\n  config:\n    mode: lazy\n')
       expect(readFileSync(homePatch, 'utf8')).toBe(homeBefore.replace('name: ' + legacy, 'name: ' + JSON.stringify(replacement)))
-      expect(readFileSync(homePatch + '.before-windows-computer-use-migration', 'utf8')).toBe(homeBefore)
+      expect(existsSync(homePatch + '.before-windows-computer-use-migration')).toBe(false)
       manifest.dsh.profile.bundles = manifest.dsh.profile.bundles.filter(name => name !== replacement)
       const disabled = JSON.stringify(manifest)
       writeFileSync(path, disabled)
@@ -121,7 +121,7 @@ describe('desktop external plugin profile', () => {
     },
   )
 
-  it('retires only the old catalog and personal WeChat while preserving the original profile and patch', async () => {
+  it('retires only the old catalog and personal WeChat while preserving unrelated settings', async () => {
     const { manager } = setup()
     await manager.applyRelease()
     const base = manager.paths.profile
@@ -141,9 +141,9 @@ describe('desktop external plugin profile', () => {
     const updated = readFileSync(path, 'utf8')
     expect(updated).not.toContain('dsh-wechat')
     expect(updated).not.toContain('dsh-plugin-online-catalog')
-    expect(JSON.parse(updated).dependencies).toEqual({ other: '1.0.0' })
-    expect(readFileSync(join(base, 'package.before-zerowall-9.2.json'), 'utf8')).toBe(original)
-    expect(readFileSync(patch + '.before-zerowall-9.2', 'utf8')).toBe(yaml)
+    expect(JSON.parse(updated)).toMatchObject({ dependencies: { other: '1.0.0' } })
+    expect(existsSync(join(base, 'package.before-zerowall-9.2.json'))).toBe(false)
+    expect(existsSync(patch + '.before-zerowall-9.2')).toBe(false)
     expect(readFileSync(patch, 'utf8')).toContain('account: preserved\n      disabled: true')
     expect(readFileSync(patch, 'utf8')).toContain('name: other\n      disabled: false')
   })
@@ -216,9 +216,9 @@ describe('desktop external plugin profile', () => {
     expect(migrated.dependencies).toEqual(manifest.dependencies)
     expect(readFileSync(patch, 'utf8')).toBe('- id: user-choice\n  disabled: true\n')
     const backup = join(manager.paths.profile, 'package.before-zerowall-9.2.json')
-    expect(readFileSync(backup, 'utf8')).toBe(original)
+    expect(existsSync(backup)).toBe(false)
     await manager.applyRelease()
-    expect(readFileSync(backup, 'utf8')).toBe(original)
+    expect(existsSync(backup)).toBe(false)
   })
 
   it('retains a recorded disabled default while adding newly offered plugins', async () => {
@@ -251,7 +251,7 @@ describe('desktop external plugin profile', () => {
     expect(manifest.dsh.profile.bundles).toEqual(expect.arrayContaining([...DESKTOP_REQUIRED_BUNDLES]))
   })
 
-  it('backs up obsolete account pins and deduplicates renamed bundles', async () => {
+  it('replaces obsolete account pins and deduplicates renamed bundles', async () => {
     const { manager } = setup()
     await manager.applyRelease()
     const path = join(manager.paths.profile, 'package.json')
@@ -264,7 +264,7 @@ describe('desktop external plugin profile', () => {
     await manager.applyRelease()
     const migrated = JSON.parse(readFileSync(path, 'utf8')) as typeof manifest
     expect(migrated.dependencies).toEqual({})
-    expect(readFileSync(join(manager.paths.profile, 'package.before-zerowall-9.2.json'), 'utf8')).toBe(JSON.stringify(manifest))
+    expect(existsSync(join(manager.paths.profile, 'package.before-zerowall-9.2.json'))).toBe(false)
     expect(migrated.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-desktop-host', '@zerowall/dsh-plugin-ai-cloud', '@zerowall/dsh-zotero',
       ...ZEROWALL_DEFAULT_BUNDLES.filter(name => !['@zerowall/dsh-plugin-ai-cloud', '@zerowall/dsh-zotero'].includes(name))])
     const once = readFileSync(path, 'utf8')
@@ -378,6 +378,17 @@ describe('desktop external plugin profile', () => {
     expect(migrated).toContain('ssh2: false')
     await manager.applyRelease()
     expect(readFileSync(path, 'utf8')).toBe(migrated)
+  })
+
+  it('reads the packaged release once per installation without retaining the inventory', async () => {
+    const { manager } = setup()
+    await manager.applyRelease()
+    expect(manager.bundledRelease().version).toBe('1.0.0')
+    expect(readdirSync(manager.paths.profile).filter(name => name.includes('.before-'))).toEqual([])
+    unlinkSync(join(manager.runtime.dsh, 'desktop-runtime.json'))
+    await manager.applyRelease()
+    expect(manager.bundledRelease().version).toBe('1.0.0')
+    await expect(new DesktopProjectManager(manager.paths, manager.runtime).applyRelease()).rejects.toThrow()
   })
 
   it('reports damaged application metadata as a reinstall failure', async () => {

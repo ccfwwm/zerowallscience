@@ -1,12 +1,12 @@
 /** Profile business updates preserve the installation and verify activation and recovery. */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { activateBusinessUpdate, businessGenerationDependencies, businessGenerationDir, confirmBusinessUpdate,
   createRuntimeResolution, initProfile, loadProfileDirectory, readBusinessUpdateState, resolveBundleDir,
-  restoreBusinessUpdate, resetBusinessUpdate, sealBusinessGeneration, writeBusinessUpdateState } from '../src/index.ts'
+  restoreBusinessUpdate, resetBusinessUpdate, sealBusinessGeneration, verifyBusinessGeneration, writeBusinessUpdateState } from '../src/index.ts'
 
 const roots: string[] = []
 afterEach(() => { for (const path of roots.splice(0)) rmSync(path, { recursive: true, force: true }) })
@@ -31,41 +31,61 @@ function generation(profile: string, version = '1.1.0') {
   stage(dir, version); sealBusinessGeneration(profile, id)
   return { id, dir }
 }
+it('verifies an existing whole-file seal in batches that leave room for Desktop input', async () => {
+  const { profile } = setup()
+  const id = randomUUID()
+  const dir = businessGenerationDir(profile, id)
+  mkdirSync(dir, { recursive: true })
+  const payload = Buffer.alloc(524289, 1)
+  payload[payload.length - 1] = 2
+  writeFileSync(join(dir, 'package.tgz'), payload)
+  const sha256 = createHash('sha256').update(JSON.stringify(['file', 'package.tgz', payload.length])).update(payload).digest('hex')
+  writeFileSync(join(dir, 'seal.json'), JSON.stringify({ schemaVersion: 1, sha256 }))
+  let tick = 0
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => ++tick * 20)
+  let handled = false
+  try {
+    setImmediate(() => { handled = true })
+    await verifyBusinessGeneration(profile, id)
+    expect(handled).toBe(true)
+  } finally { clock.mockRestore() }
+})
+
 it('activates exact business versions across reloads without changing installation files', async () => {
   const { profile, anchor, root } = setup(); const next = generation(profile)
   const original = readFileSync(join(root, 'app/node_modules/@zerowall/feature/package.json'), 'utf8')
   writeBusinessUpdateState(profile, { schemaVersion: 1, pending: next.id, phase: 'prepared' })
   expect(resolveBundleDir('test', '@zerowall/feature', anchor, profile)).toContain(join('app', 'node_modules'))
-  expect(activateBusinessUpdate(profile)).toBe(true)
+  expect(await activateBusinessUpdate(profile)).toBe(true)
   const loaded = loadProfileDirectory('test', profile, anchor)
   expect(loaded.layers[0]?.packageDir).toBe(join(next.dir, 'node_modules/@zerowall/feature'))
   const resolution = await createRuntimeResolution({ installAnchor: anchor, home: root, profile: loaded })
   expect(resolution.entries.find(entry => entry.name === '@zerowall/feature')?.version).toBe('1.1.0')
   confirmBusinessUpdate(profile, true)
-  expect(activateBusinessUpdate(profile)).toBe(false)
+  expect(await activateBusinessUpdate(profile)).toBe(false)
   expect(businessGenerationDependencies(profile)).toEqual({ '@zerowall/feature': '1.1.0' })
   expect(readFileSync(join(root, 'app/node_modules/@zerowall/feature/package.json'), 'utf8')).toBe(original)
 })
 it('keeps a disabled business package override in the shared runtime resolution', async () => {
   const { profile, anchor, root } = setup(); const next = generation(profile)
   writeFileSync(join(profile, 'package.json'), JSON.stringify({ name: 'profile', dsh: { profile: { bundles: [] } } }))
-  writeBusinessUpdateState(profile, { schemaVersion: 1, pending: next.id, phase: 'prepared' }); activateBusinessUpdate(profile)
+  writeBusinessUpdateState(profile, { schemaVersion: 1, pending: next.id, phase: 'prepared' }); await activateBusinessUpdate(profile)
   const resolution = await createRuntimeResolution({ installAnchor: anchor, home: root, profile: loadProfileDirectory('test', profile, anchor) })
   expect(resolution.entries.find(entry => entry.name === '@zerowall/feature')?.packageDir).toBe(join(next.dir, 'node_modules/@zerowall/feature'))
 })
-it('restores the bundled baseline when candidate bytes are corrupted before activation', () => {
+it('restores the bundled baseline when candidate bytes are corrupted before activation', async () => {
   const { profile, anchor } = setup(); const next = generation(profile)
   writeFileSync(join(next.dir, 'node_modules/@zerowall/feature/index.js'), 'corrupt')
   writeBusinessUpdateState(profile, { schemaVersion: 1, pending: next.id, phase: 'prepared' })
-  expect(activateBusinessUpdate(profile)).toBe(true)
+  expect(await activateBusinessUpdate(profile)).toBe(true)
   expect(readBusinessUpdateState(profile)).toMatchObject({ phase: 'restored', failed: next.id })
   expect(resolveBundleDir('test', '@zerowall/feature', anchor, profile)).toContain(join('app', 'node_modules'))
 })
-it('recovers interrupted activation to the previous verified generation and retains a failed recovery', () => {
+it('recovers interrupted activation to the previous verified generation and retains a failed recovery', async () => {
   const { profile } = setup(); const old = generation(profile, '1.1.0'); const next = generation(profile, '1.2.0')
   writeBusinessUpdateState(profile, { schemaVersion: 1, active: old.id, pending: next.id, phase: 'prepared' })
-  activateBusinessUpdate(profile)
-  activateBusinessUpdate(profile)
+  await activateBusinessUpdate(profile)
+  await activateBusinessUpdate(profile)
   expect(readBusinessUpdateState(profile)).toMatchObject({ active: old.id, failed: next.id, phase: 'restored' })
   confirmBusinessUpdate(profile, false)
   expect(readBusinessUpdateState(profile)?.phase).toBe('restore-failed')

@@ -47,6 +47,12 @@ Science 的 `zerowall.defaultBundles` 生成自有包白名单。通过 `node di
 
 Windows 安装包内置 `@zerowall/dsh-computer-use-win`，新 profile 默认关闭。通过插件管理器启用后即可加载其原生 profile 层和电脑操控设置。桌面端会迁移旧 Windows profile 中的无作用域包，并保留启停选择。写入前会检查目标窗口能否响应。文字发出后若无法确认是否写入，请先查看文档，再决定是否重试。
 
+设置 → 更新显示随包版本、生效版本和可用版本。独立更新会将指定版本的包暂存到 profile 下的 `.business-updates/generations/<uuid>` 目录。Pnpm overrides 排除共享运行时依赖。所有嵌套包都必须支持安装的运行时。桌面端检查 bundle patch、包身份和兼容性，用 SHA-256 封存文件，再在 `state.json` 中记录待激活的更新。取消准备会保留当前插件和用户配置。
+
+使用内置 Host 且没有待激活的更新时，桌面端会在启动前比较已验证的当前插件与安装包中的版本。如果安装包包含全部插件且版本均相同或更高，桌面端直接使用随包插件，跳过旧插件目录的遍历。Windows 内置的电脑操控插件也会替代已停用的独立版 0.6.5 和 0.6.6。若有独立插件版本更高，桌面端会保留当前选择并分批校验文件，使窗口能在校验期间响应输入。
+
+Host 和主渲染器确认启动成功后，桌面端在后台清理已失效的托管插件目录，包括启动时已存在的未完成安装。待处理的更新、含有非预期顶层文件或自定义补丁的目录，以及启动后新增的安装都会保留。清理时不会沿目录链接进入目标，也会在下次启动时重试清理被占用的文件。
+
 <a id="host-runtime"></a>
 
 ## Host Runtime
@@ -56,8 +62,6 @@ Desktop Bootstrap 从 `$DSH_HOME/zerowall/host-runtimes/` 解析生效的 Host R
 Host Runtime 元数据发布在 `stable/host-runtime/latest.json`，不可变产物位于 `stable/host-runtime/releases/<version>/`。Bootstrap 在选择运行时前校验 Ed25519 签名、平台、架构、DSH 和 Host 协议版本、Electron/Node ABI、LibreOffice kit、Python、pnpm、载荷大小及 SHA-256。Bootstrap 随 Desktop 安装包提供，旧版 Desktop 不读取外部更新源，继续使用内置 Host。
 
 使用 `pnpm --dir apps/desktop run host-runtime:release -- --runtime <runtime-dir> --output <feed-dir> --version <runtime-version> --product 9.1.2 --dsh 0.2.2-rc.1 --protocol 4 --electron 44.7.0 --abi 149 --libreoffice 0.1.5 --pnpm 11.28.5 --python 3.12.14 --platform win32 --arch x64 --archive-url <https-url> --key-file <ed25519-pem> --key-id <key-id>` 从准备好的 Host 目录生成签名运行时归档和 feed。ABI 使用打包 Electron Runtime 的 `process.versions.modules`。`pnpm --dir apps/desktop run host-runtime:publish -- --stage <feed-dir>` 使用内置信任公钥验证 feed，并上传、校验不可变对象；`--promote <publication.json>` 检查更新指针未被并发修改后才发布 `latest.json`。
-
-设置 → 更新区分随应用版本、生效版本与候选版本。启用业务更新的安装在管理器连接时检查版本。更新将精确版本安装到新的 profile `.business-updates/generations/<uuid>` 目录。Pnpm overrides 排除共享运行时依赖；每层嵌套候选包的原始运行时要求都必须匹配安装。在 `state.json` 记录待激活代前，候选 bundle patch、包身份、兼容性和完整 SHA-256 封存必须通过。取消准备保留活动代与 profile 配置。
 
 共享的 `restart-transaction.json` 在激活前记录两个原始代际，并在任何确认写入前持久化联合提交决定。中断后重放提交决定或恢复两个原始代际；每次事务的证据保留在 `transactions/` 中。重启先检查任务并锁定准入，然后停止 Host。下一进程在启动 Host 前激活并核验候选字节。Host 插件失败或跳过已更新 bundle 会导致启动失败。只有全部 Client 条目激活且渲染器挂载后，代才被标记为已验证。Host 或 Client 失败时恢复上一代，并独立核验下一次启动。激活中断也会请求恢复。成功重启保留选择、禁用状态、精确版本、兼容性豁免与用户配置；明确的覆盖包缺失时绝不静默回退。
 

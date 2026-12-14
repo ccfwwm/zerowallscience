@@ -27,8 +27,8 @@
   en: 19642526da04f108
   zh: 506ea427d46bb38f
 /deepseek-harness-desktop/key-technical-decisions/bundled-workspace-dependencies:
-  en: 2a78ce533d2a9a2b
-  zh: b8d94edf93bbd089
+  en: 7e906e8a88c7ee65
+  zh: 0354e63ea081ddc8
 /deepseek-harness-desktop/bundled-command-runtime:
   en: 372297005b57a08b
   zh: 074a635ac17e4362
@@ -36,8 +36,8 @@
   en: b9eff63ca25bb96d
   zh: 50feb6af9cb8c54d
 /deepseek-harness-desktop/installation-ownership/runtime-and-plugin-activation:
-  en: 4951cd3ee659eb33
-  zh: 96bdd6358dad587a
+  en: 2eafcddb35849477
+  zh: 1443ed714935785b
 /deepseek-harness-desktop/installation-ownership/host-environment:
   en: 98cf848762482d48
   zh: 74f9100a39ec8c2f

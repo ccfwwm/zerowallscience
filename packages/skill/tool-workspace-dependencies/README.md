@@ -38,7 +38,7 @@ Mount the plugin beside the tool registry with the payload directory. Configurat
 | Field | Default | Meaning |
 |---|---|---|
 | `source` | required | Absolute payload directory carrying `runtime.json` and `dependencies/`. |
-| `root` | unset | Absolute installation directory under the Harness home. Set: the payload is copied there on the first call and reused while `runtime.json` is unchanged. Unset: the payload is validated and used in place; nothing is copied. |
+| `root` | unset | Absolute installation directory under the Harness home. When set, the tool copies the payload on first use and reuses it while the normalized manifest matches. A change to `desktopVersion` alone requires another copy only when the manifest lacks `payloadDigest`. When unset, the tool validates and uses the source in place. |
 
 ### Payload layout
 

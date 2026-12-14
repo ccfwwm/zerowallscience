@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -38,7 +38,7 @@ async function activateHost(root: string) {
 it('restores both generations after a Host or renderer failure and retains evidence', async () => {
   const { root, profile, original, candidate, activation } = await prepared()
   await activation.begin()
-  activation.activateBusiness()
+  await activation.activateBusiness()
   await activateHost(root)
   expect(readBusinessUpdateState(profile)?.active).toBe(candidate)
   await activation.rollback('RENDERER_BOOT_FAILED')
@@ -51,7 +51,7 @@ it('restores both generations after a Host or renderer failure and retains evide
 it('recovers interruption between the two activation state writes', async () => {
   const { root, profile, original, activation } = await prepared()
   await activation.begin()
-  activation.activateBusiness()
+  await activation.activateBusiness()
   const restarted = new DesktopRestartActivation(root, profile)
   await restarted.begin()
   expect(restarted.pending).toBe(false)
@@ -62,7 +62,7 @@ it('recovers interruption between the two activation state writes', async () => 
 it('replays a durable commit decision when power fails between confirmation writes', async () => {
   const { root, profile, candidate, activation } = await prepared()
   await activation.begin()
-  activation.activateBusiness()
+  await activation.activateBusiness()
   await activateHost(root)
   const journal = journalData(await readFile(join(root, 'restart-transaction.json'), 'utf8'))
   const host = (await readHostRuntimeState(root))!
@@ -82,7 +82,7 @@ it('replays a durable commit decision when power fails between confirmation writ
 it('commits only after renderer confirmation and rejects a bypassed Host candidate', async () => {
   const { root, profile, candidate, activation } = await prepared()
   await activation.begin()
-  activation.activateBusiness()
+  await activation.activateBusiness()
   expect(() => { activation.assertRuntime({ selection: { source: 'bundled', runtimeDir: root }, ignoredExternal: 'bad signature' }) }).toThrow('Host candidate')
   await activateHost(root)
   await activation.confirm()
@@ -95,7 +95,7 @@ it('rejects a modified business candidate before any Host starts', async () => {
   const { profile, candidate, activation } = await prepared()
   await activation.begin()
   await writeFile(join(businessGenerationDir(profile, candidate), 'package.json'), 'modified')
-  expect(() => { activation.activateBusiness() }).toThrow('business candidate failed verification')
+  await expect(activation.activateBusiness()).rejects.toThrow('business candidate failed verification')
 })
 
 it('stops recovery when a state write cannot be persisted', async () => {
@@ -105,4 +105,90 @@ it('stops recovery when a state write cannot be persisted', async () => {
   await mkdir(join(root, 'state.json'))
   await expect(activation.rollback('HOST_BOOT_FAILED')).rejects.toThrow()
   expect(journalData(await readFile(join(root, 'restart-transaction.json'), 'utf8')).phase).toBe('activating')
+})
+
+const feature = '@zerowall/dsh-plugin-skills'
+const windows = '@zerowall/dsh-computer-use-win'
+
+async function installed(version: string) {
+  const root = await mkdtemp(join(tmpdir(), 'plugin-install-')); roots.push(root)
+  const profile = join(root, 'profile')
+  const runtime = join(root, 'runtime')
+  for (const name of [feature, windows]) {
+    const dir = join(runtime, 'node_modules', name)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ name, version: '0.2.0' }))
+  }
+  const generation = async (sealed = true) => {
+    const id = randomUUID()
+    const dir = businessGenerationDir(profile, id)
+    await mkdir(join(dir, 'node_modules'), { recursive: true })
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ private: true, name: 'zerowall-business-generation',
+      dependencies: { [feature]: version, [windows]: '0.6.6' } }))
+    await writeFile(join(dir, 'cordis.patch.yml'), '# Generated patch\n[]\n')
+    if (sealed) sealBusinessGeneration(profile, id)
+    return { id, dir }
+  }
+  const active = await generation()
+  const previous = await generation()
+  writeBusinessUpdateState(profile, { schemaVersion: 1, active: active.id, previous: previous.id, phase: 'verified' })
+  return { root, profile, active, previous, runtime, generation, activation: new DesktopRestartActivation(root, profile, runtime) }
+}
+
+it('uses the installed upgrade without hashing redundant packages, then drops completed and abandoned copies', async () => {
+  const { profile, active, previous, generation, activation } = await installed('0.1.8')
+  const abandoned = await generation(false)
+  await writeFile(join(active.dir, 'node_modules', 'unreadable.txt'), 'would invalidate the old seal')
+  await activation.begin()
+  await activation.activateBusiness()
+  expect(readBusinessUpdateState(profile)).toEqual({ schemaVersion: 1, phase: 'verified' })
+  expect(await readdir(join(profile, '.business-updates', 'generations'))).toHaveLength(3)
+  await activation.confirm()
+  await activation.prune()
+  for (const old of [active, previous, abandoned]) await expect(readdir(old.dir)).rejects.toMatchObject({ code: 'ENOENT' })
+  await activation.prune()
+})
+
+it('keeps newer independent versions, user files, links and installs created after launch', async () => {
+  const { profile, root, active, previous, generation, activation } = await installed('0.3.0')
+  const edited = await generation()
+  await writeFile(join(edited.dir, 'cordis.patch.yml'), '- id: custom\n')
+  const personal = await generation()
+  await writeFile(join(personal.dir, 'notes.txt'), 'keep')
+  const link = businessGenerationDir(profile, randomUUID())
+  await symlink(personal.dir, link, 'junction')
+  await symlink(personal.dir, join(previous.dir, 'node_modules', 'linked'), 'junction')
+  const external = join(root, 'external')
+  await mkdir(external)
+  await writeFile(join(external, 'note'), 'keep')
+  await symlink(external, join(previous.dir, 'node_modules', 'user-data'), 'junction')
+  await activation.begin()
+  await activation.activateBusiness()
+  const incoming = await generation(false)
+  await activation.confirm()
+  await activation.prune()
+  expect(readBusinessUpdateState(profile)).toEqual({ schemaVersion: 1, phase: 'verified', active: active.id })
+  await expect(readdir(previous.dir)).rejects.toMatchObject({ code: 'ENOENT' })
+  for (const dir of [active.dir, incoming.dir, personal.dir, link, edited.dir]) expect(await readdir(dir)).toContain('package.json')
+  expect(await readFile(join(external, 'note'), 'utf8')).toBe('keep')
+})
+
+it('keeps a pending replacement and the last usable copy until the renderer confirms it', async () => {
+  const { profile, active, previous, activation } = await installed('0.3.0')
+  writeBusinessUpdateState(profile, { schemaVersion: 1, phase: 'prepared', pending: active.id, active: previous.id })
+  await activation.begin()
+  await activation.activateBusiness()
+  await activation.prune()
+  expect(await readdir(previous.dir)).toContain('package.json')
+  await activation.confirm()
+  await activation.prune()
+  await expect(readdir(previous.dir)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await readdir(active.dir)).toContain('package.json')
+})
+
+it('rejects damaged files when even one independent plugin remains newer than the installation', async () => {
+  const { active, activation } = await installed('0.3.0')
+  await writeFile(join(active.dir, 'node_modules', 'changed'), 'unexpected')
+  await activation.begin()
+  await expect(activation.activateBusiness()).rejects.toThrow('integrity verification')
 })

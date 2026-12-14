@@ -2517,7 +2517,7 @@ it('prepares and verifies bundled recovery without rewriting user selections', a
   expect(await manager.repairBusinessUpdate()).toMatchObject({ application: 'restart-required' })
   expect(await manager.businessUpdate()).toMatchObject({ phase: 'prepared', pending: true })
   expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
-  activateBusinessUpdate(dir)
+  await activateBusinessUpdate(dir)
   confirmBusinessUpdate(dir, true)
   expect(readBusinessUpdateState(dir)?.phase).toBe('verified')
 })

@@ -29,6 +29,7 @@ import { PROFILE_TEMPLATES, type ProfileTemplate } from '@deepseek-ai/dsh-offici
 import {
   DESKTOP_REQUIRED_BUNDLES,
   LEGACY_WINDOWS_COMPUTER_USE,
+  RETIRED_WINDOWS_COMPUTER_USE_VERSIONS,
   WINDOWS_COMPUTER_USE,
   ZEROWALL_DEFAULT_BUNDLES,
   ZEROWALL_PACKAGE_RENAMES,
@@ -97,13 +98,20 @@ export class DesktopProjectManager {
     })
   }
 
+  private release: DesktopRelease | undefined
+
+  /** @returns The validated release fields for this installation, without retaining the full file inventory. */
+  bundledRelease(): DesktopRelease {
+    return this.release ??= readDesktopRuntime(this.runtime.dsh).release
+  }
+
   /**
    * Load application metadata and prepare the external plugin profile without installing packages.
    */
   async applyRelease(): Promise<void> {
     await this.withLock(() => {
       // Validation only: an unreadable or mismatched runtime descriptor stops preparation before the Host starts.
-      readDesktopRuntime(this.runtime.dsh)
+      this.bundledRelease()
       migrateProfileSettings(this.paths.profile)
       removeRetiredNotification(this.paths.profile)
       const windowsComputerUse = this.hasBundledWindowsComputerUse()
@@ -160,8 +168,6 @@ export class DesktopProjectManager {
 
 function writeMigration(path: string, before: string, after: string): void {
   if (after === before) return
-  const backup = path + '.before-windows-computer-use-migration'
-  if (!existsSync(backup)) writeFileSync(backup, before, { flag: 'wx', mode: 0o600 })
   writeFileAtomicSync(path, after, { mode: 0o600 })
 }
 
@@ -190,7 +196,7 @@ function migrateWindowsComputerUse(projectDir: string): void {
   }
   for (const dependencies of [manifest?.dependencies, manifest?.optionalDependencies]) {
     // Released standalone 0.6 builds precede the bundled DSH 0.3 integration despite their larger version.
-    if (dependencies && ['0.6.5', '0.6.6'].includes(dependencies[WINDOWS_COMPUTER_USE] ?? '')) {
+    if (dependencies && RETIRED_WINDOWS_COMPUTER_USE_VERSIONS.includes(dependencies[WINDOWS_COMPUTER_USE] ?? '')) {
       delete dependencies['@zerowall/dsh-computer-use-win']
       changed = true
     }
@@ -230,8 +236,6 @@ function removeRetiredNotification(projectDir: string): void {
     const before = readFileSync(path, 'utf8')
     const after = transform(before)
     if (after === before) return
-    const backup = path + '.before-notification-removal'
-    if (!existsSync(backup)) writeFileSync(backup, before, { flag: 'wx', mode: 0o600 })
     writeFileAtomicSync(path, after, { mode: 0o600 })
   }
   update(join(projectDir, 'package.json'), (before) => {
@@ -358,8 +362,6 @@ function reconcileDefaultPlugins(projectDir: string, enable: boolean, windowsCom
   if (added.length === 0 && (!enable || missing.length === 0)) return
   if (enable) bundles.push(...missing)
   manifest.zerowall = { ...manifest.zerowall, defaultBundles: [...previous, ...added] }
-  const backup = join(projectDir, 'package.before-default-plugins.json')
-  if (!existsSync(backup)) writeFileSync(backup, original, { flag: 'wx', mode: 0o600 })
   writeFileAtomicSync(path, JSON.stringify(manifest, undefined, 2) + '\n', { mode: 0o600 })
 }
 
@@ -378,7 +380,7 @@ function reconcileDesktopEntries(path: string): void {
   })
   if (document.errors[0]) throw document.errors[0]
   if (!isSeq(document.contents)) return
-  let changed = false
+  const patch = { changed: false }
   function reconcile(entry: unknown): void {
     if (!isMap(entry)) return
     const name = entry.get('name')
@@ -386,19 +388,17 @@ function reconcileDesktopEntries(path: string): void {
     if (typeof id === 'string' && requiredEntries.has(id) && entry.get('disabled') === true
       && (name === undefined || (typeof name === 'string' && DESKTOP_REQUIRED_BUNDLES.has(name)))) {
       entry.set('disabled', false)
-      changed = true
+      patch.changed = true
     }
     if (typeof name === 'string' && retiredPlugins.has(name) && entry.get('disabled') !== true) {
       entry.set('disabled', true)
-      changed = true
+      patch.changed = true
     }
     const insert = entry.get('insert', true)
     if (isSeq(insert)) for (const child of insert.items) reconcile(child)
   }
   for (const entry of document.contents.items) reconcile(entry)
-  if (!changed) return
-  const backup = path + '.before-zerowall-9.2'
-  if (!existsSync(backup)) writeFileSync(backup, original, { flag: 'wx', mode: 0o600 })
+  if (!patch.changed) return
   writeFileAtomicSync(path, String(document), { mode: 0o600 })
 }
 
@@ -420,7 +420,6 @@ function migrateZeroWallBundleNames(projectDir: string): void {
     const section = manifest[field]
     if (!section) continue
     // Old profiles may reference an uninstalled plugin or an obsolete package scope.
-    // Keep the installed files for rollback but let the shipped package supply these entries.
     const kept = Object.entries(section).filter(([name]) => {
       const canonical = ZEROWALL_PACKAGE_RENAMES[name] ?? name
       if (retiredPlugins.has(name)) return false
@@ -440,8 +439,6 @@ function migrateZeroWallBundleNames(projectDir: string): void {
   const renamed = bundles.filter(name => !retiredPlugins.has(name))
     .map(name => manifest.dependencies?.[name] === undefined ? ZEROWALL_PACKAGE_RENAMES[name] ?? name : name)
   if (!changed && new Set(renamed).size === bundles.length && renamed.every((name, index) => name === bundles[index])) return
-  const backup = join(projectDir, 'package.before-zerowall-9.2.json')
-  if (!existsSync(backup)) writeFileSync(backup, readFileSync(path), { flag: 'wx', mode: 0o600 })
   bundles.splice(0, bundles.length, ...new Set(renamed))
   writeFileAtomicSync(path, JSON.stringify(manifest, undefined, 2) + '\n', { mode: 0o600 })
 }

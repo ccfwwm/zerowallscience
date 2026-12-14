@@ -91,7 +91,7 @@ it('installs the next payload identity at the same base path', async () => {
   expect(process.env.DSH_PYTHON_EXECUTABLE).toBe(workspaceDependencyPaths(second, next).python)
 })
 
-it('refreshes the fixed base metadata when Desktop changes without a new locked payload', async () => {
+it('reuses the installed interpreter and local files when only the Desktop version changes', async () => {
   const { source, home, manifest } = await fixture()
   const root = await configurePythonRuntime(source, home)
   const marker = join(workspaceDependencyPaths(root, manifest).pythonPackages, 'retained.py')
@@ -99,7 +99,8 @@ it('refreshes the fixed base metadata when Desktop changes without a new locked 
   await writeFile(join(source, 'runtime.json'), JSON.stringify({ ...manifest, desktopVersion: '0.2.2-rc.1.next' }))
   const next = await configurePythonRuntime(source, home)
   expect(next).toBe(root)
-  await expect(readFile(marker)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await readFile(marker, 'utf8')).toBe('existing base')
+  expect(process.env.ZEROWALL_PYTHON_BASE_REVISION).toBe(manifest.payloadDigest)
   expect(process.env.DSH_PYTHON_EXECUTABLE).toBe(workspaceDependencyPaths(next, manifest).python)
 })
 

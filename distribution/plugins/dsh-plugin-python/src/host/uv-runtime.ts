@@ -1,8 +1,8 @@
-/** uv owns fresh dependency generations; a committed environment is never modified. */
+/** uv stages and verifies dependency changes before replacing the one shared core environment. */
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { cp, lstat, mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
@@ -14,6 +14,7 @@ import { ScienceCapabilityError, type ScienceCapability } from './science-capabi
 const hash = (body: string | Buffer) => createHash('sha256').update(body).digest('hex')
 const Payload = z.object({ schema: z.literal(1), pythonVersion: z.string(), platform: z.string(), arch: z.string(), uv: z.string(), uvVersion: z.string(), uvSha256: z.string(), requirements: z.string(), wheels: z.string(), revision: z.string(), imports: z.array(z.string()), files: z.array(z.object({ filename: z.string(), sha256: z.string(), bytes: z.number() })) })
 const Receipt = z.object({ schema: z.literal(1), identity: z.string().regex(/^[a-f0-9]{24}$/u), directory: z.uuid(), requirements: z.array(z.string()), lockSha256: z.string().regex(/^[a-f0-9]{64}$/u), isolated: z.boolean() })
+const Rollback = Receipt.extend({ lock: z.string() })
 const ModuleName = z.string().max(200).regex(/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/u)
 const ImportFailures = z.array(z.object({ module: ModuleName, error: z.enum(['ModuleNotFoundError', 'ImportError', 'Exception']), missing: ModuleName.nullable() }))
 
@@ -22,7 +23,7 @@ type Receipt = z.infer<typeof Receipt>
 type Payload = z.infer<typeof Payload>
 /** Locations come from the carrier or profile, independently of installation directories. */
 export interface RuntimeConfig { basePython: string; environmentRoot: string; assetsRoot: string; uv: string; indexUrl: string; timeoutMs: number; wheelhouse?: string; downloadAttempts?: number }
-/** Preparation retains existing generations, including those leased by running consumers. */
+/** The active core path stays fixed. Replacements wait for running consumers to release it. */
 export class UvRuntime {
   private readonly controller = new AbortController()
   private pending: Promise<PythonRuntimePaths> | undefined
@@ -34,6 +35,7 @@ export class UvRuntime {
   private wheelhouse: string | undefined
   private base = ''
   private identity = ''
+  private readonly coreTopics = new Set<string>()
   phase: 'idle' | 'checking' | 'downloading' | 'installing' | 'verifying' | 'ready' | 'failed' = 'idle'
   error: string | undefined
   constructor(readonly config: RuntimeConfig) {}
@@ -66,7 +68,9 @@ export class UvRuntime {
       try { payload = Payload.parse(JSON.parse(manifest)) }
       catch (error) { throw new Error('Python dependency resource manifest is invalid. Restore matching resources before retrying.') }
       if (payload.platform !== process.platform || payload.arch !== process.arch) throw new Error('Python dependency resources do not match this platform.')
-      if (hash(await readFile(this.asset(payload.requirements))) !== payload.revision) throw new Error('Python core lock checksum mismatch.')
+      const core = await readFile(this.asset(payload.requirements), 'utf8')
+      if (hash(core) !== payload.revision) throw new Error('Python core lock checksum mismatch.')
+      await this.loadCoreTopics(core)
       this.executable = this.config.uv || await verifiedUvExecutable(this.asset(payload.uv), payload.uvSha256, this.config.environmentRoot)
       this.payload = payload
       this.wheelhouse = await this.resolveWheelhouse(payload)
@@ -86,18 +90,43 @@ export class UvRuntime {
           this.validateRequirements(additions)
           return this.createEnvironment('active', additions, false)
         }
-        try { await this.probe(saved, payload.imports); return saved }
+        try { await this.probe(saved, payload.imports) }
         catch (error) {
           if (!repair || !(error instanceof PythonImportError)) throw error
           const receipt = (await this.readReceipt('active'))!
           return this.createEnvironment('active', receipt.requirements, false, await readFile(join(saved.root, 'requirements.lock'), 'utf8'), true)
         }
+        await this.cleanupAfterCommit()
+        return saved
       })
       this.publish(paths)
       return paths
     } catch (error) {
       this.phase = 'failed'; this.error = error instanceof Error ? error.message : String(error)
       throw error
+    }
+  }
+
+  private async loadCoreTopics(core: string): Promise<void> {
+    this.coreTopics.clear()
+    const filename = this.asset('skill-capabilities.json')
+    let body: string
+    try { body = await readFile(filename, 'utf8') }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error }
+    const normalize = (name: string) => name.toLowerCase().replace(/[._-]+/gu, '-')
+    const packages = new Map<string, string>()
+    for (const match of core.matchAll(/^([\w.-]+)==([\w.+-]+)(?=[ \t]*(?:\\|--hash=|\r?$))/gmu)) {
+      packages.set(normalize(match[1]!), match[2]!)
+    }
+    const topics = z.record(z.string(), z.array(z.string())).parse(JSON.parse(body))
+    for (const [id, requirements] of Object.entries(topics)) {
+      if (id.startsWith('skill-science-') || !/^skill-[a-z0-9][a-z0-9-]*$/u.test(id)) continue
+      if (requirements.every(requirement => {
+        const match = /^([\w.-]+)(?:==([\w.+-]+))?$/u.exec(requirement)
+        if (!match) return false
+        const version = packages.get(normalize(match[1]!))
+        return version !== undefined && (!match[2] || version === match[2])
+      })) this.coreTopics.add(id)
     }
   }
 
@@ -176,13 +205,75 @@ export class UvRuntime {
       const release = await acquireRuntimeWriter(active, undefined, this.controller.signal)
       try { await renameEnvironment(this.fixedRoot(source), active) }
       finally { await release() }
-    } else if (replaced) await discardEnvironment(this.fixedRoot('replaced'), this.controller.signal)
+    }
+  }
+
+  private async saveRollback(root: string, previous: string, receipt: Receipt): Promise<void> {
+    const lock = await readFile(join(previous, 'requirements.lock'), 'utf8')
+    if (hash(lock) !== receipt.lockSha256 || receipt.isolated) throw new Error('Python environment receipt checksum mismatch.')
+    await writeFile(join(root, '.rollback.json'), JSON.stringify({ ...receipt, lock }) + '\n', { flag: 'wx', flush: true })
+  }
+
+  /** A committed replacement must remain usable even when Windows still has an old DLL open. */
+  private async cleanupAfterCommit(old?: Receipt): Promise<void> {
+    try {
+      if (old) await this.retireTopic(old)
+      else await this.retirePreviousCore()
+    } catch (error) {
+      if (!this.controller.signal.aborted) console.warn('Python environment cleanup incomplete. Close running Python tasks and restart.', (error as NodeJS.ErrnoException).code)
+    }
+  }
+
+  /** Reclaim only verified, app-owned copies after a successful install or a verified restart. */
+  private async retirePreviousCore(): Promise<void> {
+    for (const name of ['previous', 'replaced'] as const) {
+      const receipt = await this.fixedReceipt(name)
+      if (!receipt || receipt.isolated) continue
+      const path = this.fixedRoot(name)
+      if (hash(await readFile(join(path, 'requirements.lock'))) !== receipt.lockSha256) continue
+      if (name === 'previous' && receipt.identity === this.identity && !await this.rollbackMetadata()) {
+        await this.saveRollback(this.fixedRoot('active'), path, receipt)
+      }
+      await discardEnvironment(path, this.controller.signal)
+    }
+    for (const name of await readdir(this.config.environmentRoot)) {
+      if (!name.endsWith('.json')) continue
+      const topic = name.slice(0, -5)
+      if (!this.coreTopics.has(topic)) continue
+      const receipt = await this.readReceipt(topic)
+      if (!receipt?.isolated) continue
+      if (await this.retireTopic(receipt)) await rm(this.pointer(topic))
+    }
+  }
+
+  private async retireTopic(receipt: Receipt): Promise<boolean> {
+    const parent = join(this.config.environmentRoot, 'environments')
+    const root = join(parent, receipt.directory)
+    if (!(await lstat(parent)).isDirectory() || !(await lstat(root)).isDirectory()) return false
+    if (hash(await readFile(join(root, 'requirements.lock'))) !== receipt.lockSha256) return false
+    const release = await acquireRuntimeWriter(root, undefined, this.controller.signal)
+    try { await discardEnvironment(root, this.controller.signal); return true }
+    finally { await release() }
+  }
+
+  private async rollbackMetadata(): Promise<z.infer<typeof Rollback> | undefined> {
+    let text: string
+    try { text = await readFile(join(this.fixedRoot('active'), '.rollback.json'), 'utf8') }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error }
+    let previous: z.infer<typeof Rollback>
+    try { previous = Rollback.parse(JSON.parse(text)) }
+    catch (error) { throw new Error('Python rollback metadata is invalid. Check the saved dependency lock.') }
+    if (previous.identity !== this.identity || previous.isolated || hash(previous.lock) !== previous.lockSha256) {
+      throw new Error('Python rollback metadata does not match the current runtime or saved dependency lock.')
+    }
+    this.validateRequirements(previous.requirements)
+    return previous
   }
 
   private pointer(topic: string): string { return join(this.config.environmentRoot, `${topic}.json`) }
 
   private async readReceipt(topic: string): Promise<Receipt | undefined> {
-    if (topic === 'active' || topic === 'previous') {
+    if (topic === 'active') {
       const fixed = await this.fixedReceipt(topic)
       if (fixed) return fixed
     }
@@ -198,10 +289,10 @@ export class UvRuntime {
   }
 
   private async readEnvironment(topic: string): Promise<PythonRuntimePaths | undefined> {
-    const core = topic === 'active' || topic === 'previous'
+    const core = topic === 'active'
     const receipt = core ? await this.fixedReceipt(topic) : await this.readReceipt(topic)
     if (!receipt || receipt.identity !== this.identity) return undefined
-    if (receipt.isolated !== (topic !== 'active' && topic !== 'previous')) throw new Error('Python environment receipt does not match the requested environment.')
+    if (receipt.isolated === core) throw new Error('Python environment receipt does not match the requested environment.')
     this.validateRequirements(receipt.requirements)
     const root = core ? this.fixedRoot(topic) : join(this.config.environmentRoot, 'environments', receipt.directory)
     const paths = await this.paths(root, core ? receipt.directory : root)
@@ -209,9 +300,9 @@ export class UvRuntime {
     return paths
   }
 
-  private async createEnvironment(topic: string, requirements: readonly string[], isolated: boolean, suppliedLock?: string, repair = false, science?: { python: string; identity: string; imports: readonly string[] }): Promise<PythonRuntimePaths> {
+  private async createEnvironment(topic: string, requirements: readonly string[], isolated: boolean, suppliedLock?: string, repair = false, science?: { python: string; identity: string; imports: readonly string[] }, restore?: z.infer<typeof Rollback>): Promise<PythonRuntimePaths> {
     const payload = this.payload!
-    const directory = randomUUID()
+    const directory = restore?.directory ?? randomUUID()
     const root = topic === 'active'
       ? this.fixedRoot('staging')
       : join(this.config.environmentRoot, 'environments', directory)
@@ -239,10 +330,21 @@ export class UvRuntime {
     if (science) await this.probe(paths, science.imports)
     const receipt: Receipt = { schema: 1, identity: science?.identity ?? this.identity, directory, requirements: [...requirements], isolated, lockSha256: hash(await readFile(lockPath)) }
     if (topic === 'active') {
+      const current = await this.fixedReceipt('active')
+      if (current?.identity === this.identity) {
+        if (restore || repair) {
+          const rollback = restore ?? await this.rollbackMetadata()
+          if (rollback) await writeFile(join(root, '.rollback.json'), JSON.stringify(rollback) + '\n', { flag: 'wx', flush: true })
+        } else await this.saveRollback(root, this.fixedRoot('active'), current)
+      }
       await writeFile(join(root, '.runtime.json'), JSON.stringify(receipt) + '\n', { flag: 'wx', flush: true })
-      return await this.publishCore(root, receipt, repair)
+      const published = await this.publishCore(root, receipt)
+      await this.cleanupAfterCommit()
+      return published
     }
+    const old = await this.readReceipt(topic)
     await this.writeReceipt(topic, receipt)
+    if (old?.isolated) await this.cleanupAfterCommit(old)
     return paths
     } catch (error) {
       try { await discardEnvironment(root, this.controller.signal) }
@@ -251,27 +353,27 @@ export class UvRuntime {
     }
   }
 
-  private async publishCore(staged: string, receipt: Receipt, preservePrevious: boolean): Promise<PythonRuntimePaths> {
+  private async publishCore(staged: string, receipt: Receipt): Promise<PythonRuntimePaths> {
     const active = this.fixedRoot('active')
-    const previous = this.fixedRoot(preservePrevious ? 'replaced' : 'previous')
+    const previous = this.fixedRoot('replaced')
     const release = await acquireRuntimeWriter(active, undefined, this.controller.signal)
     try {
       const replacing = await this.fixedReceipt('active') !== undefined
       if (replacing) {
-        await this.fixedReceipt(preservePrevious ? 'replaced' : 'previous')
-        await discardEnvironment(previous, this.controller.signal)
+        if (await this.fixedReceipt('replaced')) await discardEnvironment(previous, this.controller.signal)
         await renameEnvironment(active, previous)
       }
+      let paths: PythonRuntimePaths
       try {
         await renameEnvironment(staged, active)
-        const paths = await this.paths(active, receipt.directory)
+        paths = await this.paths(active, receipt.directory)
         await this.probe(paths, this.payload!.imports)
-        return paths
       } catch (error) {
         if (await this.fixedReceipt('active')) await renameEnvironment(active, staged)
         if (replacing) await renameEnvironment(previous, active)
         throw error
       }
+      return paths
     } finally { await release() }
   }
 
@@ -299,22 +401,24 @@ export class UvRuntime {
     this.controller.signal.throwIfAborted()
     if (this.pending) await this.pending
     if (!this.active) throw new Error('SKILL_DEPENDENCIES_MISSING: prepare Python dependencies in Python settings before enabling this topic.')
-    if (id === 'skill-core') return this.active!
+    if (id === 'skill-core' || this.coreTopics.has(id)) return this.active
     this.validateTopic(id)
     const paths = await this.readEnvironment(id)
     if (!paths) throw new Error('SKILL_DEPENDENCIES_MISSING: prepare this topic in Skills settings before enabling it.')
     return paths
   }
 
-  /** Explicit topic enabling prepares a separate, hash-locked environment. */
+  /** Reuse the verified core when its exact pins already cover the declared topic. */
   ensureCapability(id: string, requirements: readonly string[]): Promise<PythonRuntimePaths> {
     this.validateTopic(id); this.validateRequirements(requirements)
     return this.serial(async () => {
       await this.prepare()
-      if (!requirements.length || id === 'skill-core') return this.active!
-      const receipt = await this.readReceipt(id)
-      if (receipt?.identity === this.identity && JSON.stringify(receipt.requirements) === JSON.stringify(requirements)) return (await this.readEnvironment(id))!
-      return this.withWriter(() => this.createEnvironment(id, requirements, true))
+      if (!requirements.length || id === 'skill-core' || this.coreTopics.has(id)) return this.active!
+      return this.withWriter(async () => {
+        const receipt = await this.readReceipt(id)
+        if (receipt?.identity === this.identity && JSON.stringify(receipt.requirements) === JSON.stringify(requirements)) return (await this.readEnvironment(id))!
+        return this.createEnvironment(id, requirements, true)
+      })
     })
   }
 
@@ -410,24 +514,17 @@ export class UvRuntime {
     })
   }
 
-  /** Restore the saved preceding generation; repeated rollback retains that target until another installation. */
+  /** Restore the preceding dependency lock without keeping a duplicate Python installation. */
   rollback(): Promise<PythonRuntimePaths> {
     return this.serial(async () => {
       await this.prepare()
       return this.withWriter(async () => {
-        const previous = await this.fixedReceipt('previous')
-        const paths = await this.readEnvironment('previous')
-        if (!previous || !paths) throw new Error('No previous environment is available.')
-        await this.probe(paths, this.payload!.imports)
+        const previous = await this.rollbackMetadata()
+        if (!previous) throw new Error('No previous environment is available.')
         if (previous.directory === this.active?.snapshotRoot) return this.active
-        const staged = this.fixedRoot('staging')
-        await discardEnvironment(staged, this.controller.signal)
-        try {
-          await cp(paths.root, staged, { recursive: true, verbatimSymlinks: true })
-          const restored = await this.publishCore(staged, previous, true)
-          this.publish(restored)
-          return restored
-        } finally { await discardEnvironment(staged, this.controller.signal) }
+        const restored = await this.createEnvironment('active', previous.requirements, false, previous.lock, false, undefined, previous)
+        this.publish(restored)
+        return restored
       })
     })
   }
@@ -473,7 +570,10 @@ export class UvRuntime {
     try {
       await lock.writeFile(JSON.stringify({ pid: process.pid }))
       await clearDiscardedEnvironments(this.config.environmentRoot, this.controller.signal)
-      await clearDiscardedEnvironments(join(this.config.environmentRoot, 'environments'), this.controller.signal)
+      const topics = join(this.config.environmentRoot, 'environments')
+      await mkdir(topics, { recursive: true })
+      if (!(await lstat(topics)).isDirectory()) throw new Error('Python environment directory must not redirect to another location.')
+      await clearDiscardedEnvironments(topics, this.controller.signal)
       this.controller.signal.throwIfAborted()
       return await operation()
     }

@@ -51,9 +51,10 @@ it.skipIf(!basePython || !existsSync(basePython))('repairs core imports, isolate
     expect(await readFile(join(first.root, '.runtime.json'), 'utf8')).not.toBe(beforeRepair)
     expect(await recovering.command(repaired.executable, ['-I', '-B', '-c', 'from mcp.server.fastmcp import FastMCP;print("repaired-mcp-ready")'])).toContain('repaired-mcp-ready')
     runtime = recovering; first = repaired
-  } finally { const old = join(runtime.config.environmentRoot, 'env.replaced', ...join(first.sitePackages, 'mcp').slice(first.root.length + 1).split(/[\\/]/u))
-    if (existsSync(old + '-fault-backup')) await rename(old + '-fault-backup', old)
-    else if (existsSync(damagedModule + '-fault-backup')) await rename(damagedModule + '-fault-backup', damagedModule) }
+  } finally {
+    if (existsSync(damagedModule + '-fault-backup')) await rename(damagedModule + '-fault-backup', damagedModule)
+  }
+  expect(existsSync(join(runtime.config.environmentRoot, 'env.replaced'))).toBe(false)
   await expect(runtime.resolveCapability('skill-six')).rejects.toThrow('SKILL_DEPENDENCIES_MISSING')
   const lock = await readFile(join(assets, 'core.lock'), 'utf8')
   const six = lock.split(/\r?\n(?=[A-Za-z0-9_-]+==)/u).find(row => row.startsWith('six=='))!

@@ -12,7 +12,7 @@ on:
       candidate:
         description: Candidate tag
         type: string
-        default: v9.2.2-rc.1
+        default: v9.2.3-rc.1
         required: true
       acceptance:
         description: Approved acceptance report SHA-256 for promotion
@@ -27,8 +27,8 @@ env:
   CI: '1'
   NODE_OPTIONS: --max-old-space-size=6144
   DSH_CLIENT_TITLE: ZeroWall Science
-  DSH_CLIENT_VERSION: 9.2.2
-  RC_TAG: ${{ inputs.candidate || 'v9.2.2-rc.1' }}
+  DSH_CLIENT_VERSION: 9.2.3
+  RC_TAG: ${{ inputs.candidate || 'v9.2.3-rc.1' }}
 
 jobs:
   inputs:
@@ -113,6 +113,7 @@ jobs:
         run: >-
           pnpm exec vitest run
           apps/desktop/tests/upgrade-backup.spec.ts apps/desktop/tests/project-manager.spec.ts
+          apps/desktop/tests/restart-activation.spec.ts apps/desktop-host/tests/python.spec.ts
           apps/desktop/tests/main-startup.spec.ts apps/desktop/tests/signed-update-index.spec.ts
           apps/desktop/tests/resumable-installer.spec.ts apps/desktop/tests/update-http-executor.spec.ts
           apps/desktop/tests/update-coordinator.spec.ts apps/desktop/tests/update-settings.spec.ts

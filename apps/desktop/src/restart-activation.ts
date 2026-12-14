@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { activateBusinessUpdate, businessGenerationDir, readBusinessUpdateState, writeBusinessUpdateState,
   type BusinessUpdateState } from '@deepseek-ai/dsh-app-boot'
-import { confirmHostRuntime, parseHostRuntimeState, readHostRuntimeState, writeHostRuntimeState,
+import { installationReplacesPlugins, pluginGenerations, prunePluginGenerations } from './plugin-generations.ts'
+import { BUNDLED_HOST_RUNTIME_PATH, confirmHostRuntime, parseHostRuntimeState, readHostRuntimeState, writeHostRuntimeState,
   type HostRuntimeResolution, type HostRuntimeState } from './host-runtime.ts'
 
 interface Generations { host?: HostRuntimeState; business?: BusinessUpdateState }
@@ -53,9 +54,14 @@ function generations(value: unknown, profile: string): Generations {
 export class DesktopRestartActivation {
   private journal: RestartJournal | undefined
   private mutation: Promise<void> = Promise.resolve()
+  private startupGenerationIds: string[] = []
 
-  /** @param root - Host store shared by this installation. @param profile - Business plugin profile. */
-  constructor(private readonly root: string, private readonly profile: string) {}
+  /**
+   * @param root - Host store shared by this installation.
+   * @param profile - Business plugin profile.
+   * @param runtime - Bundled DSH runtime root. Without one, retain independent updates.
+   */
+  constructor(private readonly root: string, private readonly profile: string, private readonly runtime?: string) {}
 
   /** @returns Whether this startup has unconfirmed candidates. */
   get pending(): boolean { return this.journal?.phase === 'activating' }
@@ -100,20 +106,32 @@ export class DesktopRestartActivation {
   begin(): Promise<void> { return this.serialize(() => this.beginNow()) }
 
   private async beginNow(): Promise<void> {
+    this.startupGenerationIds = await pluginGenerations(this.profile).catch((error: unknown) => {
+      console.warn('Could not list old plugin installations', error)
+      return []
+    })
     this.journal = await this.read()
     if (this.journal?.phase === 'confirming') await this.finishConfirmation(this.journal)
     else if (this.pending) await this.rollbackNow('HOST_STARTUP_INTERRUPTED')
     const host = await readHostRuntimeState(this.root)
     const business = readBusinessUpdateState(this.profile)
-    if (host?.pending?.phase !== 'staged' && business?.phase !== 'prepared') return
+    if (host?.pending?.phase !== 'staged' && business?.phase !== 'prepared') {
+      if (business?.phase === 'verified' && business.active !== undefined && this.runtime !== undefined
+        && this.startupGenerationIds.includes(business.active) && business.failed === undefined && host?.pending === undefined
+        && (host === undefined || host.active.path === BUNDLED_HOST_RUNTIME_PATH)
+        && await installationReplacesPlugins(this.profile, this.runtime)) {
+        writeBusinessUpdateState(this.profile, { schemaVersion: 1, phase: 'verified' })
+      }
+      return
+    }
     await this.persist({ schemaVersion: 1, id: randomUUID(), phase: 'activating', before: {
       ...(host === undefined ? {} : { host }), ...(business === undefined ? {} : { business }),
     } })
   }
 
   /** Activate business bytes and reject a candidate that its integrity check restored. */
-  activateBusiness(): void {
-    activateBusinessUpdate(this.profile)
+  async activateBusiness(): Promise<void> {
+    await activateBusinessUpdate(this.profile)
     const planned = this.pending ? this.journal?.before.business?.pending : undefined
     const actual = readBusinessUpdateState(this.profile)
     if (planned !== undefined && (actual?.phase !== 'activating' || actual.active !== planned)) throw new Error('desktop restart: business candidate failed verification')
@@ -155,6 +173,19 @@ export class DesktopRestartActivation {
 
   /** Commit both generations after the primary renderer mounted every selected plugin. */
   confirm(): Promise<void> { return this.serialize(() => this.confirmNow()) }
+
+  /** Remove only generation directories captured before this launch and no longer selected. */
+  async prune(): Promise<void> {
+    if (this.pending) return
+    const state = readBusinessUpdateState(this.profile)
+    if (state?.phase === 'verified' && state.previous !== undefined) {
+      const { previous: _previous, ...current } = state
+      writeBusinessUpdateState(this.profile, current)
+    }
+    const ids = this.startupGenerationIds
+    this.startupGenerationIds = []
+    await prunePluginGenerations(this.profile, ids)
+  }
 
   private async confirmNow(): Promise<void> {
     const journal = this.journal

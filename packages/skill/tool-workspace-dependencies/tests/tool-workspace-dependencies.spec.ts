@@ -69,6 +69,8 @@ it.each(['win32', 'darwin', 'linux'])('returns %s interpreter and package paths'
 it('installs offline, reuses the same release, and leaves environment and user packages unchanged', async () => {
   const { source, root, manifest } = await fixture()
   const environment = { ...process.env }
+  expect(await installPrimaryRuntime(source, source)).toEqual(workspaceDependencyPaths(source, manifest))
+  expect(fs.cp).not.toHaveBeenCalled()
   const installed = await installPrimaryRuntime(source, root)
   await writeFile(join(installed.pythonPackages, 'user-package.py'), 'user content')
   expect(await installPrimaryRuntime(source, root)).toEqual(installed)
@@ -137,6 +139,23 @@ it('replaces release components and recovers an interrupted directory swap', asy
   await writeFile(join(source, 'runtime.json'), JSON.stringify({ ...manifest, desktopVersion: '2.0.0' }))
   await installPrimaryRuntime(source, root)
   expect((await readPrimaryRuntime(root)).desktopVersion).toBe('2.0.0')
+})
+
+it('reuses a hashed payload across Desktop versions and removes an interrupted swap after verification', async () => {
+  const { source, root, manifest } = await fixture()
+  const first = { ...manifest, payloadDigest: 'a'.repeat(64) }
+  await writeFile(join(source, 'runtime.json'), JSON.stringify(first))
+  const installed = await installPrimaryRuntime(source, root)
+  await fs.cp(root, `${root}.previous`, { recursive: true })
+  vi.mocked(fs.cp).mockClear()
+  await writeFile(join(source, 'runtime.json'), JSON.stringify({ ...first, desktopVersion: '2.0.0' }))
+  expect(await installPrimaryRuntime(source, root)).toEqual(installed)
+  expect(fs.cp).not.toHaveBeenCalled()
+  await expect(lstat(`${root}.previous`)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await readPrimaryRuntime(root)).toEqual(first)
+  await writeFile(join(source, 'runtime.json'), JSON.stringify({ ...first, pythonPackages: {} }))
+  expect((await installPrimaryRuntime(source, root)).pythonDistributions).toEqual({})
+  expect(fs.cp).toHaveBeenCalledOnce()
 })
 
 it('replaces dependencies when the locked payload changes without a Desktop version change', async () => {

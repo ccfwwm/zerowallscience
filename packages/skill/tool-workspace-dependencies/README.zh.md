@@ -38,7 +38,7 @@ kind: "package-reference"
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `source` | 必填 | 含 `runtime.json` 与 `dependencies/` 的 payload 绝对目录。 |
-| `root` | 未设置 | Harness home 下的绝对安装目录。设置时首次调用把 payload 复制过去，`runtime.json` 不变则复用；未设置时校验后原地使用，不复制。 |
+| `root` | 未设置 | Harness home 下的绝对安装目录。设置后，工具在首次使用时复制运行时，归一化后的清单一致则复用。仅 `desktopVersion` 变化时，只有清单缺少 `payloadDigest` 才需重新复制。未设置时，工具在原位置校验并使用运行时。 |
 
 ### payload 布局
 

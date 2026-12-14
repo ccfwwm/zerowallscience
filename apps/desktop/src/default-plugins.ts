@@ -19,6 +19,9 @@ export const ZEROWALL_PROFILE_OVERRIDES = [
 export const WINDOWS_COMPUTER_USE = '@zerowall/dsh-computer-use-win'
 export const LEGACY_WINDOWS_COMPUTER_USE = 'dsh-computer-use-win'
 
+/** The standalone releases predate the bundled DSH 0.3 integration despite their larger versions. */
+export const RETIRED_WINDOWS_COMPUTER_USE_VERSIONS: readonly string[] = ['0.6.5', '0.6.6']
+
 /** Published and legacy ZeroWall package identities accepted during profile migration. */
 export const ZEROWALL_PACKAGE_RENAMES: Readonly<Record<string, string>> = {
   '@ccfwwm/dsh-plugin-ai-cloud': '@zerowall/dsh-plugin-ai-cloud',

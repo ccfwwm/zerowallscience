@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -122,8 +122,87 @@ it('keeps user additions while preparing and reusing a newly shipped core lock',
   const updated = await f.restart().prepare()
   expect(updated.root).toBe(oldRoot)
   expect(JSON.parse(await readFile(pointer, 'utf8')).requirements).toEqual(['user-package==2.0.0'])
-  expect(await readFile(join(f.config.environmentRoot, 'env.previous', 'requirements.lock'), 'utf8')).toBe(lock)
+  expect((await readdir(f.config.environmentRoot)).filter(name => name.startsWith('env.'))).toEqual([])
+  expect(existsSync(join(updated.root, '.rollback.json'))).toBe(false)
   expect(await f.restart().prepare()).toEqual(updated)
+})
+
+it('converts existing verified backups into a single lock and restores a missing active directory after interruption', async () => {
+  const f = await fixture()
+  const first = await f.runtime.prepare()
+  const previous = join(f.config.environmentRoot, 'env.previous')
+  const replaced = join(f.config.environmentRoot, 'env.replaced')
+  await cp(first.root, previous, { recursive: true })
+  await rename(first.root, replaced)
+  const restarted = f.restart()
+  expect(await restarted.prepare()).toEqual(first)
+  expect(await readFile(join(first.root, 'requirements.lock'), 'utf8')).toBe(lock)
+  expect(JSON.parse(await readFile(join(first.root, '.rollback.json'), 'utf8'))).toMatchObject({ directory: first.snapshotRoot, lock })
+  expect(existsSync(previous)).toBe(false)
+  expect(existsSync(replaced)).toBe(false)
+  expect(await restarted.rollback()).toEqual(first)
+})
+
+it('shares pinned core libraries with ordinary skills and retires superseded independent environments', async () => {
+  const f = await fixture()
+  const first = await f.runtime.prepare()
+  const redundant = await f.runtime.ensureCapability('skill-existing', ['six'])
+  const custom = await f.runtime.ensureCapability('skill-custom', ['six==1.16.0'])
+  await writeFile(join(f.config.assetsRoot, 'skill-capabilities.json'), JSON.stringify({
+    'skill-existing': ['Six'], 'skill-pin': ['six==1.17.0'], 'skill-custom': ['six==1.16.0'], 'skill-extra': ['six[extra]'],
+  }))
+  f.command.mockClear()
+  const next = f.restart()
+  expect(await next.prepare()).toEqual(first)
+  expect(await next.ensureCapability('skill-existing', ['Six'])).toEqual(first)
+  expect(await next.resolveCapability('skill-pin')).toEqual(first)
+  expect(existsSync(redundant.root)).toBe(false)
+  expect(existsSync(join(f.config.environmentRoot, 'skill-existing.json'))).toBe(false)
+  expect(await next.resolveCapability('skill-custom')).toEqual(custom)
+  expect(f.command.mock.calls.some(([, args]) => args[0] === 'venv')).toBe(false)
+  const changed = await next.ensureCapability('skill-custom', ['six==1.15.0'])
+  expect(changed.root).not.toBe(custom.root)
+  expect(existsSync(custom.root)).toBe(false)
+  expect(await next.resolveCapability('skill-custom')).toEqual(changed)
+  expect((await next.ensureCapability('skill-extra', ['six[extra]'])).root).not.toBe(first.root)
+})
+
+it('leaves external directories untouched when the topic store redirects elsewhere', async () => {
+  const f = await fixture()
+  const outside = join(f.root, 'outside')
+  const saved = join(outside, '.discarded-11111111-2222-3333-4444-555555555555')
+  await mkdir(outside)
+  await writeFile(saved, 'keep')
+  await mkdir(f.config.environmentRoot)
+  await symlink(outside, join(f.config.environmentRoot, 'environments'), process.platform === 'win32' ? 'junction' : 'dir')
+  await expect(f.runtime.prepare()).rejects.toThrow('must not redirect')
+  expect(await readFile(saved, 'utf8')).toBe('keep')
+})
+
+it('keeps the published topic usable if an old directory is busy during cleanup', async () => {
+  const f = await fixture()
+  const old = await f.runtime.ensureCapability('skill-extra', ['old-package'])
+  const move = vi.mocked(rename).getMockImplementation()!
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.mocked(rename).mockImplementation((from, to) => from === old.root
+    ? Promise.reject(new Error('Fixture busy directory')) : move(from, to))
+  const updated = await f.runtime.ensureCapability('skill-extra', ['new-package'])
+  expect(warning).toHaveBeenCalledOnce()
+  expect(await f.runtime.resolveCapability('skill-extra')).toEqual(updated)
+  expect(existsSync(updated.executable)).toBe(true)
+})
+
+it('rejects a changed rollback lock before installing and preserves the active environment', async () => {
+  const f = await fixture()
+  await f.runtime.install(['requests'])
+  const active = await f.runtime.prepare()
+  const path = join(active.root, '.rollback.json')
+  const saved = JSON.parse(await readFile(path, 'utf8'))
+  await writeFile(path, JSON.stringify({ ...saved, lock: 'modified' }))
+  f.command.mockClear()
+  await expect(f.runtime.rollback()).rejects.toThrow('rollback metadata')
+  expect(f.command).not.toHaveBeenCalled()
+  expect(await f.runtime.prepare()).toEqual(active)
 })
 
 it('prepares a science capability once and reuses it offline without moving core or rollback pointers', async () => {
@@ -239,10 +318,12 @@ it('keeps active unchanged when receipt persistence fails', async () => {
   expect(await readdir(join(f.config.environmentRoot, 'environments'))).toEqual([])
 })
 
-it('keeps both pointers and the published generation intact when rollback cannot commit', async () => {
+it('keeps the active environment and previous lock intact when rollback cannot commit', async () => {
   const f = await fixture(); const first = await f.runtime.prepare(); await f.runtime.install(['requests'])
   const second = await f.runtime.prepare()
-  const active = join(f.config.environmentRoot, 'env', '.runtime.json'); const previous = join(f.config.environmentRoot, 'env.previous', '.runtime.json')
+  const active = join(first.root, '.runtime.json'); const previous = join(first.root, '.rollback.json')
+  expect(JSON.parse(await readFile(previous, 'utf8'))).toMatchObject({ lock, directory: first.snapshotRoot })
+  expect((await readdir(f.config.environmentRoot)).filter(name => name.startsWith('env.'))).toEqual([])
   const activeBefore = await readFile(active, 'utf8'); const previousBefore = await readFile(previous, 'utf8')
   vi.mocked(rename).mockRejectedValueOnce(new Error('Fixture receipt commit failed.'))
   await expect(f.runtime.rollback()).rejects.toThrow('Fixture receipt commit')
@@ -274,7 +355,7 @@ it('rebuilds unreadable core imports only on explicit retry, retaining exact add
   const exactLock = lock + '# resolved additional dependencies\n'
   await f.runtime.installLocked(['requests==2.32.5'], exactLock, first.snapshotRoot)
   const broken = await f.runtime.prepare(); f.damage(broken.root)
-  const active = join(f.config.environmentRoot, 'env', '.runtime.json'); const previous = join(f.config.environmentRoot, 'env.previous', '.runtime.json')
+  const active = join(first.root, '.runtime.json'); const previous = join(first.root, '.rollback.json')
   const previousBefore = await readFile(previous, 'utf8')
   const next = f.restart()
   await expect(next.prepare()).rejects.toThrow()
@@ -288,7 +369,7 @@ it('rebuilds unreadable core imports only on explicit retry, retaining exact add
   expect(await readFile(join(repaired.root, 'requirements.lock'), 'utf8')).toBe(exactLock)
   expect(JSON.parse(await readFile(active, 'utf8')).requirements).toEqual(['requests==2.32.5'])
   expect(await readFile(previous, 'utf8')).toBe(previousBefore)
-  expect(await readFile(join(f.config.environmentRoot, 'env.replaced', 'requirements.lock'), 'utf8')).toBe(exactLock)
+  expect((await readdir(f.config.environmentRoot)).filter(name => name.startsWith('env.'))).toEqual([])
   expect(f.command.mock.calls.filter(([, args]) => args[1] === 'install').at(-1)![1]).toContain('--no-cache')
   expect(await next.rollback()).toEqual(first)
 })
@@ -296,7 +377,7 @@ it('rebuilds unreadable core imports only on explicit retry, retaining exact add
 it('retains both receipts and removes a failed repair candidate before a later retry succeeds', async () => {
   const f = await fixture(); await f.runtime.prepare(); await f.runtime.install(['requests'])
   const broken = await f.runtime.prepare(); f.damage(broken.root)
-  const active = join(f.config.environmentRoot, 'env', '.runtime.json'); const previous = join(f.config.environmentRoot, 'env.previous', '.runtime.json')
+  const active = join(broken.root, '.runtime.json'); const previous = join(broken.root, '.rollback.json')
   const activeBefore = await readFile(active, 'utf8'); const previousBefore = await readFile(previous, 'utf8')
   const next = f.restart(); await expect(next.prepare()).rejects.toThrow()
   f.fail(true); await expect(next.retry()).rejects.toThrow('Fixture dependency')
