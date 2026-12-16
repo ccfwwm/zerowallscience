@@ -60,7 +60,9 @@ it('stages signed immutable files and promotes the legacy YAML and website JSON 
   expect(json.assetUrl).toBe('https://zerowall.chengxunkeji.cn/stable/releases/9.0.0/zerowall-science-9.0.0-win-x64.exe')
   expect(json.assetSha256).toMatch(/^[a-f0-9]{64}$/u)
   const update = JSON.parse(f.objects.get('stable/updates/v1/win-x64.json')!.toString())
-  expect(verifyDesktopUpdateIndex(update, f.trust).releaseNotes).toBe(releaseNotes)
+  expect(verifyDesktopUpdateIndex(update, f.trust)).toMatchObject({ releaseNotes, stagingPercentage: 100 })
+  expect(json).toMatchObject({ stagingPercentage: 100 })
+  expect(f.objects.get('stable/latest.yml')!.toString()).toContain('stagingPercentage: 100')
 })
 
 it('rejects concurrent pointer changes and damaged public files before promotion', async () => {
@@ -69,4 +71,19 @@ it('rejects concurrent pointer changes and damaged public files before promotion
   f.objects.set(record.assets[0]!.key, Buffer.from('damaged'))
   await expect(promoteStableRelease(record, f.store, f.pointer)).rejects.toThrow('digest mismatch')
   expect(f.events.some(event => event.startsWith('pointer:'))).toBe(false)
+})
+
+it.each([0, 38, 100])('signs the same rollout for all legacy pointers at %i percent', async (percentage) => {
+  const f = await fixture()
+  const record = await stageStableRelease(f.installer, '9.0.0', f.store, f.root, f.signing, f.pointer, undefined, percentage)
+  await promoteStableRelease(record, f.store, f.pointer)
+  expect(verifyDesktopUpdateIndex(JSON.parse(f.objects.get('stable/updates/v1/win-x64.json')!.toString()), f.trust).stagingPercentage).toBe(percentage)
+  expect(JSON.parse(f.objects.get('stable/releases/latest.json')!.toString())).toMatchObject({ stagingPercentage: percentage })
+  expect(f.objects.get('stable/latest.yml')!.toString()).toContain('stagingPercentage: ' + percentage)
+})
+
+it.each([-1, 0.5, 101, NaN])('rejects invalid rollout %s before staging', async (percentage) => {
+  const f = await fixture()
+  await expect(stageStableRelease(f.installer, '9.0.0', f.store, f.root, f.signing, f.pointer, undefined, percentage)).rejects.toThrow('percentage')
+  expect(f.events).toEqual([])
 })

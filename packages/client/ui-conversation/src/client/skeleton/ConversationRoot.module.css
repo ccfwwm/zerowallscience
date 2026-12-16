@@ -346,12 +346,12 @@
    gains it. */
 .widthHandle[data-side='left'] {
   right: calc(50% + var(--dsh-chat-end-inset) / 2 + var(--dsh-chat-content-width) / 2 + 24px);
-  width: min(10px, calc((100% - var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
+  width: min(18px, calc((100% - var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
 }
 
 .widthHandle[data-side='right'] {
   left: calc(50% - var(--dsh-chat-end-inset) / 2 + var(--dsh-chat-content-width) / 2 + 24px);
-  width: min(10px, calc((100% + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
+  width: min(18px, calc((100% + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
 }
 
 /* The glow: a short 2px bar following the captured pointer's Y, centered in the strip
@@ -790,4 +790,12 @@
 .root[data-phase='settling'] :where(:scope, *) .composerSeat,
 .embeddedBody[data-content-phase='settling'] :where(:scope, *) .composerSeat {
   visibility: hidden;
+}
+
+.widthHandle:focus-visible::after {
+  opacity: 1;
+  background: var(--dsw-alias-brand-primary);
+}
+.root[data-phase='hero'] .widthHandle {
+  z-index: 10;
 }

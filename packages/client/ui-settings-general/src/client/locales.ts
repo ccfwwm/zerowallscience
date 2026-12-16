@@ -29,6 +29,14 @@ export const zh = {
   'updates.checkHint': '桌面应用自动检查版本；下方可单独更新组件和插件',
   'updates.releaseNotes': '更新内容',
   'general.about': '关于 ZeroWall Science',
+  'navigation.common': '常用',
+  'navigation.tools': '科研工具',
+  'navigation.advanced': '高级设置',
+  'navigation.more': '更多',
+  'navigation.extensions': '扩展',
+  'navigation.about': '关于',
+  'navigation.search': '搜索设置',
+  'navigation.none': '没有匹配的设置',
   'updates.nav': '更新',
   'updates.desktop': '桌面应用',
   'updates.plugins': '功能插件',
@@ -162,6 +170,14 @@ export const en = {
   'updates.checkHint': 'Desktop checks automatically. Components and plugins can also be updated separately below.',
   'updates.releaseNotes': 'Release notes',
   'general.about': 'About ZeroWall Science',
+  'navigation.common': 'Common',
+  'navigation.tools': 'Research tools',
+  'navigation.advanced': 'Advanced',
+  'navigation.more': 'More',
+  'navigation.extensions': 'Extensions',
+  'navigation.about': 'About',
+  'navigation.search': 'Search settings',
+  'navigation.none': 'No matching settings',
   'updates.nav': 'Updates',
   'updates.desktop': 'Desktop application',
   'updates.plugins': 'Feature plugins',
@@ -265,6 +281,14 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  'navigation.common': '一般',
+  'navigation.tools': '研究ツール',
+  'navigation.advanced': '詳細設定',
+  'navigation.more': 'その他',
+  'navigation.extensions': '拡張機能',
+  'navigation.about': '情報',
+  'navigation.search': '設定を検索',
+  'navigation.none': '一致する設定はありません',
   'updates.hostRuntime.progress': 'ダウンロード中 {percent}%（{downloaded} / {total} MB）',
   'updates.hostRuntime.extracting': '更新ファイルを展開しています…',
   'updates.website': '公式サイト',
@@ -395,6 +419,14 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  'navigation.common': 'Uso frecuente',
+  'navigation.tools': 'Herramientas de investigación',
+  'navigation.advanced': 'Avanzado',
+  'navigation.more': 'Más',
+  'navigation.extensions': 'Extensiones',
+  'navigation.about': 'Acerca de',
+  'navigation.search': 'Buscar ajustes',
+  'navigation.none': 'Sin coincidencias',
   'updates.hostRuntime.progress': 'Descargando {percent}% ({downloaded} / {total} MB)',
   'updates.hostRuntime.extracting': 'Extrayendo archivos…',
   'updates.website': 'Visitar sitio web',
@@ -525,6 +557,14 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  'navigation.common': 'Courant',
+  'navigation.tools': 'Outils de recherche',
+  'navigation.advanced': 'Avancé',
+  'navigation.more': 'Plus',
+  'navigation.extensions': 'Extensions',
+  'navigation.about': 'À propos',
+  'navigation.search': 'Rechercher un réglage',
+  'navigation.none': 'Aucun résultat',
   'updates.hostRuntime.progress': 'Téléchargement {percent}% ({downloaded} / {total} Mo)',
   'updates.hostRuntime.extracting': 'Extraction des fichiers…',
   'updates.website': 'Site officiel',
@@ -655,6 +695,14 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  'navigation.common': 'Allgemein',
+  'navigation.tools': 'Forschungswerkzeuge',
+  'navigation.advanced': 'Erweitert',
+  'navigation.more': 'Mehr',
+  'navigation.extensions': 'Erweiterungen',
+  'navigation.about': 'Über',
+  'navigation.search': 'Einstellungen durchsuchen',
+  'navigation.none': 'Keine passenden Einstellungen',
   'updates.hostRuntime.progress': 'Download {percent}% ({downloaded} / {total} MB)',
   'updates.hostRuntime.extracting': 'Updatedateien werden entpackt…',
   'updates.website': 'Website besuchen',
@@ -785,6 +833,14 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  'navigation.common': 'Основное',
+  'navigation.tools': 'Исследования',
+  'navigation.advanced': 'Дополнительно',
+  'navigation.more': 'Ещё',
+  'navigation.extensions': 'Расширения',
+  'navigation.about': 'О программе',
+  'navigation.search': 'Поиск настроек',
+  'navigation.none': 'Ничего не найдено',
   'updates.hostRuntime.progress': 'Загрузка {percent}% ({downloaded} / {total} МБ)',
   'updates.hostRuntime.extracting': 'Распаковка обновления…',
   'updates.website': 'Официальный сайт',
@@ -915,6 +971,14 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  'navigation.common': 'Frequentes',
+  'navigation.tools': 'Ferramentas de pesquisa',
+  'navigation.advanced': 'Avançado',
+  'navigation.more': 'Mais',
+  'navigation.extensions': 'Extensões',
+  'navigation.about': 'Sobre',
+  'navigation.search': 'Buscar configurações',
+  'navigation.none': 'Nenhuma configuração encontrada',
   'updates.hostRuntime.progress': 'Baixando {percent}% ({downloaded} / {total} MB)',
   'updates.hostRuntime.extracting': 'Extraindo arquivos…',
   'updates.website': 'Visitar site',

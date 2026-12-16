@@ -29,6 +29,7 @@ export interface DesktopUpdatePresentation {
   readonly version?: string
   readonly releaseDate?: string
   readonly releaseNotes?: string
+  readonly downloadBytes?: number
   readonly percent?: number
   readonly failure?: DesktopUpdateFailureKind
   readonly hostRuntime?: HostRuntimeUpdateState

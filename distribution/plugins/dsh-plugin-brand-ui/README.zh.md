@@ -1,5 +1,7 @@
 # @zerowall/dsh-plugin-brand-ui
 
+内置插画支持离线显示。欢迎页提供可编辑的科研任务示例。关于页面使用已安装桌面端的版本和产品链接。
+
 [English](README.md) | 中文
 
 ## 摘要

@@ -483,3 +483,32 @@
 .card[data-reference-drop='blocked'] .referenceDrop {
   color: var(--dsw-alias-label-primary);
 }
+
+.heightHandle {
+  position: absolute;
+  inset-inline: 16px;
+  top: -7px;
+  height: 14px;
+  z-index: 3;
+  cursor: row-resize;
+  touch-action: none;
+}
+.heightHandle::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: calc(50% - 24px);
+  width: 48px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--dsw-alias-label-tertiary);
+  opacity: 0.28;
+  transition: opacity 120ms ease-out;
+}
+.heightHandle:hover::after,
+.heightHandle:focus-visible::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .heightHandle::after { transition: none; }
+}

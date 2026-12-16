@@ -40,6 +40,25 @@ function navIcon(id: string) {
   return <IconSettingsOutlineMedium size={16} />
 }
 
+const navGroups = ['common', 'tools', 'advanced', 'more', 'extensions', 'about'] as const
+type SettingsNavGroup = typeof navGroups[number]
+function navGroup(id: string): SettingsNavGroup {
+  if (['general', 'account', 'zerowall-account', 'models', 'updates'].includes(id)) return 'common'
+  if (id === 'zerowall-about') return 'about'
+  if (/mcp|skill|python|compute|image/.test(id)) return 'tools'
+  if (/environment|computer|agent-preset|claude|ssh|remote-connection/.test(id)) return 'advanced'
+  if (/integrity|deepmind|archived|side-card/.test(id)) return 'more'
+  return 'extensions'
+}
+
+const collapsedKey = 'settings.collapsedGroups'
+function readCollapsed(): SettingsNavGroup[] {
+  try {
+    const saved = localStorage.getItem(collapsedKey)?.split(',')
+    return navGroups.filter(group => saved?.includes(group))
+  } catch { return [] }
+}
+
 type PanelProps = {
   rows: readonly SettingsSectionRow[]
   renderSlot: SettingsRootComponentProps['renderSlot']
@@ -47,6 +66,7 @@ type PanelProps = {
   activeId: string | undefined
   onSelect: (id: string) => void
   onClose: () => void
+  t: SettingsRootComponentProps['t']
 }
 
 /**
@@ -55,15 +75,26 @@ type PanelProps = {
  * document-level Escape (mounted only while open, so the listener lifetime is
  * the panel's).
  */
-function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect, onClose }: PanelProps) {
+function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect, onClose, t }: PanelProps) {
   // Opened without a requested section, the panel shows the first row and keeps showing that section when another
   // row registers ahead of it, as the account section does once a sign-in completes.
-  const [openedOn] = useState(() => rows[0]?.id)
+  const initial = rows.find(row => navGroup(row.id) === 'common')?.id ?? rows[0]?.id
+  const [openedOn] = useState(() => initial)
   const wanted = activeId ?? openedOn
   // Entries can unmount underneath the wanted id, so the render-time
   // projection falls back to the first row when the id is gone.
-  const active = rows.find(r => r.id === wanted)?.id ?? rows[0]?.id
+  const active = rows.find(r => r.id === wanted)?.id ?? initial
   const titleId = useId()
+  const [search, setSearch] = useState('')
+  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const query = search.trim().toLowerCase()
+  const visible = rows.filter(row => (row.label + ' ' + row.id).toLowerCase().includes(query))
+  const toggle = (group: SettingsNavGroup) => {
+    const next = collapsed.includes(group) ? collapsed.filter(item => item !== group) : [...collapsed, group]
+    setCollapsed(next)
+    try { localStorage.setItem(collapsedKey, next.join(',')) }
+    catch { /* Keep the current panel usable when browser storage is unavailable. */ }
+  }
 
   const panel = useRef<HTMLDivElement>(null)
   useModalLayer(panel, true, onClose)
@@ -81,25 +112,40 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect
         <div className={css.navTitle} id={titleId} tabIndex={-1}
           data-modal-autofocus={active === undefined ? '' : undefined}>{renderSlot('settings.header', {})}</div>
         <nav className={css.nav}>
+          <input className={css.navSearch} type="search" value={search} onChange={(event) => { setSearch(event.target.value) }}
+            aria-label={t('navigation.search')} placeholder={t('navigation.search')} />
           <div className={css.navList}>
-            {rows.map(row => (
-              <button
-                key={row.id}
-                type="button"
-                className={clsx(css.navCell, row.id === active && css.active)}
-                aria-current={row.id === active ? 'true' : undefined}
-                data-modal-autofocus={row.id === active ? '' : undefined}
-                onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
-                onClick={() => { onSelect(row.id) }}
-              >
-                <span className={css.navIcon} aria-hidden="true">
-                  {renderSlot('settings.section.icon', { size: 16, active: row.id === active }, {
-                    only: row.id, fallback: navIcon(row.id),
-                  })}
-                </span>
-                <span className={css.navLabel}>{row.label}</span>
-              </button>
-            ))}
+            {visible.length === 0 && <span role="status">{t('navigation.none')}</span>}
+            {navGroups.flatMap((group) => {
+              const groupRows = visible.filter(row => navGroup(row.id) === group)
+              if (groupRows.length === 0) return []
+              const label = t(`navigation.${group}`)
+              const fixed = group === 'common' || group === 'about' || query !== ''
+              const folded = !fixed && collapsed.includes(group)
+              return [
+                fixed ? <div key={group} className={css.navGroupLabel}>{label}</div>
+                  : <button type="button" key={group} className={css.navGroupLabel} aria-expanded={!folded}
+                    onClick={() => { toggle(group) }}>{label}<span aria-hidden="true">{folded ? '＋' : '−'}</span></button>,
+                ...(folded ? [] : groupRows).map(row => (
+                  <button
+                    key={row.id}
+                    type="button"
+                    className={clsx(css.navCell, row.id === active && css.active)}
+                    aria-current={row.id === active ? 'true' : undefined}
+                    data-modal-autofocus={row.id === active ? '' : undefined}
+                    onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
+                    onClick={() => { onSelect(row.id) }}
+                  >
+                    <span className={css.navIcon} aria-hidden="true">
+                      {renderSlot('settings.section.icon', { size: 16, active: row.id === active }, {
+                        only: row.id, fallback: navIcon(row.id),
+                      })}
+                    </span>
+                    <span className={css.navLabel}>{row.label}</span>
+                  </button>
+                )),
+              ]
+            })}
           </div>
         </nav>
         <div className={css.header}>
@@ -273,6 +319,7 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
             activeId={activeId}
             onSelect={actions.select}
             onClose={close}
+            t={t}
           />
         </Portal>
       )}

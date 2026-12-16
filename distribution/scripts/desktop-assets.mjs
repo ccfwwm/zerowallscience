@@ -26,4 +26,4 @@ const abi = execFileSync(preparedElectronExecutable(paths.electron, process.plat
 if (!/^\d+$/.test(abi)) throw new Error('Unknown Electron ABI')
 const { release } = await read(join(paths.dsh, 'desktop-runtime.json'))
 await writeFile(join(dir, target + '.json'), JSON.stringify({ target, version, dsh, plugins, abi,
-  hostProtocol: release.hostProtocolVersion, commit: process.env.GITHUB_SHA, preview: target.startsWith('mac-') }) + '\n')
+  hostProtocol: release.hostProtocolVersion, commit: process.env.GITHUB_SHA, preview: false }) + '\n')

@@ -44,7 +44,7 @@ function Wait-Control([Diagnostics.Process]$Process, [string]$Text, [switch]$Dia
         if ($control -ne [IntPtr]::Zero) { return $control }
         Start-Sleep -Milliseconds 25
     } while ($timer.Elapsed.TotalSeconds -lt 30)
-    throw "Missing '$Text': $([InstallerCapture]::VisibleText($Process.Id))"
+    throw "Missing control at $((Get-PSCallStack | ForEach-Object { $_.ScriptLineNumber }) -join '/') ($([int[]]$Text.ToCharArray() -join ',')): $([InstallerCapture]::VisibleText($Process.Id))"
 }
 function Start-Setup([string]$Theme, [string]$Path = $installPath) {
     $arguments = '/THEME=' + $Theme
@@ -61,7 +61,7 @@ function Start-Setup([string]$Theme, [string]$Path = $installPath) {
     } while ($timer.Elapsed.TotalSeconds -lt 30)
     if ($window -eq [IntPtr]::Zero) { throw 'Installer welcome window did not appear' }
     $timer.Restart()
-    while ([InstallerCapture]::GetProp($window, 'HarnessInstaller.Presented') -eq [IntPtr]::Zero) {
+    while ([InstallerCapture]::GetPropertyId($window, [IntPtr]0xa924) -eq [IntPtr]::Zero) {
         if ($process.HasExited -or $timer.Elapsed.TotalSeconds -gt 10) { throw 'Installer welcome window was not presented' }
         Start-Sleep -Milliseconds 10
     }
@@ -128,7 +128,7 @@ function Finish-Setup([Diagnostics.Process]$Process, [bool]$Launch, [string]$The
     }
     $window = [InstallerCapture]::Find($Process.Id)
     if ([InstallerCapture]::GetProp($window, 'HarnessInstaller.Stage').ToInt32() -ne 4) { throw 'Installation did not reach cleanup' }
-    if ([InstallerCapture]::Bounds($window) -ne $Bounds) { throw 'Completion page moved or resized the installer' }
+    if ([InstallerCapture]::Bounds($window) -ne $Bounds) { throw "Completion page moved or resized the installer from $Bounds to $([InstallerCapture]::Bounds($window))" }
     [void][InstallerCapture]::Save($window, (Join-Path $OutputDirectory ($Theme + '-finish.png')))
     [InstallerCapture]::AssertHeadingPixels((Join-Path $OutputDirectory ($Theme + '-finish.png')), ($Theme -eq 'dark'), $true)
     if ($Launch) {
@@ -171,8 +171,17 @@ try {
     $scope = Wait-Control $process $copy.INSTALLER_ALL_USERS -Button
     if ([InstallerCapture]::SendMessage($scope, 0xF0, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -ne 0) { throw 'New installation did not default to current user' }
     [InstallerCapture]::Click($scope)
-    if ([InstallerCapture]::SendMessage($scope, 0xF0, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -ne 1) { throw 'All-users selection did not toggle' }
+    $scopeTimer = [Diagnostics.Stopwatch]::StartNew()
+    while ([InstallerCapture]::SendMessage($scope, 0xF0, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -ne 1) {
+        if ($scopeTimer.Elapsed.TotalSeconds -gt 5) { throw 'All-users selection did not toggle' }
+        Start-Sleep -Milliseconds 10
+    }
     [InstallerCapture]::Click($scope)
+    $scopeTimer.Restart()
+    while ([InstallerCapture]::SendMessage($scope, 0xF0, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -ne 0) {
+        if ($scopeTimer.Elapsed.TotalSeconds -gt 5) { throw 'Current-user selection did not toggle' }
+        Start-Sleep -Milliseconds 10
+    }
     $results.Add('welcome-selects-current-user-by-default-and-offers-all-users')
     $results.Add('installation-path-visible-without-expanding')
     [void][InstallerCapture]::Save($window, (Join-Path $OutputDirectory 'light-path.png'))
@@ -203,7 +212,8 @@ try {
     Click-Control $process $copy.INSTALLER_INSTALL
     [void](Wait-Control $process $copy.INSTALLER_FINISH)
     Click-Control $process ([string][char]0xD7)
-    if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 0) { throw 'Completion close did not exit successfully' }
+    if (-not $process.WaitForExit(10000)) { throw "Completion close timed out: $([InstallerCapture]::VisibleText($process.Id))" }
+    if ($process.ExitCode -ne 0) { throw "Completion close exit code: $($process.ExitCode)" }
     if (Test-Path -LiteralPath (Join-Path $installPath 'launched.txt')) { throw 'Completion close launched the application' }
     $results.Add('completion-close-exits-without-launch')
 
@@ -302,7 +312,7 @@ try {
     if ((Get-Content -LiteralPath (Join-Path $foreign 'keep.txt')) -ne 'preserved') { throw 'Foreign directory changed' }
     $results.Add('invalid-destination-rejection')
 } catch {
-    Write-Output "Installer check failed: $_"
+    Write-Output "Installer check failed after $($results.Count): $_ $($_.ScriptStackTrace)"
     throw
 } finally {
     foreach ($process in $processes) {

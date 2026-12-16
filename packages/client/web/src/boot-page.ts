@@ -38,6 +38,8 @@ export class BootPage {
   private readonly entries: HTMLDivElement
   private readonly elapsed: HTMLDivElement
   private readonly slow: HTMLDivElement
+  private readonly diagnostics = document.createElement('details')
+  private readonly pending = div(css.pending)
   private readonly startedAt = performance.now()
   private timer: ReturnType<typeof setInterval> | undefined
   private stage: 'services' | 'modules' | 'plugins' | 'interface' = 'services'
@@ -93,9 +95,18 @@ export class BootPage {
     this.elapsed.setAttribute('aria-live', 'off')
     const detail = div(css.progressRow)
     detail.append(this.entries, this.elapsed)
-    this.slow = div(css.slow, this.labels.slow)
+    this.slow = div(css.slow)
     this.slow.hidden = true
-    this.progress.append(heading, this.bar, detail, this.slow)
+    this.diagnostics.hidden = true
+    this.diagnostics.className = css.diagnostics ?? ''
+    const summary = document.createElement('summary')
+    summary.textContent = this.labels.diagnostics
+    const retry = document.createElement('button')
+    retry.type = 'button'
+    retry.textContent = this.labels.retry
+    retry.addEventListener('click', () => { window.location.reload() })
+    this.diagnostics.append(summary, this.pending, retry)
+    this.progress.append(heading, this.bar, detail, this.slow, this.diagnostics)
     this.card.append(this.wordmark, this.spinner, this.hint, this.progress)
     this.root.append(this.card)
     container.append(this.root)
@@ -110,6 +121,7 @@ export class BootPage {
    */
   setStage(stage: 'services' | 'modules' | 'plugins' | 'interface'): void {
     this.stage = stage
+    this.updateWaitReason()
     this.updateProgress()
   }
 
@@ -201,6 +213,18 @@ export class BootPage {
   private updateElapsed(): void {
     const seconds = Math.max(0, Math.floor((performance.now() - this.startedAt) / 1000))
     this.elapsed.textContent = this.labels.elapsed(seconds)
-    this.slow.hidden = seconds < 20
+    this.slow.hidden = seconds < 10
+    this.diagnostics.hidden = seconds < 30
+    this.updateWaitReason()
+  }
+
+  private updateWaitReason(): void {
+    if (this.slow.hidden) return
+    const reason = this.labels.slow[this.stage]
+    if (this.slow.textContent !== reason) this.slow.textContent = reason
+    if (this.diagnostics.hidden) return
+    const pending = [...this.states].filter(([, state]) => state === 'loading' || state === 'pending')
+    const description = [this.labels[this.stage], ...pending.map(([id]) => id)].join('\n')
+    if (this.pending.textContent !== description) this.pending.textContent = description
   }
 }

@@ -39,3 +39,8 @@
 @keyframes zws-model-spin { to { transform:rotate(360deg); } }
 :is(.trigger, .row, .infoButton, .search):focus-visible { outline:2px solid var(--dsw-alias-link, #315b7d); outline-offset:-2px; }
 @media(prefers-reduced-motion:reduce) { .spin { animation:none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .menu, .choices { animation: appear 160ms cubic-bezier(.22,1,.36,1); }
+}
+@keyframes appear { from { transform:translateY(5px); opacity:0; } }

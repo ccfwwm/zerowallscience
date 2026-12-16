@@ -114,43 +114,109 @@ async function rename(from: string, to: string): Promise<void> {
 /** The one-time publication record for the unversioned Desktop home. */
 export const FIXED_HOME_RECEIPT = join('.migration', 'desktop-home.json')
 
+/** Copy files that are absent from the fixed home without replacing user data. */
+async function copyMissing(sourceRoot: string, destinationRoot: string, path: string): Promise<void> {
+  const source = join(sourceRoot, path)
+  const target = join(destinationRoot, path)
+  if (!await safe(sourceRoot, source)) return
+  const sourceInfo = await lstat(source)
+  if (sourceInfo.isSymbolicLink()) throw new Error('Linked migration paths require manual recovery')
+  if (sourceInfo.isDirectory()) {
+    if (await safe(destinationRoot, target)) {
+      const targetInfo = await lstat(target)
+      if (!targetInfo.isDirectory() || targetInfo.isSymbolicLink()) throw new Error('Migration target is not a directory')
+    } else await mkdir(target, { recursive: true, mode: 0o700 })
+    for (const entry of await readdir(source, { withFileTypes: true })) {
+      await copyMissing(sourceRoot, destinationRoot, join(path, entry.name))
+    }
+    return
+  }
+  if (!sourceInfo.isFile() || await safe(destinationRoot, target)) return
+  await persistCopy(source, target)
+}
+
+/** Copy a missing Skills tree while retaining workspace scopes in its state file. */
+async function copyMissingSkills(sourceRoot: string, destinationRoot: string): Promise<void> {
+  const sourceState = join(sourceRoot, 'zerowall-skills/state.json')
+  const destinationState = join(destinationRoot, 'zerowall-skills/state.json')
+  // An empty catalog records deliberate removals just as an empty database does.
+  if (await safe(destinationRoot, destinationState)) return
+  for (const path of ['zerowall-skills/enabled', 'zerowall-skills/disabled', 'zerowall-skills/imports']) {
+    await copyMissing(sourceRoot, destinationRoot, path)
+  }
+  if (!await safe(sourceRoot, sourceState)) return
+  const sourceParsed: unknown = json(await readFile(sourceState, 'utf8'))
+  if (!record(sourceParsed) || sourceParsed.version !== 1 || !Array.isArray(sourceParsed.imports)) {
+    throw new Error('Unsupported skill management state')
+  }
+  for (const entry of sourceParsed.imports) {
+    if (!record(entry)) throw new Error('Invalid imported Skill')
+    for (const key of ['path', 'root']) {
+      const path = entry[key]
+      if (typeof path !== 'string') throw new Error('Invalid imported Skill path')
+      if (!isAbsolute(path)) continue
+      const rel = relative(sourceRoot, path)
+      if (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel)) entry[key] = join(destinationRoot, rel)
+    }
+  }
+  await persistDocument(destinationRoot, destinationState, JSON.stringify(sourceParsed) + '\n')
+}
+
+async function migrateResearch(sourceRoot: string, destination: string): Promise<number> {
+  const path = 'zerowall/research.sqlite'
+  const source = join(sourceRoot, path)
+  const target = join(destination, path)
+  if (await safe(destination, target) || !await safe(sourceRoot, source)) return 0
+  await mkdir(dirname(target), { recursive: true, mode: 0o700 })
+  const legacy = new DatabaseSync(source, { readOnly: true })
+  try {
+    const hasServers = legacy.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mcp_servers'").get()
+    const count = hasServers ? Number(legacy.prepare('SELECT count(*) AS n FROM mcp_servers').get()?.n) : 0
+    const staging = target + '.' + randomUUID() + '.tmp'
+    try {
+      await backup(legacy, staging)
+      const copy = new DatabaseSync(staging, { readOnly: true })
+      try {
+        if (hasServers && Number(copy.prepare('SELECT count(*) AS n FROM mcp_servers').get()?.n) !== count) {
+          throw new Error('MCP data changed during migration. Close the previous app and retry.')
+        }
+        if (copy.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') throw new Error('Research database requires repair')
+      } finally { copy.close() }
+      await rename(staging, target)
+    } finally { await rm(staging, { force: true }) }
+    return count
+  } finally { legacy.close() }
+}
+
 /**
- * Publish a new Desktop home containing only the retained chat files.
- * @param destination - The unversioned Desktop home.
- * @param versionedHome - The previous Desktop home.
- * @returns Whether a home was published during this launch.
+ * Keep a fixed DSH home stable across upgrades and fill only absent user data.
+ * @param destination - The unversioned user home.
+ * @param versionedHome - A prior versioned home whose missing data remains available.
+ * @returns Whether the fixed-home receipt was written during this launch.
  */
 export async function prepareFixedDesktopHome(destination: string, versionedHome: string): Promise<boolean> {
   const receipt = join(destination, FIXED_HOME_RECEIPT)
   if (await safe(destination, receipt) && await checkpointExists(receipt)) return false
-  const backupHome = destination + '.before-fixed-home'
-  const staging = destination + '.preparing'
-  const hasDestination = await safe(destination, destination)
-  const hasBackup = await safe(backupHome, backupHome)
-  if (hasDestination && hasBackup) throw new Error('Desktop history migration has two live source directories. Restore the saved migration before retrying.')
-  const oldHome = hasBackup ? backupHome : destination
-  const pending = join(staging, FIXED_HOME_RECEIPT)
-  if (!await safe(staging, pending) || !await checkpointExists(pending)) {
-    await safe(staging, staging)
-    await mkdir(staging, { recursive: true, mode: 0o700 })
-    for (const [index, source] of [versionedHome, oldHome].entries()) {
-      if (!await safe(source, source)) continue
-      for (const file of await files(source, 'attachments')) {
-        const target = join(staging, file)
-        const present = await safe(staging, target)
-        if (!present || index === 0 && await digest(target) !== await digest(join(source, file))) {
-          await persistCopy(join(source, file), target)
-        }
-      }
-    }
-    await persistDocument(staging, join(staging, FIXED_HOME_RECEIPT), '{"schema":1}\n')
+  const interrupted = destination + '.before-fixed-home'
+  if (!await safe(destination, destination) && await safe(interrupted, interrupted)) {
+    // Resume a 9.2.2/9.2.3 directory move only when the live home is absent.
+    await rename(interrupted, destination)
   }
-  if (hasDestination) await rename(destination, backupHome)
-  try { await rename(staging, destination) }
-  catch (error) {
-    if (hasDestination) await rename(backupHome, destination)
-    throw error
+  await mkdir(destination, { recursive: true, mode: 0o700 })
+  await copyMissing(versionedHome, destination, 'attachments')
+  await copyMissingSkills(versionedHome, destination)
+  for (const path of ['profiles/desktop/package.json', 'profiles/desktop/cordis.patch.yml',
+    'profiles/desktop/pnpm-lock.yaml', 'profiles/desktop/pnpm-workspace.yaml',
+    'wsl-workspaces.json',
+    'dream-skin.json', 'storages/ssh_ops_known_hosts.json', 'storages/ssh_ops_profiles.json',
+    'storages/ssh_ops_settings.json', 'storages/message_feedback.json']) {
+    await copyMissing(versionedHome, destination, path)
   }
+  if (!await safe(destination, join(destination, 'zerowall/research.sqlite'))) {
+    await copyMissing(versionedHome, destination, 'zerowall-mcp-defaults-v1.json')
+  }
+  const importedServers = await migrateResearch(versionedHome, destination)
+  await persistDocument(destination, receipt, JSON.stringify({ schema: 1, mode: 'merge-missing', importedServers }) + '\n')
   return true
 }
 

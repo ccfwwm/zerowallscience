@@ -168,6 +168,15 @@
   overflow-y: auto;
 }
 
+.navGroupLabel {
+  padding: 10px 12px 4px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 /* Nav cell (figma .Setting-nav-cell 501:29962): 40px high, r12, pad
    (12,9,16,9), gap 8; label 14/400 lh22; selected fill #EBEEF2. */
 .navCell {
@@ -379,3 +388,14 @@
    ui-web base.css's body-portal subtraction covers it wherever it overlaps a
    chrome row's drag — including above every column, which an in-root overlay
    could not promise once a chrome row declares drag itself. */
+
+.navSearch {
+  margin: 0 8px 8px; min-width: 0; padding: 9px 12px;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit;
+}
+button.navGroupLabel { cursor: pointer; background: none; border: 0; display: flex; justify-content: space-between; }
+button.navGroupLabel:hover { color: var(--dsw-alias-brand-primary); }
+@media (max-width: 767px) {
+  :global(html:not([data-windows-titlebar]):not([data-platform='darwin'])) .navSearch { display: none; }
+}

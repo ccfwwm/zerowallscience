@@ -1,70 +1,23 @@
 name: ZeroWall Science desktop
 on:
   push:
-    branches: [codex/zerowall-9.2]
+    branches: [codex/zerowall-9.2.4]
   workflow_dispatch:
-    inputs:
-      operation:
-        type: choice
-        required: true
-        options: [build, candidate, promote]
-        default: build
-      candidate:
-        description: Candidate tag
-        type: string
-        default: v9.2.3-rc.1
-        required: true
-      acceptance:
-        description: Approved acceptance report SHA-256 for promotion
-        type: string
 
 permissions:
   contents: read
 concurrency:
-  group: zerowall-${{ inputs.operation == 'promote' && 'production' || (github.event_name == 'push' && 'installer-verification' || github.ref) }}
+  group: zerowall-desktop-${{ github.ref }}
   cancel-in-progress: false
 env:
   CI: '1'
   NODE_OPTIONS: --max-old-space-size=6144
   DSH_CLIENT_TITLE: ZeroWall Science
-  DSH_CLIENT_VERSION: 9.2.3
-  RC_TAG: ${{ inputs.candidate || 'v9.2.3-rc.1' }}
+  DSH_CLIENT_VERSION: 9.2.4
 
 jobs:
-  inputs:
-    runs-on: ubuntu-24.04
-    if: github.repository == 'ccfwwm/zerowallscience' && inputs.operation != 'promote'
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      previous: ${{ steps.select.outputs.previous }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - id: select
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if git diff --name-only HEAD^ HEAD | grep -Ev '^(distribution/scripts/(check-plugin-install|office-versions(\.test)?)\.mjs|\.github/workflows/zerowall-release\.yml)$'; then
-            exit 0
-          fi
-          parent=$(git rev-parse HEAD^)
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/zerowall-release.yml/runs?event=push&head_sha=$parent" --jq '.workflow_runs[0].id // empty')
-          if [ -z "$run" ]; then exit 0; fi
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '[.jobs[] | select((.name | startswith("build (")) and .conclusion == "success")] | length')
-          assets=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select((.name | startswith("python-")) and .expired == false)] | length')
-          if [ "$passed" = 4 ] && [ "$assets" = 4 ]; then
-            echo "previous=$run" >> "$GITHUB_OUTPUT"
-          fi
-
   build:
-    needs: inputs
-    if: needs.inputs.outputs.previous == '' && inputs.operation != 'promote'
+    if: github.repository == 'ccfwwm/zerowallscience' && github.ref == 'refs/heads/codex/zerowall-9.2.4'
     timeout-minutes: 180
     strategy:
       fail-fast: false
@@ -115,6 +68,8 @@ jobs:
           apps/desktop/tests/upgrade-backup.spec.ts apps/desktop/tests/project-manager.spec.ts
           apps/desktop/tests/restart-activation.spec.ts apps/desktop-host/tests/python.spec.ts
           apps/desktop/tests/main-startup.spec.ts apps/desktop/tests/signed-update-index.spec.ts
+          apps/desktop/tests/legacy-migration.spec.ts apps/desktop/tests/startup-diagnostics.spec.ts
+          apps/desktop/tests/update-schedule.spec.ts apps/desktop/tests/zerowall-stable.spec.ts
           apps/desktop/tests/resumable-installer.spec.ts apps/desktop/tests/update-http-executor.spec.ts
           apps/desktop/tests/update-coordinator.spec.ts apps/desktop/tests/update-settings.spec.ts
           apps/desktop/tests/settings.spec.ts packages/client/ui-plugin-manager/tests/manager-store.client.spec.ts
@@ -147,10 +102,7 @@ jobs:
           retention-days: 21
 
   plugins:
-    needs: [inputs, build]
-    if: >-
-      always() && !cancelled() && needs.inputs.result == 'success' &&
-      (needs.build.result == 'success' || (github.event_name == 'push' && needs.inputs.outputs.previous != '' && needs.build.result == 'skipped'))
+    needs: build
     permissions:
       contents: read
       actions: read
@@ -170,7 +122,7 @@ jobs:
       - run: pnpm run zerowall:build
       - uses: actions/download-artifact@v8
         with:
-          run-id: ${{ needs.inputs.outputs.previous || github.run_id }}
+          run-id: ${{ github.run_id }}
           github-token: ${{ github.token }}
           pattern: python-*
           path: .artifacts/python-inputs
@@ -188,47 +140,3 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 21
-
-  publish:
-    if: >-
-      always() && github.event_name == 'workflow_dispatch' &&
-      github.repository == 'ccfwwm/zerowallscience' && github.ref == 'refs/heads/main' &&
-      ((inputs.operation == 'candidate' && needs.build.result == 'success' && needs.plugins.result == 'success') ||
-      (inputs.operation == 'promote' && needs.build.result == 'skipped'))
-    needs: [build, plugins]
-    environment: ${{ inputs.operation == 'promote' && 'zerowall-production' || 'zerowall-candidate' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    permissions:
-      contents: write
-      id-token: write
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7.0.0
-        with:
-          node-version: 24.22.3
-          registry-url: https://registry.npmjs.org
-      - uses: pnpm/action-setup@v5.0.0
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - uses: actions/download-artifact@v8
-        if: inputs.operation == 'candidate'
-        with:
-          pattern: science-*
-          path: .artifacts/release
-          merge-multiple: true
-      - name: Verify and publish immutable files
-        env:
-          GH_TOKEN: ${{ github.token }}
-          QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
-          QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
-          QINIU_REGION: ${{ vars.QINIU_REGION }}
-          QINIU_DOMAIN: ${{ vars.QINIU_DOMAIN }}
-          QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
-          ZEROWALL_APP_UPDATE_PRIVATE_KEY: ${{ secrets.ZEROWALL_APP_UPDATE_PRIVATE_KEY }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          ACCEPTANCE: ${{ inputs.acceptance }}
-          APPROVED_ACCEPTANCE: ${{ vars.ZEROWALL_ACCEPTANCE_SHA256 }}
-          OPERATION: ${{ inputs.operation }}
-        run: node --import tsx distribution/scripts/publish-desktop.mjs

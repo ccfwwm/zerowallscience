@@ -65,6 +65,8 @@ Build the signed runtime archive and feed from a prepared Host directory with `p
 
 The shared `restart-transaction.json` records both original generations before activation and a durable joint commit decision before either confirmation write. An interruption replays the commit decision or restores both originals; per-transaction evidence remains in `transactions/`. Restart stops the Host after task inspection and admission locking. The next process activates and verifies candidate bytes before starting the Host. Host plugin failures or skipped updated bundles fail startup. The generation becomes verified only after all Client entries activate and the renderer mounts. Host and Client failures restore the previous generation and verify its next startup independently. An interrupted activation also requests recovery. Successful restarts retain selections, disable states, exact versions, compatibility exemptions and user configuration; an explicit missing override never silently falls back.
 
+The fixed DSH home stays at the resolved user data root across upgrades. First-launch migration fills only missing attachments, plugin configuration, MCP records, workspace settings and Skills files from a retained versioned home. Existing files, explicit deletions, enabled states, workspace scopes and credentials remain selected. The migration writes a receipt in the fixed home and does not replace the root or create another live copy. Host startup diagnostics record first paint, Host readiness, renderer readiness, input readiness and event-loop stalls above 100 ms without recording prompts, credentials or file contents.
+
 <a id="recovery"></a>
 
 ## Recovery

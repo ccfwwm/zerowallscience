@@ -16,7 +16,7 @@ struct InstallProgress {
     explicit InstallProgress(std::uint64_t now) : stageStarted(now), animationStarted(now) {}
 
     void Tick(std::uint64_t now) {
-        const double duration = succeeded ? 600.0 : 250.0;
+        const double duration = 250.0;
         const double fraction = std::min(1.0, (now - animationStarted) / duration);
         value = from + (target - from) * fraction;
     }
@@ -47,7 +47,8 @@ struct InstallProgress {
         if (succeeded) return;
         Tick(now);
         succeeded = true;
-        from = value;
+        value = 100;
+        from = 100;
         target = 100;
         animationStarted = now;
     }

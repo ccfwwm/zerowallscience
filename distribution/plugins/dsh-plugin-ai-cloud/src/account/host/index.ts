@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { DshSecretStore } from '../../secrets/host/index.js'
 import type {
-  AiCloudAccountSnapshot, AiCloudCreateOrderRequest, AiCloudGateway, AiCloudLoginRequest, AiCloudManagedModel,
+  AiCloudAccountSnapshot, AiCloudCreateOrderRequest, AiCloudGateway, AiCloudGatewayProbe, AiCloudLoginRequest, AiCloudManagedModel,
   AiCloudCheckoutInfo, AiCloudGetOrderRequest, AiCloudPaymentOrder, AiCloudPublicConfig,
   AiCloudRegisterRequest, AiCloudSendCodeRequest, AiCloudSendCodeResult, AiCloudForgotPasswordRequest, AiCloudVerifyOrderRequest,
   AiCloudSavedLogin, AiCloudMediaModel, AiCloudGroup, AiCloudGroupCatalog, ImageProtocol, ImageProtocolSource,
@@ -15,7 +15,7 @@ import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 export { uniqueMediaModels } from '../shared/types.js'
 
 export type {
-  AiCloudAccountSnapshot, AiCloudCheckoutInfo, AiCloudCreateOrderRequest, AiCloudGateway, AiCloudGetOrderRequest,
+  AiCloudAccountSnapshot, AiCloudCheckoutInfo, AiCloudCreateOrderRequest, AiCloudGateway, AiCloudGatewayProbe, AiCloudGetOrderRequest,
   AiCloudLoginRequest, AiCloudManagedModel, AiCloudPaymentOrder, AiCloudPublicConfig,
   AiCloudRegisterRequest, AiCloudSendCodeRequest, AiCloudVerifyOrderRequest,
   AiCloudSendCodeResult, AiCloudForgotPasswordRequest,
@@ -106,25 +106,81 @@ export class AiCloudClient {
     }))
   }
 
-  /** Persist a selected supported endpoint without exposing account credentials. */
-  async selectGateway(baseUrl: string): Promise<AiCloudAccountSnapshot> {
-    const revision = ++this.identityRevision
-    return this.trackIdentityAction(revision, this.selectGatewayAtRevision(baseUrl, revision))
+  /** Probe public endpoint metadata only when the user explicitly requests it. */
+  async probeGateways(): Promise<AiCloudGatewayProbe[]> {
+    const gateways = await this.gateways()
+    const probe = async (gateway: AiCloudGateway): Promise<AiCloudGatewayProbe> => {
+      const samples: number[] = []
+      let failure: AiCloudGatewayProbe['failure']
+      for (let index = 0; index < 3; index++) {
+        const started = performance.now()
+        try {
+          const response = await this.fetcher(gateway.baseUrl + '/api/v1/settings/public', {
+            method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(3_000),
+          })
+          await response.arrayBuffer()
+          if (response.ok) samples.push(Math.max(0, Math.round(performance.now() - started)))
+          else failure = 'http'
+        } catch (error) {
+          failure = error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'network'
+        }
+      }
+      const sorted = [...samples].sort((a, b) => a - b)
+      const medianMs = sorted.length === 0 ? undefined : (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[Math.floor(sorted.length / 2)]!) / 2
+      return {
+        ...gateway,
+        successes: samples.length, ...(failure ? { failure } : {}),
+        status: samples.length >= 2 ? 'ready' : samples.length > 0 ? 'partial' : 'failed',
+        ...(medianMs === undefined ? {} : { medianMs }),
+      }
+    }
+    return Promise.all(gateways.map(probe))
   }
 
-  private async selectGatewayAtRevision(baseUrl: string, revision: number): Promise<AiCloudAccountSnapshot> {
+  /** Persist a selected supported endpoint without exposing account credentials. */
+  async selectGateway(baseUrl: string, model?: string, provider?: string): Promise<AiCloudAccountSnapshot> {
+    const revision = ++this.identityRevision
+    return this.trackIdentityAction(revision, this.selectGatewayAtRevision(baseUrl, revision, model, provider))
+  }
+
+  private async selectGatewayAtRevision(baseUrl: string, revision: number, model?: string, provider?: string): Promise<AiCloudAccountSnapshot> {
     const selected = this.requireBase(baseUrl)
-    await this.mutateSecrets(revision, () => this.secrets.set(PREFERRED_BASE_KEY, selected))
     const login = await this.loadLogin(revision)
-    if (login === undefined || await this.isManuallySignedOut()) return signedOut(selected)
-    const authenticated = await this.authenticate(login.email, login.password, [selected])
-    const account = await this.finishAuthentication(authenticated.baseUrl, login.email, login.password, authenticated.accessToken, undefined, true, revision)
-    try {
-      return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
-    } catch {
-      if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-      return this.catalogFailure(account, revision)
+    if (login === undefined || await this.isManuallySignedOut()) {
+      if (await this.loadSession()) throw new Error('GATEWAY_LOGIN_REQUIRED')
+      await this.mutateSecrets(revision, () => this.secrets.set(PREFERRED_BASE_KEY, selected))
+      return signedOut(selected)
     }
+    const staged = new Map<string, string | undefined>()
+    const candidate = new AiCloudClient({ fetch: this.fetcher, bases: [selected], metadata: this.metadata,
+      secrets: {
+        get: async key => staged.has(key) ? staged.get(key) : undefined,
+        set: async (key, value) => { staged.set(key, value) },
+        delete: async key => { staged.set(key, undefined) },
+      },
+    })
+    const next = await candidate.login({ email: login.email, password: login.password, rememberPassword: true })
+    if (next.status !== 'signedIn' || next.modelSync?.status === 'failed'
+      || (model && !next.models.some(row => !row.stale && row.modelId === model && (!provider || row.providerId === provider)))) {
+      throw new Error('GATEWAY_MODEL_UNAVAILABLE')
+    }
+    staged.set(PREFERRED_BASE_KEY, selected)
+    await this.mutateSecrets(revision, async () => {
+      const previous = new Map<string, string | undefined>()
+      const put = (key: string, value: string | undefined) => value === undefined ? this.secrets.delete(key) : this.secrets.set(key, value)
+      try {
+        for (const [key, value] of staged) {
+          previous.set(key, await this.secrets.get(key))
+          await put(key, value)
+        }
+        if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+      } catch (error) {
+        for (const [key, value] of [...previous].reverse()) await put(key, value)
+        throw error
+      }
+    })
+    for (const id of candidate.discoveredGroups) this.discoveredGroups.add(id)
+    return next
   }
 
   async publicConfig(gatewayBaseUrl?: string): Promise<AiCloudPublicConfig> {
@@ -293,6 +349,12 @@ export class AiCloudClient {
     const session = await this.loadSession()
     if (session === undefined) return { groups: [], routes: [] }
     return accountGroupCatalog(snapshot(session, 'stale'))
+  }
+
+  /** Return the last verified account projection without authentication or network I/O. */
+  async cached(): Promise<AiCloudAccountSnapshot> {
+    const state = await this.metadataSnapshot()
+    return state ?? signedOut()
   }
 
   async discoverModels(): Promise<AiCloudAccountSnapshot> {
@@ -790,8 +852,9 @@ export class ZeroWallAccountService extends TypertRemoteService {
   }
   @Remote('publicConfig') publicConfig(gatewayBaseUrl?: string): Promise<AiCloudPublicConfig> { return this.client.publicConfig(gatewayBaseUrl) }
   @Remote('gateways') gateways(): Promise<AiCloudGateway[]> { return this.client.gateways() }
+  @Remote('probeGateways') probeGateways(): Promise<AiCloudGatewayProbe[]> { return this.client.probeGateways() }
   @Remote('groupCatalog') groupCatalog(): Promise<AiCloudGroupCatalog> { return this.client.groupCatalog() }
-  @Remote('selectGateway') async selectGateway(baseUrl: string): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.selectGateway(baseUrl)) }
+  @Remote('selectGateway') async selectGateway(baseUrl: string, model?: string, provider?: string): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.selectGateway(baseUrl, model, provider)) }
   @Remote('sendCode') sendCode(input: AiCloudSendCodeRequest): Promise<AiCloudSendCodeResult> { return this.client.sendCode(input) }
   @Remote('forgotPassword') forgotPassword(input: AiCloudForgotPasswordRequest): Promise<void> { return this.client.forgotPassword(input) }
   @Remote('login') async login(input: AiCloudLoginRequest): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.login(input)) }
@@ -803,6 +866,7 @@ export class ZeroWallAccountService extends TypertRemoteService {
     }
     return this.publish(state)
   }
+  @Remote('cached') cached(): Promise<AiCloudAccountSnapshot> { return this.client.cached() }
   @Remote('forgetLogin') forgetLogin(): Promise<void> { return this.client.forgetLogin() }
   @Remote('savedLogin') savedLogin(): Promise<AiCloudSavedLogin | undefined> { return this.client.savedLogin() }
   @Remote('relogin') async relogin(): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.relogin()) }

@@ -33,6 +33,19 @@ function fixture(jitter = 0, random = () => 0.5) {
 }
 
 describe('ordinary update polling', () => {
+  it('resumes a persisted deadline and ignores future timestamps', async () => {
+    const f = fixture()
+    f.schedule.restore(Date.now() + 1)
+    f.schedule.restore(Date.now() - 8_000)
+    await f.schedule.check()
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(f.checkForUpdates).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(f.checkForUpdates).toHaveBeenCalledOnce()
+    await f.schedule.check(true)
+    expect(f.checkForUpdates).toHaveBeenCalledTimes(2)
+  })
+
   it('checks immediately, doubles failed delays up to the cap, and resets after success', async () => {
     const f = fixture()
     f.checkForUpdates.mockRejectedValue(new Error('offline'))
@@ -171,7 +184,7 @@ describe('ordinary update polling disposal', () => {
 
 describe('ordinary update polling configuration', () => {
   it('resolves defaults and supports an explicit interval longer than the default backoff cap', () => {
-    expect(resolveDesktopUpdateScheduleConfig({})).toEqual({ intervalMs: 86_400_000, maxBackoffMs: 86_400_000, jitter: 0 })
+    expect(resolveDesktopUpdateScheduleConfig({})).toEqual({ intervalMs: 43_200_000, maxBackoffMs: 86_400_000, jitter: 0 })
     expect(resolveDesktopUpdateScheduleConfig({ DSH_DESKTOP_UPDATE_CHECK_INTERVAL_MS: '7200000' }))
       .toEqual({ intervalMs: 7_200_000, maxBackoffMs: 86_400_000, jitter: 0 })
   })

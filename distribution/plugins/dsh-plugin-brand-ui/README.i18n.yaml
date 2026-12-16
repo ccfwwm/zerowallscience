@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write distribution/plugins/dsh-plugin-brand-ui/README.md
 /zerowall-dsh-plugin-brand-ui:
-  en: af2bd8b36ae005a6
-  zh: eba7271c2144b3bc
+  en: b7adacd7ee069e91
+  zh: d86d5bce9eddbd89
 /zerowall-dsh-plugin-brand-ui/summary:
   en: 86bd7498dd2ecefb
   zh: b65378fbf72b3deb

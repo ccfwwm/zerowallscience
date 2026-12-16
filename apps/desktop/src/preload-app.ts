@@ -5,6 +5,7 @@ import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-
 import type { DesktopShortcutInput, ShortcutConfigSnapshot, ShortcutSaveResult } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { DESKTOP_IPC, SCHEME, type DshDesktopProductApi, type DesktopUpdatePresentation } from './ipc.ts'
+import { PRODUCT_LINKS } from './about.ts'
 import { PLATFORM_IPC } from './platform-ipc.ts'
 import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.ts'
 import { syncNativeTheme } from './preload-theme.ts'
@@ -16,6 +17,7 @@ import { createSharedTextureClientExport } from './shared-texture/preload.ts'
 
 function createProductApi(): DshDesktopProductApi {
   return {
+    productLinks: PRODUCT_LINKS,
     about: () => ipcRenderer.invoke(DESKTOP_IPC.about) as Promise<void>,
     protocolVersion: 1,
     fileActions: {
@@ -129,7 +131,17 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
   })
   contextBridge.exposeInMainWorld('dshDesktopBoot', {
     ready: () => ipcRenderer.invoke(DESKTOP_IPC.boot) as Promise<unknown>,
-    complete: () => ipcRenderer.invoke(DESKTOP_IPC.bootComplete) as Promise<void>,
+    complete: async () => {
+      await ipcRenderer.invoke(DESKTOP_IPC.bootComplete)
+      const deadline = performance.now() + 60_000
+      const observe = (): void => {
+        const input = document.querySelector<HTMLElement>('[data-composer-input][contenteditable="true"]')
+        if (input && input.getClientRects().length && !input.closest('[inert], [data-content-phase="settling"]')) {
+          void ipcRenderer.invoke(DESKTOP_IPC.inputReady).catch(console.error)
+        } else if (performance.now() < deadline) window.setTimeout(observe, 80)
+      }
+      requestAnimationFrame(observe)
+    },
     failed: (message: string) => ipcRenderer.invoke(DESKTOP_IPC.bootFailed, message) as Promise<void>,
   })
   contextBridge.exposeInMainWorld('dshPlatform', {

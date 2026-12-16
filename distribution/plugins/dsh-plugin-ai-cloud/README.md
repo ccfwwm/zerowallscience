@@ -4,6 +4,8 @@ English | [中文](README.zh.md)
 
 ## Summary
 
+A confirmed insufficient balance on managed routes displays a recharge action on the failed turn. The user decides when to retry. Rate limits, authentication failures and custom providers keep their own error presentation.
+
 On official Desktop 9.x, remembered credentials use an OS-encrypted Electron vault through private parent-process IPC. Child-process disconnects and timeouts reject the operation and release listeners. Other hosts retain the configured credential provider.
 
 AI Cloud. Provides ZeroWall sign-in, model catalogs, chat and media calls. Credentials stay in Host secure storage. Sign in and synchronize the catalog before choosing models in each feature plugin.
@@ -16,7 +18,7 @@ Claude chat models expose Low, Medium and High thinking intensity. Adaptive Clau
 
 ## Use
 
-AI Cloud initializes the default for new conversations from the available GPT group with the lowest known multiplier of at least 0.3×. At equal multipliers, it prefers `gpt-6.2-sol`. It applies the same rule when the saved managed GPT default lacks a reasoning effort, is unavailable, or has a multiplier below 0.3×. When no group qualifies, the saved default stays in place.
+AI Cloud initializes the default for new conversations from the available GPT group with the lowest known multiplier of at least 0.3×. At equal multipliers, it prefers `gpt-6.3-astra`. It applies the same rule when the saved managed GPT default lacks a reasoning effort, is unavailable, or has a multiplier below 0.3×. When no group qualifies, the saved default stays in place.
 
 Managed requests with no explicit effort use the model's supported default, preferring Xhigh, High, Medium, Low, then Minimal. A model without reasoning options leaves the effort unset. Explicit supported efforts continue to apply to their selected routes.
 

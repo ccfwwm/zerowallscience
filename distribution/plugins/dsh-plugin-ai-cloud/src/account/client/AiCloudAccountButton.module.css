@@ -157,3 +157,16 @@
 .compute fieldset { padding: 0; border: 0; display: grid; gap: 8px; margin-top: 10px; }
 .compute label { display: flex; align-items: center; gap: 8px; }
 .compute input[type=number] { width: 100px; border: 1px solid currentColor; border-radius: 6px; padding: 4px 8px; color: inherit; background: transparent; }
+
+.trigger[data-signed-in='true'] { background:color-mix(in srgb, var(--dsw-alias-link) 7%, transparent); cursor:pointer; }
+.triggerText > small { font-weight:600; color:var(--dsw-alias-link); font-variant-numeric:tabular-nums; }
+.trigger[data-low-balance='true'] .triggerText > small { color:light-dark(#ad4709, #ffbc74); }
+.balancePrompt > strong { font-size:26px; color:var(--dsw-alias-link); }
+@media (prefers-reduced-motion: no-preference) {
+  .balancePrompt[open], .accountCard { animation: reveal 240ms cubic-bezier(.22,1,.36,1); }
+  .trigger, .primary { transition: transform 110ms cubic-bezier(.22,1,.36,1); }
+  .trigger:active, .primary:active { transform:scale(.98); }
+}
+@keyframes reveal { from { opacity:0; transform:translateY(8px); } }
+
+.balanceFailure { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 16px; border-radius: 14px; background: color-mix(in srgb, #de8a16 12%, transparent); color: inherit; }

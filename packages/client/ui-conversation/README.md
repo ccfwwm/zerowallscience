@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-client-ui-conversation
 
+The conversation edges adjust the centered reading width. Drag the top edge of the composer to change its height. Arrow keys adjust a focused handle and double-click restores the default. Starter actions fill an empty draft for review before sending.
+
 English | [中文](README.zh.md)
 
 Desktop product events use the optional [product analytics service](../product-analytics/README.md); ordinary Web interactions are excluded.

@@ -1,5 +1,6 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { createElement } from 'react'
+import accountCss from './AiCloudAccountButton.module.css'
 import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -8,13 +9,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-models/client'
-import type { AiCloudAccountSnapshot, AiCloudSavedLogin } from '../shared/types.js'
+import type { AiCloudGateway, AiCloudGatewayProbe, AiCloudAccountSnapshot, AiCloudSavedLogin } from '../shared/types.js'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { GroupCatalogStore } from './group-catalog.js'
 import { GroupedModelSelect } from './GroupedModelSelect.js'
 import { MODEL_NS, zh, en } from './model-locales.js'
 import { AccountSurface, AccountSection, AccountOnboarding } from './account-surface.js'
-import { AiCloudAccountButton, type Actions } from './AiCloudAccountButton.tsx'
+import { ComputeSettings, AiCloudAccountButton, type Actions } from './AiCloudAccountButton.tsx'
 import { ManagedProviderCard } from './ManagedProviderCard.js'
 import { NS, unwrapRemoteResult } from '../../base-client-helpers.js'
 import { zh as accountZh, en as accountEn } from './locales.js'
@@ -51,6 +52,15 @@ export function apply(ctx: ClientContext): void {
     if (revision === identityRevision) catalog.update(result)
     return result
   }
+  const nodes = {
+    list: async () => unwrapRemoteResult<AiCloudGateway[]>('zerowall.account.gateways', await requireAccountRemote().gateways()),
+    probe: async () => unwrapRemoteResult<AiCloudGatewayProbe[]>('zerowall.account.probeGateways', await requireAccountRemote().probeGateways()),
+    switch: async (url: string, model?: string, provider?: string) => {
+      const next = await accountResult(() => requireAccountRemote().selectGateway(url, model, provider), true)
+      surface.update('account', next)
+      return next
+    },
+  }
   const refreshGroups = () => {
     if (accountRemote?.discoverModels === undefined) return
     void accountResult(() => accountRemote.discoverModels()).catch(() => undefined)
@@ -65,13 +75,20 @@ export function apply(ctx: ClientContext): void {
       inject: (sessionId: any) => {
         const directory = models.directoryFor(sessionId)
         const available = sessions.subagentAddress(sessionId) === undefined
-        return { catalog, available, directory: directory.store, t: modelText, resolveText: (text: Parameters<typeof scope.locale.resolveText>[0]) => scope.locale.resolveText(text),
+        return { catalog, nodes, available, directory: directory.store, t: modelText, resolveText: (text: Parameters<typeof scope.locale.resolveText>[0]) => scope.locale.resolveText(text),
           load: () => { if (available) void directory.load().catch(() => {}) },
           select: (selection: any) => available ? directory.select(selection) : Promise.resolve(undefined),
         }
       },
     }, GroupedModelSelect))
   })
+  ctx.slots.inject('conversation.chat.failure', () => ctx.slots.register({
+    name: 'conversation.chat.failure', locale: NS,
+    select: owner => owner.code === 'ZEROWALL_INSUFFICIENT_BALANCE' ? owner : null,
+    inject: () => ({ recharge: () => surface.open('billing') }),
+  }, ({ recharge, t }) => createElement('div', { role: 'status', className: accountCss.balanceFailure },
+    createElement('span', null, t('account.balanceFailure')),
+    createElement('button', { type: 'button', className: accountCss.primary, onClick: recharge }, t('account.recharge')))))
   ctx.slots.inject('settings.models.provider-card', () => ctx.slots.register({ name: 'settings.models.provider-card', key: 'zerowall-ai-cloud', locale: NS, inject: () => ({ openAccount: () => surface.open(), getAccount: () => accountResult(() => requireAccountRemote().current()) }) }, ManagedProviderCard))
   ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
     name: 'sidebar.footer.action', id: 'zerowall-ai-cloud', order: -20, locale: NS,
@@ -104,10 +121,15 @@ export function apply(ctx: ClientContext): void {
       verifyOrder: async (outTradeNo: string) => unwrapRemoteResult('zerowall.account.verifyOrder', await requireAccountRemote().verifyOrder({ outTradeNo })),
     }),
   }, AiCloudAccountButton))
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section', id: 'zerowall-compute', order: 32, locale: NS, label: () => t('account.compute'),
+    inject: () => ({ settings: async (input?: import('../shared/compute.js').ComputePreferences) =>
+      unwrapRemoteResult<import('../shared/compute.js').ComputePreferences>('zerowall.account.computeSettings', await requireAccountRemote().computeSettings(input)) }),
+  }, ComputeSettings))
   ctx.slots.inject('settings.onboarding', () => ctx.slots.register({ name: 'settings.onboarding', id: 'zerowall-account', order: 100,
     inject: () => ({ surface, hooks: { surface } }),
   }, AccountOnboarding))
-  ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'zerowall-account', order: 20, locale: NS, label: () => t('account.settingsNav'), inject: () => ({ surface }) }, AccountSection))
+  ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'zerowall-account', order: 5, locale: NS, label: () => t('account.settingsNav'), inject: () => ({ surface }) }, AccountSection))
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
     name: 'plugins.bundle.config', key: '@zerowall/dsh-plugin-ai-cloud',
   }, ({ view }: PluginConfigViewProps) => view === 'page' ? createElement(AccountSection, { surface }) : null))

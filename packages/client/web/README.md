@@ -41,6 +41,8 @@ Boot runs in two stages: the module stage adopts the parser-loaded bootstrap bat
 
 The boot page uses plain DOM and local CSS, so bundle and plugin-activation failures remain visible: it shows one spinner node whose CSS arc grows as entries activate. The spinner and its animation phase persist until the full UI replaces the boot page. When a required plugin fails import or activation, the page names every inactive plugin with the reason (missing service, import failure, or activation error) and marks the required ones, instead of a blank page. An optional plugin's failure appears in one console warning and does not stop the application. The console contains the original import error.
 
+The page explains the current wait after 10 seconds. After 30 seconds it lists pending and loading entries and offers to reload the window. Only loader events advance the progress bar.
+
 <a id="the-shared-module-table"></a>
 ### The shared module table
 

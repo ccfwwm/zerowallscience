@@ -164,6 +164,14 @@ export interface AiCloudGateway {
   preferred: boolean
 }
 
+/** Public endpoint timing from an explicit, user-triggered probe. */
+export interface AiCloudGatewayProbe extends AiCloudGateway {
+  failure?: 'http' | 'timeout' | 'network'
+  successes: number
+  medianMs?: number
+  status: 'ready' | 'partial' | 'failed'
+}
+
 export interface AiCloudLoginRequest { email: string; password: string; rememberPassword?: boolean }
 export interface AiCloudSavedLogin { email: string; password: string; baseUrl: string; rememberPassword: true }
 export interface AiCloudRegisterRequest { email: string; password: string; verificationCode: string; rememberPassword?: boolean; gatewayBaseUrl?: string }

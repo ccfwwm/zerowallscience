@@ -4,6 +4,8 @@ description: "Desktop 在原生应用中运行 Harness 工作区。本参考文�
 
 # DeepSeek Harness 桌面端
 
+安装版升级沿用固定的 harness 目录和加密凭据库。已有的 Skills 目录清单或 MCP 数据库优先于旧版目录，用户主动删除的项目保持删除。桌面端在日志目录的 startup-diagnostics.json 中保存最近一次本地启动耗时和事件循环延迟，删除文件即可清除记录。普通更新检测在渲染器就绪后开始，成功检测结果保留十二小时。
+
 [English](README.md) | 中文
 
 ## 概述

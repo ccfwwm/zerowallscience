@@ -25,6 +25,7 @@ export const DESKTOP_IPC = {
   onboardingActive: 'dsh-desktop:onboarding-active',
   onboardingApiKey: 'dsh-desktop:onboarding-api-key',
   bootFailed: 'dsh-desktop:boot-failed',
+  inputReady: 'dsh-desktop:input-ready',
   bootComplete: 'dsh-desktop:boot-complete',
   browserAcquire: 'dsh-desktop:browser-acquire',
   browserRelease: 'dsh-desktop:browser-release',
@@ -86,6 +87,7 @@ export interface DesktopUpdateState {
   readonly version?: string
   readonly releaseDate?: string
   readonly releaseNotes?: string
+  readonly downloadBytes?: number
   readonly message?: string
   /** Main-owned diagnostics without subprocess output or credentials; hidden until expanded. */
   readonly technicalDetails?: string
@@ -127,6 +129,7 @@ export interface DesktopUpdatePresentation {
   readonly version?: string
   readonly releaseDate?: string
   readonly releaseNotes?: string
+  readonly downloadBytes?: number
   readonly percent?: number
   readonly failure?: DesktopUpdateFailureKind
   readonly hostRuntime?: HostRuntimeUpdateState
@@ -137,6 +140,8 @@ export interface DesktopUpdatePresentation {
 export interface DshDesktopProductApi {
   /** Open the main-owned public product information dialog. */
   about(): Promise<void>
+  /** Public product destinations shared with the brand settings section. */
+  readonly productLinks?: Readonly<Record<'website' | 'docs' | 'github' | 'releases' | 'issues', string>>
   /** Restart after checking tasks so prepared business updates can activate. */
   readonly features: { restart(): Promise<void> }
   readonly fileActions: DesktopFileActions

@@ -2,6 +2,7 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace research {
 constexpr int Width = 840;
@@ -99,7 +100,7 @@ struct ProgressPage {
     ULONGLONG created = GetTickCount64();
     WCHAR captions[5][128]{};
     WCHAR intro[128]{};
-    WCHAR features[128]{};
+    std::vector<std::wstring> features;
     WCHAR ready[128]{};
     WCHAR tagline[128]{};
     WCHAR steps[4][64]{};
@@ -163,14 +164,11 @@ static void PaintResearchBase(Graphics &graphics, const ProgressPage &page) {
         graphics.DrawImage(page.art->logo.get(), Rect(30, 29, 34, 40));
     Font brand(L"Segoe UI", 19, FontStyleRegular, UnitPixel);
     SolidBrush ink(PageInk(page));
-    graphics.DrawString(L"ZeroWallScience", -1, &brand, PointF(75, 35), &ink);
+    graphics.DrawString(L"ZeroWall Science", -1, &brand, PointF(75, 35), &ink);
     research::Text(graphics, *page.art, page.tagline, 23, RectF(31, 445, 315, 48), PageInk(page));
     if (page.mode == 1) {
         research::Text(graphics, *page.art, page.intro, 31, RectF(404, 116, 392, 70), PageInk(page));
-        research::Text(graphics, *page.art, page.features, 16, RectF(404, 185, 392, 32),
-                       page.contrast ? PageInk(page)
-                       : page.dark   ? Color(255, 155, 169, 190)
-                                     : Color(255, 111, 123, 143));
+
     }
 }
 
@@ -279,12 +277,31 @@ static void PaintCaptionButtons(Graphics &graphics, const ProgressPage &page) {
         }
     }
 }
+static void UpdateProgressCaption(HWND window, const ProgressPage &page, WCHAR (&caption)[160]) {
+    const int percent = static_cast<int>(page.progress.value);
+    wsprintfW(caption, page.captions[page.progress.CaptionStage()], percent);
+    if (page.progress.succeeded)
+        wsprintfW(caption, L"%s \x00b7 %d%%", page.ready, percent);
+    WCHAR previousCaption[160];
+    GetWindowTextW(window, previousCaption, 160);
+    if (wcscmp(previousCaption, caption) != 0) SetWindowTextW(window, caption);
+}
 static void PaintProgress(Graphics &graphics, ProgressPage &page, HWND window, ULONGLONG now) {
     HWND root = research::Root(window);
     const int stage = static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(root, L"HarnessInstaller.Stage")));
     const double fraction = reinterpret_cast<UINT_PTR>(GetPropW(root, L"HarnessInstaller.ExtractProgress")) / 100.0;
     page.progress.Advance(stage, fraction, now);
     const int active = page.progress.succeeded ? 3 : stage == 0 ? 0 : stage <= 2 ? 1 : 2;
+    if (!page.features.empty()) {
+        const ULONGLONG elapsed = now - page.created;
+        const size_t index = (page.animations ? elapsed / 4200 : active) % page.features.size();
+        const REAL remaining = page.animations && page.features.size() > 1
+            ? static_cast<REAL>(std::max(0.0, 1.0 - (elapsed % 4200) / 240.0)) : 0.0f;
+        const REAL fade = remaining * remaining * remaining;
+        research::Text(graphics, *page.art, page.features[index].c_str(), 16, RectF(404, 180 + fade * 5, 392, 52),
+                       page.contrast ? PageInk(page) : Color(static_cast<BYTE>(255 * (1 - fade)),
+                           page.dark ? 180 : 68, page.dark ? 205 : 94, page.dark ? 225 : 118));
+    }
     Pen connector(page.contrast ? PageInk(page) : Color(255, 230, 233, 244), 1);
     graphics.DrawLine(&connector, 434, 267, 766, 267);
     for (int index = 0; index < 4; ++index) {
@@ -300,10 +317,7 @@ static void PaintProgress(Graphics &graphics, ProgressPage &page, HWND window, U
     const int percent = static_cast<int>(page.progress.value);
     WCHAR number[32], caption[160];
     wsprintfW(number, L"%d", percent);
-    wsprintfW(caption, page.captions[page.progress.CaptionStage()], percent);
-    if (page.progress.succeeded)
-        wsprintfW(caption, L"%s \x00b7 %d%%", page.ready, percent);
-    SetWindowTextW(window, caption);
+    UpdateProgressCaption(window, page, caption);
     Font numberFont(L"Segoe UI Light", 49, FontStyleRegular, UnitPixel);
     SolidBrush ink(PageInk(page));
     graphics.DrawString(number, -1, &numberFont, PointF(400, 350), &ink);
@@ -324,7 +338,7 @@ static LRESULT CALLBACK ProgressProc(HWND window, UINT message, WPARAM wparam, L
     if (message == WM_NCCREATE) {
         page = static_cast<ProgressPage *>(reinterpret_cast<CREATESTRUCTW *>(lparam)->lpCreateParams);
         SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(page));
-        SetTimer(window, 1, page->animations ? 33 : 150, nullptr);
+        SetTimer(window, 1, page->animations ? 16 : 150, nullptr);
         return TRUE;
     }
     if (!page)
@@ -343,7 +357,7 @@ static LRESULT CALLBACK ProgressProc(HWND window, UINT message, WPARAM wparam, L
         BOOL animations = TRUE;
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
         page->animations = animations != FALSE && !page->contrast;
-        SetTimer(window, 1, page->animations ? 33 : 150, nullptr);
+        SetTimer(window, 1, page->animations ? 16 : 150, nullptr);
         BuildResearchBuffer(*page);
         InvalidateRect(window, nullptr, FALSE);
         return 0;
@@ -352,8 +366,9 @@ static LRESULT CALLBACK ProgressProc(HWND window, UINT message, WPARAM wparam, L
         return 1;
     if (message == WM_TIMER) {
         if (!IsIconic(research::Root(window)) && IsWindowVisible(window) && (page->animations || page->mode == 1)) {
-            RECT left{0, 0, MulDiv(360, page->dpi, 96), MulDiv(560, page->dpi, 96)};
-            InvalidateRect(window, page->mode == 1 ? nullptr : &left, FALSE);
+            RECT motion{0, MulDiv(90, page->dpi, 96), MulDiv(page->mode == 1 ? 812 : 360, page->dpi, 96),
+                        MulDiv(442, page->dpi, 96)};
+            InvalidateRect(window, &motion, FALSE);
         }
         return 0;
     }
@@ -405,6 +420,8 @@ static LRESULT CALLBACK ProgressProc(HWND window, UINT message, WPARAM wparam, L
             GetClientRect(window, &paint.rcPaint);
         if (page->buffer && page->base) {
             Graphics graphics(page->buffer);
+            graphics.SetClip(Rect(paint.rcPaint.left, paint.rcPaint.top,
+                paint.rcPaint.right - paint.rcPaint.left, paint.rcPaint.bottom - paint.rcPaint.top));
             graphics.DrawImage(page->base, 0, 0);
             graphics.ScaleTransform(page->dpi / 96.0f, page->dpi / 96.0f);
             graphics.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -466,8 +483,16 @@ static HWND CreateResearchScene(HWND parent, BOOL dark, UINT dpi, const WCHAR *a
                 lstrcpynW(page->steps[index], steps[index], 64);
         if (intro)
             lstrcpynW(page->intro, intro, 128);
-        if (features)
-            lstrcpynW(page->features, features, 128);
+        if (features) {
+            std::wstring entries(features);
+            size_t begin = 0;
+            while (begin < entries.size()) {
+                const size_t end = entries.find(L'|', begin);
+                page->features.push_back(entries.substr(begin, end - begin));
+                if (end == std::wstring::npos) break;
+                begin = end + 1;
+            }
+        }
         if (ready)
             lstrcpynW(page->ready, ready, 128);
         if (!BuildResearchBuffer(*page))

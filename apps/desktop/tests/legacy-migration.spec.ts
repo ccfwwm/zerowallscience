@@ -1,6 +1,6 @@
 /** Migration preserves released bytes, account choices, and recovery copies across interrupted starts. */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -31,22 +31,37 @@ async function fixture() {
   return { root, source, target, encryption, vaultPath, vault, put }
 }
 
-it('publishes only attachments and resumes a directory switch interrupted after backup', async () => {
+it('keeps the fixed home and merges only missing configuration from a versioned home', async () => {
   const f = await fixture()
   await f.put('attachments/both.bin', 'newer attachment')
   await f.put('attachments/both.bin', 'older attachment', f.target)
   await f.put('attachments/older.bin', 'second attachment', f.target)
-  await f.put('profiles/desktop/package.json', '{}', f.target)
+  await f.put('profiles/desktop/package.json', '{"user":true}', f.target)
+  await f.put('zerowall-skills/enabled/keep/SKILL.md', 'current skill\n', f.target)
+  await f.put('zerowall-skills/state.json', JSON.stringify({ version: 1, overrides: { keep: false }, workspaceOverrides: {}, topics: [], imports: [] }), f.target)
   await f.put('python/env/.runtime.json', '{}')
   expect(await prepareFixedDesktopHome(f.target, f.source)).toBe(true)
-  await rename(f.target, f.target + '.preparing')
-  expect(await prepareFixedDesktopHome(f.target, f.source)).toBe(true)
-  expect(await readFile(join(f.target, 'attachments/both.bin'), 'utf8')).toBe('newer attachment')
+  expect(await readFile(join(f.target, 'attachments/both.bin'), 'utf8')).toBe('older attachment')
   expect(await readFile(join(f.target, 'attachments/older.bin'), 'utf8')).toBe('second attachment')
-  expect(await readFile(join(f.target + '.before-fixed-home', 'attachments/both.bin'), 'utf8')).toBe('older attachment')
-  expect(await readFile(join(f.target + '.before-fixed-home', 'profiles/desktop/package.json'), 'utf8')).toBe('{}')
-  expect(await readdir(f.target)).toEqual(['.migration', 'attachments'])
+  expect(await readFile(join(f.target, 'profiles/desktop/package.json'), 'utf8')).toBe('{"user":true}')
+  expect(await readFile(join(f.target, 'zerowall-skills/enabled/keep/SKILL.md'), 'utf8')).toBe('current skill\n')
+  await expect(readFile(join(f.target, '.migration/desktop-home.json'), 'utf8')).resolves.toContain('merge-missing')
   expect(await prepareFixedDesktopHome(f.target, f.source)).toBe(false)
+})
+
+it('rewrites missing imported Skill paths while preserving scope and explicit disablement', async () => {
+  const f = await fixture()
+  await f.put('zerowall-skills/enabled/demo/SKILL.md', '---\nname: demo\n---\ncontent\n')
+  await f.put('zerowall-skills/state.json', JSON.stringify({ version: 1, overrides: { demo: false },
+    workspaceOverrides: { 'C:/workspace': { demo: true } }, topics: [], imports: [{ id: 'old', name: 'demo', description: 'demo',
+      path: join(f.source, 'zerowall-skills/enabled/demo/SKILL.md'), root: join(f.source, 'zerowall-skills/enabled/demo'), source: 'legacy' }] }))
+  await prepareFixedDesktopHome(f.target, f.source)
+  const state = JSON.parse(await readFile(join(f.target, 'zerowall-skills/state.json'), 'utf8')) as { overrides: Record<string, boolean>; workspaceOverrides: Record<string, Record<string, boolean>>; imports: Array<{ path: string; root: string }> }
+  expect(state.overrides.demo).toBe(false)
+  expect(state.workspaceOverrides['C:/workspace']?.demo).toBe(true)
+  expect(state.imports[0]?.path).toBe(join(f.target, 'zerowall-skills/enabled/demo/SKILL.md'))
+  expect(state.imports[0]?.root).toBe(join(f.target, 'zerowall-skills/enabled/demo'))
+  expect(await readFile(state.imports[0]!.path, 'utf8')).toContain('content')
 })
 
 it('copies every released generation and attachment byte without changing the source, then stays idempotent', async () => {
@@ -284,4 +299,53 @@ it('keeps the complete credential batch unchanged when encryption fails, then pe
   await f.vault.setMany({ 'zerowall.ai-cloud.login': 'fixture-login', 'zerowall.ai-cloud.token': 'fixture-token' })
   expect(await f.vault.get('zerowall.ai-cloud.login')).toBe('fixture-login')
   expect(await f.vault.get('zerowall.ai-cloud.token')).toBe('fixture-token')
+})
+
+it('treats an existing catalog as authoritative even before its first receipt', async () => {
+  const f = await fixture()
+  const create = async (home: string) => {
+    await mkdir(join(home, 'zerowall'), { recursive: true })
+    const db = new DatabaseSync(join(home, 'zerowall/research.sqlite'))
+    db.exec('PRAGMA journal_mode=WAL; CREATE TABLE mcp_servers (id TEXT PRIMARY KEY, server_name TEXT UNIQUE, enabled INTEGER, header_refs_json TEXT)')
+    return db
+  }
+  const old = await create(f.source), current = await create(f.target)
+  try {
+    old.exec("INSERT INTO mcp_servers VALUES ('1','same',1,'old'),('2','custom',0,'REF')")
+    current.exec("INSERT INTO mcp_servers VALUES ('other','same',0,'new')")
+    await prepareFixedDesktopHome(f.target, f.source)
+    expect(current.prepare('SELECT * FROM mcp_servers ORDER BY server_name').all()).toEqual([
+      { id: 'other', server_name: 'same', enabled: 0, header_refs_json: 'new' },
+    ])
+    current.exec('DELETE FROM mcp_servers')
+    await prepareFixedDesktopHome(f.target, f.source)
+    expect(current.prepare('SELECT * FROM mcp_servers').all()).toHaveLength(0)
+  } finally { old.close(); current.close() }
+})
+
+it('preserves removed Skills and project overrides even when an older home contains the files', async () => {
+  const f = await fixture()
+  const state = JSON.stringify({ version: 1, imports: [], workspaceOverrides: { project: { demo: false } } })
+  await f.put('zerowall-skills/state.json', state, f.target)
+  await f.put('zerowall-skills/state.json', JSON.stringify({ version: 1, imports: [{ id: 'removed' }] }))
+  await f.put('zerowall-skills/enabled/removed/SKILL.md', 'removed')
+  await prepareFixedDesktopHome(f.target, f.source)
+  expect(await readFile(join(f.target, 'zerowall-skills/state.json'), 'utf8')).toBe(state)
+  expect(await readdir(join(f.target, 'zerowall-skills'))).toEqual(['state.json'])
+})
+
+it('resumes a previous directory switch and imports committed WAL rows only into a missing database', async () => {
+  const f = await fixture()
+  await f.put('profiles/desktop/cordis.patch.yml', 'preserved', f.target + '.before-fixed-home')
+  await mkdir(join(f.source, 'zerowall'))
+  const old = new DatabaseSync(join(f.source, 'zerowall/research.sqlite'))
+  try {
+    old.exec("PRAGMA journal_mode=WAL; CREATE TABLE mcp_servers (id TEXT PRIMARY KEY, enabled INTEGER, header_refs_json TEXT); INSERT INTO mcp_servers VALUES ('2',0,'REF')")
+    await prepareFixedDesktopHome(f.target, f.source)
+    const current = new DatabaseSync(join(f.target, 'zerowall/research.sqlite'))
+    try {
+      expect(current.prepare('SELECT * FROM mcp_servers').all()).toEqual([{ id: '2', enabled: 0, header_refs_json: 'REF' }])
+    } finally { current.close() }
+    expect(await readFile(join(f.target, 'profiles/desktop/cordis.patch.yml'), 'utf8')).toBe('preserved')
+  } finally { old.close() }
 })

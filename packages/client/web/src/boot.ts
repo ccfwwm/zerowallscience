@@ -102,8 +102,8 @@ export class AppWebEntry {
       // renderer draws is the one the first frame measures.
       this.stopDragRecall = installWindowDragRecall({ document: this.container.ownerDocument })
       this.page.setStage('interface')
-      this.page.stop()
       await mountClient(ctx, this.container)
+      this.page.stop()
     } catch (reason) {
       console.error(reason)
       this.page.stop()

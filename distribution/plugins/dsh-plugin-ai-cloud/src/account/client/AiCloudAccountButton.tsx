@@ -149,22 +149,41 @@ export function AiCloudAccountButton(props: Props) {
   }, [codeCooldown, resetCooldown])
 
   useEffect(() => {
-    if (account?.status !== 'signedIn' || account.balanceFreshness !== 'current') {
+    if (account?.status !== 'signedIn' || account.balanceFreshness !== 'current' || account.currency !== 'CNY'
+      || !account.email || account.balance === undefined || !Number.isFinite(account.balance) || account.balance >= 5) {
       setBalancePrompt(false)
       return
     }
-    const identity = JSON.stringify([account.gatewayBaseUrl, account.email])
-    if (account.balance !== undefined && Number.isFinite(account.balance) && account.balance < 5 && balancePrompted.current !== identity) {
+    const identity = account.email.trim().toLowerCase()
+    const key = 'zerowall.lowBalance.' + Array.from(identity).reduce((hash, char) =>
+      Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0, 2166136261).toString(16)
+    const remind = (): void => {
+      if (balancePrompted.current === identity && balanceDialog.current?.open) return
+      const now = Date.now()
+      try {
+        const last = Number(localStorage.getItem(key))
+        if (last > 0 && now >= last && now - last < 86_400_000) return
+      } catch (_error) {
+        if (balancePrompted.current === identity) return
+      }
+      if (document.hidden || document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')) {
+        retry = window.setTimeout(remind, 1500)
+        return
+      }
+      try { localStorage.setItem(key, String(now)) }
+      catch (_error) { /* This window still suppresses reminders when storage is unavailable. */ }
       balancePrompted.current = identity
       setBalancePrompt(true)
-    } else if (account.balance !== undefined && account.balance >= 5) {
-      balancePrompted.current = undefined
-      setBalancePrompt(false)
     }
+    let retry: number | undefined
+    remind()
+    return () => window.clearTimeout(retry)
   }, [account])
   useEffect(() => {
     if (!balancePrompt) return
     const previous = document.activeElement as HTMLElement | null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     balanceDialog.current?.showModal()
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
@@ -173,7 +192,7 @@ export function AiCloudAccountButton(props: Props) {
       setBalancePrompt(false)
     }
     window.addEventListener('keydown', escape, true)
-    return () => { window.removeEventListener('keydown', escape, true); previous?.focus() }
+    return () => { document.body.style.overflow = previousOverflow; window.removeEventListener('keydown', escape, true); previous?.focus() }
   }, [balancePrompt])
 
   const loadBilling = useCallback(async () => {
@@ -562,7 +581,7 @@ export function AiCloudAccountButton(props: Props) {
   const mediaModelGroups = groupModels(account?.mediaModels?.filter(model => `${model.groupName} ${groupMetadata(model.groupId)?.description ?? ''} ${model.modelId} ${model.mediaType}`.toLowerCase().includes(modelQuery.trim().toLowerCase())) ?? [])
   const connection = accountConnection(account, account === undefined && error !== undefined)
   const accountStatusText = props.t(`account.connection.${connection}`)
-  const lowBalance = signedIn && account.balance !== undefined && Number.isFinite(account.balance) && account.balance < 5
+  const lowBalance = signedIn && account.currency === 'CNY' && account.balance !== undefined && Number.isFinite(account.balance) && account.balance < 5
   const triggerLabel = props.t(signedIn ? 'account.centerTitle' : 'account.trigger')
   const balanceLabel = signedIn ? `${props.t(account.balanceFreshness === 'stale' ? 'account.lastBalance' : 'account.balance')} ${formatBalance(account)}` : undefined
   const triggerDescription = [triggerLabel, balanceLabel, lowBalance ? props.t('account.recharge') : accountStatusText].filter(Boolean).join(' · ')
@@ -574,7 +593,7 @@ export function AiCloudAccountButton(props: Props) {
       <button type="button" className={css.primary} onClick={() => setOpen(true)}>{props.t('account.login')}</button>
     </div>, accountTarget)}
     <button className={css.trigger} data-zerowall-footer-action data-connection={connection} data-low-balance={lowBalance} data-signed-in={signedIn} type="button" onClick={() => openAccount()} title={triggerDescription} aria-label={triggerDescription}>
-      <span className={css.triggerIcon} data-zerowall-footer-icon><img src={brandIcon} width={18} height={18} alt="" aria-hidden="true" /><i className={css.statusDot} data-zerowall-footer-status-dot aria-hidden="true" /></span>{props.wide && <span className={css.triggerText}><span>{props.t(signedIn ? 'account.centerTitle' : 'account.nav')}</span>{balanceLabel && <small>{balanceLabel}{lowBalance && <> · {props.t('account.recharge')}</>}</small>}</span>}
+      <span className={css.triggerIcon} data-zerowall-footer-icon><img src={brandIcon} width={18} height={18} alt="" aria-hidden="true" /><i className={css.statusDot} data-zerowall-footer-status-dot aria-hidden="true" /></span>{props.wide && <span className={css.triggerText}><span>{props.t(signedIn ? 'account.centerTitle' : 'account.nav')}</span>{balanceLabel && <small>{balanceLabel} · {props.t('account.recharge')} ›</small>}</span>}
     </button>
     {(open || target) && createPortal(<div className={target ? css.embedded : css.backdrop} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false) }}>
       <section ref={authPanel} tabIndex={-1} className={css.panel} data-auth={!signedIn} role={target ? undefined : "dialog"} aria-modal={target ? undefined : true} aria-labelledby="zerowall-account-title">
@@ -643,7 +662,6 @@ export function AiCloudAccountButton(props: Props) {
             {modelPricingUrl !== undefined && <button className={css.externalButton} type="button" onClick={() => openExternal(modelPricingUrl)}><ExternalLink size={15} />{props.t('account.modelPricing')}</button>}
           </div>
           </div>
-          {props.computeSettings && <ComputeSettings key={account.email} settings={props.computeSettings} t={props.t} />}
           {lowBalance && <p className={css.warning} role="status">{props.t('account.lowBalance')}</p>}</>}
           {tab === 'models' && <><section className={css.modelSync} aria-live="polite">
             <div><h3>{props.t('account.modelsTitle')}</h3><p>{props.t('account.modelsDescription')}</p>{(account.modelSync?.checkedAt || account.mediaSync?.checkedAt) && <p>{tModels('updated')}：{formatDate([account.modelSync?.checkedAt, account.mediaSync?.checkedAt].filter(Boolean).sort().at(-1))}</p>}</div>
@@ -706,14 +724,14 @@ export function AiCloudAccountButton(props: Props) {
     {balancePrompt && createPortal(<dialog ref={balanceDialog} className={css.balancePrompt} aria-labelledby="zerowall-balance-prompt-title" onCancel={() => setBalancePrompt(false)}>
       <button className={css.promptClose} type="button" aria-label={props.t('common.close')} onClick={() => setBalancePrompt(false)}><X size={16} /></button>
       <div className={css.balancePromptIcon}><CreditCard size={28} /></div>
-      <h3 id="zerowall-balance-prompt-title">{props.t('account.balancePromptTitle')}</h3>
-      <p>{props.t('account.balancePrompt')}</p>
+      <h3 id="zerowall-balance-prompt-title">{props.t((account?.balance ?? 0) <= 0 ? 'account.balanceZeroTitle' : 'account.balancePromptTitle')}</h3>
+      <strong>{account && formatBalance(account)}</strong><p>{props.t(account?.balance !== undefined && account.balance <= 0 ? 'account.balanceEmpty' : 'account.balancePrompt')}</p>
       <div className={css.authActions}><button className={css.secondary} type="button" onClick={() => setBalancePrompt(false)}>{props.t('account.later')}</button><button className={css.primary} type="button" onClick={() => { setBalancePrompt(false); openAccount('billing') }}>{props.t('account.rechargeTitle')}</button></div>
     </dialog>, document.body)}
   </>
 }
 
-function ComputeSettings({ settings, t }: { settings: NonNullable<Actions['computeSettings']>; t: Props['t'] }) {
+export function ComputeSettings({ settings, t }: { settings: NonNullable<Actions['computeSettings']>; t: Props['t'] }) {
   const [value, setValue] = useState<ComputePreferences>()
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
   const load = async (input?: ComputePreferences) => {
@@ -721,7 +739,7 @@ function ComputeSettings({ settings, t }: { settings: NonNullable<Actions['compu
     try { setValue(await settings(input)); setStatus(input ? 'saved' : 'idle') }
     catch { setStatus('failed') }
   }
-  return <details className={css.compute} onToggle={event => { if (event.currentTarget.open && !value) void load() }}>
+  return <details open className={css.compute} onToggle={event => { if (event.currentTarget.open && !value) void load() }}>
     <summary>{t('account.compute')}</summary>
     <p>{t('account.computeHelp')}</p>
     {value && <fieldset disabled={status === 'saving'}>

@@ -5,7 +5,7 @@
   --dsh-boot-label-secondary: #61666b;
   --dsh-boot-label-tertiary: #81858c;
   --dsh-boot-border: rgb(0 0 0 / 10%);
-  --dsh-boot-brand: #0f1115;
+  --dsh-boot-brand: #1266ce;
 
   height: 100%;
   position: relative;
@@ -23,7 +23,7 @@
   --dsh-boot-label-secondary: #cfd3d6;
   --dsh-boot-label-tertiary: #adb2b8;
   --dsh-boot-border: rgb(255 255 255 / 12%);
-  --dsh-boot-brand: #f9fafb;
+  --dsh-boot-brand: #87caff;
 }
 
 .card {
@@ -34,7 +34,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 24px;
+  gap: 18px;
+  animation: reveal 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .artwork { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; opacity: .62; pointer-events: none; }
@@ -78,6 +79,16 @@
 .meta { font-variant-numeric: tabular-nums; }
 .slow { min-height: 40px; text-align: start; }
 .slow[hidden] { display: block; visibility: hidden; }
+.diagnostics { font-size: 13px; color: var(--dsh-boot-label-primary); text-align: start; }
+.diagnostics summary { cursor: pointer; }
+.pending { margin: 10px 0; max-height: 18vh; overflow: auto; white-space: pre-line; overflow-wrap: anywhere; }
+.diagnostics button { background: var(--dsh-boot-brand); color: white; padding: 8px 14px; border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
+:global(body[data-ds-dark-theme]) .diagnostics button { color: #102343; }
+@keyframes reveal { from { opacity: 0; transform: translateY(5px); } }
+@media (forced-colors: active) {
+  .artwork { display: none; }
+  .progressFill { background: Highlight; }
+}
 
 .progressBar {
   height: 4px;
@@ -168,6 +179,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spinner, .progressBar[data-indeterminate='true'] .progressFill { animation: none; }
+  .card, .spinner, .progressBar[data-indeterminate='true'] .progressFill { animation: none; }
   .progressFill { transition: none; }
 }

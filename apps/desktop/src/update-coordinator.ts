@@ -20,7 +20,7 @@ const { autoUpdater } = electronUpdater
 export class DesktopUpdateCoordinator {
   private current: DesktopUpdateState = { phase: 'idle' }
   private release: { kind: 'none' } | { kind: 'checked' | 'downloaded' | 'handed-off'; version: string } = { kind: 'none' }
-  private releaseMetadata: Pick<DesktopUpdateState, 'releaseDate' | 'releaseNotes'> = {}
+  private releaseMetadata: Pick<DesktopUpdateState, 'releaseDate' | 'releaseNotes' | 'downloadBytes'> = {}
   private disposed = false
   private generation = 0
   private switching = 0
@@ -297,7 +297,7 @@ export class DesktopUpdateCoordinator {
       } : {}) }
   }
 
-  private target(): Pick<DesktopUpdateState, 'version' | 'releaseDate' | 'releaseNotes'> {
+  private target(): Pick<DesktopUpdateState, 'version' | 'releaseDate' | 'releaseNotes' | 'downloadBytes'> {
     return this.candidate === undefined ? {} : { version: this.candidate, ...this.releaseMetadata }
   }
 
@@ -316,7 +316,9 @@ export class DesktopUpdateCoordinator {
       this.release = result.isUpdateAvailable && gt(version, this.currentVersion())
         ? { kind: 'checked', version } : { kind: 'none' }
       const notes = result.updateInfo.releaseNotes
+      const bytes = result.updateInfo.files?.[0]?.size
       this.releaseMetadata = { releaseDate: result.updateInfo.releaseDate,
+        ...(bytes !== undefined && Number.isSafeInteger(bytes) && bytes > 0 ? { downloadBytes: bytes } : {}),
         ...notes == null ? {} : { releaseNotes: (typeof notes === 'string' ? notes : notes.map(note => note.note ?? '').join('\n')).slice(0, 32_768) } }
       return this.setState(this.candidate === undefined ? { phase: 'idle', checkedAt: new Date().toISOString() } : { phase: 'available', ...this.target(), checkedAt: new Date().toISOString() })
     } catch (error) {

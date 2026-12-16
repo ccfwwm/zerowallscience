@@ -36,6 +36,7 @@ async function click(text: string) {
   await act(async () => button!.click())
 }
 beforeEach(() => {
+  localStorage.clear()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   dialogDescriptor = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value(this: HTMLDialogElement) { this.open = true } })
@@ -148,10 +149,18 @@ describe('AI Cloud startup and sidebar balance', () => {
     expect(footer().textContent).toContain('5.00')
     expect(footer().getAttribute('data-low-balance')).toBe('false')
     expect(document.querySelector('dialog')).toBeNull()
-    account = signedIn(3)
+    account = signedIn(0)
     await act(async () => window.dispatchEvent(new Event('focus')))
-    expect(document.querySelector('dialog[open]')).not.toBeNull()
+    expect(document.querySelector('dialog[open]')).toBeNull()
+    expect(footer().getAttribute('data-low-balance')).toBe('true')
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 86_400_001)
+    try {
+      await act(async () => window.dispatchEvent(new Event('focus')))
+      expect(document.querySelector('dialog[open]')).not.toBeNull()
+    } finally { clock.mockRestore() }
     await click('稍后再说')
+    account = signedIn(5.01)
     await act(async () => window.dispatchEvent(new Event('focus')))
     expect(document.querySelector('dialog')).toBeNull()
   })

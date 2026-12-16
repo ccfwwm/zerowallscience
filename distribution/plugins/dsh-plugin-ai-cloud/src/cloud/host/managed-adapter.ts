@@ -11,6 +11,11 @@ export const managedRetryPolicy = {
 } satisfies NonNullable<PiAiProviderProfile['retryPolicy']>
 
 function normalizeFailure(failure: LlmFailure): LlmFailure {
+  if (['QUOTA', 'INVALID_REQUEST', 'PI_AI_ERROR', 'PAYMENT_REQUIRED'].includes(failure.code)
+    && !/(?:rate[_ -]?limit|too many requests|invalid[_ -]?api[_ -]?key|model[_ -]?not[_ -]?found|\b(?:401|429)\b)/iu.test(failure.message)
+    && /(?:\binsufficient[ _-]+(?:account[ _-]+)?(?:balance|funds|credits?)\b|\bbalance[ _-]+(?:is[ _-]+)?(?:insufficient|depleted|exhausted)\b|余额不足|可用余额已用尽)/iu.test(failure.message)) {
+    return { code: 'ZEROWALL_INSUFFICIENT_BALANCE', message: 'ZeroWall Science balance is insufficient. Recharge and retry manually.' }
+  }
   // The gateway sometimes wraps a transient upstream failure in HTTP 400.
   // pi-ai can flatten an SSE error to `upstream_error: ...` without HTTP
   // status or JSON. Match the gateway error type, not arbitrary prose about

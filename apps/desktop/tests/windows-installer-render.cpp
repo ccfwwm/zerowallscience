@@ -128,149 +128,149 @@ int wmain(int argc, wchar_t** argv) {
     ShowWindow(stock, SW_SHOW);
     const bool failurePreservesStock = !failed && IsWindowVisible(stock);
     if (failed) DestroyWindow(failed);
-    // Warm retained font and window-animation resources before checking page-owned GDI objects.
-    HWND warmup = createProgress();
-    if (!warmup) { DestroyWindow(window); return 5; }
-    UpdateWindow(warmup);
-    ShowWindow(window, SW_MINIMIZE);
-    ShowWindow(window, SW_RESTORE);
-    UpdateWindow(warmup);
-    InstallerFinishProgress(warmup);
-    UpdateWindow(warmup);
-    DestroyWindow(warmup);
-    const DWORD initialGdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
-    HWND progress = createProgress();
-    if (!progress) { DestroyWindow(window); return 5; }
-    UpdateWindow(progress);
-    if (interactive) {
-        MSG message;
-        BOOL result;
-        while ((result = GetMessageW(&message, nullptr, 0, 0)) > 0) {
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-        return result == 0 ? 0 : 7;
-    }
-    RECT originalBounds, restoredBounds;
-    GetWindowRect(window, &originalBounds);
-    const auto captionPixel = [&](int x) -> COLORREF {
-        // Print into a private bitmap: visible-window clipping must not affect pixel assertions.
-        HDC dc = CreateCompatibleDC(nullptr);
-        BITMAPINFO info = {};
-        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        info.bmiHeader.biWidth = MulDiv(840, dpi, 96);
-        info.bmiHeader.biHeight = -MulDiv(560, dpi, 96);
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        void* pixels = nullptr;
-        HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
-        if (!dc || !bitmap) {
-            if (dc) DeleteDC(dc);
-            if (bitmap) DeleteObject(bitmap);
-            return CLR_INVALID;
-        }
-        HGDIOBJ previous = SelectObject(dc, bitmap);
-        if (!previous) { DeleteObject(bitmap); DeleteDC(dc); return CLR_INVALID; }
-        SendMessageW(progress, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
-        const COLORREF pixel = GetPixel(dc, MulDiv(x + 8, dpi, 96), MulDiv(24, dpi, 96));
-        SelectObject(dc, previous);
-        DeleteObject(bitmap);
-        DeleteDC(dc);
-        return pixel;
-    };
-    const COLORREF normalColor = dark ? RGB(25, 33, 50) : RGB(255, 255, 255);
-    const auto colorref = [](DWORD argb) { return RGB((argb >> 16) & 255, (argb >> 8) & 255, argb & 255); };
-    const COLORREF hoverColor = colorref(hoverArgb);
-    const COLORREF pressedColor = colorref(pressedArgb);
-    const auto expectPixel = [&](int x, COLORREF expected) {
-        const COLORREF actual = captionPixel(x);
-        if (actual != CLR_INVALID && actual == expected) return true;
-        std::fprintf(stderr, "caption pixel x=%d dpi=%d expected=0x%08lx actual=0x%08lx\n", x, dpi, expected, actual);
-        return false;
-    };
-    bool captionStates = true;
-    ShowWindow(progress, SW_HIDE);
-    for (int x : {744, 788}) {
-        const LPARAM point = MAKELPARAM(MulDiv(x + 20, dpi, 96), MulDiv(24, dpi, 96));
-        captionStates = expectPixel(x, normalColor) && captionStates;
-        SendMessageW(progress, WM_MOUSEMOVE, 0, point);
-        captionStates = expectPixel(x, hoverColor) && captionStates;
-        SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, point);
-        captionStates = expectPixel(x, pressedColor) && captionStates;
-        const int other = x == 744 ? 788 : 744;
-        SendMessageW(progress, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(MulDiv(other + 20, dpi, 96), MulDiv(24, dpi, 96)));
-        captionStates = expectPixel(other, normalColor) && captionStates;
-        captionStates = expectPixel(x, normalColor) && captionStates;
-        SendMessageW(progress, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(-1, -1));
-        captionStates = expectPixel(x, normalColor) && captionStates;
-        SendMessageW(progress, WM_MOUSEMOVE, MK_LBUTTON, point);
-        captionStates = expectPixel(x, pressedColor) && captionStates;
-        SendMessageW(progress, WM_CANCELMODE, 0, 0);
-        captionStates = expectPixel(x, hoverColor) && captionStates;
-        SendMessageW(progress, WM_MOUSELEAVE, 0, 0);
-        captionStates = expectPixel(x, normalColor) && captionStates;
-    }
-    ShowWindow(progress, SW_SHOW);
-    const LPARAM minimizePoint = MAKELPARAM(MulDiv(764, dpi, 96), MulDiv(24, dpi, 96));
-    SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, minimizePoint);
-    bool buttonRelease = !IsIconic(window) && GetCapture() == progress;
-    SendMessageW(progress, WM_LBUTTONUP, 0, MAKELPARAM(-1, -1));
-    buttonRelease = buttonRelease && !IsIconic(window) && GetCapture() != progress;
-    SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, minimizePoint);
-    ReleaseCapture();
-    SendMessageW(progress, WM_LBUTTONUP, 0, minimizePoint);
-    buttonRelease = buttonRelease && !IsIconic(window);
-    SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, minimizePoint);
-    SendMessageW(progress, WM_CANCELMODE, 0, 0);
-    SendMessageW(progress, WM_LBUTTONUP, 0, minimizePoint);
-    buttonRelease = buttonRelease && !IsIconic(window) && GetCapture() != progress;
-    SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, minimizePoint);
-    SendMessageW(progress, WM_LBUTTONUP, 0, minimizePoint);
-    const bool minimized = IsIconic(window) != FALSE;
-    ShowWindow(window, SW_RESTORE);
-    GetWindowRect(window, &restoredBounds);
-    const bool restored = !IsIconic(window) && EqualRect(&originalBounds, &restoredBounds);
-    const LPARAM closePoint = MAKELPARAM(MulDiv(808, dpi, 96), MulDiv(24, dpi, 96));
-    MSG closeMessage;
-    SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, closePoint);
-    bool closeRelease = !PeekMessageW(&closeMessage, window, WM_CLOSE, WM_CLOSE, PM_REMOVE);
-    SendMessageW(progress, WM_LBUTTONUP, 0, minimizePoint);
-    closeRelease = closeRelease && !PeekMessageW(&closeMessage, window, WM_CLOSE, WM_CLOSE, PM_REMOVE);
-    SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, closePoint);
-    SendMessageW(progress, WM_LBUTTONUP, 0, closePoint);
-    closeRelease = closeRelease && PeekMessageW(&closeMessage, window, WM_CLOSE, WM_CLOSE, PM_REMOVE);
-    LARGE_INTEGER frequency, started, finished;
-    QueryPerformanceFrequency(&frequency);
-    std::vector<double> samples;
-    // Full repaint is the exposure/restore path; fixture startup is excluded.
-    constexpr int frameCount = 300;
-    for (int frame = 0; frame < frameCount; ++frame) {
-        InvalidateRect(progress, nullptr, FALSE);
-        QueryPerformanceCounter(&started);
+    // Exercise the same caption, print and animation paths before measuring retained GDI objects.
+    for (int pass = 0; pass < 3; ++pass) {
+        const DWORD initialGdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+        HWND progress = createProgress();
+        if (!progress) { DestroyWindow(window); return 5; }
         UpdateWindow(progress);
-        QueryPerformanceCounter(&finished);
-        samples.push_back(1000.0 * (finished.QuadPart - started.QuadPart) / frequency.QuadPart);
+        if (interactive) {
+            MSG message;
+            BOOL result;
+            while ((result = GetMessageW(&message, nullptr, 0, 0)) > 0) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            return result == 0 ? 0 : 7;
+        }
+        RECT originalBounds, restoredBounds;
+        GetWindowRect(window, &originalBounds);
+        const auto captionPixel = [&](int x) -> COLORREF {
+            // Print into a private bitmap: visible-window clipping must not affect pixel assertions.
+            HDC dc = CreateCompatibleDC(nullptr);
+            BITMAPINFO info = {};
+            info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            info.bmiHeader.biWidth = MulDiv(840, dpi, 96);
+            info.bmiHeader.biHeight = -MulDiv(560, dpi, 96);
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            void* pixels = nullptr;
+            HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+            if (!dc || !bitmap) {
+                if (dc) DeleteDC(dc);
+                if (bitmap) DeleteObject(bitmap);
+                return CLR_INVALID;
+            }
+            HGDIOBJ previous = SelectObject(dc, bitmap);
+            if (!previous) { DeleteObject(bitmap); DeleteDC(dc); return CLR_INVALID; }
+            SendMessageW(progress, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+            const COLORREF pixel = GetPixel(dc, MulDiv(x + 8, dpi, 96), MulDiv(24, dpi, 96));
+            SelectObject(dc, previous);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            return pixel;
+        };
+        const COLORREF normalColor = dark ? RGB(25, 33, 50) : RGB(255, 255, 255);
+        const auto colorref = [](DWORD argb) { return RGB((argb >> 16) & 255, (argb >> 8) & 255, argb & 255); };
+        const COLORREF hoverColor = colorref(hoverArgb);
+        const COLORREF pressedColor = colorref(pressedArgb);
+        const auto expectPixel = [&](int x, COLORREF expected) {
+            const COLORREF actual = captionPixel(x);
+            if (actual != CLR_INVALID && actual == expected) return true;
+            std::fprintf(stderr, "caption pixel x=%d dpi=%d expected=0x%08lx actual=0x%08lx\n", x, dpi, expected, actual);
+            return false;
+        };
+        bool captionStates = true;
+        ShowWindow(progress, SW_HIDE);
+        for (int x : {744, 788}) {
+            const LPARAM point = MAKELPARAM(MulDiv(x + 20, dpi, 96), MulDiv(24, dpi, 96));
+            captionStates = expectPixel(x, normalColor) && captionStates;
+            SendMessageW(progress, WM_MOUSEMOVE, 0, point);
+            captionStates = expectPixel(x, hoverColor) && captionStates;
+            SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, point);
+            captionStates = expectPixel(x, pressedColor) && captionStates;
+            const int other = x == 744 ? 788 : 744;
+            SendMessageW(progress, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(MulDiv(other + 20, dpi, 96), MulDiv(24, dpi, 96)));
+            captionStates = expectPixel(other, normalColor) && captionStates;
+            captionStates = expectPixel(x, normalColor) && captionStates;
+            SendMessageW(progress, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(-1, -1));
+            captionStates = expectPixel(x, normalColor) && captionStates;
+            SendMessageW(progress, WM_MOUSEMOVE, MK_LBUTTON, point);
+            captionStates = expectPixel(x, pressedColor) && captionStates;
+            SendMessageW(progress, WM_CANCELMODE, 0, 0);
+            captionStates = expectPixel(x, hoverColor) && captionStates;
+            SendMessageW(progress, WM_MOUSELEAVE, 0, 0);
+            captionStates = expectPixel(x, normalColor) && captionStates;
+        }
+        ShowWindow(progress, SW_SHOW);
+        const LPARAM minimizePoint = MAKELPARAM(MulDiv(764, dpi, 96), MulDiv(24, dpi, 96));
+        SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, minimizePoint);
+        bool buttonRelease = !IsIconic(window) && GetCapture() == progress;
+        SendMessageW(progress, WM_LBUTTONUP, 0, MAKELPARAM(-1, -1));
+        buttonRelease = buttonRelease && !IsIconic(window) && GetCapture() != progress;
+        SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, minimizePoint);
+        ReleaseCapture();
+        SendMessageW(progress, WM_LBUTTONUP, 0, minimizePoint);
+        buttonRelease = buttonRelease && !IsIconic(window);
+        SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, minimizePoint);
+        SendMessageW(progress, WM_CANCELMODE, 0, 0);
+        SendMessageW(progress, WM_LBUTTONUP, 0, minimizePoint);
+        buttonRelease = buttonRelease && !IsIconic(window) && GetCapture() != progress;
+        SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, minimizePoint);
+        SendMessageW(progress, WM_LBUTTONUP, 0, minimizePoint);
+        const bool minimized = IsIconic(window) != FALSE;
+        ShowWindow(window, SW_RESTORE);
+        GetWindowRect(window, &restoredBounds);
+        const bool restored = !IsIconic(window) && EqualRect(&originalBounds, &restoredBounds);
+        const LPARAM closePoint = MAKELPARAM(MulDiv(808, dpi, 96), MulDiv(24, dpi, 96));
+        MSG closeMessage;
+        SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, closePoint);
+        bool closeRelease = !PeekMessageW(&closeMessage, window, WM_CLOSE, WM_CLOSE, PM_REMOVE);
+        SendMessageW(progress, WM_LBUTTONUP, 0, minimizePoint);
+        closeRelease = closeRelease && !PeekMessageW(&closeMessage, window, WM_CLOSE, WM_CLOSE, PM_REMOVE);
+        SendMessageW(progress, WM_LBUTTONDOWN, MK_LBUTTON, closePoint);
+        SendMessageW(progress, WM_LBUTTONUP, 0, closePoint);
+        closeRelease = closeRelease && PeekMessageW(&closeMessage, window, WM_CLOSE, WM_CLOSE, PM_REMOVE);
+        LARGE_INTEGER frequency, started, finished;
+        QueryPerformanceFrequency(&frequency);
+        std::vector<double> samples;
+        // Full repaint is the exposure/restore path; fixture startup is excluded.
+        const int frameCount = pass < 2 ? 60 : 300;
+        for (int frame = 0; frame < frameCount; ++frame) {
+            InvalidateRect(progress, nullptr, FALSE);
+            QueryPerformanceCounter(&started);
+            UpdateWindow(progress);
+            QueryPerformanceCounter(&finished);
+            samples.push_back(1000.0 * (finished.QuadPart - started.QuadPart) / frequency.QuadPart);
+        }
+        if (pass == 2) {
+            double total = 0;
+            for (double sample : samples) total += sample;
+            std::printf("samples_ms=[");
+            for (size_t index = 0; index < samples.size(); ++index) {
+                std::printf("%s%.3f", index ? "," : "", samples[index]);
+            }
+            std::printf("]\n");
+            std::sort(samples.begin(), samples.end());
+            std::printf("fixture=standalone-progress dpi=%d dark=%d frames=%d screen=%dx%d foreground=%d mean_ms=%.3f p50_ms=%.3f p95_ms=%.3f max_ms=%.3f\n",
+                dpi, dark, frameCount, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), GetForegroundWindow() == window,
+                total / samples.size(), samples[samples.size() / 2], samples[samples.size() * 95 / 100], samples.back());
+        }
+        const bool completed = InstallerFinishProgress(progress) &&
+            GetPropW(window, L"HarnessInstaller.CompletedPercent") == reinterpret_cast<HANDLE>(100);
+        WCHAR caption[160] = {};
+        GetWindowTextW(progress, caption, ARRAYSIZE(caption));
+        const bool finalCaption = wcscmp(caption, L"Ready to explore \x00b7 100%") == 0;
+        DestroyWindow(progress);
+        GdiFlush();
+        const DWORD finalGdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+        const bool controlsOk = clientFrame && failurePreservesStock && completed && finalCaption && captionStates && buttonRelease && closeRelease && minimized && restored;
+        std::printf("pass=%d client_frame=%d stock_preserved=%d completed=%d final_caption=%d caption_states=%d button_release=%d close_release=%d minimized=%d restored=%d gdi_before=%lu gdi_after=%lu\n",
+            pass, clientFrame, failurePreservesStock, completed, finalCaption, captionStates, buttonRelease, closeRelease, minimized, restored, initialGdi, finalGdi);
+        if (!controlsOk) { DestroyWindow(window); return 6; }
+        if (pass < 2) continue;
+        DestroyWindow(window);
+        return finalGdi <= initialGdi ? 0 : 6;
     }
-    double total = 0;
-    for (double sample : samples) total += sample;
-    std::printf("samples_ms=[");
-    for (size_t index = 0; index < samples.size(); ++index) {
-        std::printf("%s%.3f", index ? "," : "", samples[index]);
-    }
-    std::printf("]\n");
-    std::sort(samples.begin(), samples.end());
-    std::printf("fixture=standalone-progress dpi=%d dark=%d frames=%d screen=%dx%d foreground=%d mean_ms=%.3f p50_ms=%.3f p95_ms=%.3f max_ms=%.3f\n",
-        dpi, dark, frameCount, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), GetForegroundWindow() == window,
-        total / samples.size(), samples[samples.size() / 2], samples[samples.size() * 95 / 100], samples.back());
-    const bool completed = InstallerFinishProgress(progress) &&
-        GetPropW(window, L"HarnessInstaller.CompletedPercent") == reinterpret_cast<HANDLE>(100);
-    WCHAR caption[160] = {};
-    GetWindowTextW(progress, caption, ARRAYSIZE(caption));
-    const bool finalCaption = wcscmp(caption, L"Ready to explore \x00b7 100%") == 0;
-    DestroyWindow(progress);
-    const DWORD finalGdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
-    DestroyWindow(window);
-    std::printf("client_frame=%d stock_preserved=%d completed=%d final_caption=%d caption_states=%d button_release=%d close_release=%d minimized=%d restored=%d gdi_before=%lu gdi_after=%lu\n",
-        clientFrame, failurePreservesStock, completed, finalCaption, captionStates, buttonRelease, closeRelease, minimized, restored, initialGdi, finalGdi);
-    return clientFrame && failurePreservesStock && completed && finalCaption && captionStates && buttonRelease && closeRelease && minimized && restored && finalGdi <= initialGdi ? 0 : 6;
+    return 6;
 }

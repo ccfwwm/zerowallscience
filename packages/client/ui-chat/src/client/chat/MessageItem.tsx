@@ -459,8 +459,10 @@ export const RetryNodeView = memo(function RetryNodeView({ node, inspectRequest,
 })
 
 /** Terminal turn-error keyed Chat renderer. */
-export const TurnErrorNodeView = memo(function TurnErrorNodeView({ node, t }: ChatNodeViewProps<'turn-error'>) {
-  return <TurnErrorItem node={node.data} t={t} />
+export const TurnErrorNodeView = memo(function TurnErrorNodeView({ node, t, renderSlotChain }: ChatNodeViewProps<'turn-error'> & PropsRenderSlots<'conversation.chat.failure'>) {
+  const fallback = <TurnErrorItem node={node.data} t={t} />
+  if (node.data.code === undefined) return fallback
+  return renderSlotChain('conversation.chat.failure', { code: node.data.code }, { fallback })
 })
 
 /** Max-tokens turn-end notice keyed Chat renderer. */

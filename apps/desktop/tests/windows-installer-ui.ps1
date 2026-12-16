@@ -18,6 +18,7 @@ public static class InstallerCapture {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetProp(IntPtr window, string name);
+    [DllImport("user32.dll", EntryPoint = "GetPropW")] public static extern IntPtr GetPropertyId(IntPtr window, IntPtr id);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int count);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
@@ -151,6 +152,14 @@ public static class InstallerCapture {
             uint owner;
             GetWindowThreadProcessId(window, out owner);
             if (owner != process) return true;
+            if (dialogOnly && IsWindowVisible(window)) {
+                var caption = new StringBuilder(512);
+                GetWindowText(window, caption, caption.Capacity);
+                if (caption.ToString().Contains(expected) && IsWindowVisible(GetDlgItem(window, 2))) {
+                    result = window;
+                    return false;
+                }
+            }
             if (dialogOnly && !IsWindowVisible(GetDlgItem(window, 1)) && !IsWindowVisible(GetDlgItem(window, 2)) && !IsWindowVisible(GetDlgItem(window, 6))) return true;
             EnumChildWindows(window, delegate(IntPtr child, IntPtr unused) {
                 var text = new StringBuilder(512);
@@ -188,7 +197,17 @@ public static class InstallerCapture {
     public static IntPtr TopLevel(IntPtr child) { return GetAncestor(child, 2); }
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
 
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr window);
     public static void Click(IntPtr control) {
+        IntPtr root = TopLevel(control);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        while (!IsWindowEnabled(control) || !IsWindowEnabled(root) || (GetProp(root, "HarnessInstaller.Ready") != IntPtr.Zero &&
+               GetPropertyId(GetParent(control), new IntPtr(0xa925)) == IntPtr.Zero)) {
+            if (timer.ElapsedMilliseconds > 5000) throw new TimeoutException("Button unavailable: " + control + " root=" + root + " parent=" + GetParent(control) + " enabled=" + IsWindowEnabled(control) + " rootEnabled=" + IsWindowEnabled(root) + " parentInteractive=" + GetPropertyId(GetParent(control), new IntPtr(0xa925)));
+            System.Threading.Thread.Sleep(10);
+        }
+        SetForegroundWindow(TopLevel(control));
         if (!PostMessage(control, 0xF5, IntPtr.Zero, IntPtr.Zero)) throw new InvalidOperationException("Could not click native button");
     }
 

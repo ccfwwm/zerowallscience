@@ -11,6 +11,9 @@ import { ok, openStream, type RemoteTable } from '@deepseek-ai/dsh-remote-mock'
 /** Default responses of the boot-time Remote endpoints; a spec loads it first and layers its own table on top. */
 export const remoteDefaultResponses: RemoteTable = {
   unary: {
+    // ui-plugin-manager reads the installed bundle and plugin roster while the update center mounts.
+    'pluginManager/listBundles': ok([]),
+    'pluginManager/listPlugins': ok([]),
     // ui-plugin-manager reads whether this installation permits automatic business updates.
     'pluginManager/businessUpdate': ok({ phase: 'idle', pending: false, enabled: false }),
     // ui-plugin-manager reads inventory when the shared update center checks for updates.

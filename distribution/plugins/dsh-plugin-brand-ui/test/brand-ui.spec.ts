@@ -17,6 +17,7 @@ describe('ZeroWall brand UI plugin', () => {
     }
     const ctx = {
       effect: vi.fn((factory: () => unknown) => factory()),
+      locale: { register: vi.fn(), bind: () => (key: string) => key },
       theme: { overrideTokens: vi.fn(() => () => {}) },
       slots: {
         inject: vi.fn((_name: string, factory: () => unknown) => consume(factory())),
@@ -24,14 +25,17 @@ describe('ZeroWall brand UI plugin', () => {
       },
     }
     apply(ctx as never)
-    expect(inject).toEqual(['slots', 'theme'])
+    expect(inject).toEqual(['slots', 'theme', 'locale'])
     expect(ctx.theme.overrideTokens).toHaveBeenCalledOnce()
-    expect(ctx.slots.register).toHaveBeenCalledTimes(4)
+    expect(ctx.slots.register).toHaveBeenCalledTimes(7)
     expect(registrations.map(value => (value as { options: { name: string; priority: number } }).options)).toEqual([
+      expect.objectContaining({ name: 'settings.section', id: 'zerowall-about' }),
+      { name: 'conversation.hero.starters', locale: 'scienceBrand' },
       { name: 'sidebar.brand.mark', priority: -100 },
       { name: 'sidebar.brand.name', priority: -100 },
       { name: 'conversation.hero.brand.mark', priority: -100 },
       { name: 'conversation.hero.brand.title', priority: -100 },
+      { name: 'conversation.hero.frame', id: '@zerowall/dsh-plugin-brand-ui', order: 0, priority: -100 },
     ])
   })
 })

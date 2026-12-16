@@ -172,10 +172,9 @@ Function InstallerCreate
     System::Call 'user32::SetPropW(p $HWNDPARENT, w "HarnessInstaller.Ready", p 1)'
     ShowWindow $InstallerDialog 5
     ShowWindow $HWNDPARENT 5
-    ${If} $InstallerPhase == "welcome"
-        System::Call '$PLUGINSDIR\window-frame.dll::InstallerPresentWelcome(p $HWNDPARENT) i.r0 ?c'
-    ${EndIf}
+    ${NSD_CreateTimer} InstallerPageReady 1
     nsDialogs::Show
+    ${NSD_KillTimer} InstallerPageReady
     ${NSD_KillTimer} InstallerValidateEditedPath
     System::Call 'gdiplus::GdiplusShutdown(p $InstallerGdiToken)'
     System::Call 'gdi32::DeleteObject(p $InstallerFont)'
@@ -183,6 +182,15 @@ Function InstallerCreate
     System::Call 'gdi32::DeleteObject(p $InstallerHeadingFont)'
     System::Call 'gdi32::DeleteObject(p $InstallerPathFont)'
     System::Call 'user32::DestroyWindow(p $InstallerScene)'
+FunctionEnd
+
+; Publish interactivity only from the page's active message loop.
+Function InstallerPageReady
+    ${NSD_KillTimer} InstallerPageReady
+    ${If} $InstallerPhase == "welcome"
+        System::Call '$PLUGINSDIR\window-frame.dll::InstallerPresentWelcome(p $HWNDPARENT) i.r0 ?c'
+    ${EndIf}
+    System::Call 'user32::SetPropW(p $InstallerDialog, p 0xa925, p 1)'
 FunctionEnd
 
 Function InstallerRender
@@ -386,6 +394,11 @@ FunctionEnd
 
 Function InstallerClose
     Pop $0
+    ${If} $InstallerPhase == "success"
+        ${NSD_Uncheck} $InstallerLaunch
+        SendMessage $HWNDPARENT ${WM_NOTIFY_OUTER_NEXT} 1 0
+        Return
+    ${EndIf}
     System::Call 'user32::PostMessageW(p $HWNDPARENT, i ${WM_CLOSE}, p 0, p 0)'
 FunctionEnd
 !endif

@@ -218,6 +218,10 @@ function mount(
       seatOwners.push({ key, owner })
     }
     if (key === 'conversation.hero.workspace') { pickerOwner = owner; return null }
+    if (key === 'conversation.hero.starters') {
+      const { fill } = owner as { fill: (text: string) => void }
+      return <button type="button" onClick={() => { fill('Analyze this table') }}>Starter</button>
+    }
     if (key === 'conversation.hero.frame') {
       // A hoc slot with no layers renders its content unchanged.
       frameOwners.push(owner as HeroFrameOwnerProps)
@@ -389,6 +393,7 @@ function mount(
       renderSlotChain,
       renderFactorySlot,
       moveDraft,
+      fillDraft: (text) => { wiring.setDraft(text); wiring.focus() },
       t,
     }
     const useFactorySlot = ((name: string, fallback: (props: never) => ReactNode) => (
@@ -702,6 +707,16 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.getByRole('textbox')).toBeTruthy()
   })
 
+  it('offers a starter only for an empty editable hero and keeps the result as an unsent draft', () => {
+    const b = mount(sessionSnapshotOf({ blank: true }))
+    expect(b.view.queryByText('Starter')).toBeNull()
+    act(() => { b.wiring.setDraft('') })
+    fireEvent.click(b.view.getByText('Starter'))
+    expect(b.wiring.snapshot.draft).toBe('Analyze this table')
+    expect(b.view.queryByText('Starter')).toBeNull()
+    expect(b.sink).not.toHaveBeenCalled()
+  })
+
   it('same textarea DOM node survives the hero → active flip into the sticky scrollport', () => {
     const b = mount(sessionSnapshotOf({ blank: true }))
     const frame = b.view.getByTestId('hero-frame')
@@ -991,6 +1006,31 @@ describe('ConversationRoot resident composer', () => {
     expect(content.style.getPropertyValue('--dsh-chat-user-width')).toBe('')
   })
 
+  it('clamps composer height, rolls back cancellation and resets on double click', () => {
+    const b = mount(sessionSnapshotOf())
+    const handle = b.view.container.querySelector('[data-composer-height-handle]') as HTMLElement
+    const content = b.view.container.querySelector('[data-conversation-content]') as HTMLElement
+    const scroll = b.view.container.querySelector('[data-input-scroll]') as HTMLElement
+    Object.defineProperty(content, 'clientHeight', { value: 600 })
+    Object.defineProperty(scroll, 'offsetHeight', { get: () => parseInt(scroll.style.height) || 60 })
+    handle.setPointerCapture = vi.fn()
+    handle.hasPointerCapture = () => true
+    handle.releasePointerCapture = vi.fn()
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    expect(scroll.style.height).toBe('68px')
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientY: 400 })
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 200 })
+    fireEvent.pointerCancel(handle, { pointerId: 1 })
+    expect(scroll.style.height).toBe('68px')
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientY: 400 })
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 10 })
+    expect(scroll.style.height).toBe('330px')
+    expect(localStorage.getItem('dsh.conversation.inputHeight')).toBe('330')
+    fireEvent.doubleClick(handle)
+    expect(scroll.style.height).toBe('')
+    expect(localStorage.getItem('dsh.conversation.inputHeight')).toBeNull()
+  })
+
   it('drag → persist → window clamp round-trip on a width handle', () => {
     const b = mount(sessionSnapshotOf())
     const content = b.view.container.querySelector('[data-conversation-content]') as HTMLElement
@@ -1032,9 +1072,9 @@ describe('ConversationRoot resident composer', () => {
       fireEvent.pointerUp(handle, { pointerId: 1, clientX: 800, clientY: 300 })
       expect(localStorage.getItem('dsh.conversation.contentWidth')).toBe('930')
       expect(content.style.getPropertyValue('--dsh-chat-user-width')).toBe('724px')
-      // No reset affordance on the handle: double-click leaves the preference alone.
       fireEvent.doubleClick(handle)
-      expect(localStorage.getItem('dsh.conversation.contentWidth')).toBe('930')
+      expect(localStorage.getItem('dsh.conversation.contentWidth')).toBeNull()
+      expect(content.style.getPropertyValue('--dsh-chat-user-width')).toBe('')
     } finally {
       for (const [name, descriptor] of originals) {
         if (descriptor === undefined) Reflect.deleteProperty(Element.prototype, name)
@@ -1182,8 +1222,13 @@ describe('ConversationRoot resident composer', () => {
     expect(handle.style.getPropertyValue('--dsh-width-handle-pointer-y')).toBe('')
   })
 
-  it('hero phase renders no width handles (no transcript to size)', () => {
+  it('hero phase exposes both keyboard-accessible width controls', () => {
     const b = mount(sessionSnapshotOf({ blank: true }))
-    expect(b.view.container.querySelector('[data-width-handle]')).toBeNull()
+    expect(b.view.container.querySelectorAll('[data-width-handle]')).toHaveLength(2)
+    const handle = b.view.container.querySelector<HTMLElement>('[data-width-handle=right]')!
+    fireEvent.keyDown(handle, { key: 'ArrowRight' })
+    expect(localStorage.getItem('dsh.conversation.contentWidth')).not.toBeNull()
+    fireEvent.doubleClick(handle)
+    expect(localStorage.getItem('dsh.conversation.contentWidth')).toBeNull()
   })
 })

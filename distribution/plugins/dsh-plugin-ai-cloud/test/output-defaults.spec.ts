@@ -35,21 +35,22 @@ const defaultSnapshot: AiCloudAccountSnapshot = {
     { groupId: '3', groupName: 'Unknown', modelId: 'gpt-6.2-sol' },
     { groupId: '4', groupName: 'Eligible', modelId: 'gpt-6.1-sol' },
     { groupId: '4', groupName: 'Eligible', modelId: 'gpt-6.2-sol' },
+    { groupId: '4', groupName: 'Eligible', modelId: 'gpt-6.3-astra' },
   ].map(model => ({ ...model, providerId: route(model.groupId), baseUrl: 'https://code.aicodeme.xyz' })),
 }
 
 it.each([
   nativeDefault,
-  { provider: route('4'), model: 'gpt-6.2-sol' },
-  { provider: route('2'), model: 'gpt-6.2-sol', reasoningEffort: ReasoningEffortId('xhigh') },
 ])('saves the lowest eligible GPT group and a supported effort for $provider', async initial => {
   const { controller, save } = defaultsFixture(initial)
   await controller.update(defaultSnapshot)
   await controller.update(defaultSnapshot)
-  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.2-sol', reasoningEffort: 'xhigh' })
+  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.3-astra', reasoningEffort: 'xhigh' })
 })
 
 it.each([
+  { provider: route('4'), model: 'gpt-6.2-sol' },
+  { provider: route('2'), model: 'gpt-6.2-sol', reasoningEffort: ReasoningEffortId('xhigh') },
   { provider: 'explicit-provider', model: 'chosen-model' },
   { provider: route('1'), model: 'gpt-6.2-sol', reasoningEffort: ReasoningEffortId('low') },
 ])('keeps the explicit default for $provider', async initial => {
@@ -58,11 +59,11 @@ it.each([
   expect(save).not.toHaveBeenCalled()
 })
 
-it('uses the least expensive eligible GPT when the preferred model costs more', async () => {
+it('uses the least expensive eligible GPT when Astra is unavailable', async () => {
   const { controller, save } = defaultsFixture(nativeDefault)
   await controller.update({
     ...defaultSnapshot,
-    models: defaultSnapshot.models.filter(model => model.groupId !== '4' || model.modelId !== 'gpt-6.2-sol'),
+    models: defaultSnapshot.models.filter(model => model.groupId !== '4' || model.modelId !== 'gpt-6.3-astra'),
   })
   expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.1-sol', reasoningEffort: 'xhigh' })
 })
@@ -75,7 +76,7 @@ it('waits for a catalog with a known eligible multiplier', async () => {
   })
   expect(save).not.toHaveBeenCalled()
   await controller.update(defaultSnapshot)
-  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.2-sol', reasoningEffort: 'xhigh' })
+  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.3-astra', reasoningEffort: 'xhigh' })
 })
 afterEach(async () => {
   vi.unstubAllGlobals()
@@ -108,7 +109,7 @@ function responseEvents(model: string): object[] {
 }
 
 it.each([
-  ['gpt-6.1-sol', 'responses'], ['gpt-6.2-sol', 'responses'], ['gpt-6.2-astra', 'responses'],
+  ['gpt-6.1-sol', 'responses'], ['gpt-6.2-sol', 'responses'], ['gpt-6.2-astra', 'responses'], ['gpt-6.3-astra', 'responses'],
   ['deepseek-v4-flash', 'completions'], ['gemini-4-argon-search', 'gemini'], ['claude-opus-4-6', 'messages'], ['claude-fable-5-2', 'messages'],
 ])('uses upstream output defaults for %s and preserves an explicit caller cap', async (model, protocol) => {
   const requests: Record<string, unknown>[] = []

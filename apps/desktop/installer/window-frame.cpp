@@ -115,24 +115,16 @@ extern "C" __declspec(dllexport) int __cdecl InstallerFindProcess(LPCWSTR execut
 
 #include "research-scene.h"
 
-// NSIS has already reported success. Pump the UI for the bounded final animation,
-// including a painted 100% frame, before constructing the interactive finish page.
+// Paint confirmed completion before constructing the interactive finish page.
 extern "C" __declspec(dllexport) BOOL __cdecl InstallerFinishProgress(HWND window) {
     auto* page = reinterpret_cast<ProgressPage*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (!page) return FALSE;
     const ULONGLONG started = GetTickCount64();
     SetPropW(GetParent(window), L"HarnessInstaller.Succeeded", reinterpret_cast<HANDLE>(1));
     page->progress.Complete(started);
-    while (IsWindow(window) && GetTickCount64() - started < 750) {
-        MSG message;
-        if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            if (message.message == WM_QUIT) { PostQuitMessage(static_cast<int>(message.wParam)); return FALSE; }
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        } else {
-            MsgWaitForMultipleObjectsEx(0, nullptr, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-        }
-    }
+    WCHAR caption[160];
+    UpdateProgressCaption(window, *page, caption);
+    SetPropW(research::Root(window), L"HarnessInstaller.CompletedPercent", reinterpret_cast<HANDLE>(100));
     if (!IsWindow(window)) return FALSE;
     InvalidateRect(window, nullptr, FALSE);
     UpdateWindow(window);
@@ -211,6 +203,5 @@ extern "C" __declspec(dllexport) BOOL __cdecl InstallerPresentWelcome(HWND windo
         FLASHWINFO flash = {sizeof(flash), window, FLASHW_TRAY | FLASHW_TIMERNOFG, 0, 0};
         FlashWindowEx(&flash);
     }
-    SetPropW(window, L"HarnessInstaller.Presented", reinterpret_cast<HANDLE>(1));
-    return TRUE;
+    return SetPropW(window, MAKEINTATOM(0xa924), reinterpret_cast<HANDLE>(1));
 }

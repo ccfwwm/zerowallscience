@@ -355,6 +355,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
       'conversation.composer.bar': { kind: 'single', scope: 'session-maybe' },
       'conversation.input.dock': { kind: 'list', scope: 'session' },
       'conversation.hero.frame': { kind: 'hoc', scope: 'root' },
+      'conversation.hero.starters': { kind: 'single', scope: 'root' },
       'conversation.hero.brand.mark': { kind: 'single', scope: 'root' },
       'conversation.hero.brand.title': { kind: 'single', scope: 'root' },
       'conversation.hero.workspace': { kind: 'single', scope: 'root' },
@@ -368,6 +369,13 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     inject: (sessionId: SessionId | undefined): ConversationInjected => ({
       hooks: {
         composerBlock: sessionId === undefined ? ABSENT_BLOCK : composerBlocks.storeFor(sessionId),
+      },
+      fillDraft: (text) => {
+        if (sessionId === undefined) return
+        const shell = inputHub.shell(sessionId)
+        if (shell.snapshot.phase !== 'plain' || shell.snapshot.draft !== '') return
+        shell.setDraft(text)
+        shell.focus()
       },
       moveDraft: (nextId) => {
         if (sessionId !== undefined && nextId !== sessionId) {

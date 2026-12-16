@@ -41,13 +41,15 @@ export interface StablePublication {
  * @param signing - Resource signing key; unrelated to Windows Authenticode.
  * @param readPointer - Public pointer reader, replaceable for isolated tests.
  * @param releaseNotes - Summary shown by Desktop update discovery.
+ * @param stagingPercentage - Eligible installations as a whole percent from zero through one hundred.
  * @returns Staged record. No mutable pointer is changed.
  */
 export async function stageStableRelease(installer: string, version: string, store: QiniuReleaseStore, records: string,
   signing: { keyId: string
     privateKey: string },
   readPointer: (key: string) => Promise<Buffer> = publicPointer,
-  releaseNotes = `ZeroWall Science ${version}`): Promise<StablePublication> {
+  releaseNotes = `ZeroWall Science ${version}`, stagingPercentage = 100): Promise<StablePublication> {
+  if (!Number.isInteger(stagingPercentage) || stagingPercentage < 0 || stagingPercentage > 100) throw new Error('Invalid staging percentage')
   if (!/^9\.\d+\.\d+$/u.test(version) || basename(installer) !== `zerowall-science-${version}-win-x64.exe` || store.base !== origin) throw new Error('Invalid ZeroWall stable release identity')
   const key = createPrivateKey(signing.privateKey)
   if (key.asymmetricKeyType !== 'ed25519') throw new Error('Stable release requires its Ed25519 resource key')
@@ -81,7 +83,7 @@ export async function stageStableRelease(installer: string, version: string, sto
   const filename = basename(installer), relativeUrl = `releases/${version}/${filename}`, installerFile = files[0]!
   await writeFile(join(directory,
     'latest.yml'),
-  dump({ version,
+  dump({ version, stagingPercentage,
     files: [{ url: relativeUrl,
       sha512,
       size: installerFile.bytes }],
@@ -90,14 +92,14 @@ export async function stageStableRelease(installer: string, version: string, sto
     releaseDate,
     releaseNotes }),
   { flag: 'wx' })
-  await writeFile(join(directory, 'latest.json'), JSON.stringify({ schema: 1, version, channel: 'stable', platform: 'win-x64',
+  await writeFile(join(directory, 'latest.json'), JSON.stringify({ schema: 1, version, stagingPercentage, channel: 'stable', platform: 'win-x64',
     assetUrl: `${origin}/${prefix}${filename}`, url: `${origin}/${prefix}${filename}`, assetName: filename,
     assetSha256: installerFile.sha256, sha256: installerFile.sha256, sizeBytes: installerFile.bytes, publishedAt: releaseDate,
     signing: 'resource-ed25519',
     signatureUrl: `${origin}/${prefix}release.json`,
     notesUrl: `https://github.com/ccfwwm/zerowallscience/releases/tag/v${version}` }) + '\n',
   { flag: 'wx' })
-  const updatePayload: DesktopUpdateIndex = { schema: 1, platform: 'win-x64', channel: 'stable', version, releaseDate,
+  const updatePayload: DesktopUpdateIndex = { schema: 1, platform: 'win-x64', channel: 'stable', version, stagingPercentage, releaseDate,
     releaseNotes,
     installer: { url: `${origin}/${prefix}${filename}`, bytes: installerFile.bytes, sha256: installerFile.sha256, sha512 },
     plugins: pluginManifest.plugins }
@@ -171,7 +173,7 @@ export async function promoteStableRelease(record: StablePublication, store: Qin
 
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
-    stage: { type: 'string' }, version: { type: 'string' }, promote: { type: 'string' }, 'notes-file': { type: 'string' },
+    stage: { type: 'string' }, percentage: { type: 'string' }, version: { type: 'string' }, promote: { type: 'string' }, 'notes-file': { type: 'string' },
   } })
   if ((values.stage === undefined) === (values.promote === undefined)) throw new Error('Specify either --stage installer --version 9.x or --promote publication.json')
   if (values['notes-file'] !== undefined && values.stage === undefined) throw new Error('--notes-file requires --stage')
@@ -197,12 +199,13 @@ async function main(): Promise<void> {
       format: 'pem' }).toString().trim() !== trust.publicKey.trim()) throw new Error('Publication key differs from the application embedded resource trust')
     const notes = values['notes-file'] === undefined ? undefined : (await readFile(resolve(values['notes-file']), 'utf8')).trim()
     if (notes === '') throw new Error('Release notes file is empty')
+    if (values.percentage !== undefined && !/^(?:0|[1-9][0-9]?|100)$/u.test(values.percentage)) throw new Error('Invalid staging percentage')
     const result = await stageStableRelease(installer,
       values.version,
       store,
       resolve(import.meta.dirname,
         '../.desktop-build/zerowall-stable-publications'),
-      { keyId: environment.ZEROWALL_RESOURCE_KEY_ID, privateKey }, undefined, notes)
+      { keyId: environment.ZEROWALL_RESOURCE_KEY_ID, privateKey }, undefined, notes, Number(values.percentage ?? 100))
     console.log('Stable artifacts staged and verified:', join(result.directory, 'publication.json'))
   } else {
     const record = JSON.parse(await readFile(resolve(values.promote!), 'utf8')) as StablePublication

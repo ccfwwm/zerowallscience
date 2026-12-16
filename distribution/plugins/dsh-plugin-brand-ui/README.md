@@ -1,5 +1,7 @@
 # @zerowall/dsh-plugin-brand-ui
 
+Bundled illustrations work offline. The welcome screen offers editable research prompts. The About section uses the installed Desktop version and product links.
+
 English | [中文](README.zh.md)
 
 ## Summary

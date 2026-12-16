@@ -133,7 +133,14 @@ export function validateDesktopPackageEnvironment(environment, target, options =
     }
     return
   }
-  if (target.platform !== 'darwin' || !options.unsigned) resolveDesktopPolicyEnvironment(environment)
+  // Local ZeroWall unsigned packages are feedless and do not need a mandatory-update policy.
+  // Other Windows unsigned packages retain policy validation, and the official stable lane
+  // embeds the production policy explicitly.
+  const localZeroWallUnsigned = options.unsigned
+    && environment.ZEROWALL_OFFICIAL_UNSIGNED !== '1'
+    && (target.platform !== 'win32'
+      || (environment.DSH_DESKTOP_APP_ID ?? 'com.zerowallscience.desktop') === 'com.zerowallscience.desktop')
+  if (!localZeroWallUnsigned) resolveDesktopPolicyEnvironment(environment)
   if (target.platform === 'darwin') resolveMacOSPackageSettings(environment)
   else resolveWindowsPackageSettings(environment)
   if (options.unsigned) return

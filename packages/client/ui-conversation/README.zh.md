@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-client-ui-conversation
 
+拖动对话两侧可调整居中阅读区域的宽度，拖动输入框上边缘可调整高度。聚焦手柄后可用方向键微调，双击恢复默认尺寸。快捷任务会填入空白草稿，用户确认后再发送。
+
 [English](README.md) | 中文
 
 桌面端产品事件使用可选的[产品埋点服务](../product-analytics/README.zh.md)，不包含普通 Web 交互。

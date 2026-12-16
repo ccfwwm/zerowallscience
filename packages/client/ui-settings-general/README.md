@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-client-ui-settings-general
 
+Settings groups registered sections and remembers collapsed groups locally. Search also includes collapsed sections. Update invitations wait for the active window to be idle, with no running session or modal dialog.
+
 English | [中文](README.zh.md)
 
 ## Summary

@@ -27,7 +27,7 @@ export type { ZeroWallMedia, MediaRequest, MediaTask, MediaSelection } from '../
 const KEY_PREFIX = 'zerowall.ai-cloud.group.'
 const ROUTE_PREFIX = 'zerowall-ai-cloud-'
 const MIN_DEFAULT_GROUP_RATE = 0.3
-const PREFERRED_MODEL = 'gpt-6.2-sol'
+const PREFERRED_MODEL = 'gpt-6.3-astra'
 const DEFAULT_PROMPT_CACHE_TTL = '5m' as const
 
 export type PromptCacheTtl = '5m' | '1h'
@@ -229,13 +229,10 @@ export class AiCloudLlmController {
     const selected = defaults.currentSelection()
     const current = chatModels.find(model => model.providerId === selected.provider && model.modelId === selected.model)
     const rates = new Map(snapshot.groups?.map(group => [group.groupId, group.rateMultiplier]))
-    const currentRate = current === undefined ? undefined : rates.get(current.groupId)
-    const managedGpt = selected.provider.startsWith(ROUTE_PREFIX) && /^gpt-/iu.test(selected.model)
-    const repairGpt = managedGpt && (selected.reasoningEffort === undefined || current === undefined
-      || (currentRate !== undefined && currentRate < MIN_DEFAULT_GROUP_RATE))
-    const needsDefault = selected.provider === 'deepseek' || !selected.provider || !selected.model || repairGpt
-    const target = needsDefault ? preferredDefaultModel(chatModels, rates)
-      : selected.reasoningEffort === undefined ? current : undefined
+    const managed = selected.provider.startsWith(ROUTE_PREFIX)
+    if (current || (managed && snapshot.modelSync?.status !== undefined && snapshot.modelSync.status !== 'succeeded')) return
+    if (!managed && selected.provider && selected.model && !(selected.provider === 'deepseek' && selected.model === 'deepseek-chat')) return
+    const target = preferredDefaultModel(chatModels, rates, selected.provider, selected.model)
     if (target === undefined) return
 
     const { providerId: provider, modelId: model } = target
@@ -255,14 +252,17 @@ function sameSelection(a: ModelSelection, b: ModelSelection): boolean {
 function preferredDefaultModel(
   models: readonly AiCloudManagedModel[],
   rates: ReadonlyMap<string, number | undefined>,
+  provider: string, previousModel: string,
 ): AiCloudManagedModel | undefined {
   const candidates = models.flatMap(model => {
     const rate = rates.get(model.groupId)
     return !model.stale && /^gpt-/iu.test(model.modelId) && rate !== undefined
       && Number.isFinite(rate) && rate >= MIN_DEFAULT_GROUP_RATE ? [{ model, rate }] : []
   })
-  candidates.sort((a, b) => a.rate - b.rate
+  candidates.sort((a, b) => Number(b.model.modelId === previousModel) - Number(a.model.modelId === previousModel)
     || Number(b.model.modelId === PREFERRED_MODEL) - Number(a.model.modelId === PREFERRED_MODEL)
+    || Number(b.model.providerId === provider) - Number(a.model.providerId === provider)
+    || a.rate - b.rate
     || a.model.modelId.localeCompare(b.model.modelId)
     || a.model.providerId.localeCompare(b.model.providerId))
   return candidates[0]?.model

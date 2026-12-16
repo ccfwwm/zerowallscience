@@ -77,7 +77,11 @@ try {
   }
   if (!uninstallOnly) {
     await execute(progressTest, [], childOptions)
-    await execute(presentationTest, [], childOptions)
+    try {
+      await execute(presentationTest, [], childOptions)
+    } catch (error) {
+      throw new Error('Installer presentation check failed at step ' + error.code + ': ' + error.stderr, { cause: error })
+    }
     const renderResults = []
     const themeSource = await readFile(join(appRoot, 'installer', 'theme.nsh'), 'utf8')
     const captionColor = (name) => {
@@ -89,7 +93,9 @@ try {
       for (const theme of ['light', 'dark']) {
         const prefix = theme === 'dark' ? 'INSTALLER_DARK_CONTROL' : 'INSTALLER_CONTROL'
         const result = await execute(renderTest, [join(output, 'ui'), String(dpi), theme,
-          captionColor(`${prefix}_HOVER`), captionColor(`${prefix}_PRESSED`)], childOptions)
+          captionColor(`${prefix}_HOVER`), captionColor(`${prefix}_PRESSED`)], childOptions).catch(error => {
+          throw new Error('Native installer render failed (' + error.code + '): ' + error.stdout.slice(-400) + error.stderr, { cause: error })
+        })
         renderResults.push(result.stdout)
       }
     }

@@ -62,6 +62,8 @@ function WidthHandle(props: {
   onDrag: (width: number) => void
   onCommit: (width: number) => void
   onEnd: () => void
+  label: string
+  onReset: () => void
 }) {
   const dragging = useRef(false)
   /** The width the drag has reached, before the layout's limits apply. */
@@ -140,6 +142,19 @@ function WidthHandle(props: {
   return (
     <div
       className={css.widthHandle}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={props.label}
+      tabIndex={0}
+      onDoubleClick={props.onReset}
+      onKeyDown={(event) => {
+        if (event.key === 'Home') { event.preventDefault(); props.onReset(); return }
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+        event.preventDefault()
+        const outward = (event.key === 'ArrowRight' ? 1 : -1) * (props.side === 'right' ? 1 : -1)
+        props.onCommit(props.onStart() + outward * (event.shiftKey ? 40 : 8))
+        props.onEnd()
+      }}
       data-side={props.side}
       data-width-handle={props.side}
       onPointerDown={onPointerDown}
@@ -153,12 +168,14 @@ function WidthHandle(props: {
 }
 
 /** Both drag handles of an active Conversation body, each scaling by that body's layout. */
-function WidthHandles({ container, onStart, onDrag, onCommit, onEnd }: {
+function WidthHandles({ container, onStart, onDrag, onCommit, onEnd, label, onReset }: {
   readonly container: HTMLDivElement
   readonly onStart: () => number
   readonly onDrag: (width: number) => void
   readonly onCommit: (width: number) => void
   readonly onEnd: () => void
+  readonly label: string
+  readonly onReset: () => void
 }) {
   const scale = useCallback((): number => widthPerPixel(container), [container])
   return (['left', 'right'] as const).map(side => (
@@ -170,6 +187,8 @@ function WidthHandles({ container, onStart, onDrag, onCommit, onEnd }: {
       onDrag={onDrag}
       onCommit={onCommit}
       onEnd={onEnd}
+      label={label}
+      onReset={onReset}
     />
   ))
 }
@@ -177,9 +196,9 @@ function WidthHandles({ container, onStart, onDrag, onCommit, onEnd }: {
 /**
  * Install the main Conversation width axis and render its drag handles.
  * @param props - Mounted Conversation body and current presentation phase.
- * @returns two active-phase width handles, or no controls outside the active phase.
+ * @returns two width handles, or no controls while content is settling.
  */
-export function ConversationWidthControls({ container, phase }: ConversationWidthControlsProps) {
+export function ConversationWidthControls({ container, phase, label }: ConversationWidthControlsProps) {
   const publishWidths = useCallback((container: HTMLDivElement, column: number): void => {
     // The axis registers these inputs without inheritance, so they belong on the body that derives from them.
     container.style.setProperty('--dsh-conversation-column-width', `${column}px`)
@@ -216,6 +235,9 @@ export function ConversationWidthControls({ container, phase }: ConversationWidt
     if (container !== null) publishWidths(container, container.offsetWidth)
   }, [container, publishWidths])
 
-  if (container === null || phase !== 'active') return null
-  return <WidthHandles container={container} onStart={onStart} onDrag={onDrag} onCommit={onCommit} onEnd={onEnd} />
+  const onReset = useCallback(() => { localStorage.removeItem(WIDTH_PREF_KEY); onEnd() }, [onEnd])
+
+  if (container === null || phase === 'settling') return null
+  return <WidthHandles container={container} onStart={onStart} onDrag={onDrag} onCommit={onCommit}
+    onEnd={onEnd} label={label} onReset={onReset} />
 }

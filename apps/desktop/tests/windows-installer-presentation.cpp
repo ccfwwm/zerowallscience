@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define UNICODE
 #include <windows.h>
+#include <cstdio>
 
 extern "C" __declspec(dllimport) BOOL __cdecl InstallerPresentWelcome(HWND window);
 
@@ -22,10 +23,14 @@ int wmain() {
     ShowWindow(installer, SW_SHOW);
     ShowWindow(other, SW_SHOW);
     if (!Above(other, installer)) return 2;
-    if (!InstallerPresentWelcome(installer)) return 3;
+    if (!InstallerPresentWelcome(installer)) {
+        const DWORD error = GetLastError();
+        fprintf(stderr, "Welcome presentation failed (error %lu, visible %d)\n", error, IsWindowVisible(installer));
+        return 3;
+    }
     if (!Above(installer, other)) return 4;
     if (GetWindowLongPtrW(installer, GWL_EXSTYLE) & WS_EX_TOPMOST) return 5;
-    if (GetPropW(installer, L"HarnessInstaller.Presented") != reinterpret_cast<HANDLE>(1)) return 6;
+    if (GetPropW(installer, MAKEINTATOM(0xa924)) != reinterpret_cast<HANDLE>(1)) return 6;
     DestroyWindow(other);
     DestroyWindow(installer);
     return 0;

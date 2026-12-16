@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
@@ -441,16 +443,33 @@ describe('Host release change confirmation', () => {
   })
 })
 
-it('centers one dismissible invitation and leaves extension preparation in the background', () => {
+it('centers one dismissible invitation and leaves extension preparation in the background', ({ onTestFinished }) => {
+  vi.useFakeTimers()
+  const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  onTestFinished(() => { focused.mockRestore(); vi.useRealTimers() })
+  const useSessions: TriggerContentProps['useSessions'] = select => select({ phase: 'ready', ids: [], byId: {}, projectionsBySession: {} })
   const updates = createSnapshotStore<UpdateCenterSnapshot>({ operation: 'idle', sources: [
     { id: 'skills', available: 1, revision: 'first@1.0.0', ready: false, busy: false, failed: false, checked: true },
   ] })
   const desktop = createSnapshotStore<DesktopUpdateView>({ failed: false, opening: false })
   const prepareExtensions = vi.fn(), restartExtensions = vi.fn(), openUpdate = vi.fn(), dismissUpdate = vi.fn()
   const translated: typeof t = (key, params) => Object.entries(params ?? {}).reduce((copy, [name, value]) => copy.replaceAll(`{${name}}`, String(value)), t(key))
-  const props = { ...kit, t: translated, useUpdateCenter: bindSnapshotSelector(updates), useDesktopUpdate: bindSnapshotSelector(desktop),
+  const props = { ...kit, useSessions, t: translated,
+    useUpdateCenter: bindSnapshotSelector(updates), useDesktopUpdate: bindSnapshotSelector(desktop),
     prepareExtensions, restartExtensions, openUpdate, dismissUpdate }
-  const view = render(<DesktopUpdatePrompt {...props} />)
+  const id = brandString<SessionId>('active')
+  const busySessions: typeof useSessions = select => select({ phase: 'ready', ids: [id], projectionsBySession: {}, byId: {
+    [id]: { id, running: true, blank: false, displayTitle: 'Working', retainedBy: { mainView: 1 }, updatedAt: 0 },
+  } })
+  const view = render(<DesktopUpdatePrompt {...props} useSessions={busySessions} />)
+  act(() => { vi.advanceTimersByTime(12_000) })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  view.rerender(<DesktopUpdatePrompt {...props} />)
+  act(() => { vi.advanceTimersByTime(2500) })
+  fireEvent.input(document.body)
+  act(() => { vi.advanceTimersByTime(1000) })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  act(() => { vi.advanceTimersByTime(2000) })
   const invitation = screen.getByRole('dialog', { name: '1 updates available' })
   fireEvent.click(within(invitation).getByText('Remind me later'))
   expect(screen.queryByRole('dialog')).toBeNull()
@@ -459,6 +478,7 @@ it('centers one dismissible invitation and leaves extension preparation in the b
   act(() => { updates.set({ operation: 'idle', sources: [
     { id: 'skills', available: 1, revision: 'second@1.0.0', ready: false, busy: false, failed: false, checked: true },
   ] }) })
+  act(() => { vi.advanceTimersByTime(3000) })
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update all' }))
   expect(prepareExtensions).toHaveBeenCalledOnce()
   expect(openUpdate).not.toHaveBeenCalled()
@@ -466,9 +486,28 @@ it('centers one dismissible invitation and leaves extension preparation in the b
   act(() => { updates.set({ operation: 'idle', sources: [
     { id: 'plugins', available: 0, ready: true, busy: false, failed: false, checked: true },
   ] }) })
+  act(() => { vi.advanceTimersByTime(3000) })
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restart and apply' }))
   expect(restartExtensions).toHaveBeenCalledOnce()
   expect(openUpdate).not.toHaveBeenCalled()
+  focused.mockReturnValue(false)
+  act(() => { desktop.set({ failed: false, opening: false, presentation: {
+    phase: 'available', prompt: 'available', installedVersion: '9.2.3', version: '9.2.4', downloadBytes: 1048576, releaseNotes: 'New features',
+  } }) })
+  act(() => { vi.advanceTimersByTime(3500) })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  focused.mockReturnValue(true)
+  const modal = document.createElement('dialog')
+  modal.setAttribute('open', '')
+  document.body.append(modal)
+  act(() => { vi.advanceTimersByTime(2000) })
+  expect(screen.queryByText('New features')).toBeNull()
+  modal.remove()
+  act(() => { vi.advanceTimersByTime(1000) })
+  expect(screen.getByRole('dialog').textContent).toContain('New features')
+  expect(screen.getByRole('dialog').textContent).toContain('1.0 MiB')
+  fireEvent.click(within(screen.getByRole('dialog')).getByText('Remind me later'))
+  expect(dismissUpdate).toHaveBeenCalledOnce()
 })
 
 

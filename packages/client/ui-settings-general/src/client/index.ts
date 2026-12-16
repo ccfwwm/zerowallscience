@@ -238,7 +238,7 @@ export function apply(ctx: ClientContext): void {
                 order: e.options.order ?? 0,
                 label: resolveSlotLabel(e.options.label) ?? '',
               }))
-              .sort((a, b) => a.id === b.id ? a.order - b.order : a.id === 'updates' ? 1 : b.id === 'updates' ? -1 : a.order - b.order)
+              .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
           }
           return rows
         },
@@ -374,7 +374,7 @@ export function apply(ctx: ClientContext): void {
     },
   }, GeneralSection))
   ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section', id: 'updates', order: 90, label: () => t('updates.nav'), locale: NS,
+    name: 'settings.section', id: 'updates', order: 1, label: () => t('updates.nav'), locale: NS,
     children: { 'settings.updates.plugins': { kind: 'list', scope: 'root' } },
     inject: () => ({ openDesktopUpdate: () => { void desktopUpdate.open() },
       openHostRuntimeUpdate: (stage: boolean) => { void desktopUpdate.hostRuntimeUpdate(stage) },

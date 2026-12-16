@@ -3,7 +3,7 @@
 #include <new>
 #include "restart-text.h"
 namespace restart_banner {
-constexpr wchar_t stateKey[] = L"HarnessInstaller.RestartBanner";
+const auto stateKey = MAKEINTATOM(0xa925);
 constexpr int iconId = 0xffff, titleId = 76, bodyId = 1030;
 struct Style {
     DLGPROC previous;

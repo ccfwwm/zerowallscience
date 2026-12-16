@@ -13,6 +13,7 @@
  * trigger instead of a parallel tree.
  */
 
+import { ComposerHeightControl } from './ComposerHeightControl.tsx'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react'
 import clsx from 'clsx'
@@ -481,6 +482,7 @@ export const InputBar = memo(function InputBar({
         onPointerDown={workspaceTrigger ? (e) => { e.stopPropagation() } : undefined}
         onMouseDown={onCardMouseDown}
       >
+        <ComposerHeightControl card={cardRef} scroll={scrollRef} label={t('resize.height')} />
         {referenceDrop !== null && <div className={css.referenceDrop} role="status">{referenceDrop.text}</div>}
         {sessionId !== undefined && (
           <div className={css.overlayAnchor} data-composer-overlay>{renderSlot('conversation.input.overlay', {})}</div>

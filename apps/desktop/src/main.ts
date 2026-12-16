@@ -8,7 +8,7 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
 import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
-import { access, readFile, writeFile } from 'node:fs/promises'
+import { access, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -31,7 +31,6 @@ import {
   type MenuItemConstructorOptions,
 } from 'electron'
 import { resolveDesktopPaths } from './paths.ts'
-import { backupBeforeUpgrade } from './upgrade-backup.ts'
 import { DesktopProjectManager } from './project-manager.ts'
 import { createDesktopSharedTextures } from './shared-texture/main.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
@@ -90,6 +89,7 @@ import { launchWindowsInstaller } from './windows-installer.ts'
 import { aboutCopy, PRODUCT_LINKS } from './about.ts'
 import { verifyResourceDownload, type ResourceUpdateTrust } from './resource-update.ts'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { DesktopStartupDiagnostics } from './startup-diagnostics.ts'
 
 // Keep the Electron data path used by the current user's encrypted credentials.
 const migrateDefaultHome = app.isPackaged && !process.env.DSH_HOME?.trim()
@@ -99,7 +99,7 @@ if (app.isPackaged) {
 }
 
 let focusPrimaryWindow = (): void => {}
-let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
+let stopForRecovery = async (): Promise<void> => { await Promise.all([stopOperationReports(), startupDiagnostics?.finish()]) }
 let shuttingDown = false
 /**
  * Set by quit entries that must not ask: crash recovery exit and restart, and the
@@ -115,6 +115,7 @@ let windowsLanguage: string | undefined = readDesktopLocaleCache(app.getPath('us
 let backendReady = false
 /** Error-level console output of the primary window, attached to crash reports. */
 const rendererConsole = new RendererConsoleTail()
+let startupDiagnostics: DesktopStartupDiagnostics | undefined
 
 // Platform-conventional logs directory (macOS ~/Library/Logs/<name>, otherwise under userData);
 // set before ready so the first fatal report already resolves under it.
@@ -216,7 +217,7 @@ function reportFatal(error: unknown, source: CrashReportSource): void {
   void recovery.report(error, source).catch(async (failure: unknown) => {
     console.error(failure)
     shuttingDown = true
-    await stopOperationReports()
+    await Promise.all([stopOperationReports(), startupDiagnostics?.finish()])
     app.exit(1)
   })
 }
@@ -342,6 +343,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       devTools: true,
     },
   })
+  if (primary) window.once('ready-to-show', () => { startupDiagnostics?.mark('first-paint') })
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
     return { action: 'deny' }
@@ -426,6 +428,8 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 }
 
 async function main(): Promise<void> {
+  startupDiagnostics = new DesktopStartupDiagnostics(join(app.getPath('logs'), 'startup-diagnostics.json'))
+  startupDiagnostics.mark('main-started')
   const encryption = {
     encrypt: (value: string): Buffer => {
       if (!safeStorage.isEncryptionAvailable()) throw new Error('OS credential encryption is unavailable')
@@ -451,7 +455,6 @@ async function main(): Promise<void> {
     historyImportPending = retryHistory || !existsSync(join(home, 'sessions-desktop')) ||
       (!existsSync(join(records, 'fixed-home-completed.json')) && !existsSync(join(records, 'fixed-home-result.json')))
   }
-  if (app.isPackaged) await backupBeforeUpgrade(resolveDshHome(), app.getPath('userData'))
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   let launchAtLogin = false
   const launchAtLoginAvailable = process.platform === 'win32' && app.isPackaged
@@ -735,11 +738,13 @@ async function main(): Promise<void> {
     return {
       start: async () => {
         starting = true
+        startupDiagnostics?.mark('host-started')
         await restartActivation.begin()
         let ready
         try {
           await restartActivation.activateBusiness()
           ready = await host.start()
+          startupDiagnostics?.mark('host-ready')
         }
         catch (error) {
           await host.stop()
@@ -755,6 +760,7 @@ async function main(): Promise<void> {
           try {
             await restartActivation.activateBusiness()
             ready = await host.start()
+            startupDiagnostics?.mark('host-ready')
           }
           catch (restoreError) {
             confirmBusinessUpdate(activeProject, false)
@@ -917,7 +923,10 @@ async function main(): Promise<void> {
           // A replacement Host can have a new port, cookie, or boot injections even at the same URL.
           navigation = undefined
           await navigateMain(applicationUrl)
-          if (backend.host !== undefined) updateJournal?.action('workspace-ready')
+          if (backend.host !== undefined) {
+            startupDiagnostics?.mark('workspace-ready')
+            updateJournal?.action('workspace-ready')
+          }
         })
         workspaceRecovery = recovery
         void recovery.catch((error: unknown) => { reportFatal(error, 'main') }).finally(() => {
@@ -949,7 +958,10 @@ async function main(): Promise<void> {
         await Promise.all([manager.applyRelease(), prepareHostEnvironment()])
       })
       if (backend.host !== undefined) await openInitialWindow()
-      if (backend.host !== undefined) updateJournal?.action('workspace-ready')
+      if (backend.host !== undefined) {
+        startupDiagnostics?.mark('workspace-ready')
+        updateJournal?.action('workspace-ready')
+      }
       // The existing Web document resumes through the boot IPC response.
     })().catch((error: unknown) => {
       updateJournal?.action('workspace-failed')
@@ -1072,13 +1084,25 @@ async function main(): Promise<void> {
     return state
   }
 
+  const updateScheduleConfig = resolveDesktopUpdateScheduleConfig(process.env)
+  const updateCheckRecordPath = join(app.getPath('userData'), 'update-check.json')
+  let rendererReady = false
+  let recording = Promise.resolve()
   const updateSchedule = new DesktopUpdateSchedule({
     get state() { return updates.state },
     check: async (manual) => {
       const [state] = await Promise.all([updates.check(manual), checkRuntime()])
+      if (state.phase === 'idle' || state.phase === 'available') {
+        const text = JSON.stringify({ schema: 1, at: Date.now(), channel: updates.selectedChannel, version: app.getVersion() })
+        recording = recording.then(async () => {
+          const temporary = updateCheckRecordPath + '.writing'
+          await writeFile(temporary, text + '\n', { mode: 0o600, flush: true })
+          await rename(temporary, updateCheckRecordPath)
+        }).catch((error: unknown) => { console.warn('Could not persist update check timestamp', error) })
+      }
       return state
     },
-  }, resolveDesktopUpdateScheduleConfig(process.env))
+  }, updateScheduleConfig)
 
   const downloadUpdate = async (version: string, revision = updates.revision): Promise<DesktopUpdateState> => {
     void track('desktop_upgrade_click', {})
@@ -1150,6 +1174,21 @@ async function main(): Promise<void> {
       }
     }
     updateJournal?.action('renderer-ready')
+    startupDiagnostics?.mark('renderer-ready')
+    if (!rendererReady) {
+      try {
+        const record: unknown = JSON.parse(await readFile(updateCheckRecordPath, 'utf8'))
+        if (typeof record === 'object' && record !== null && 'schema' in record && record.schema === 1
+          && 'version' in record && record.version === app.getVersion()
+          && 'channel' in record && record.channel === updates.selectedChannel && 'at' in record) {
+          updateSchedule.restore(record.at)
+        }
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) console.warn('Ignored unreadable update timestamp')
+      }
+      rendererReady = true
+      automaticCheck()
+    }
     void restartActivation.prune().catch((error: unknown) => { console.warn('Could not clean up old plugin updates', error) })
     if (migrationNoticePending && migrationResult !== undefined) {
       migrationNoticePending = false
@@ -1168,6 +1207,11 @@ async function main(): Promise<void> {
     }
   })
   let businessClientRecovery: Promise<void> | undefined
+  ipcMain.handle(DESKTOP_IPC.inputReady, (event) => {
+    assertProductSender(event)
+    startupDiagnostics?.mark('input-ready')
+    return startupDiagnostics?.finish()
+  })
   ipcMain.handle(DESKTOP_IPC.bootFailed, async (event, message: unknown) => {
     assertDesktopSender(event, ['app'])
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) {
@@ -1175,6 +1219,7 @@ async function main(): Promise<void> {
     }
     if (typeof message !== 'string') throw new Error('dsh desktop: startup failure must be text')
     updateJournal?.action('renderer-failed')
+    void startupDiagnostics?.finish()
     const state = readBusinessUpdateState(activeProject)
     const runtimeState = await readHostRuntimeState(hostRuntimeRoot)
     const runtimeCandidate = runtimeState?.pending?.phase === 'activating'
@@ -1655,10 +1700,11 @@ async function main(): Promise<void> {
 
   const automaticCheck = (): void => {
     if (!quitting) void mandatoryPolicy?.check('foreground-or-resume').catch((error: unknown) => { console.error(error) })
-    if (!quitting) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
+    if (!quitting && rendererReady) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
   }
   powerMonitor.on('resume', automaticCheck)
   app.on('will-quit', () => {
+    void startupDiagnostics?.finish()
     updateSchedule.dispose()
     powerMonitor.off('resume', automaticCheck)
     updates.dispose()
@@ -2056,6 +2102,7 @@ async function main(): Promise<void> {
   })
 
   mainWindow = createMainWindow()
+  startupDiagnostics?.mark('window-created')
   if (typeof manifest !== 'object' || manifest === null) throw new Error('desktop policy: invalid application manifest')
   const developmentPolicy = app.isPackaged ? undefined : process.env.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG
   const policyInput: unknown = app.isPackaged
@@ -2119,7 +2166,6 @@ async function main(): Promise<void> {
     } finally { installingOnLaunch = false }
   }
   await reconcileBackend().catch(() => undefined)
-  automaticCheck()
   // Window lifecycle callbacks run while backend startup is pending.
   if (isQuitting()) return
   const window = currentMainWindow()
@@ -2142,6 +2188,6 @@ if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unk
 }).catch(async (error: unknown) => {
   console.error(error)
   shuttingDown = true
-  await stopOperationReports()
+  await Promise.all([stopOperationReports(), startupDiagnostics?.finish()])
   app.exit(1)
 })

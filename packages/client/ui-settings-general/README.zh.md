@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-client-ui-settings-general
 
+设置页对注册的栏目分组，在本地记住折叠状态。搜索范围包含已折叠的栏目。更新邀请等到当前窗口空闲、没有运行中的会话且没有模态弹窗时再显示。
+
 [English](README.md) | 中文
 
 ## 概述

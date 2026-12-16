@@ -287,6 +287,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * header, sets `isolation: isolate` on its root so the bar stays visible.
      */
     'conversation.view': { kind: 'list'; scope: 'session'; owner: ConvViewOwnerProps }
+    /** Provider-specific recovery for a recorded terminal failure. Unclaimed codes keep the standard row. */
+    'conversation.chat.failure': { kind: 'chain'; scope: 'session'; owner: { code: string } }
     /**
      * Selector-routed replacements for the current Session's resident composer; fixed overlays must
      * portal to the document body because the docked composer contains them.
@@ -296,6 +298,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'conversation.hero.workspace': { kind: 'single'; scope: 'root'; owner: EmptyWorkspaceOwnerProps }
     /** Layers wrapping the Conversation scroll body; `hero` reports a blank, standalone home. */
     'conversation.hero.frame': { kind: 'hoc'; scope: 'root'; owner: HeroFrameOwnerProps }
+    /** Starters may populate an empty draft but cannot submit it. */
+    'conversation.hero.starters': { kind: 'single'; scope: 'root'; owner: { fill: (text: string) => void } }
     /** Brand mark shown before the blank-session headline. */
     'conversation.hero.brand.mark': { kind: 'single'; scope: 'root'; owner: HeroBrandMarkOwnerProps }
     /** Complete title content for the blank-session hero, including any product badge. */
@@ -389,6 +393,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
         'conversation.composer.bar': { kind: 'single'; scope: 'session-maybe' }
         'conversation.input.dock': { kind: 'list'; scope: 'session' }
         'conversation.hero.frame': { kind: 'hoc'; scope: 'root' }
+        'conversation.hero.starters': { kind: 'single'; scope: 'root' }
         'conversation.hero.brand.mark': { kind: 'single'; scope: 'root' }
         'conversation.hero.brand.title': { kind: 'single'; scope: 'root' }
         'conversation.hero.workspace': { kind: 'single'; scope: 'root' }
@@ -511,6 +516,8 @@ export interface ConversationInjected {
    * with a submission in flight stays where it is.
    */
   moveDraft: WorkspaceSessionAdopter
+  /** Fill and focus the current empty draft. */
+  fillDraft: (text: string) => void
   /** Session-addressed composer block source, or the stable absent source. */
   hooks: { composerBlock: ObservableSnapshot<ComposerBlock | undefined> }
 }
@@ -754,7 +761,9 @@ export interface ConversationContentInputProps {
 export interface ConversationWidthControlsInputProps {
   /** Mounted Conversation body measured and styled by the selected controls. */
   container: HTMLDivElement | null
-  /** Current body phase; handles render only for an active transcript. */
+  /** Localized name for the keyboard-accessible width separators. */
+  label: string
+  /** Current body phase; handles stay hidden while content is settling. */
   phase: ConversationContentInputProps['phase']
 }
 

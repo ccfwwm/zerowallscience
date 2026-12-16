@@ -9,6 +9,21 @@ async function collect(chunks: StreamChunk[]): Promise<StreamChunk[]> {
   return result
 }
 
+it.each([
+  ['QUOTA', 'Insufficient account balance', 'ZEROWALL_INSUFFICIENT_BALANCE'],
+  ['INVALID_REQUEST', '余额不足', 'ZEROWALL_INSUFFICIENT_BALANCE'],
+  ['PI_AI_ERROR', '{"error":{"code":"insufficient_balance"}}', 'ZEROWALL_INSUFFICIENT_BALANCE'],
+  ['QUOTA', 'daily quota exceeded', 'QUOTA'],
+  ['PI_AI_ERROR', '429 rate limit exceeded', 'PI_AI_ERROR'],
+  ['AUTH', 'Insufficient balance', 'AUTH'],
+  ['TRANSPORT', 'network offline', 'TRANSPORT'],
+  ['INVALID_REQUEST', 'model_not_found', 'INVALID_REQUEST'],
+])('maps only explicit balance failures for managed requests (%s, %s)', async (code, message, expected) => {
+  const [result] = await collect([{ type: 'finish', reason: { kind: 'error', failure: { code, message } } }])
+  expect(result).toMatchObject({ reason: { failure: { code: expected } } })
+  expect(managedRetryPolicy.retryableCodes).not.toContain('ZEROWALL_INSUFFICIENT_BALANCE')
+})
+
 it('classifies empty upstream length responses as retryable failures', async () => {
   const chunks = await collect([
     { type: 'usage', usage: { inputTokens: 0, outputTokens: 0 } },
