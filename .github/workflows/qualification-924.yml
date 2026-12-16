@@ -1,0 +1,66 @@
+name: ZeroWall Science 9.2.4 Windows upgrade verification
+on:
+  push:
+    branches: [codex/zerowall-9.2.4-qa]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ['9.2.2', '9.2.3', '9.2.4']
+    env:
+      FROM_VERSION: ${{ matrix.from }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/qualification
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 49731815119
+          github-token: ${{ github.token }}
+          name: science-win-x64
+          path: .github/qualification/packages
+      - name: Verify build commit and reference installer
+        working-directory: .github/qualification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $metadata = Get-Content -Raw packages/win-x64.json | ConvertFrom-Json
+          if ($metadata.version -ne '9.2.4' -or $metadata.commit -ne '8c9d1faf5f41a31166d5ddd8bca0734133848d1d' -or $metadata.preview -or $metadata.target -ne 'win-x64') { throw 'Unexpected installer' }
+          $v = $env:FROM_VERSION
+          if ($v -ne '9.2.4') {
+            gh release download "v$v" -p "zerowall-science-$v-win-x64.exe" -D packages
+            if ($LASTEXITCODE) { throw 'Could not load prior package' }
+          }
+          $expected = @{'9.2.2'='4e7de9e643b6c3806420afe78213c07409bd26f11d1463ea45ab18b06d4f2f1e'; '9.2.3'='ecfa2ae0c6595e895b029f8640e23ac31555346e1cd3e48ed7dd7ba8bc8e24f7'; '9.2.4'='cb486728c501997c3237cc1c6e5a849bad8ddf2e0277a60f03aeae261eb723ac'}
+          foreach ($ver in @($v,'9.2.4')) {
+            if ((Get-FileHash "packages/zerowall-science-$ver-win-x64.exe").Hash -ne $expected[$ver]) { throw 'Installer hash mismatch' }
+          }
+      - name: Prepare UI driver and OS encryption fixture
+        working-directory: .github/qualification
+        run: |
+          Set-Content -LiteralPath package.json -Value '{"name":"zw-qa","private":true}'
+          npm install --ignore-scripts=false --no-fund --no-audit --workspaces=false playwright-core@1.61.1 electron@44.11.5
+      - name: Install, start, upgrade, verify local state and work offline
+        working-directory: .github/qualification
+        env:
+          HOSTED: ${{ runner.environment }}
+        run: node check.mjs
+      - uses: actions/upload-artifact@v7.0.1
+        if: always()
+        with:
+          name: win-evidence-${{ matrix.from }}
+          path: .github/qualification/results/
+          if-no-files-found: warn
+          retention-days: 14
