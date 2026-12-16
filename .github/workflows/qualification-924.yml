@@ -1,4 +1,4 @@
-name: ZeroWall Science 9.2.4 Windows upgrade verification
+name: ZeroWall Science 9.2.4 additional dark-theme verification
 on:
   push:
     branches: [codex/zerowall-9.2.4-qa]
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: ['9.2.2', '9.2.3', '9.2.4']
+        from: ['9.2.4']
     env:
       FROM_VERSION: ${{ matrix.from }}
     steps:

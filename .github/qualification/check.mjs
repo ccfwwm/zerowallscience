@@ -151,16 +151,30 @@ async function launch(version,name,ui=false){
         await page.setViewportSize({width,height});await delay(350);await shot('screen-'+width)
       }
       await page.setViewportSize({width:1440,height:920})
-      await page.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});await delay(500);await shot('dark-reduced')
-      await page.emulateMedia({colorScheme:'light',forcedColors:'active'});await delay(300);await shot('contrast')
-      await page.emulateMedia({colorScheme:'light',forcedColors:'none',reducedMotion:'no-preference'})
+      await page.emulateMedia({colorScheme:'light',reducedMotion:'reduce'})
       const settings=page.getByRole('button',{name:/设置|settings/i}).last()
       if(await settings.isVisible()){
-        await settings.click();for(const t of [0,50,100,180,300]){await delay(50);await shot('settings-'+t)};await shot('settings')
+        await settings.click();await delay(350)
+        const dark=page.getByRole('button',{name:/^(深色|Dark)$/})
+        await dark.click()
+        await page.locator('body[data-ds-dark-theme]').waitFor()
+        assert.equal(await dark.getAttribute('aria-pressed'),'true')
+        await shot('actual-dark-settings')
         for(const [label,re] of [['about',/关于 ZeroWall|About ZeroWall/i],['updates',/软件更新|Software updates/i],['cloud',/云账户与充值|Cloud account/i]]){
           const entry=page.getByText(re).first()
-          if(await entry.isVisible()){await entry.click();await delay(380);await shot(label)}
+          await entry.click();await delay(380);await shot('actual-dark-'+label)
         }
+        const general=page.getByText(/^(通用设置|General)$/).first()
+        await general.click()
+        await page.keyboard.press('Escape')
+        await page.locator('[data-composer-input][contenteditable="true"]:visible').first().waitFor()
+        await shot('actual-dark-home')
+        await settings.click();await delay(250)
+        await page.getByRole('button',{name:/^(浅色|Light)$/}).click()
+        await page.locator('body:not([data-ds-dark-theme])').waitFor()
+        await page.emulateMedia({colorScheme:'light',forcedColors:'active'})
+        await shot('actual-high-contrast-settings')
+        await page.emulateMedia({colorScheme:'light',forcedColors:'none',reducedMotion:'no-preference'})
         await page.keyboard.press('Escape')
       }
     }
