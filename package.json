@@ -334,7 +334,7 @@
     "tsx": "^4.23.13",
     "typescript": "^6.0.3",
     "typescript7": "npm:typescript@7.1.0-beta",
-    "vite": "8.2.2",
+    "vite": "8.2.6",
     "vite-tsconfig-paths": "^6.1.1",
     "vitest": "^4.1.11",
     "@deepseek-ai/dsh-skill-office": "workspace:*",
