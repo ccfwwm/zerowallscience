@@ -1,4 +1,4 @@
-name: ZeroWall Science 9.2.4 additional dark-theme verification
+name: ZeroWall Science 9.2.4 Windows upgrade verification
 on:
   push:
     branches: [codex/zerowall-9.2.4-qa]
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: ['9.2.4']
+        from: ['9.2.2', '9.2.3', '9.2.4', 'series']
     env:
       FROM_VERSION: ${{ matrix.from }}
     steps:
@@ -27,7 +27,7 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@v8
         with:
-          run-id: 49731815119
+          run-id: 49762753239
           github-token: ${{ github.token }}
           name: science-win-x64
           path: .github/qualification/packages
@@ -37,14 +37,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $metadata = Get-Content -Raw packages/win-x64.json | ConvertFrom-Json
-          if ($metadata.version -ne '9.2.4' -or $metadata.commit -ne '8c9d1faf5f41a31166d5ddd8bca0734133848d1d' -or $metadata.preview -or $metadata.target -ne 'win-x64') { throw 'Unexpected installer' }
+          if ($metadata.version -ne '9.2.4' -or $metadata.commit -ne '896bd1c2701915bfa0c96e897279ab9d09f3da14' -or $metadata.preview -or $metadata.target -ne 'win-x64') { throw 'Unexpected installer' }
           $v = $env:FROM_VERSION
-          if ($v -ne '9.2.4') {
+          if ($v -eq 'series') { $versions=@('9.2.2','9.2.3','9.2.4') } else { $versions=@($v,'9.2.4') }
+          foreach ($v in $versions) {
+            if ($v -eq '9.2.4') { continue }
             gh release download "v$v" -p "zerowall-science-$v-win-x64.exe" -D packages
             if ($LASTEXITCODE) { throw 'Could not load prior package' }
           }
-          $expected = @{'9.2.2'='4e7de9e643b6c3806420afe78213c07409bd26f11d1463ea45ab18b06d4f2f1e'; '9.2.3'='ecfa2ae0c6595e895b029f8640e23ac31555346e1cd3e48ed7dd7ba8bc8e24f7'; '9.2.4'='cb486728c501997c3237cc1c6e5a849bad8ddf2e0277a60f03aeae261eb723ac'}
-          foreach ($ver in @($v,'9.2.4')) {
+          $expected = @{'9.2.2'='4e7de9e643b6c3806420afe78213c07409bd26f11d1463ea45ab18b06d4f2f1e'; '9.2.3'='ecfa2ae0c6595e895b029f8640e23ac31555346e1cd3e48ed7dd7ba8bc8e24f7'; '9.2.4'='e993cbd83fc6acdf6d5198acef58bb57828b048e384a7861b001f356bd5b7d97'}
+          foreach ($ver in $versions) {
             if ((Get-FileHash "packages/zerowall-science-$ver-win-x64.exe").Hash -ne $expected[$ver]) { throw 'Installer hash mismatch' }
           }
       - name: Prepare UI driver and OS encryption fixture

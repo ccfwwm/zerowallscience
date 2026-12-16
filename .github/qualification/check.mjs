@@ -12,7 +12,8 @@ assert.equal(process.env.HOSTED,'github-hosted')
 assert.equal(process.env.GITHUB_ACTIONS,'true')
 assert.equal(process.platform,'win32')
 assert(!process.env.DSH_HOME)
-const from=process.env.FROM_VERSION, target='9.2.4'
+const series=process.env.FROM_VERSION==='series'
+const from=series?'9.2.2':process.env.FROM_VERSION, target='9.2.4'
 assert(['9.2.2','9.2.3',target].includes(from))
 const root=fs.mkdtempSync(join(process.env.RUNNER_TEMP,'科研 升级-'))
 const dir=join(root,'ZeroWall Science'), exe=join(dir,'ZeroWallScience.exe')
@@ -75,7 +76,9 @@ async function launch(version,name,ui=false){
   const journal=join(root,name);fs.mkdirSync(journal)
   const started=Date.now()
   const active=join(profile,'DevToolsActivePort')
-  if(fs.existsSync(active))fs.unlinkSync(active)
+  for(let retry=0;fs.existsSync(active);retry++){
+    try{fs.unlinkSync(active);break}catch(error){if(error.code==='ENOENT')break;if(retry>=30||!['EBUSY','EPERM'].includes(error.code))throw error;await delay(100)}
+  }
   const child=spawn(exe,['--remote-debugging-port=0','--lang=zh-CN'],{cwd:root,env:{...process.env,DSH_DESKTOP_UPDATE_JOURNAL_DIR:journal,ZEROWALL_VERIFY_DESKTOP:'1'},stdio:['ignore','ignore','pipe']})
   const closed=once(child,'close')
   const observer=spawn('pwsh',['-NoProfile','-NonInteractive','-Command',"$p=Get-Process -Id "+child.pid+"; while (-not $p.HasExited) { $p.Refresh(); if($p.MainWindowHandle -ne 0){ if(-not $seen){$seen=$true; [Console]::WriteLine([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())}; if(-not $p.Responding){[Console]::WriteLine('hung')} }; Start-Sleep -Milliseconds 100 }"],{stdio:['ignore','pipe','ignore']})
@@ -89,7 +92,8 @@ async function launch(version,name,ui=false){
     console.log('Launching',version,name)
     while(!ws && Date.now()-started<30000 && child.exitCode===null){
       if(fs.existsSync(active)){
-        const [port,path]=fs.readFileSync(active,'utf8').trim().split(/\r?\n/)
+        let text;try{text=fs.readFileSync(active,'utf8')}catch(error){if(!['EBUSY','ENOENT','EPERM'].includes(error.code))throw error;await delay(50);continue}
+        const [port,path]=text.trim().split(/\r?\n/)
         if(/^\d+$/.test(port)&&path?.startsWith('/devtools/browser/'))ws='ws://127.0.0.1:'+port+path
       }
       await delay(25)
@@ -153,8 +157,8 @@ async function launch(version,name,ui=false){
       await page.setViewportSize({width:1440,height:920})
       await page.emulateMedia({colorScheme:'light',reducedMotion:'reduce'})
       const settings=page.getByRole('button',{name:/设置|settings/i}).last()
-      if(await settings.isVisible()){
-        await settings.click();await delay(350)
+      assert(await settings.isVisible(),'Missing settings');{
+        await settings.click();for (const wait of [0,1,2,3,4]){await delay(wait===0?0:55);await shot('settings-frame-'+wait)};await delay(350);await shot('settings-light')
         const dark=page.getByRole('button',{name:/^(深色|Dark)$/})
         await dark.click()
         await page.locator('body[data-ds-dark-theme]').waitFor()
@@ -191,6 +195,11 @@ async function launch(version,name,ui=false){
 install(from)
 await launch(from,'first')
 await launch(from,'prior-warm')
+if(series){
+  install('9.2.3')
+  await launch('9.2.3','intermediate')
+  await launch('9.2.3','intermediate-warm')
+}
 checkData(true)
 install(target)
 await launch(target,'upgrade',true)
@@ -203,4 +212,4 @@ const block="New-NetFirewallRule -DisplayName 'ZWS isolated offline test' -Progr
 shell(block)
 try{await launch(target,'offline')}finally{shell("Remove-NetFirewallRule -DisplayName 'ZWS isolated offline test'")}
 checkData()
-log('complete',{from,target,starts:6,upgraded:true,reinstalled:true})
+log('complete',{from,target,starts:series?8:6,upgraded:true,reinstalled:true})
