@@ -36,6 +36,7 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
   const [testing, setTesting] = useState(false)
   const busy = state.pending !== null || testing
   const [open, setOpen] = useState(false)
+  const [closing, setClosing] = useState(false)
   const [pane, setPane] = useState<Pane>('root')
   const [browseKey, setBrowseKey] = useState<string>()
   const [query, setQuery] = useState('')
@@ -47,12 +48,12 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
   const search = useRef<HTMLInputElement>(null)
   const mounted = useRef(true)
   const id = useId()
-  const position = useFloatingPanel(open, trigger, menu)
+  const position = useFloatingPanel(open || closing, trigger, menu)
   const browsing = groups.find(group => group.key === browseKey) ?? currentGroup ?? groups[0]
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const filteredGroups = groups.filter(group => `${group.name} ${group.metadata?.description ?? ''}`.toLocaleLowerCase().includes(normalizedQuery))
   const models = browsing?.models.filter(row => `${row.model.name} ${row.model.id}`.toLocaleLowerCase().includes(normalizedQuery)) ?? []
-  const close = (focus = true) => { setOpen(false); setBrowseKey(undefined); setQuery(''); if (focus) trigger.current?.focus() }
+  const close = (focus = true) => { setClosing(true); setOpen(false); if (focus) trigger.current?.focus() }
   const drill = (next: Pane) => { setQuery(''); setPane(next); if (next === 'root') setBrowseKey(undefined) }
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => {
@@ -66,10 +67,17 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
     return () => document.removeEventListener('mousedown', outside)
   }, [open])
   useEffect(() => {
-    if (!open) return
+    if (!open || position.visibility === 'hidden') return
     const target = search.current ?? menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled), [data-choice]:not(:disabled)')
     target?.focus()
-  }, [open, pane])
+  }, [open, pane, position.visibility])
+  useEffect(() => {
+    if (!closing || open) return
+    let live = true
+    const animations = menu.current?.getAnimations?.() ?? []
+    void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { if (live) setClosing(false) })
+    return () => { live = false }
+  }, [closing, open])
   useEffect(() => {
     if (locked || !available) { setOpen(false); setBrowseKey(undefined) }
   }, [locked, available])
@@ -155,13 +163,13 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
       onKeyDown={event => { if (open) keyDown(event) }} onClick={() => {
         if (busy) return
         if (open) { close(); return }
-        setBrowseKey(currentGroup?.key); setPane('root'); setQuery(''); setError(undefined); setRetrySelection(undefined); setOpen(true)
+        setBrowseKey(currentGroup?.key); setPane('root'); setQuery(''); setError(undefined); setRetrySelection(undefined); setClosing(false); setOpen(true)
       }}>
       <Cpu size={16} className={css.triggerIcon} aria-hidden="true" /><span className={css.triggerName}>{modelLabel}</span>
       {rate && <span className={css.triggerMeta}>· {rate}</span>}{effortLabel && <span className={css.triggerMeta}>· {effortLabel}</span>}
       {busy ? <LoaderCircle size={14} className={css.spin} /> : <ChevronDown size={13} aria-hidden="true" />}
     </button>
-    {open && createPortal(<div ref={menu} id={id} className={css.menu} style={position} role="dialog" aria-label={t('menu')} onKeyDown={keyDown}>
+    {(open || closing) && createPortal(<div ref={menu} id={id} className={css.menu} data-closing={closing || undefined} inert={!open} style={position} role="dialog" aria-label={t('menu')} onKeyDown={keyDown}>
       {pane === 'root' ? <>
         {nodes && currentGroup?.cloud && <button data-choice type="button" className={css.row} disabled={busy} onClick={() => drill('gateway')}>
           <span>{t('gateway')}</span><span className={css.value}>{gateways.find(row => row.baseUrl === active)?.label ?? active}</span><ChevronRight size={14} />

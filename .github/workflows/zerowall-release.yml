@@ -128,7 +128,7 @@ jobs:
           path: .artifacts/python-inputs
       - run: node distribution/scripts/assemble-python-assets.mjs
       - run: pnpm run zerowall:pack
-      - run: node --test distribution/scripts/office-versions.test.mjs
+      - run: node --test distribution/scripts/office-versions.test.mjs distribution/scripts/isolated-versions.test.mjs
       - run: pnpm run zerowall:isolated
       - uses: actions/upload-artifact@v7.0.1
         with:

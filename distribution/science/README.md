@@ -49,7 +49,7 @@ The bundle supplies its own plugin configuration. Later user profile patches can
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-The [patch](cordis.patch.yml) configures Discover and official credential onboarding. Each selected dependency supplies its own bundle patch. It owns the account-page and credential-onboarding choices. Desktop Host only resolves packages and launches the official profile runner. The bundle's dependency ranges and plugin peer declarations use minimum versions; the desktop lockfile selects reproducible builds. The [npm distribution guide](https://github.com/ccfwwm/zerowallscience-newui/blob/main/docs/developer/zerowall/npm-distribution.md) owns publication and migration commands.
+The [patch](cordis.patch.yml) configures Discover and official credential onboarding. Each selected dependency supplies its own bundle patch. It owns the account-page and credential-onboarding choices. Desktop Host only resolves packages and launches the official profile runner. The bundle's dependency ranges and plugin peer declarations use minimum versions; the desktop lockfile selects reproducible builds. The isolated archive check pins every published DSH package to the workspace release and verifies the installed versions in the lockfile. The [npm distribution guide](https://github.com/ccfwwm/zerowallscience-newui/blob/main/docs/developer/zerowall/npm-distribution.md) owns publication and migration commands.
 
 On Windows Desktop the bundle selects `@zerowall/dsh-computer-use-win` once and records the default in the profile manifest. It saves the original manifest and changed patches before replacing the legacy identity. Later changes to the package switch persist across restarts.
 

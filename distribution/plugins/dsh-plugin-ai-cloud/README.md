@@ -16,6 +16,8 @@ Chat models in groups explicitly typed Gemini use Google's native Generative Lan
 
 Claude chat models expose Low, Medium and High thinking intensity. Adaptive Claude models also expose Max and, where supported, Xhigh; they send native adaptive thinking and output effort. Older thinking models use token budgets. Unsupported levels and the gateway-incompatible Off option stay hidden. After updating this plugin, restart Desktop to load the new model capabilities.
 
+The grouped model menu moves focus into the panel after it is positioned, returns focus to its trigger after Escape, and completes a short exit animation before removal. Reduced-motion settings use an opacity-only exit.
+
 ## Use
 
 AI Cloud initializes the default for new conversations from the available GPT group with the lowest known multiplier of at least 0.3×. At equal multipliers, it prefers `gpt-6.3-astra`. It applies the same rule when the saved managed GPT default lacks a reasoning effort, is unavailable, or has a multiplier below 0.3×. When no group qualifies, the saved default stays in place.
