@@ -123,6 +123,9 @@ async function launch(version,name,ui=false){
       assert(Date.parse(report.timing.startedAt)>=started-1000)
       assert(report.timing.milestones.some(m=>m.milestone==='input-ready'))
     }
+    const skip=page.getByRole('button',{name:/Skip for now|暂时跳过/i}).first()
+    const skipCloud=async()=>{if(await skip.isVisible()){await skip.click();await delay(350)}}
+    await skipCloud()
     if(name==='first'||ui)await shot('home')
     const editor=page.locator('[data-composer-input][contenteditable="true"]:visible').first()
     await editor.focus();await page.keyboard.insertText('test123');await delay(120)
@@ -133,11 +136,11 @@ async function launch(version,name,ui=false){
     if(saved)assert.deepEqual(await preference(),saved)
     if(ui){
       await page.setViewportSize({width:1920,height:1080});await delay(450)
-      await shot('wide')
+      await skipCloud();await shot('wide')
       for(const [handle,x,y] of [['[data-width-handle]',-65,0],['[data-composer-height-handle]',0,-92]]){
         const el=page.locator(handle+':visible').first();await el.waitFor({state:'visible'})
         const box=await el.boundingBox(),cx=box.x+box.width/2,cy=box.y+box.height/2
-        await page.mouse.move(cx,cy);await page.mouse.down();await page.mouse.move(cx+x,cy+y,{steps:12});await page.mouse.up();await delay(150)
+        await skipCloud();console.log('Hit check',handle,await el.evaluate(e=>{const b=e.getBoundingClientRect();return e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2))}));await page.mouse.move(cx,cy);await page.mouse.down();await page.mouse.move(cx+x,cy+y,{steps:12});await page.mouse.up();await delay(150)
       }
       saved=await preference();report.preferences=saved;await shot('drag')
       assert(saved.every(v=>Number(v)>0),'Size preference missing')
