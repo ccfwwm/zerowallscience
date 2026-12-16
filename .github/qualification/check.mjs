@@ -176,8 +176,11 @@ install(target)
 await launch(target,'upgrade',true)
 checkData()
 await launch(target,'warm')
+install(target)
+await launch(target,'reinstall')
+checkData()
 const block="New-NetFirewallRule -DisplayName 'ZWS isolated offline test' -Program $env:TEST_EXE -Direction Outbound -Action Block -RemoteAddress '0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255','2000::/3' -ErrorAction Stop | Out-Null"
 shell(block)
 try{await launch(target,'offline')}finally{shell("Remove-NetFirewallRule -DisplayName 'ZWS isolated offline test'")}
 checkData()
-log('complete',{from,target,starts:5,upgraded:true})
+log('complete',{from,target,starts:6,upgraded:true,reinstalled:true})
