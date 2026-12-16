@@ -160,7 +160,7 @@ async function launch(version,name,ui=false){
         await page.locator('body[data-ds-dark-theme]').waitFor()
         assert.equal(await dark.getAttribute('aria-pressed'),'true')
         await shot('actual-dark-settings')
-        for(const [label,re] of [['about',/关于 ZeroWall|About ZeroWall/i],['updates',/软件更新|Software updates/i],['cloud',/云账户与充值|Cloud account/i]]){
+        for(const [label,re] of [['about',/关于 ZeroWall|About ZeroWall/i],['updates',/^(软件更新|Updates|Software updates)$/i],['cloud',/云账户与充值|Cloud account/i]]){
           const entry=page.getByText(re).first()
           await entry.click();await delay(380);await shot('actual-dark-'+label)
         }
