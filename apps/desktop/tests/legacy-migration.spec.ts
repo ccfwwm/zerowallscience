@@ -1,6 +1,6 @@
 /** Migration preserves released bytes, account choices, and recovery copies across interrupted starts. */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,7 +11,7 @@ import { DesktopSecretVault } from '../src/secret-vault.ts'
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'zerowall-v9-migration-')); roots.push(root)
+  const root = await mkdtemp(join(process.platform === 'darwin' ? await realpath(tmpdir()) : tmpdir(), 'zerowall-v9-migration-')); roots.push(root)
   const source = join(root, 'old'), target = join(root, 'new'), key = randomBytes(32)
   const encryption = {
     encrypt: (value: string) => {
@@ -30,6 +30,15 @@ async function fixture() {
   }
   return { root, source, target, encryption, vaultPath, vault, put }
 }
+
+it('refuses a linked ancestor even if the selected home has a short Windows name', async () => {
+  const f = await fixture()
+  const link = join(f.root, 'ALIAS~1')
+  await symlink(f.source, link, process.platform === 'win32' ? 'junction' : 'dir')
+  await mkdir(join(f.source, 'previous'))
+  await expect(prepareFixedDesktopHome(f.target, join(link, 'previous'))).rejects.toThrow('Linked migration paths')
+  await expect(readFile(join(f.target, '.migration/desktop-home.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+})
 
 it('keeps the fixed home and merges only missing configuration from a versioned home', async () => {
   const f = await fixture()

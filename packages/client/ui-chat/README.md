@@ -10,8 +10,6 @@ Desktop product events use the optional [product analytics service](../product-a
 
 ## Summary
 
-The terminal error row passes its recorded code to the `conversation.chat.failure` chain. An account plugin can provide a recovery action. Unclaimed errors keep the standard localized row.
-
 Use this package to render a browser chat from recorded Session conversations, including historical images, localized actions, and restored scroll position. Work-details modes control reasoning previews and process visibility without hiding Assistant replies; Verbose keeps completed-turn process rows visible. Local transcript and steering submissions appear immediately, remain in their original surface, and disappear atomically when authoritative Session records arrive, while queued submissions stay outside Chat. The package does not assemble or modify model requests.
 
 File-mention providers receive the viewed Session ID with the closing-turn owner, so links into inherited history can address the fork itself.
@@ -71,6 +69,8 @@ Text and reasoning contribute to Assistant visibility only when they contain a n
 
 <a id="command-and-failure-rows"></a>
 ## Command and failure rows
+
+The terminal error row passes its recorded code to the `conversation.chat.failure` chain. An account plugin can provide a recovery action. Unclaimed errors keep the standard localized row.
 
 Subagent result notices use the Agents icon and show only the localized execution outcome in their heading, without a task description or child ID. Completed means that execution ended normally, not that its output passed validation. Historical notices without a readable outcome retain the generic title; unfamiliar outcomes display “Subagent run ended unexpectedly”. Expanded notices preserve their original model-facing body.
 

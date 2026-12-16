@@ -4,7 +4,7 @@ description: "Desktop runs the Harness workspace in a native application. This r
 
 # DeepSeek Harness Desktop
 
-Packaged upgrades reuse the unversioned harness home and encrypted credential vault. An existing Skills catalog or MCP database takes precedence over a versioned home, including deliberate removals. Desktop writes the most recent local launch timings and event loop delays to startup-diagnostics.json in its logs directory. Delete that file to clear the report. Ordinary update checks start after renderer readiness and reuse successful checks for twelve hours.
+Packaged upgrades reuse the unversioned harness home and encrypted credential vault. An existing Skills catalog or MCP database takes precedence over a versioned home, including deliberate removals. Desktop writes the most recent local launch timings and event loop delays to startup-diagnostics.json in its logs directory. Delete that file to clear the report. Ordinary update checks start after renderer readiness and reuse successful checks for twelve hours. Migration accepts Windows short paths and rejects symbolic links and junctions.
 
 English | [中文](README.zh.md)
 

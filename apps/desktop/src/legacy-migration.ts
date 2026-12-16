@@ -65,15 +65,26 @@ async function checkpointExists(path: string): Promise<boolean> {
   return true
 }
 
+// Windows expands short names such as RUNNER~1 without traversing a link.
+async function linkedPath(path: string): Promise<boolean> {
+  const canonical = resolve(await realpath(path))
+  if (relative(path, canonical) === '') return false
+  if (process.platform !== 'win32' || !/~[0-9]/u.test(path)) return true
+  for (let parent = dirname(path); parent !== dirname(parent); parent = dirname(parent)) {
+    if ((await lstat(parent)).isSymbolicLink()) return true
+  }
+  return false
+}
+
 async function safe(root: string, file: string): Promise<boolean> {
   const rel = relative(root, file)
-  if (rel === '..' || rel.startsWith('..' + sep) || resolve(root, rel) !== resolve(file)) throw new Error('Unsafe migration path')
+  if (isAbsolute(rel) || rel === '..' || rel.startsWith('..' + sep) || resolve(root, rel) !== resolve(file)) throw new Error('Unsafe migration path')
   let current = resolve(root)
   for (const segment of ['', ...rel.split(sep).filter(Boolean)]) {
     current = join(current, segment)
     try {
       const stat = await lstat(current)
-      if (stat.isSymbolicLink() || resolve(await realpath(current)).toLowerCase() !== resolve(current).toLowerCase()) throw new Error('Linked migration paths require manual recovery')
+      if (stat.isSymbolicLink() || await linkedPath(current)) throw new Error('Linked migration paths require manual recovery')
     } catch (error) { if (absent(error)) return false; throw error }
   }
   return true
