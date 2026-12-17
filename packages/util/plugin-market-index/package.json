@@ -36,7 +36,7 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/dsh-package-manifest": "workspace:*",
-    "semver": "^7.8.5"
+    "semver": "^7.8.6"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
