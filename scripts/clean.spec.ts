@@ -98,6 +98,30 @@ describe('RepositoryCleaner', () => {
     expect(existsSync(join(root, 'native/system/tsconfig.tsbuildinfo'))).toBe(false)
   })
 
+  it('removes the skills plugin shared declarations and sibling runtime bundles', async () => {
+    const root = fixture()
+    const plugin = 'distribution/plugins/dsh-plugin-skills'
+    addProject(root, plugin, 'lib/shared-types')
+    write(join(root, plugin, 'lib/shared-types/index.d.ts'))
+    write(join(root, plugin, 'lib/index.js'))
+
+    await new RepositoryCleaner(root).clean()
+
+    expect(existsSync(join(root, plugin, 'lib'))).toBe(false)
+    expect(existsSync(join(root, plugin, 'src/index.ts'))).toBe(true)
+  })
+
+  it('leaves build state intact when a project declares an unrecognized output directory', async () => {
+    const root = fixture()
+    addProject(root, 'products/shell', 'lib/shared-types')
+    write(join(root, 'products/shell/lib/shared-types/index.d.ts'))
+    write(join(root, '.dsh-build/client-build-environment.json'))
+
+    await expect(new RepositoryCleaner(root).clean()).rejects.toThrow('products/shell/lib/shared-types')
+    expect(existsSync(join(root, 'products/shell/lib/shared-types/index.d.ts'))).toBe(true)
+    expect(existsSync(join(root, '.dsh-build/client-build-environment.json'))).toBe(true)
+  })
+
   it('removes pnpm links to deleted or cleaned packages and keeps live links', async () => {
     const root = fixture()
     addProject(root, 'packages/core/live')

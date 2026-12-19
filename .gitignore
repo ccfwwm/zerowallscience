@@ -12,6 +12,7 @@ lib/
 !/distribution/plugins/dsh-plugin-skills/resources/skills/**/lib/
 !/distribution/plugins/dsh-plugin-skills/resources/skills/**/lib/**
 *.tsbuildinfo
+/*.log
 pnpm-debug.log
 .pnpm-store/
 .cache/

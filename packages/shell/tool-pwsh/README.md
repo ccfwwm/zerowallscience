@@ -62,7 +62,7 @@ With a job registry composed, a foreground command is registered with `ctx.jobs`
 
 ### Windows-specific sandbox behavior
 
-Under a sandboxing executor, denied commands report `[sandbox: file access denied under <mode> mode]`, and the same one-shot escalation path applies: retry the exact command once with `sandbox_permissions` plus a `justification` through user approval. The justification asks the model to use the language of the current user request. The tool also teaches two Windows-restricted-token contracts in its description: read-only pwsh runs in ConstrainedLanguage (`.NET` static calls, `Add-Type`, COM, and reflection fail with "only core types" errors), and in both confined modes programs cannot open named pipes, so a command that captures another program's output through piped stdio fails with EPERM — escalate the exact command once or restructure it to avoid capturing output.
+Omit `sandbox_permissions` and `justification` for ordinary commands. A sandbox denial reports `[sandbox: file access denied under <mode> mode]`. For a one-shot retry of that exact command with wider permissions, provide `sandbox_permissions` and a non-empty `justification` in the user's language. The retry requires user approval. Read-only PowerShell runs in ConstrainedLanguage, where `.NET` static calls, `Add-Type`, COM, and reflection fail with "only core types" errors. In both confined modes, programs cannot open named pipes. Capturing another program's output through piped stdio fails with EPERM. Request approval for that exact command once or restructure it to avoid capturing output.
 
 ### What can go wrong
 

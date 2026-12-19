@@ -89,7 +89,7 @@ export class RepositoryCleaner {
   }
 
   /**
-   * Remove generated build state and package directories containing only known residue.
+   * Remove project-reference outputs, generated build state, and package directories containing only known residue.
    * @returns Repository-relative paths that were removed.
    */
   async clean(): Promise<string[]> {
@@ -121,8 +121,7 @@ export class RepositoryCleaner {
     )
 
     // The root project-reference graph is the source of truth for live build targets.
-    // Each emitting project declares lib/types as outDir; its parent lib also owns
-    // the sibling runtime bundles, so the complete build output root is removed.
+    // Declaration output under lib shares that directory with the runtime bundles.
     for (const outputDirectory of this.buildOutputDirectories()) {
       await this.addIfPresent(targets, outputDirectory, canonicalRoot)
     }
@@ -176,6 +175,7 @@ export class RepositoryCleaner {
     const pending = [join(this.root, 'tsconfig.json')]
     const visited = new Set<string>()
     const nativeEntryOutput = join(this.root, 'native/system/packages/entry/lib')
+    const skillsSharedTypesOutput = join(this.root, 'distribution/plugins/dsh-plugin-skills/lib/shared-types')
 
     while (pending.length > 0) {
       const nextConfigPath = pending.pop()
@@ -187,13 +187,13 @@ export class RepositoryCleaner {
       const parsed = parseConfig(configPath)
       if (parsed.options.outDir !== undefined) {
         const typesDirectory = resolve(parsed.options.outDir)
-        const outputDirectory = basename(typesDirectory) === 'types'
+        const outputDirectory = basename(typesDirectory) === 'types' || typesDirectory === skillsSharedTypesOutput
           ? dirname(typesDirectory)
           : typesDirectory === nativeEntryOutput
             ? typesDirectory
             : undefined
         if (outputDirectory === undefined) {
-          throw new Error(`clean: expected TypeScript outDir to end in /types: ${repositoryPath(this.root, typesDirectory)}`)
+          throw new Error(`clean: unrecognized TypeScript outDir: ${repositoryPath(this.root, typesDirectory)}`)
         }
         this.assertRepositoryTarget(outputDirectory)
         outputs.add(outputDirectory)

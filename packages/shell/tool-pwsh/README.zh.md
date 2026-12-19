@@ -62,7 +62,7 @@ kind: "package-reference"
 
 ### Windows 特有的沙箱行为
 
-在沙箱执行器下，被拒绝的命令会报告 `[sandbox: file access denied under <mode> mode]`，并适用相同的单次升权路径：用 `sandbox_permissions` 加一句 `justification`，经用户审批后重试完全相同的命令一次。理由字段提示模型使用用户当前提问的语言。工具还会在其描述中教授两条 Windows 受限令牌约定：只读 pwsh 运行在 ConstrainedLanguage 中（`.NET` 静态调用、`Add-Type`、COM 与反射会以 "only core types" 错误失败）；两种受限模式下程序都无法打开命名管道，因此通过管道 stdio 捕获另一程序输出的命令会以 EPERM 失败——请升权该确切命令一次，或重构命令以避免捕获输出。
+普通命令省略 `sandbox_permissions` 和 `justification`。沙箱拒绝会报告 `[sandbox: file access denied under <mode> mode]`。确需使用更高权限重试同一命令时，提供 `sandbox_permissions` 和以用户语言填写的非空 `justification`。重试需要用户审批。只读 PowerShell 运行在 ConstrainedLanguage 中，`.NET` 静态调用、`Add-Type`、COM 和反射会以 "only core types" 错误失败。两种受限模式下的程序都无法打开命名管道。通过 stdio 管道捕获另一程序的输出会触发 EPERM。可以为原命令申请一次提权，或调整命令以避免捕获输出。
 
 ### 可能出什么问题
 
