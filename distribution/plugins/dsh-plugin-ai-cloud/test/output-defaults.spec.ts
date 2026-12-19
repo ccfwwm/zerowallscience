@@ -34,19 +34,19 @@ const defaultSnapshot: AiCloudAccountSnapshot = {
     { groupId: '2', groupName: 'Economy', modelId: 'gpt-6.2-sol' },
     { groupId: '3', groupName: 'Unknown', modelId: 'gpt-6.2-sol' },
     { groupId: '4', groupName: 'Eligible', modelId: 'gpt-6.1-sol' },
-    { groupId: '4', groupName: 'Eligible', modelId: 'gpt-6.2-sol' },
+    { groupId: '4', groupName: 'Eligible', modelId: 'gpt-6.3-astra' },
   ].map(model => ({ ...model, providerId: route(model.groupId), baseUrl: 'https://code.aicodeme.xyz' })),
 }
 
 it.each([
   nativeDefault,
-  { provider: route('4'), model: 'gpt-6.2-sol' },
+  { provider: route('4'), model: 'gpt-6.3-astra' },
   { provider: route('2'), model: 'gpt-6.2-sol', reasoningEffort: ReasoningEffortId('xhigh') },
 ])('saves the lowest eligible GPT group and a supported effort for $provider', async initial => {
   const { controller, save } = defaultsFixture(initial)
   await controller.update(defaultSnapshot)
   await controller.update(defaultSnapshot)
-  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.2-sol', reasoningEffort: 'xhigh' })
+  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.3-astra', reasoningEffort: 'xhigh' })
 })
 
 it.each([
@@ -58,13 +58,13 @@ it.each([
   expect(save).not.toHaveBeenCalled()
 })
 
-it('uses the least expensive eligible GPT when the preferred model costs more', async () => {
+it('uses the preferred Astra model even when another eligible GPT costs less', async () => {
   const { controller, save } = defaultsFixture(nativeDefault)
   await controller.update({
     ...defaultSnapshot,
-    models: defaultSnapshot.models.filter(model => model.groupId !== '4' || model.modelId !== 'gpt-6.2-sol'),
+    models: defaultSnapshot.models,
   })
-  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.1-sol', reasoningEffort: 'xhigh' })
+  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.3-astra', reasoningEffort: 'xhigh' })
 })
 
 it('waits for a catalog with a known eligible multiplier', async () => {
@@ -75,7 +75,7 @@ it('waits for a catalog with a known eligible multiplier', async () => {
   })
   expect(save).not.toHaveBeenCalled()
   await controller.update(defaultSnapshot)
-  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.2-sol', reasoningEffort: 'xhigh' })
+  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.3-astra', reasoningEffort: 'xhigh' })
 })
 afterEach(async () => {
   vi.unstubAllGlobals()

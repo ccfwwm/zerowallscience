@@ -16,17 +16,21 @@ import { MODEL_NS, zh, en } from './model-locales.js'
 import { AccountSurface, AccountSection, AccountOnboarding } from './account-surface.js'
 import { AiCloudAccountButton, type Actions } from './AiCloudAccountButton.tsx'
 import { ManagedProviderCard } from './ManagedProviderCard.js'
+import { CloudDocsCard, CLOUD_ACCOUNT_DOCS_URL } from './CloudDocsCard.js'
+import type { ISidebarRight } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { NS, unwrapRemoteResult } from '../../base-client-helpers.js'
 import { zh as accountZh, en as accountEn } from './locales.js'
 
 type AccountRemote = import('@deepseek-ai/dsh-typert-protocol').TypertClientRemote['zerowallAccount']
 
-export const inject = ['slots', 'locale', 'remote', 'connection', 'remote.zerowallAccount', 'remote.session']
+export const inject = ['slots', 'locale', 'remote', 'connection', 'sidebarRight', 'remote.zerowallAccount', 'remote.session']
 
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh: accountZh, en: accountEn }), 'account: dictionaries')
   ctx.effect(() => ctx.locale.register(MODEL_NS, { zh, en }), 'account: model dictionaries')
   const t = ctx.locale.bind(NS)
+  const sidebarRight = ctx.get('sidebarRight') as ISidebarRight | undefined
+  const openDocs = () => sidebarRight?.openTab('browser', { params: { url: CLOUD_ACCOUNT_DOCS_URL } })
   const modelText = ctx.locale.bind(MODEL_NS)
   const surface = new AccountSurface()
   ctx.effect(() => () => surface.dispose())
@@ -72,7 +76,7 @@ export function apply(ctx: ClientContext): void {
       },
     }, GroupedModelSelect))
   })
-  ctx.slots.inject('settings.models.provider-card', () => ctx.slots.register({ name: 'settings.models.provider-card', key: 'zerowall-ai-cloud', locale: NS, inject: () => ({ openAccount: () => surface.open(), getAccount: () => accountResult(() => requireAccountRemote().current()) }) }, ManagedProviderCard))
+  ctx.slots.inject('settings.models.provider-card', () => ctx.slots.register({ name: 'settings.models.provider-card', key: 'zerowall-ai-cloud', locale: NS, inject: () => ({ openAccount: () => surface.open(), getAccount: () => accountResult(() => requireAccountRemote().current()), openDocs }) }, ManagedProviderCard))
   ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
     name: 'sidebar.footer.action', id: 'zerowall-ai-cloud', order: -20, locale: NS,
     inject: (): Omit<Actions, 'useSurface' | 'useCatalog'> & { hooks: { surface: AccountSurface; catalog: GroupCatalogStore } } => ({
@@ -104,6 +108,7 @@ export function apply(ctx: ClientContext): void {
       verifyOrder: async (outTradeNo: string) => unwrapRemoteResult('zerowall.account.verifyOrder', await requireAccountRemote().verifyOrder({ outTradeNo })),
     }),
   }, AiCloudAccountButton))
+  ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({ name: 'conversation.hero.options', key: 'zerowall-ai-cloud-docs', locale: NS }, () => createElement(CloudDocsCard, { t, openDocs })))
   ctx.slots.inject('settings.onboarding', () => ctx.slots.register({ name: 'settings.onboarding', id: 'zerowall-account', order: 100,
     inject: () => ({ surface, hooks: { surface } }),
   }, AccountOnboarding))

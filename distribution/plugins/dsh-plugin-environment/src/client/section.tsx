@@ -59,7 +59,7 @@ export function EnvironmentSection({ environmentRemote, mcpRemote, mineruRemote,
   const [sciKey, setSciKey] = useState('')
   const [error, setError] = useState<LocalizedMessage>('')
   const [status, setStatus] = useState<Record<string, LoadState>>({ account: 'loading', catalog: 'loading', variables: 'loading', image: 'loading', mcp: 'loading', chem: 'loading', rdatalinux: 'loading', mineru: 'loading' })
-  const [contextBudget, setContextBudget] = useState(300_000)
+  const [contextBudget, setContextBudget] = useState(500_000)
   const [mineru, setMineru] = useState<any>({ apiBaseUrl: 'https://mineru.net', mode: 'auto', modelVersion: 'vlm', language: 'ch', tokenConfigured: false, available: false, registeredTools: [] })
   const [mineruToken, setMineruToken] = useState('')
   const [credentialRefresh, setCredentialRefresh] = useState(0)

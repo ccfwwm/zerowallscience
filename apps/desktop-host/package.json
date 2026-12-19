@@ -176,15 +176,11 @@
         "@zerowall/dsh-zotero",
         "@zerowall/dsh-plugin-mineru",
         "@zerowall/dsh-plugin-skills",
-        "@zerowall/dsh-bundle-science",
-        "@zerowall/dsh-computer-use-win"
+        "@zerowall/dsh-bundle-science"
       ]
     },
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
-  },
-  "optionalDependencies": {
-    "@zerowall/dsh-computer-use-win": "0.2.0"
   }
 }

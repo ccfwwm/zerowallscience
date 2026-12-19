@@ -655,50 +655,6 @@
           }
         }
       ]
-    },
-    {
-      "name": "@zerowall/dsh-computer-use-win",
-      "title": "ZeroWall Windows computer use",
-      "description": "Windows computer use for ZeroWall Science and DeepSeek Harness.",
-      "author": "ZeroWall",
-      "homepage": "https://github.com/ccfwwm/zerowallscience/tree/main/distribution/plugins/dsh-computer-use-win",
-      "repository": {
-        "url": "https://github.com/ccfwwm/zerowallscience"
-      },
-      "metadata": {
-        "keywords": [
-          "deepseek-harness",
-          "dsh",
-          "dsh-plugin",
-          "mcp",
-          "computer-use",
-          "windows",
-          "uia",
-          "desktop-automation"
-        ]
-      },
-      "versions": [
-        {
-          "version": "0.6.6",
-          "source": {
-            "type": "npm"
-          },
-          "engines": {
-            "dsh": ">=0.2.3-alpha.1"
-          },
-          "publishTimestamp": 1795707935
-        },
-        {
-          "version": "0.6.5",
-          "source": {
-            "type": "npm"
-          },
-          "engines": {
-            "dsh": ">=0.2.3-alpha.1"
-          },
-          "publishTimestamp": 1795694976
-        }
-      ]
     }
   ]
 }

@@ -2,7 +2,7 @@ import type { AiCloudGroup, AiCloudModelSync } from '../shared/types.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import QRCode from 'qrcode/lib/browser.js'
-import { CreditCard, ExternalLink, Eye, EyeOff, LogOut, RefreshCw, Search, Send, ShieldCheck, X } from 'lucide-react'
+import { BookOpen, CreditCard, ExternalLink, Eye, EyeOff, LogOut, RefreshCw, Search, Send, ShieldCheck, X } from 'lucide-react'
 import type { SidebarFooterActionOwnerProps } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { NS } from '../../base-client-helpers.js'
@@ -57,6 +57,7 @@ export interface Actions {
   createOrder: (amount: number, paymentType: string) => Promise<AiCloudOrderView>
   getOrder: (orderId: number) => Promise<AiCloudOrderView>
   verifyOrder: (outTradeNo: string) => Promise<AiCloudOrderView>
+  openDocs?: () => void
 }
 
 type Props = SidebarFooterActionOwnerProps & Actions & PropsLocale<typeof NS>
@@ -360,12 +361,17 @@ export function AiCloudAccountButton(props: Props) {
       setAccount(next)
       setSavedLoginAvailable(rememberPassword)
       setCode('')
-      // Host login performs discovery as part of the authenticated operation.
-      // A catalog outage must not turn a valid login into a failed UI flow;
-      // the signed-in panel exposes the explicit retry action below.
-      await loadBilling()
-      if (revision !== formRevision.current) return
+      // Authentication completes before catalog and billing refreshes. Keep the
+      // signed-in panel responsive while those independent requests continue.
       setOpen(false)
+      void props.discoverModels().then(next => {
+        if (revision === formRevision.current) setAccount(next)
+      }).catch(reason => {
+        if (revision === formRevision.current) setError(message(reason))
+      })
+      void loadBilling().catch(reason => {
+        if (revision === formRevision.current) setError(message(reason))
+      })
     } catch (reason) {
       if (revision === formRevision.current) setError(message(reason))
     } finally {
@@ -641,6 +647,7 @@ export function AiCloudAccountButton(props: Props) {
           <div className={css.externalActions}>
             {usageUrl !== undefined && <button className={css.externalButton} type="button" onClick={() => openExternal(usageUrl)}><ExternalLink size={15} />{props.t('account.usageDetails')}</button>}
             {modelPricingUrl !== undefined && <button className={css.externalButton} type="button" onClick={() => openExternal(modelPricingUrl)}><ExternalLink size={15} />{props.t('account.modelPricing')}</button>}
+            <button className={css.externalButton} type="button" onClick={() => props.openDocs?.()}><BookOpen size={15} />{props.t('account.docsOpen')}</button>
           </div>
           </div>
           {props.computeSettings && <ComputeSettings key={account.email} settings={props.computeSettings} t={props.t} />}
@@ -674,7 +681,7 @@ export function AiCloudAccountButton(props: Props) {
           {tab === 'billing' && <>{lowBalance && <p className={css.warning} role="alert">{account.balance !== undefined && account.balance <= 0 ? props.t('account.balanceEmpty') : props.t('account.lowBalance')}</p>}
           <div className={css.billingGrid} data-payment={activeOrder !== undefined}>
             <section className={css.rechargeCard}>
-              <div className={css.sectionHeading}><div><h3>{props.t('account.rechargeTitle')}</h3><p>{props.t('account.rechargeDescription')}</p></div><CreditCard size={19} /></div>
+              <div className={css.sectionHeading}><div><h3>{props.t('account.rechargeTitle')}</h3><p>{props.t('account.rechargeDescription')}</p></div><div className={css.providerActions}><button className={css.externalButton} type="button" onClick={() => props.openDocs?.()}><BookOpen size={15} />{props.t('account.docsOpen')}</button><CreditCard size={19} /></div></div>
               <div className={css.amountChoices}>{[50, 100, 200, 500].map(value => <button key={value} type="button" data-active={Number(amount) === value} onClick={() => setAmount(String(value))}>{value}</button>)}</div>
               <label>{props.t('account.customAmount')}<input type="number" min={minimumAmount} step="1" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /><small>{props.t('account.minimumAmount', { amount: minimumAmount })}</small></label>
               <div className={css.paymentChoices} role="group" aria-label={props.t('account.payment')}>

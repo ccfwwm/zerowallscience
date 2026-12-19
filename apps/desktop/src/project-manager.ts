@@ -28,8 +28,6 @@ import { resetBusinessUpdate, initProfile, readProfileManifest, writeProfileBund
 import { PROFILE_TEMPLATES, type ProfileTemplate } from '@deepseek-ai/dsh-official-bundles'
 import {
   DESKTOP_REQUIRED_BUNDLES,
-  LEGACY_WINDOWS_COMPUTER_USE,
-  WINDOWS_COMPUTER_USE,
   ZEROWALL_DEFAULT_BUNDLES,
   ZEROWALL_PACKAGE_RENAMES,
 } from './default-plugins.ts'
@@ -89,7 +87,7 @@ export class DesktopProjectManager {
   async disableAllPlugins(): Promise<string | undefined> {
     return this.withLock(() => {
       if (existsSync(join(this.paths.profile, 'package.json'))) {
-        reconcileDefaultPlugins(this.paths.profile, false, this.hasBundledWindowsComputerUse())
+        reconcileDefaultPlugins(this.paths.profile, false)
       }
       const backup = sanitizeProfile('dsh', this.paths.profile, [...DESKTOP_BUNDLES, ...DESKTOP_REQUIRED_BUNDLES])
       resetBusinessUpdate(this.paths.profile)
@@ -106,16 +104,9 @@ export class DesktopProjectManager {
       readDesktopRuntime(this.runtime.dsh)
       migrateProfileSettings(this.paths.profile)
       removeRetiredNotification(this.paths.profile)
-      const windowsComputerUse = this.hasBundledWindowsComputerUse()
-      if (windowsComputerUse) migrateWindowsComputerUse(this.paths.profile)
-      createPluginProfile(this.paths.profile, windowsComputerUse)
+      createPluginProfile(this.paths.profile)
       removeLinkProjections(this.paths.profile)
     })
-  }
-
-  private hasBundledWindowsComputerUse(): boolean {
-    return process.platform === 'win32'
-      && existsSync(join(this.runtime.dsh, 'node_modules', WINDOWS_COMPUTER_USE, 'package.json'))
   }
 
   private async withLock<T>(operation: () => T | Promise<T>): Promise<T> {
@@ -156,72 +147,6 @@ export class DesktopProjectManager {
       unlinkSync(lockPath)
     }
   }
-}
-
-function writeMigration(path: string, before: string, after: string): void {
-  if (after === before) return
-  const backup = path + '.before-windows-computer-use-migration'
-  if (!existsSync(backup)) writeFileSync(backup, before, { flag: 'wx', mode: 0o600 })
-  writeFileAtomicSync(path, after, { mode: 0o600 })
-}
-
-/** Replace the retired bundle even if it was explicitly installed in the profile. */
-function migrateWindowsComputerUse(projectDir: string): void {
-  const path = join(projectDir, 'package.json')
-  const before = existsSync(path) ? readFileSync(path, 'utf8') : undefined
-  const manifest = before === undefined ? undefined : JSON.parse(before) as {
-    dependencies?: Record<string, string>
-    optionalDependencies?: Record<string, string>
-    dsh?: { profile?: { bundles?: string[] } }
-    zerowall?: { defaultBundles?: string[] }
-  }
-  const rename = (names: string[]): string[] => [...new Set(names.map(name =>
-    name === LEGACY_WINDOWS_COMPUTER_USE ? WINDOWS_COMPUTER_USE : name))]
-  const profile = manifest?.dsh?.profile
-  const preferences = manifest?.zerowall
-  let changed = false
-  if (profile?.bundles?.includes(LEGACY_WINDOWS_COMPUTER_USE)) {
-    profile.bundles = rename(profile.bundles)
-    changed = true
-  }
-  if (preferences?.defaultBundles?.includes(LEGACY_WINDOWS_COMPUTER_USE)) {
-    preferences.defaultBundles = preferences.defaultBundles.filter(name => name !== LEGACY_WINDOWS_COMPUTER_USE)
-    changed = true
-  }
-  for (const dependencies of [manifest?.dependencies, manifest?.optionalDependencies]) {
-    // Released standalone 0.6 builds precede the bundled DSH 0.3 integration despite their larger version.
-    if (dependencies && ['0.6.5', '0.6.6'].includes(dependencies[WINDOWS_COMPUTER_USE] ?? '')) {
-      delete dependencies['@zerowall/dsh-computer-use-win']
-      changed = true
-    }
-    if (dependencies && Object.hasOwn(dependencies, LEGACY_WINDOWS_COMPUTER_USE)) {
-      delete dependencies['dsh-computer-use-win']
-      changed = true
-    }
-  }
-  for (const directory of [projectDir, dirname(dirname(projectDir))]) {
-    const patch = join(directory, 'cordis.patch.yml')
-    if (!existsSync(patch)) continue
-    const original = readFileSync(patch, 'utf8')
-    if (!original.includes(LEGACY_WINDOWS_COMPUTER_USE)) continue
-    const document = parseDocument(original, {
-      customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => value }],
-    })
-    if (document.errors[0]) throw document.errors[0]
-    if (!isSeq(document.contents)) continue
-    let replaced = false
-    for (const row of document.contents.items) {
-      const entries: unknown = isMap(row) ? row.get('insert', true) : undefined
-      for (const entry of isSeq(entries) ? entries.items : [row]) {
-        if (isMap(entry) && entry.get('name') === LEGACY_WINDOWS_COMPUTER_USE) {
-          entry.set('name', WINDOWS_COMPUTER_USE)
-          replaced = true
-        }
-      }
-    }
-    if (replaced) writeMigration(patch, original, String(document))
-  }
-  if (before !== undefined && changed) writeMigration(path, before, JSON.stringify(manifest, undefined, 2) + '\n')
 }
 
 function removeRetiredNotification(projectDir: string): void {
@@ -317,9 +242,8 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
 /**
  * Create the first external plugin profile without running a package manager.
  * @param projectDir - Desktop profile directory.
- * @param windowsComputerUse - Whether the current Windows installation includes the computer-use bundle.
  */
-export function createPluginProfile(projectDir: string, windowsComputerUse = false): void {
+export function createPluginProfile(projectDir: string): void {
   const fresh = !existsSync(join(projectDir, 'package.json'))
   if (!fresh) migrateZeroWallBundleNames(projectDir)
   for (const directory of [projectDir, dirname(dirname(projectDir))]) reconcileDesktopEntries(join(directory, 'cordis.patch.yml'))
@@ -327,14 +251,14 @@ export function createPluginProfile(projectDir: string, windowsComputerUse = fal
   const hasWorkspace = existsSync(join(projectDir, 'pnpm-workspace.yaml'))
   initProfile(projectDir, ZEROWALL_BUNDLES)
   retainDesktopHost(projectDir)
-  reconcileDefaultPlugins(projectDir, true, windowsComputerUse)
+  reconcileDefaultPlugins(projectDir, true)
   if (!hasWorkspace) writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
   ensurePluginBuildDefaults(projectDir)
   if (fresh && !hasPatch) writeFileSync(join(projectDir, 'cordis.patch.yml'), '[]\n', { mode: 0o600 })
 }
 
 /** Offer optional plugins once. Repair required Desktop features on every launch. */
-function reconcileDefaultPlugins(projectDir: string, enable: boolean, windowsComputerUse: boolean): void {
+function reconcileDefaultPlugins(projectDir: string, enable: boolean): void {
   const path = join(projectDir, 'package.json')
   const original = readFileSync(path, 'utf8')
   const manifest = JSON.parse(original) as {
@@ -350,11 +274,11 @@ function reconcileDefaultPlugins(projectDir: string, enable: boolean, windowsCom
   if (!Array.isArray(previous) || !previous.every(name => typeof name === 'string')) {
     throw new Error('desktop profile: zerowall.defaultBundles must be an array of package names')
   }
-  const defaults = windowsComputerUse ? [...ZEROWALL_DEFAULT_BUNDLES, WINDOWS_COMPUTER_USE] : ZEROWALL_DEFAULT_BUNDLES
+  const defaults = ZEROWALL_DEFAULT_BUNDLES
   const added = defaults.filter(name => !previous.includes(name))
   const explicit = new Set(Object.keys(manifest.dependencies ?? {}).map(name => ZEROWALL_PACKAGE_RENAMES[name] ?? name))
   const missing = defaults.filter(name => !bundles.includes(name) && (DESKTOP_REQUIRED_BUNDLES.has(name)
-    || (added.includes(name) && name !== WINDOWS_COMPUTER_USE && !explicit.has(name))))
+    || (added.includes(name) && !explicit.has(name))))
   if (added.length === 0 && (!enable || missing.length === 0)) return
   if (enable) bundles.push(...missing)
   manifest.zerowall = { ...manifest.zerowall, defaultBundles: [...previous, ...added] }

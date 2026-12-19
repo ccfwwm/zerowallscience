@@ -27,7 +27,7 @@ export type { ZeroWallMedia, MediaRequest, MediaTask, MediaSelection } from '../
 const KEY_PREFIX = 'zerowall.ai-cloud.group.'
 const ROUTE_PREFIX = 'zerowall-ai-cloud-'
 const MIN_DEFAULT_GROUP_RATE = 0.3
-const PREFERRED_MODEL = 'gpt-6.2-sol'
+const PREFERRED_MODEL = 'gpt-6.3-astra'
 const DEFAULT_PROMPT_CACHE_TTL = '5m' as const
 
 export type PromptCacheTtl = '5m' | '1h'
@@ -261,8 +261,8 @@ function preferredDefaultModel(
     return !model.stale && /^gpt-/iu.test(model.modelId) && rate !== undefined
       && Number.isFinite(rate) && rate >= MIN_DEFAULT_GROUP_RATE ? [{ model, rate }] : []
   })
-  candidates.sort((a, b) => a.rate - b.rate
-    || Number(b.model.modelId === PREFERRED_MODEL) - Number(a.model.modelId === PREFERRED_MODEL)
+  candidates.sort((a, b) => Number(b.model.modelId === PREFERRED_MODEL) - Number(a.model.modelId === PREFERRED_MODEL)
+    || a.rate - b.rate
     || a.model.modelId.localeCompare(b.model.modelId)
     || a.model.providerId.localeCompare(b.model.providerId))
   return candidates[0]?.model

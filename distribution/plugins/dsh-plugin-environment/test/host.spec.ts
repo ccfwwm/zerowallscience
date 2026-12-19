@@ -26,7 +26,7 @@ async function fixture() {
     mutation: Promise.resolve(),
     syncAbort: new AbortController(),
     officialStatus: { state: 'idle', appliedNames: [] },
-    settings: { variables: [], imageModel: {}, imageQuality: 'max', contextBudgetTokens: 300_000 },
+    settings: { variables: [], imageModel: {}, imageQuality: 'max', contextBudgetTokens: 500_000 },
     secrets: { get: async (key: string) => vault.get(key), set: async (key: string, value: string) => { vault.set(key, value) }, delete: async (key: string) => { vault.delete(key) } },
     hostCtx: { settings: { replace }, sessionProjections: projectionContext.sessionProjections },
   })
@@ -35,10 +35,10 @@ async function fixture() {
 }
 
 describe('environment configuration', () => {
-  it('keeps the 300k prompt budget independent of a large default output cap while respecting model capacity', () => {
-    expect(contextPressureThreshold(300_000, 1_000_000, 256_000)).toBe(270_000)
-    expect(contextPressureThreshold(300_000, 128_000, 16_000)).toBe(96_000)
-    expect(contextPressureThreshold(300_000, 128_000, 120_000)).toBeLessThan(0)
+  it('keeps the 500k prompt budget independent of a large default output cap while respecting model capacity', () => {
+    expect(contextPressureThreshold(500_000, 1_000_000, 256_000)).toBe(450_000)
+    expect(contextPressureThreshold(500_000, 128_000, 16_000)).toBe(112_000)
+    expect(contextPressureThreshold(500_000, 128_000, 120_000)).toBeLessThan(0)
   })
   it('normalizes valid variable names and rejects unsafe names', () => {
     expect(validateEnvironmentVariableName(' sci_key ')).toBe('SCI_KEY')
@@ -46,10 +46,10 @@ describe('environment configuration', () => {
     expect(() => validateEnvironmentVariableName('NODE_OPTIONS')).toThrow('环境变量名无效')
     expect(() => validateEnvironmentVariableName('')).toThrow('环境变量名无效')
   })
-  it('defaults context budgets to 300k and persists validated adjustments', async () => {
-    expect(z.resolve({}, EnvironmentSettingsSchema)[0].contextBudgetTokens).toBe(300_000)
+  it('defaults context budgets to 500k and persists validated adjustments', async () => {
+    expect(z.resolve({}, EnvironmentSettingsSchema)[0].contextBudgetTokens).toBe(500_000)
     const { service, replace } = await fixture()
-    expect(service.getContextBudget()).toBe(300_000)
+    expect(service.getContextBudget()).toBe(500_000)
     await service.setContextBudget(512_000)
     expect(service.getContextBudget()).toBe(512_000)
     expect(replace).toHaveBeenCalledWith(ENVIRONMENT_SETTINGS_NS, expect.objectContaining({ contextBudgetTokens: 512_000 }))
@@ -61,10 +61,10 @@ describe('environment configuration', () => {
     const agent = { session } as any
     const { service, replace } = await fixture()
     ;(service as any).hostCtx.agents = { get: (id: SessionId) => String(id) === String(session.id) ? agent : undefined }
-    expect(service.getSessionContextBudget(String(session.id))).toBe(300_000)
+    expect(service.getSessionContextBudget(String(session.id))).toBe(500_000)
     await service.setSessionContextBudget(String(session.id), 512_000)
     expect(service.getSessionContextBudget(String(session.id))).toBe(512_000)
-    expect(service.getContextBudget()).toBe(300_000)
+    expect(service.getContextBudget()).toBe(500_000)
     expect(replace).not.toHaveBeenCalled()
     expect(session.snapshotEvents().at(-1)).toMatchObject({ type: 'plugin:zerowall/context-budget', data: { tokens: 512_000 } })
     await expect(service.setSessionContextBudget(String(session.id), 1_000_001)).rejects.toThrow('32k 到 1,000k')
@@ -190,11 +190,11 @@ it('enforces prompt pressure through the real pre-step hook, prunes first, and r
     const environment = ctx.get('zerowallEnvironment')!
     await environment.ready()
     expect(environment.syncStatus()).toMatchObject({ state: 'synced', version: 'startup' })
-    expect(environment.getSessionContextBudget(String(session.id))).toBe(300_000)
+    expect(environment.getSessionContextBudget(String(session.id))).toBe(500_000)
     await environment.setSessionContextBudget(String(session.id), 512_000)
     expect(environment.getSessionContextBudget(String(session.id))).toBe(512_000)
-    await environment.setSessionContextBudget(String(session.id), 300_000)
-    await expect(environment.getSessionContextInfo(String(session.id))).resolves.toMatchObject({ effectiveBudget: 300_000, pressureThreshold: 270_000 })
+    await environment.setSessionContextBudget(String(session.id), 500_000)
+    await expect(environment.getSessionContextInfo(String(session.id))).resolves.toMatchObject({ effectiveBudget: 500_000, pressureThreshold: 270_000 })
     const step = (signal: AbortSignal) => ctx.waterfall('agent/pre-step', { agent, messages: [], signal, turn: 1, step: 2 }, async () => ({ kind: 'enter' as const, messages: [] }))
     await step(new AbortController().signal)
     expect(compactRegion).not.toHaveBeenCalled()

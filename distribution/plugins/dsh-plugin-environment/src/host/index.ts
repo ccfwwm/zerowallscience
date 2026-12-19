@@ -32,7 +32,7 @@ export const EnvironmentSettingsSchema: z<EnvironmentSettingsValue> = z.object({
     imageSize: z.string().default(''),
   }).default({ providerId: '', groupId: '', modelId: '' }),
   imageQuality: z.union(['auto', 'low', 'medium', 'high', 'xhigh', 'max'] as const).default('medium'),
-  contextBudgetTokens: z.number().step(1).min(32_000).max(1_000_000).default(300_000),
+  contextBudgetTokens: z.number().step(1).min(32_000).max(1_000_000).default(500_000),
 })
 
 interface BudgetMeasurement {

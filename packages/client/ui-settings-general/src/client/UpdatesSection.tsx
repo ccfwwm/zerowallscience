@@ -43,11 +43,14 @@ export function UpdatesSection({ t, useDesktopUpdate, openDesktopUpdate, checkAl
         <p role={failed ? 'alert' : 'status'}>{summary}</p>
       </div>
       <div className={css.actions}>
-        <Button variant="outline" disabled={busy || state?.configured === false} onClick={checkAll}>{t('updates.check')}</Button>
-        {ready ? <Button variant="primary" disabled={busy} onClick={restartUpdates}>{t('updates.restart')}</Button>
-          : available ? <Button variant="primary" disabled={busy} onClick={prepareAll}>{t('updates.updateAll')}</Button>
-            : failed && state?.configurationError === undefined
-              ? <Button variant="primary" disabled={busy} onClick={openDesktopUpdate}>{t('desktop.update.retry')}</Button> : null}
+        <Button variant={ready || available ? 'primary' : 'outline'} disabled={busy || state?.configured === false} onClick={() => {
+          if (ready) restartUpdates()
+          else if (available) void prepareAll()
+          else if (failed && state?.configurationError === undefined) openDesktopUpdate()
+          else void checkAll()
+        }}>
+          {ready ? t('updates.restart') : available ? t('updates.updateAll') : failed && state?.configurationError === undefined ? t('desktop.update.retry') : t('updates.check')}
+        </Button>
       </div>
       {state?.phase === 'downloading' || state?.phase === 'verifying' ? <progress max={100} value={state.percent ?? 100} aria-label={copy?.label} /> : null}
     </section>

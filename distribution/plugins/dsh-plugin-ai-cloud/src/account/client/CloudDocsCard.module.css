@@ -1,0 +1,7 @@
+.card { width:100%; box-sizing:border-box; display:flex; align-items:center; gap:12px; padding:12px 14px; border:1px solid var(--dsw-alias-border-l2); border-radius:10px; color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-layer-1); text-align:left; cursor:pointer; font:inherit; }
+.card:hover { border-color:var(--dsw-alias-link); background:var(--dsw-alias-interactive-bg-hover); }
+.icon { display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:8px; color:var(--dsw-alias-link); background:var(--dsw-specific-sidebar-nav-item-active); }
+.copy { min-width:0; flex:1; display:grid; gap:3px; }
+.copy strong { font-size:13px; font-weight:500; }
+.copy small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dsw-alias-label-secondary); font-size:12px; }
+.action { flex:none; color:var(--dsw-alias-link); font-size:12px; }

@@ -19,8 +19,6 @@
     "registry": "https://registry.npmjs.org/"
   },
   "files": [
-    "windows-computer-use-migration.mjs",
-    "windows-computer-use-migration.d.mts",
     "cordis.patch.yml",
     "README.md",
     "README.zh.md",
@@ -30,7 +28,6 @@
     "plugin-detail.zh.md"
   ],
   "exports": {
-    ".": "./windows-computer-use-migration.mjs",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json"
@@ -132,9 +129,6 @@
     "@deepseek-ai/dsh-user-questions": ">=0.3.0-rc.1",
     "react": ">=19.3.1",
     "react-dom": ">=19.3.1"
-  },
-  "optionalDependencies": {
-    "@zerowall/dsh-computer-use-win": "0.2.0"
   },
   "dsh": {
     "bundle": {

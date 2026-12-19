@@ -15,8 +15,8 @@ const MIN = 32_000
 const MAX = 1_000_000
 
 export function ContextBudgetControl({ sessionId, readBudget, readInfo, saveBudget, t }: Props) {
-  const [value, setValue] = useState(300_000)
-  const savedValue = useRef(300_000)
+  const [value, setValue] = useState(500_000)
+  const savedValue = useRef(500_000)
   const [contextInfo, setContextInfo] = useState<ContextInfo>({})
   const [problem, setProblem] = useState<string>()
   const [busy, setBusy] = useState(true)

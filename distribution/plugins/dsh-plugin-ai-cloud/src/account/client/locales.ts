@@ -147,6 +147,9 @@ export const zh = {
   'account.wechat': '微信支付',
   'account.recharge': '充值',
   'account.recentOrders': '最近订单',
+  'account.docsTitle': '云账户使用文档',
+  'account.docsDescription': '查看登录、充值和模型使用说明。',
+  'account.docsOpen': '打开文档',
 }
 export type ZeroWallKey = keyof typeof zh
 export const en: Record<ZeroWallKey, string> = {
@@ -298,4 +301,7 @@ export const en: Record<ZeroWallKey, string> = {
   'account.wechat': 'WeChat Pay',
   'account.recharge': 'Recharge',
   'account.recentOrders': 'Recent orders',
+  'account.docsTitle': 'Cloud account guide',
+  'account.docsDescription': 'Learn how to sign in, recharge and use cloud models.',
+  'account.docsOpen': 'Open guide',
 }

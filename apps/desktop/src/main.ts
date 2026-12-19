@@ -955,6 +955,8 @@ async function main(): Promise<void> {
   const reconcileBackend = (): Promise<void> => {
     startup ??= (async () => {
       await navigateMain(applicationUrl)
+      // Paint the application shell before Host preparation and runtime checks finish.
+      // The page reports its loading state while the backend continues in parallel.
       if (!quitting && !recovery.active) mainWindow?.show()
       await backend.start(async () => {
         await prepareMigration()

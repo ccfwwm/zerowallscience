@@ -27,7 +27,7 @@ describe('environment settings client', () => {
       session: { modelCatalog: vi.fn().mockResolvedValue({ ok: true, value: { groups: [{ id: 'cloud', models: [{ id: 'claude-sonnet-5', name: 'Claude Sonnet 5', reasoning: { efforts: [{ id: 'high', name: '高' }] } }] }], failures: [] } }) },
       zerowallEnvironment: {
         getImageQuality: vi.fn().mockResolvedValue({ ok: true, value: 'xhigh' }),
-        getContextBudget: vi.fn().mockResolvedValue({ ok: true, value: 300_000 }),
+        getContextBudget: vi.fn().mockResolvedValue({ ok: true, value: 500_000 }),
         setContextBudget: vi.fn().mockResolvedValue({ ok: true, value: undefined }),
         readVariable: vi.fn().mockResolvedValue({ ok: true, value: 'private-test-value' }),
         deleteVariable: vi.fn().mockResolvedValue({ ok: true, value: [] }),
@@ -96,7 +96,7 @@ describe('environment settings client', () => {
     expect(serviceRows[0]?.querySelector('summary h3')?.textContent).toBe('zerowallrmcp')
     expect(serviceRows.every(row => !(row as HTMLDetailsElement).open)).toBe(true)
     const contextBudget = screen.getByRole('slider', { name: '上下文预算' }) as HTMLInputElement
-    expect(contextBudget.value).toBe('300000')
+    expect(contextBudget.value).toBe('500000')
     fireEvent.change(contextBudget, { target: { value: '316000' } })
     fireEvent.pointerUp(contextBudget)
     await waitFor(() => expect(remotes.zerowallEnvironment.setContextBudget).toHaveBeenCalledWith(316_000))

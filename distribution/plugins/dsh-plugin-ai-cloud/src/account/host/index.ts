@@ -160,15 +160,10 @@ export class AiCloudClient {
     const password = requiredPassword(input.password)
     const authenticated = await this.authenticate(email, password)
     const account = await this.finishAuthentication(authenticated.baseUrl, email, password, authenticated.accessToken, undefined, input.rememberPassword !== false, revision)
-    // Model discovery is part of signing in, not a UI follow-up. This keeps
-    // every caller (desktop, restored sessions, and automation) on the same
-    // contract while retaining a valid login when the catalog endpoint is
-    // temporarily unavailable.
-    try {
-      return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
-    } catch {
-      return this.catalogFailure(account, revision)
-    }
+    // Authentication is complete once the session is persisted. Catalog discovery
+    // runs in the background so the login response and signed-in UI are immediate.
+    void this.discoverModels().catch(() => undefined)
+    return account
   }
 
   async register(input: AiCloudRegisterRequest): Promise<AiCloudAccountSnapshot> {
@@ -794,7 +789,11 @@ export class ZeroWallAccountService extends TypertRemoteService {
   @Remote('selectGateway') async selectGateway(baseUrl: string): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.selectGateway(baseUrl)) }
   @Remote('sendCode') sendCode(input: AiCloudSendCodeRequest): Promise<AiCloudSendCodeResult> { return this.client.sendCode(input) }
   @Remote('forgotPassword') forgotPassword(input: AiCloudForgotPasswordRequest): Promise<void> { return this.client.forgotPassword(input) }
-  @Remote('login') async login(input: AiCloudLoginRequest): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.login(input)) }
+  @Remote('login') async login(input: AiCloudLoginRequest): Promise<AiCloudAccountSnapshot> {
+    const snapshot = this.publish(await this.client.login(input))
+    void this.discoverModels().catch(() => undefined)
+    return snapshot
+  }
   @Remote('register') async register(input: AiCloudRegisterRequest): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.register(input)) }
   @Remote('current') async current(): Promise<AiCloudAccountSnapshot> {
     let state = await this.client.current()

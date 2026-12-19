@@ -66,18 +66,3 @@ it('omits Science implementation libraries from the bundled plugin inventory', (
   }))
   expect(verifyBundledPluginVersions(f.modules, f.host, f.output)).toEqual({ 'test-plugin': '1.2.3' })
 })
-
-it('requires the Windows computer-use bundle on Windows and omits it on macOS', () => {
-  const f = fixture()
-  const optionalDependencies = { '@zerowall/dsh-computer-use-win': '0.6.5' }
-  for (const path of [f.host, join(f.science, 'package.json')]) {
-    const manifest = JSON.parse(readFileSync(path, 'utf8'))
-    writeFileSync(path, JSON.stringify({ ...manifest, optionalDependencies }))
-  }
-  expect(verifyBundledPluginVersions(f.modules, f.host, f.output, 'darwin')).toEqual({ 'test-plugin': '1.2.3' })
-  expect(() => verifyBundledPluginVersions(f.modules, f.host, f.output, 'win32')).toThrow('@zerowall/dsh-computer-use-win')
-  const directory = join(f.modules, '@zerowall/dsh-computer-use-win')
-  mkdirSync(directory)
-  writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: '@zerowall/dsh-computer-use-win', version: '0.6.5' }))
-  expect(verifyBundledPluginVersions(f.modules, f.host, f.output, 'win32')).toMatchObject(optionalDependencies)
-})
