@@ -1,0 +1,65 @@
+name: ZeroWall Science direct GitHub release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful ZeroWall build run ID whose science-* artifacts will be published
+        type: string
+        required: true
+      tag:
+        description: Stable GitHub release tag
+        type: string
+        required: true
+        default: v9.2.5
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download verified build artifacts
+        uses: actions/download-artifact@v8.0.1
+        with:
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+          pattern: science-*
+          path: release
+          merge-multiple: true
+
+      - name: Validate release contents
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          test "$RELEASE_TAG" = 'v9.2.5'
+          test -f release/zerowall-science-9.2.5-win-x64.exe
+          test -f release/zerowall-science-9.2.5-linux-x64.AppImage
+          test -f release/zerowall-science-9.2.5-mac-arm64.dmg
+          test -f release/zerowall-science-9.2.5-mac-x64.dmg
+          test -f release/manifest.json
+          test -f release/installed-validation.json
+
+      - name: Create stable GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          mapfile -t assets < <(find release -maxdepth 1 -type f -print | sort)
+          test "${#assets[@]}" -gt 0
+          gh release create "$RELEASE_TAG" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "ZeroWall Science 9.2.5" \
+            --notes 'ZeroWall Science 9.2.5. Built and smoke-tested by the unified GitHub Actions build. Stable automatic-update rollout remains at 0%.' \
+            --latest
