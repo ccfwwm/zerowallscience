@@ -86,7 +86,7 @@ it('resolves an old locally retained package with publishRequested=false without
     const file = join(root, 'installer.dmg')
     await writeFile(file, 'fixture')
     const source = { repository: 'owner/repo', runId: '42', attempt: '2', commit: 'a'.repeat(40),
-      workflowCommit: 'a'.repeat(40), sourceRef: 'master', channel: 'nightly' as const, runnerName: 'mini',
+      workflowCommit: 'a'.repeat(40), sourceRef: 'main', channel: 'nightly' as const, runnerName: 'mini',
       target: 'mac-arm64' as const, preset: 'test' as const, productVersion: '1.0.0', version: '1.0.0',
       testReleaseId: 'b'.repeat(32), publishRequested: false, qualification: 'notarized' as const }
     await retainDesktopRelease(join(root, 'releases'), source, [file])
