@@ -28,7 +28,7 @@ The generated [models.dev capacity reference](src/account/host/models-dev-contex
 
 Each startup loads bundled or cached capacities immediately and refreshes models.dev asynchronously, with a 20-second network timeout. Failed refreshes retain the working snapshot. The validated cache is written atomically under the DSH home cache directory; disposal cancels refresh and waits for completion.
 
-ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.2 targets DSH 0.3.0-rc.1 and Node.js 24.22.3. Preserve existing configuration and data when updating.
+ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.2 targets DSH 0.3.0-rc.4 and Node.js 24.22.3. Preserve existing configuration and data when updating.
 
 See the [retained migration reference](migration-reference.md) for detailed workflows and historical platform requirements. The package manifest owns current dependency versions.
 

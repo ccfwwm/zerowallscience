@@ -14,7 +14,7 @@
 
 在 MCP 插件条目中设置 `alwaysAvailableTools` 可替换基础工具名称列表；设置 `toolLoading: all` 可恢复全量展示和组装提示词时自动连接。更新此插件后重启桌面端。
 
-ZeroWall Desktop 根据安装清单选择此包。在插件页检查状态和插件提供的配置。ZeroWall Science 9.2 使用 DSH 0.3.0-rc.1 和 Node.js 24.22.3。更新时保留已有配置与数据。
+ZeroWall Desktop 根据安装清单选择此包。在插件页检查状态和插件提供的配置。ZeroWall Science 9.2 使用 DSH 0.3.0-rc.4 和 Node.js 24.22.3。更新时保留已有配置与数据。
 
 Python MCP 连接等待 Python 依赖服务准备完成后再启动。解释器、环境和依赖路径使用 `ZEROWALL_PYTHON_EXECUTABLE`、`ZEROWALL_PYTHON_ENV_ROOT` 和 `ZEROWALL_PYTHON_SITE_PACKAGES`。Node 与 HTTP 连接不等待 Python。依赖失败会显示在连接状态中；先重试 Python 准备，再重新连接。
 

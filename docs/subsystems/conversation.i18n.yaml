@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/conversation.md
 /conversation-assembly:
-  en: 94d1bc35e8426999
-  zh: 79b1e1983172f582
+  en: 377175f1e2f1d9b3
+  zh: abbfee96b864d107
 /conversation-assembly/data-model-and-ownership:
   en: 9f86eaf987b4f631
   zh: b1ecc4c292715445

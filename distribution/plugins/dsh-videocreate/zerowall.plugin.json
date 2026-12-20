@@ -6,7 +6,7 @@
     "min": "9.2.0"
   },
   "dsh": {
-    "min": "0.3.0-rc.1"
+    "min": "0.3.0-rc.4"
   },
   "requiredServices": [
     "skills",

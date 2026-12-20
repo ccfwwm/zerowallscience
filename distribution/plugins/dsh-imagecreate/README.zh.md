@@ -8,7 +8,7 @@
 
 ## 使用
 
-ZeroWall Desktop 根据安装清单选择此包。在插件页检查状态和插件提供的配置。ZeroWall Science 9.2 使用 DSH 0.3.0-rc.1 和 Node.js 24.22.3。更新时保留已有配置与数据。
+ZeroWall Desktop 根据安装清单选择此包。在插件页检查状态和插件提供的配置。ZeroWall Science 9.2 使用 DSH 0.3.0-rc.4 和 Node.js 24.22.3。更新时保留已有配置与数据。
 
 桌面安装包将内置 Skill 资源保留在 ASAR 外，并在打包前校验必要文件。Skill 从已安装的插件目录加载，不向用户文件夹复制说明。
 

@@ -16,7 +16,7 @@
 
 ## 使用
 
-ZeroWall Desktop 根据安装清单选择此包。在插件页检查状态和插件提供的配置。ZeroWall Science 9.2 使用 DSH 0.3.0-rc.1 和 Node.js 24.22.3。更新时保留已有配置与数据。
+ZeroWall Desktop 根据安装清单选择此包。在插件页检查状态和插件提供的配置。ZeroWall Science 9.2 使用 DSH 0.3.0-rc.4 和 Node.js 24.22.3。更新时保留已有配置与数据。
 
 详细工作流及历史平台要求见[保留的迁移参考](migration-reference.md)。当前依赖版本以包清单为准。
 

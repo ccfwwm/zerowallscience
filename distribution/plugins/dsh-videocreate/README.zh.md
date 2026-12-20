@@ -10,7 +10,7 @@
 
 参考图创建的图片默认设置归属生图插件。本插件延迟读取 `zerowallImageSettings`，已保存路由不可用时不随意选择第一个图片模型。已有任务继续使用记录中的模型和参数。
 
-ZeroWall Desktop 根据安装清单选择此包。在插件页检查状态和插件提供的配置。ZeroWall Science 9.2 使用 DSH 0.3.0-rc.1 和 Node.js 24.22.3。更新时保留已有配置与数据。
+ZeroWall Desktop 根据安装清单选择此包。在插件页检查状态和插件提供的配置。ZeroWall Science 9.2 使用 DSH 0.3.0-rc.4 和 Node.js 24.22.3。更新时保留已有配置与数据。
 
 桌面安装包将内置 Skill 和合成脚本保留在 ASAR 外，并在打包前校验必要文件。合成使用 Python 依赖服务，从已安装的插件目录定位脚本。
 

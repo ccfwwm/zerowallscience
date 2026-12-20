@@ -8,7 +8,7 @@ Image creation. Provides the image Skill, generate_image, edit_image and result 
 
 ## Use
 
-ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.2 targets DSH 0.3.0-rc.1 and Node.js 24.22.3. Preserve existing configuration and data when updating.
+ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.2 targets DSH 0.3.0-rc.4 and Node.js 24.22.3. Preserve existing configuration and data when updating.
 
 Desktop keeps bundled Skill resources outside ASAR and verifies required files before packaging. Skill loading uses the installed package directory without copying instructions into user folders.
 

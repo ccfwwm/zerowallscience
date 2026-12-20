@@ -9,7 +9,7 @@
   "rollbackSupported": true,
   "remote": "./lib/typert.remote-client.js",
   "dsh": {
-    "min": "0.3.0-rc.1"
+    "min": "0.3.0-rc.4"
   },
   "host": "./lib/index.js",
   "client": "./lib/client.js",
