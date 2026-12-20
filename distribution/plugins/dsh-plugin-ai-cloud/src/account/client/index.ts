@@ -17,7 +17,6 @@ import { AccountSurface, AccountSection, AccountOnboarding } from './account-sur
 import { AiCloudAccountButton, type Actions } from './AiCloudAccountButton.tsx'
 import { ManagedProviderCard } from './ManagedProviderCard.js'
 import { CloudDocsCard, CLOUD_ACCOUNT_DOCS_URL } from './CloudDocsCard.js'
-import type { ISidebarRight } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { NS, unwrapRemoteResult } from '../../base-client-helpers.js'
 import { zh as accountZh, en as accountEn } from './locales.js'
 
@@ -29,8 +28,7 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh: accountZh, en: accountEn }), 'account: dictionaries')
   ctx.effect(() => ctx.locale.register(MODEL_NS, { zh, en }), 'account: model dictionaries')
   const t = ctx.locale.bind(NS)
-  const sidebarRight = ctx.get('sidebarRight') as ISidebarRight | undefined
-  const openDocs = () => sidebarRight?.openTab('browser', { params: { url: CLOUD_ACCOUNT_DOCS_URL } })
+  const openDocs = () => ctx.sidebarRight.openTab('browser', { params: { url: CLOUD_ACCOUNT_DOCS_URL } })
   const modelText = ctx.locale.bind(MODEL_NS)
   const surface = new AccountSurface()
   ctx.effect(() => () => surface.dispose())
