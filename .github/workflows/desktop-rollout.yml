@@ -66,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node apps/desktop-publisher/src/preflight-desktop-publish.mjs
       - uses: pnpm/action-setup@v5.0.0
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7
         with:
           node-version: '^24.22.3'
       - run: pnpm --filter @deepseek-ai/dsh-desktop-publisher --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
@@ -109,7 +109,7 @@ jobs:
         with:
           package_json_file: desktop-rollout/package.json
           dest: ${{ runner.temp }}/publish-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7
         with:
           node-version: '^24.22.3'
       - name: Check local publication configuration before dependency installation
@@ -159,7 +159,7 @@ jobs:
         with:
           package_json_file: desktop-rollout/package.json
           dest: ${{ runner.temp }}/publish-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7
         with:
           node-version: '^24.22.3'
       - name: Check local publication configuration before dependency installation
@@ -214,7 +214,7 @@ jobs:
         with:
           package_json_file: website-rollout/package.json
           dest: ${{ runner.temp }}/website-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7
         with:
           node-version: '^24.22.3'
       - name: Check local publication configuration
@@ -258,7 +258,7 @@ jobs:
         with:
           package_json_file: website-rollout/package.json
           dest: ${{ runner.temp }}/website-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7
         with:
           node-version: '^24.22.3'
       - name: Check local publication configuration

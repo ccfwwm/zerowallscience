@@ -31,7 +31,7 @@ jobs:
           sparse-checkout: README.md
           sparse-checkout-cone-mode: false
 
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7
         with:
           node-version: '^24.22.3'
           package-manager-cache: false
@@ -115,7 +115,7 @@ jobs:
       - uses: pnpm/action-setup@v5.0.0
         if: steps.merge.outputs.merged == 'true'
 
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7
         if: steps.merge.outputs.merged == 'true'
         with:
           node-version: '^24.22.3'
