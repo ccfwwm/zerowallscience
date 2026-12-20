@@ -23,12 +23,13 @@ import { zh as accountZh, en as accountEn } from './locales.js'
 type AccountRemote = import('@deepseek-ai/dsh-typert-protocol').TypertClientRemote['zerowallAccount']
 
 export const inject = ['slots', 'locale', 'remote', 'connection', 'sidebarRight', 'remote.zerowallAccount', 'remote.session']
+type DocsSidebar = { openTab: (kind: string, options?: { params?: { url: string } }) => void }
 
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh: accountZh, en: accountEn }), 'account: dictionaries')
   ctx.effect(() => ctx.locale.register(MODEL_NS, { zh, en }), 'account: model dictionaries')
   const t = ctx.locale.bind(NS)
-  const openDocs = () => ctx.sidebarRight.openTab('browser', { params: { url: CLOUD_ACCOUNT_DOCS_URL } })
+  const openDocs = () => (ctx.get('sidebarRight') as DocsSidebar).openTab('browser', { params: { url: CLOUD_ACCOUNT_DOCS_URL } })
   const modelText = ctx.locale.bind(MODEL_NS)
   const surface = new AccountSurface()
   ctx.effect(() => () => surface.dispose())
