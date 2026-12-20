@@ -14,7 +14,7 @@ for (const { name } of packages) {
   const source = name === '@zerowall/dsh-bundle-science' ? 'science' : 'plugins/' + name.split('/')[1]
   const manifest = JSON.parse(await readFile('distribution/' + source + '/package.json', 'utf8'))
   for (const key of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) {
-    if (key === 'dsh' || key.startsWith('@deepseek-ai/dsh-')) overrides[key] = version
+    if (key === 'dsh' || key === '@deepseek-ai/dsh' || key.startsWith('@deepseek-ai/dsh-')) overrides[key] = version
   }
 }
 await writeFile(join(cwd, 'package.json'), JSON.stringify({ private: true, dependencies, packageManager: 'pnpm@11.28.5' }))
