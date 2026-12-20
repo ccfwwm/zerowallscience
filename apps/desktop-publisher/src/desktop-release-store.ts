@@ -27,8 +27,8 @@ const sourceSchema = z.strictObject({
   publishRequested: z.boolean().optional(),
   qualification: z.enum(['signed', 'notarized', 'unsigned', 'unnotarized', 'appimage']),
 }).refine(source => source.target !== 'linux-x64' || (source.preset === 'test' && source.channel === 'nightly' && source.qualification === 'appimage'),
-  'Linux publication requires a test nightly AppImage').refine(source => source.preset === 'test' || /^(?:master|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef),
-  'Production source must be master or dsh-v*')
+  'Linux publication requires a test nightly AppImage').refine(source => source.preset === 'test' || /^(?:main|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef),
+  'Production source must be main or dsh-v*')
 const manifestSchema = z.strictObject({
   schemaVersion: z.literal(1),
   source: sourceSchema,
