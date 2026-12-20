@@ -41,8 +41,6 @@ it('classifies the current workspace and shares only runtime patch bytes', () =>
   const { project } = fixture()
   const repository = resolve(import.meta.dirname, '../../..')
   const before = readFileSync(join(repository, 'pnpm-lock.yaml'))
-  const languageArchive = 'file:./desktop-packages/locale.tgz'
-  writeFileSync(join(project, 'pnpm-workspace.yaml'), yaml.dump({ overrides: { '@huanlin/dsh-plugin-better-locale': languageArchive } }))
   const plan = prepareRuntimePatches(project, repository)
   expect(plan.patches.map(entry => entry.spec)).toEqual(['@earendil-works/pi-ai@1.9.0', 'node-pty@1.2.0-beta.15'])
   expect(plan.workspaceOnly).toHaveLength(10)

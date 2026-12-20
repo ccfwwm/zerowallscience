@@ -11,7 +11,7 @@ await build({ entryPoints: ['src/host/index.ts'], outfile: 'lib/index.js', bundl
 await build({ entryPoints: ['src/types.ts'], outfile: 'lib/types.js', bundle: true, platform: 'node', format: 'esm', packages: 'external' })
 await build({ entryPoints: ['src/account/shared/types.ts'], outfile: 'lib/account-types.js', bundle: true, platform: 'node', format: 'esm', packages: 'external' })
 await build({ entryPoints: ['src/secrets/host/index.ts'], outfile: 'lib/secrets.js', bundle: true, platform: 'node', format: 'esm', packages: 'external' })
-const result = await build({ entryPoints: ['src/client/index.ts'], outfile: 'lib/client.js', bundle: true, platform: 'browser', target: 'es2022', format: 'cjs', external: pkg.dsh.client.external, loader: { '.png': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"' }, tsconfig: 'tsconfig.json', write: false })
+const result = await build({ entryPoints: ['src/client/index.ts'], outfile: 'lib/client.js', bundle: true, platform: 'browser', target: 'es2022', format: 'cjs', external: pkg.dsh.client.external, loader: { '.png': 'dataurl', '.webp': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"' }, tsconfig: 'tsconfig.json', write: false })
 let js = result.outputFiles.find(f => f.path.endsWith('.js')).text.replace(/[ \t]+$/gm, '')
 const css = result.outputFiles.find(f => f.path.endsWith('.css'))?.text
 const styles = css ? `ctx.effect(() => { const style = document.createElement('style'); style.dataset.zerowallPlugin = ${JSON.stringify(pkg.name)}; style.textContent = ${JSON.stringify(css)}; document.head.append(style); return () => style.remove(); });` : ''

@@ -139,7 +139,6 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "@zerowall/dsh-plugin-skills": "0.2.0",
-    "@huanlin/dsh-plugin-better-locale": "0.4.3",
     "@deepseek-ai/dsh-shared-texture": "workspace:*",
     "@deepseek-ai/dsh-remote-config": "workspace:*"
   },

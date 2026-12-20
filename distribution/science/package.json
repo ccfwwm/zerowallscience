@@ -170,7 +170,6 @@
     "@zerowall/integrity-runtime": ">=0.2.0",
     "@zerowall/research-store": ">=0.2.0",
     "@zerowall/dsh-zotero": ">=0.2.0",
-    "@huanlin/dsh-plugin-better-locale": ">=0.4.3",
     "@zerowall/dsh-plugin-mineru": ">=0.2.0",
     "@zerowall/dsh-plugin-skills": ">=0.2.0"
   },
@@ -221,9 +220,6 @@
       "optional": true
     },
     "@zerowall/dsh-zotero": {
-      "optional": true
-    },
-    "@huanlin/dsh-plugin-better-locale": {
       "optional": true
     },
     "@zerowall/dsh-plugin-mineru": {

@@ -16,7 +16,8 @@ import { MODEL_NS, zh, en } from './model-locales.js'
 import { AccountSurface, AccountSection, AccountOnboarding } from './account-surface.js'
 import { AiCloudAccountButton, type Actions } from './AiCloudAccountButton.tsx'
 import { ManagedProviderCard } from './ManagedProviderCard.js'
-import { CloudDocsCard, CLOUD_ACCOUNT_DOCS_URL } from './CloudDocsCard.js'
+import { CLOUD_ACCOUNT_DOCS_URL, ZeroWallDocsFooterAction } from './CloudDocsCard.js'
+import { ZeroWallHomeFrame } from './HomeFrame.js'
 import { NS, unwrapRemoteResult } from '../../base-client-helpers.js'
 import { zh as accountZh, en as accountEn } from './locales.js'
 
@@ -107,7 +108,11 @@ export function apply(ctx: ClientContext): void {
       verifyOrder: async (outTradeNo: string) => unwrapRemoteResult('zerowall.account.verifyOrder', await requireAccountRemote().verifyOrder({ outTradeNo })),
     }),
   }, AiCloudAccountButton))
-  ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({ name: 'conversation.hero.options', id: 'zerowall-ai-cloud-docs', locale: NS }, () => createElement(CloudDocsCard, { t, openDocs })))
+  ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+    name: 'sidebar.footer.action', id: 'zerowall-docs', order: -10, locale: NS,
+    inject: () => ({ openDocs }),
+  }, ZeroWallDocsFooterAction))
+  ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({ name: 'conversation.hero.frame', id: 'zerowall-home-frame', locale: NS, inject: () => ({ t, openDocs }) }, ZeroWallHomeFrame))
   ctx.slots.inject('settings.onboarding', () => ctx.slots.register({ name: 'settings.onboarding', id: 'zerowall-account', order: 100,
     inject: () => ({ surface, hooks: { surface } }),
   }, AccountOnboarding))

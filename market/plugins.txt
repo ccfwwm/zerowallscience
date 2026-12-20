@@ -11,4 +11,3 @@
 @zerowall/dsh-pptcreate
 @zerowall/dsh-videocreate
 @zerowall/dsh-zotero
-@zerowall/dsh-computer-use-win

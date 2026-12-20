@@ -24,7 +24,7 @@ import {
 import type { DesktopPaths } from './paths.ts'
 import type { DesktopRelease } from './release.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
-import { resetBusinessUpdate, initProfile, readProfileManifest, writeProfileBundles, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
+import { businessGenerationDependencies, resetBusinessUpdate, initProfile, readProfileManifest, writeProfileBundles, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES, type ProfileTemplate } from '@deepseek-ai/dsh-official-bundles'
 import {
   DESKTOP_REQUIRED_BUNDLES,
@@ -104,6 +104,7 @@ export class DesktopProjectManager {
       readDesktopRuntime(this.runtime.dsh)
       migrateProfileSettings(this.paths.profile)
       removeRetiredNotification(this.paths.profile)
+      retireObsoleteBusinessUpdate(this.paths.profile)
       createPluginProfile(this.paths.profile)
       removeLinkProjections(this.paths.profile)
     })
@@ -287,7 +288,12 @@ function reconcileDefaultPlugins(projectDir: string, enable: boolean): void {
   writeFileAtomicSync(path, JSON.stringify(manifest, undefined, 2) + '\n', { mode: 0o600 })
 }
 
-const retiredPlugins = new Set(['dsh-wechat', '@zerowall/dsh-plugin-online-catalog'])
+const retiredPlugins = new Set([
+  'dsh-wechat',
+  '@zerowall/dsh-plugin-online-catalog',
+  '@huanlin/dsh-plugin-better-locale',
+  '@zerowall/dsh-computer-use-win',
+])
 const requiredEntries = new Set([
   '@ccfwwm/dsh-plugin-ai-cloud', '@ccfwwm/dsh-plugin-brand-ui',
   '@zerowall/dsh-plugin-ai-cloud', '@zerowall/dsh-plugin-brand-ui', 'web-search-free', 'better-sidebar',
@@ -324,6 +330,15 @@ function reconcileDesktopEntries(path: string): void {
   const backup = path + '.before-zerowall-9.2'
   if (!existsSync(backup)) writeFileSync(backup, original, { flag: 'wx', mode: 0o600 })
   writeFileAtomicSync(path, String(document), { mode: 0o600 })
+}
+
+/** Drop an active business-update generation that can no longer be resolved by this Desktop release. */
+function retireObsoleteBusinessUpdate(projectDir: string): void {
+  const dependencies = businessGenerationDependencies(projectDir)
+  const obsolete = Object.keys(dependencies).filter(name => retiredPlugins.has(name))
+  if (obsolete.length === 0) return
+  resetBusinessUpdate(projectDir)
+  console.warn(`desktop project: ignored obsolete business update packages: ${obsolete.join(', ')}`)
 }
 
 /** Retain selection order and user overrides for every active bundle. */

@@ -5,3 +5,6 @@
 .copy strong { font-size:13px; font-weight:500; }
 .copy small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dsw-alias-label-secondary); font-size:12px; }
 .action { flex:none; color:var(--dsw-alias-link); font-size:12px; }
+.footerAction { width:100%; min-width:32px; min-height:40px; padding:6px 8px; display:flex; align-items:center; justify-content:flex-start; gap:10px; border:0; border-radius:var(--dsw-radius-md, 8px); color:var(--dsw-alias-label-primary); background:transparent; cursor:pointer; font:inherit; text-align:left; }
+.footerAction:hover { background:var(--dsw-alias-interactive-bg-hover); }
+.footerAction svg { flex:none; color:var(--dsw-alias-link); }
