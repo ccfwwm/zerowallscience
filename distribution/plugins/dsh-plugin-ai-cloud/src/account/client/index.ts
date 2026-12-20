@@ -107,7 +107,7 @@ export function apply(ctx: ClientContext): void {
       verifyOrder: async (outTradeNo: string) => unwrapRemoteResult('zerowall.account.verifyOrder', await requireAccountRemote().verifyOrder({ outTradeNo })),
     }),
   }, AiCloudAccountButton))
-  ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({ name: 'conversation.hero.options', key: 'zerowall-ai-cloud-docs', locale: NS }, () => createElement(CloudDocsCard, { t, openDocs })))
+  ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({ name: 'conversation.hero.options', id: 'zerowall-ai-cloud-docs', locale: NS }, () => createElement(CloudDocsCard, { t, openDocs })))
   ctx.slots.inject('settings.onboarding', () => ctx.slots.register({ name: 'settings.onboarding', id: 'zerowall-account', order: 100,
     inject: () => ({ surface, hooks: { surface } }),
   }, AccountOnboarding))
