@@ -93,7 +93,7 @@
     "exceljs": "4.4.0",
     "fast-xml-parser": "5.11.1",
     "fflate": "^0.8.3",
-    "papaparse": "5.7.0",
+    "papaparse": "5.7.1",
     "pdfjs-dist": "6.3.289",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
