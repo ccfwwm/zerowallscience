@@ -3,6 +3,7 @@ import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AiCloudAccountButton, type AiCloudAccountView } from '../src/account/client/AiCloudAccountButton.js'
+import { AccountSurface } from '../src/account/client/account-surface.js'
 import { zh } from '../src/account/client/locales.js'
 
 type Props = ComponentProps<typeof AiCloudAccountButton>
@@ -79,6 +80,29 @@ describe('AI Cloud startup and sidebar balance', () => {
     const tabs = [...document.querySelectorAll('nav button')].map(tab => tab.textContent)
     expect(tabs).toHaveLength(3)
     expect(tabs).toMatchSnapshot('account tabs')
+  })
+
+  it('keeps a superseded startup check out of the new connection’s sign-in dialog', async () => {
+    const surface = new AccountSurface()
+    surface.update('startupReady', true)
+    let reject!: (reason: Error) => void
+    const pending = new Promise<AiCloudAccountView>((_resolve, fail) => { reject = fail })
+    const props = actions(() => pending)
+    props.surface = surface
+    props.managed = true
+    props.useSurface = select => select(surface.getSnapshot())
+    const render = () => root.render(<AiCloudAccountButton {...props} />)
+    await act(async () => render())
+    ++surface.identityRevision
+    surface.update('account', signedOut)
+    await act(async () => {
+      render()
+      reject(new Error('ACCOUNT_STATE_CHANGED'))
+    })
+    expect(document.querySelector('input[type=email]')).not.toBeNull()
+    expect(document.body.textContent).not.toContain('ACCOUNT_STATE_CHANGED')
+    await click('暂时跳过')
+    expect(document.querySelector('input[type=email]')).toBeNull()
   })
 
   it('waits for an existing welcome dialog before presenting sign-in once', async () => {

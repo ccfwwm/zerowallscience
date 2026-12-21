@@ -41,7 +41,6 @@ export function apply(ctx: ClientContext): void {
   const openSettings = () => { ctx.emit('settings/open-section', 'zerowall-account') }
   const catalog = new GroupCatalogStore()
   ctx.effect(() => () => catalog.dispose())
-  let identityRevision = 0
   // Resolve dotted remotes through the reflection API while this plugin fiber
   // owns the declared dependency. Reading the proxy property directly can
   // escape the fiber during model-sync callbacks and throw Cordis's
@@ -56,7 +55,7 @@ export function apply(ctx: ClientContext): void {
   let discovery: Promise<AiCloudAccountSnapshot> | undefined
   let started = false
   const reset = () => {
-    ++identityRevision
+    ++surface.identityRevision
     discovery = undefined
     started = false
     surface.update('syncing', false)
@@ -75,37 +74,37 @@ export function apply(ctx: ClientContext): void {
     surface.update('account', result)
     return result
   }
-  const refreshModelCatalog = async (revision = identityRevision) => {
+  const refreshModelCatalog = async (revision = surface.identityRevision) => {
     if (!modelsRemote) return
     const { default: selection } = unwrapRemoteResult<{ default: { provider: string; model: string } }>('models.catalog', await modelsRemote.catalog())
-    if (revision === identityRevision) surface.update('selection', selection)
+    if (revision === surface.identityRevision) surface.update('selection', selection)
   }
   const accountResult = async (operation: () => Promise<RemoteResult<AiCloudAccountSnapshot>>, changesIdentity = false) => {
     if (changesIdentity) reset()
-    const revision = identityRevision
+    const revision = surface.identityRevision
     const result = unwrapRemoteResult('zerowall.account', await operation())
-    if (revision !== identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+    if (revision !== surface.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
     if (result.status !== 'signedIn' && active?.status === 'signedIn') reset()
     return publish(result)
   }
   const sync = () => {
     if (discovery) return discovery
-    const revision = identityRevision
+    const revision = surface.identityRevision
     surface.update('syncing', true)
     surface.update('syncError', undefined)
     discovery = (async () => {
       try {
         const result = unwrapRemoteResult('zerowall.account.discoverModels', await requireAccountRemote().discoverModels())
-        if (revision !== identityRevision || !active || active.email !== result.email || active?.gatewayBaseUrl !== result.gatewayBaseUrl) throw new Error('ACCOUNT_STATE_CHANGED')
+        if (revision !== surface.identityRevision || !active || active.email !== result.email || active?.gatewayBaseUrl !== result.gatewayBaseUrl) throw new Error('ACCOUNT_STATE_CHANGED')
         publish({ ...result, balance: active.balance, currency: active.currency, balanceFreshness: active.balanceFreshness, lowBalance: active.lowBalance })
         await refreshModelCatalog(revision)
-        if (revision !== identityRevision || !active) throw new Error('ACCOUNT_STATE_CHANGED')
+        if (revision !== surface.identityRevision || !active) throw new Error('ACCOUNT_STATE_CHANGED')
         return active
       } catch (error) {
-        if (revision === identityRevision) surface.update('syncError', error instanceof Error ? error.message : t('account.syncFailed'))
+        if (revision === surface.identityRevision) surface.update('syncError', error instanceof Error ? error.message : t('account.syncFailed'))
         throw error
       } finally {
-        if (revision === identityRevision) { discovery = undefined; surface.update('syncing', false) }
+        if (revision === surface.identityRevision) { discovery = undefined; surface.update('syncing', false) }
       }
     })()
     return discovery
@@ -118,13 +117,13 @@ export function apply(ctx: ClientContext): void {
   function start(result: AiCloudAccountSnapshot, refreshBalance: boolean, discovered = false) {
     if (result.status !== 'signedIn') return result
     started = true
-    const revision = identityRevision
+    const revision = surface.identityRevision
     void requireAccountRemote().hasSavedDefault().then(value => {
-      if (revision === identityRevision && value.ok) surface.update('explicit', value.value)
+      if (revision === surface.identityRevision && value.ok) surface.update('explicit', value.value)
     })
-    if (refreshBalance) void current().catch(() => { if (revision === identityRevision) surface.update('syncError', t('account.balanceFailed')) })
+    if (refreshBalance) void current().catch(() => { if (revision === surface.identityRevision) surface.update('syncError', t('account.balanceFailed')) })
     if (!discovered) void sync().catch(() => { /* Reported through the shared account surface. */ })
-    else void refreshModelCatalog().catch(() => { if (revision === identityRevision) surface.update('syncError', t('account.syncFailed')) })
+    else void refreshModelCatalog().catch(() => { if (revision === surface.identityRevision) surface.update('syncError', t('account.syncFailed')) })
     return result
   }
   const authenticated = async (op: () => Promise<RemoteResult<AiCloudAccountSnapshot>>) => start(await accountResult(op, true), true)
@@ -137,9 +136,9 @@ export function apply(ctx: ClientContext): void {
     },
   }
   const bootstrap = async () => {
-    const revision = identityRevision
+    const revision = surface.identityRevision
     const cached = await requireAccountRemote().cached()
-    if (revision === identityRevision && !active && cached.ok && cached.value.status === 'signedIn') publish(cached.value)
+    if (revision === surface.identityRevision && !active && cached.ok && cached.value.status === 'signedIn') publish(cached.value)
   }
   if (accountRemote) void bootstrap().catch(() => { /* The live check remains authoritative. */ })
   ctx.on('connection/reset', () => {
@@ -147,9 +146,12 @@ export function apply(ctx: ClientContext): void {
     active = undefined
     catalog.clear()
     surface.update('account', undefined)
-    void current().catch(() => surface.update('syncError', t('account.networkError')))
+    const revision = surface.identityRevision
+    void current().catch(() => {
+      if (revision === surface.identityRevision) surface.update('syncError', t('account.networkError'))
+    })
   })
-  ctx.effect(() => () => { ++identityRevision })
+  ctx.effect(() => () => { ++surface.identityRevision })
   ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
     name: 'settings.onboarding', id: 'zerowall-account', order: 100, inject: () => ({ surface }),
   }, AccountReady))
@@ -218,7 +220,7 @@ export function apply(ctx: ClientContext): void {
     inject: () => ({
       surface, sync,
       choose: async (group: string, provider: string, model: string) => {
-        const revision = identityRevision
+        const revision = surface.identityRevision
         unwrapRemoteResult('zerowall.account.setDefaultModel', await requireAccountRemote().setDefaultModel(group, provider, model))
         await refreshModelCatalog(revision)
       },

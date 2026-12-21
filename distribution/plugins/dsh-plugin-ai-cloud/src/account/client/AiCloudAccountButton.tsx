@@ -198,8 +198,9 @@ export function AiCloudAccountButton(props: Props) {
 
   const loadBilling = useCallback(async () => {
     const identity = identityRevision.current
+    const revision = props.surface?.identityRevision
     const [checkoutResult, ordersResult] = await Promise.allSettled([props.checkoutInfo(), props.listOrders()])
-    if (identity !== identityRevision.current) return
+    if (identity !== identityRevision.current || revision !== props.surface?.identityRevision) return
     if (checkoutResult.status === 'fulfilled') {
       setCheckout(checkoutResult.value)
       setAmount(current => Number(current) < checkoutResult.value.minimumAmount ? String(checkoutResult.value.minimumAmount) : current)
@@ -209,7 +210,7 @@ export function AiCloudAccountButton(props: Props) {
     if (ordersResult.status === 'fulfilled' && Array.isArray(ordersResult.value)) setOrders(ordersResult.value)
     const failed = checkoutResult.status === 'rejected' ? checkoutResult.reason : ordersResult.status === 'rejected' ? ordersResult.reason : undefined
     if (failed !== undefined) setError(message(failed))
-  }, [paymentType, props.checkoutInfo, props.listOrders])
+  }, [paymentType, props.checkoutInfo, props.listOrders, props.surface])
 
   const refresh = useCallback(async () => {
     if (authPending.current || refreshPending.current) return
@@ -217,23 +218,25 @@ export function AiCloudAccountButton(props: Props) {
     setBusy(true)
     setError(undefined)
     const identity = identityRevision.current
+    const revision = props.surface?.identityRevision
+    const current = () => identity === identityRevision.current && revision === props.surface?.identityRevision
     const requestId = ++configRequest.current
     void props.getPublicConfig().then(value => { if (requestId === configRequest.current) setConfig(value) }).catch(() => { if (requestId === configRequest.current) setConfig(undefined) })
     void props.gateways().then(value => { if (requestId === configRequest.current) setGateways(value) }).catch(() => undefined)
     try {
       const nextAccount = await props.getAccount()
-      if (identity !== identityRevision.current) return
+      if (!current()) return
       if (!props.managed) setAccount({ ...nextAccount })
       if (nextAccount.status === 'signedIn') void loadBilling()
       return nextAccount
     } catch (reason) {
-      if (identity === identityRevision.current) setError(message(reason))
+      if (current()) setError(message(reason))
       return undefined
     } finally {
       refreshPending.current = false
       setBusy(false)
     }
-  }, [loadBilling, props.getAccount, props.getPublicConfig])
+  }, [loadBilling, props.getAccount, props.getPublicConfig, props.surface])
 
   useEffect(() => {
     if (firstCheck.current) return

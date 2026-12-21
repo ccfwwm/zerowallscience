@@ -19,6 +19,8 @@ export interface AccountSurfaceSnapshot extends AccountData { target: HTMLElemen
 
 /** Plugin-owned presentation state. Authentication secrets never enter this store. */
 export class AccountSurface {
+  /** Invalidate pending reads when the connection, account or gateway changes. */
+  identityRevision = 0
   prompted = false
   private value: AccountSurfaceSnapshot = { target: null, request: 0, tab: 'overview', authenticationOpen: false, account: undefined, checkout: undefined, orders: [], activeOrder: undefined }
   private readonly listeners = new Set<() => void>()
