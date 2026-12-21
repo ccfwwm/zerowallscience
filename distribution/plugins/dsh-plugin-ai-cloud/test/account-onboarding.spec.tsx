@@ -36,6 +36,7 @@ async function click(text: string) {
   await act(async () => button!.click())
 }
 beforeEach(() => {
+  localStorage.clear()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   dialogDescriptor = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value(this: HTMLDialogElement) { this.open = true } })
@@ -150,10 +151,23 @@ describe('AI Cloud startup and sidebar balance', () => {
     expect(document.querySelector('dialog')).toBeNull()
     account = signedIn(3)
     await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(document.querySelector('dialog')).toBeNull()
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 86_400_001)
+    await act(async () => window.dispatchEvent(new Event('focus')))
     expect(document.querySelector('dialog[open]')).not.toBeNull()
     await click('稍后再说')
     await act(async () => window.dispatchEvent(new Event('focus')))
     expect(document.querySelector('dialog')).toBeNull()
+  })
+
+  it.each([0, -1])('opens billing once for a fresh balance of %s without creating an order', async amount => {
+    const props = actions(async () => signedIn(amount))
+    await act(async () => root.render(<AiCloudAccountButton {...props} />))
+    expect(document.querySelector('[aria-current="page"]')?.textContent).toBe(zh['account.tab.billing'])
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')!.click())
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(props.createOrder).not.toHaveBeenCalled()
   })
 
   it('labels an offline balance as the last balance and avoids an automatic recharge prompt', async () => {

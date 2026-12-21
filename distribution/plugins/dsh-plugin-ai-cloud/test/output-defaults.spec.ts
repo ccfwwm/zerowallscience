@@ -16,7 +16,7 @@ function defaultsFixture(initial: ModelSelection) {
   const save = vi.fn(async (next: ModelSelection) => { selected = next })
   ctx.provide('agentDefaultModel', { currentSelection: () => selected, saveSelection: save })
   const controller = new AiCloudLlmController(ctx, { secrets: { get: async () => 'fixture-key', set: async () => {}, delete: async () => {} } })
-  return { controller, save }
+  return { controller, save, ctx }
 }
 
 const nativeDefault = { provider: 'deepseek', model: 'deepseek-chat' }
@@ -40,8 +40,7 @@ const defaultSnapshot: AiCloudAccountSnapshot = {
 
 it.each([
   nativeDefault,
-  { provider: route('4'), model: 'gpt-6.3-astra' },
-  { provider: route('2'), model: 'gpt-6.2-sol', reasoningEffort: ReasoningEffortId('xhigh') },
+  { provider: 'deepseek-official', model: 'deepseek-flash' },
 ])('saves the lowest eligible GPT group and a supported effort for $provider', async initial => {
   const { controller, save } = defaultsFixture(initial)
   await controller.update(defaultSnapshot)
@@ -50,6 +49,8 @@ it.each([
 })
 
 it.each([
+  { provider: route('4'), model: 'gpt-6.3-astra' },
+  { provider: route('2'), model: 'gpt-6.2-sol' },
   { provider: 'explicit-provider', model: 'chosen-model' },
   { provider: route('1'), model: 'gpt-6.2-sol', reasoningEffort: ReasoningEffortId('low') },
 ])('keeps the explicit default for $provider', async initial => {
@@ -77,6 +78,30 @@ it('waits for a catalog with a known eligible multiplier', async () => {
   await controller.update(defaultSnapshot)
   expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.3-astra', reasoningEffort: 'xhigh' })
 })
+it('prefers exactly 0.3 even over cheaper Astra and falls back to the lowest known live rate', async () => {
+  const models = defaultSnapshot.models.map(row => ({ ...row, modelId: 'gpt-6.3-astra' }))
+  const preferred = defaultsFixture(nativeDefault)
+  await preferred.controller.update({ ...defaultSnapshot, models })
+  expect(preferred.save).toHaveBeenCalledWith(expect.objectContaining({ provider: route('4') }))
+  const fallback = defaultsFixture(nativeDefault)
+  await fallback.controller.update({ ...defaultSnapshot,
+    groups: defaultSnapshot.groups?.map(row => row.groupId === '2' ? { ...row, rateMultiplier: 0.5 } : row),
+    models: models.map(row => row.groupId === '4' ? { ...row, stale: true } : row),
+  })
+  expect(fallback.save).toHaveBeenCalledWith(expect.objectContaining({ provider: route('2') }))
+})
+
+it('keeps a manually saved factory route and rejects unrelated or stale choices', async () => {
+  const { controller, save } = defaultsFixture(nativeDefault)
+  vi.spyOn(controller, 'hasSavedDefault').mockReturnValue(true)
+  await controller.update(defaultSnapshot)
+  expect(save).not.toHaveBeenCalled()
+  await expect(controller.choose(defaultSnapshot, '2', route('4'), 'gpt-6.3-astra')).rejects.toThrow('CLOUD_MODEL_UNAVAILABLE')
+  await expect(controller.choose({ ...defaultSnapshot, models: defaultSnapshot.models.map(row => ({ ...row, stale: true })) }, '4', route('4'), 'gpt-6.3-astra')).rejects.toThrow('CLOUD_MODEL_UNAVAILABLE')
+  await controller.choose(defaultSnapshot, '4', route('4'), 'gpt-6.3-astra')
+  expect(save).toHaveBeenCalledOnce()
+})
+
 afterEach(async () => {
   vi.unstubAllGlobals()
   for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()

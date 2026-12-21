@@ -338,6 +338,7 @@
      never a resize target. Pointer capture keeps a drag active under it. */
   z-index: 0;
   cursor: col-resize;
+  touch-action: none;
 }
 
 /* The strips follow the column when the end reserve moves it off the body's
@@ -345,13 +346,13 @@
    on its own side: the start gutter loses that half and the end gutter
    gains it. */
 .widthHandle[data-side='left'] {
-  right: calc(50% + var(--dsh-chat-end-inset) / 2 + var(--dsh-chat-content-width) / 2 + 24px);
-  width: min(10px, calc((100% - var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
+  right: calc(50% + var(--dsh-chat-end-inset) / 2 + var(--dsh-chat-content-width) / 2 + 18px);
+  width: min(18px, calc((100% - var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 20px));
 }
 
 .widthHandle[data-side='right'] {
-  left: calc(50% - var(--dsh-chat-end-inset) / 2 + var(--dsh-chat-content-width) / 2 + 24px);
-  width: min(10px, calc((100% + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px));
+  left: calc(50% - var(--dsh-chat-end-inset) / 2 + var(--dsh-chat-content-width) / 2 + 18px);
+  width: min(18px, calc((100% + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 20px));
 }
 
 /* The glow: a short 2px bar following the captured pointer's Y, centered in the strip
@@ -376,7 +377,7 @@
     var(--dsw-alias-scrollbar-bg-l1) calc(var(--dsh-width-handle-pointer-y, 50%) + 8px),
     transparent calc(var(--dsh-width-handle-pointer-y, 50%) + 36px)
   );
-  opacity: 0;
+  opacity: .45;
   pointer-events: none;
 }
 
@@ -549,7 +550,7 @@
      preference; embedded occurrences override this adaptive axis below. */
   --dsh-chat-content-width-resolved: var(
     --dsh-chat-user-width,
-    clamp(680px, calc(var(--dsh-conversation-column-width) * 0.64), 880px)
+    min(max(1px, var(--dsh-conversation-column-width) - 80px), clamp(680px, calc(var(--dsh-conversation-column-width) * 0.64), 880px))
   );
   --dsh-chat-content-width: var(--dsh-chat-content-width-resolved);
   --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
@@ -790,4 +791,12 @@
 .root[data-phase='settling'] :where(:scope, *) .composerSeat,
 .embeddedBody[data-content-phase='settling'] :where(:scope, *) .composerSeat {
   visibility: hidden;
+}
+
+.widthHandle:focus-visible::after {
+  opacity: 1;
+  background: var(--dsw-alias-brand-primary);
+}
+.root[data-phase='hero'] .widthHandle {
+  z-index: 10;
 }

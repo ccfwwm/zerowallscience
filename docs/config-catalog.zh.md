@@ -3858,6 +3858,12 @@ export interface PlanModeConfig {
 ```ts config-catalog
 /** The pnpm executable, registries, and limits for diagnostics, lookups and connection checks. */
 export interface Config {
+  /** Optional format-1 catalog for metadata-only update discovery; missing entries use the configured npm registry. */
+  updateIndexUrl?: string
+  /** Maximum catalog fetch duration in milliseconds. */
+  updateIndexTimeoutMs?: number
+  /** Shared catalog reuse duration in milliseconds. */
+  updateIndexCacheMs?: number
   /** The pnpm executable name or path; resolved through `PATH` like the `dsh plugin` command. */
   pnpmCommand?: string
   /** Maximum retained package-operation diagnostic bytes. */
@@ -3910,7 +3916,13 @@ export interface Config {
 export interface Config {
   /** Index URLs in display order; Settings and `setIndexes` write this field without remounting the service. */
   indexes: Volatile<string[]>
-  /** Deadline for an HTTP index or detail file request, including its body. */
+  /** Optional HTTPS skill archive catalog; requires an application importer. */
+  skillIndexUrl?: string
+  /** Absolute receipt directory, retaining versions from earlier catalog installations. */
+  skillReceiptDir?: string
+  /** Maximum bytes accepted for one verified skill archive. */
+  skillMaxBytes: number
+  /** Deadline for one index fetch, including the body. */
   fetchTimeoutMs: number
   /** Largest accepted index body in bytes. */
   maxBytes: number
@@ -4757,6 +4769,10 @@ export interface Config {
   assetRoot?: string
   /** Python environment named at the end of the `office` skill. @default 'workspace-dependencies' */
   pythonEnvironment?: PythonEnvironment
+  /** Absolute Node executable for the Office operation skills. */
+  node?: string
+  /** Absolute LibreOffice Kit CLI path, or false when the carrier disables it. */
+  cli?: string | false
 }
 
 /**

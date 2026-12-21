@@ -2,6 +2,8 @@ import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 export const MODEL_NS = 'zerowallAccountModels'
 export const zh = {
+  gateway: '服务节点', latency: '测试全部节点', best: '测速并选择最优节点', noNode: '没有通过两次探测的节点，已保留原节点',
+  failed: '节点不可用、认证失败或不支持当前模型，已保留原节点', rtt: '服务往返耗时', offline: '不可用',
   group: '分组', model: '模型', effort: '推理强度', select: '选择模型', menu: '分组、模型与推理强度',
   searchGroups: '搜索分组…', searchModels: '搜索模型…', back: '返回', empty: '没有匹配的模型或分组',
   info: '分组介绍', noDescription: '暂无分组介绍。', rate: '分组倍率', unknownRate: '倍率未提供',
@@ -13,6 +15,8 @@ export const zh = {
   syncing: '正在同步…', noEffort: '当前模型未提供推理强度。',
 } as const
 export const en: Record<keyof typeof zh, string> = {
+  gateway: 'Service node', latency: 'Test all nodes', best: 'Test and select fastest', noNode: 'No node passed twice. Kept the current node.',
+  failed: 'Node unavailable, sign-in failed or model unsupported. Kept the current node.', rtt: 'Round trip', offline: 'Unavailable',
   group: 'Group', model: 'Model', effort: 'Reasoning effort', select: 'Select model', menu: 'Group, model and reasoning effort',
   searchGroups: 'Search groups…', searchModels: 'Search models…', back: 'Back', empty: 'No matching models or groups',
   info: 'Group details', noDescription: 'No group description provided.', rate: 'Group multiplier', unknownRate: 'Multiplier not provided',

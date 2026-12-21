@@ -26,7 +26,7 @@ export type { ZeroWallMedia, MediaRequest, MediaTask, MediaSelection } from '../
 
 const KEY_PREFIX = 'zerowall.ai-cloud.group.'
 const ROUTE_PREFIX = 'zerowall-ai-cloud-'
-const MIN_DEFAULT_GROUP_RATE = 0.3
+const PREFERRED_GROUP_RATE = 0.3
 const PREFERRED_MODEL = 'gpt-6.3-astra'
 const DEFAULT_PROMPT_CACHE_TTL = '5m' as const
 
@@ -65,6 +65,7 @@ interface BiomniRouteDetails {
 declare module '@deepseek-ai/cordis' {
   interface Context {
     agentDefaultModel: AgentDefaultModelService
+    zerowallCloudDefaults: AiCloudLlmController
     zerowallAiCloudCredentialResolver: ManagedCredentialResolver
     zerowallMedia: ZeroWallMedia
     zerowallMediaJobs: ZeroWallMediaJobs
@@ -209,7 +210,7 @@ export class AiCloudLlmController {
    * @param snapshot - account catalog and pricing for the selected gateway.
    * @returns fulfillment after route registration and any default settings write.
    */
-  async update(snapshot: AiCloudAccountSnapshot): Promise<void> {
+  async update(snapshot: AiCloudAccountSnapshot, discovered = true): Promise<void> {
     const chatModels = snapshot.models.filter(model => model.capability !== 'image-generation' && model.capability !== 'media')
     const next = snapshot.status === 'signedIn' ? managedProfiles(chatModels, this.promptCacheTtl) : new Map<string, ResolvedPiAiProviderProfile>()
     this.profiles = next
@@ -222,29 +223,52 @@ export class AiCloudLlmController {
     } else {
       this.registration.replace(routes)
     }
-    if (snapshot.status !== 'signedIn') return
+    if (!discovered || snapshot.status !== 'signedIn') return
     const defaults = this.ctx.get('agentDefaultModel')
-    if (defaults === undefined) return
-
+    if (!defaults) return
     const selected = defaults.currentSelection()
     const current = chatModels.find(model => model.providerId === selected.provider && model.modelId === selected.model)
+    const factory = (selected.provider === 'deepseek-official' && selected.model === 'deepseek-flash')
+      || (selected.provider === 'deepseek' && selected.model === 'deepseek-chat')
+    if (factory && this.hasSavedDefault()) return
+    const missing = selected.provider.startsWith(ROUTE_PREFIX) && !current && snapshot.modelSync?.status === 'succeeded'
+    if (!factory && !missing && selected.provider && selected.model) return
     const rates = new Map(snapshot.groups?.map(group => [group.groupId, group.rateMultiplier]))
-    const currentRate = current === undefined ? undefined : rates.get(current.groupId)
-    const managedGpt = selected.provider.startsWith(ROUTE_PREFIX) && /^gpt-/iu.test(selected.model)
-    const repairGpt = managedGpt && (selected.reasoningEffort === undefined || current === undefined
-      || (currentRate !== undefined && currentRate < MIN_DEFAULT_GROUP_RATE))
-    const needsDefault = selected.provider === 'deepseek' || !selected.provider || !selected.model || repairGpt
-    const target = needsDefault ? preferredDefaultModel(chatModels, rates)
-      : selected.reasoningEffort === undefined ? current : undefined
-    if (target === undefined) return
+    const target = preferredDefaultModel(chatModels, rates)
+    if (target && (await this.secrets.get(KEY_PREFIX + target.groupId))?.trim()) await this.persist(target, selected, next)
+  }
 
+  /** Explicit profile overrides, including a deliberate selection of the factory model. */
+  hasSavedDefault(): boolean {
+    const settings: { describe(options: { redactSecrets: true }): { ns: string; user?: unknown }[] } | undefined = this.ctx.get('settings')
+    const user = settings?.describe({ redactSecrets: true }).find(row => row.ns === 'agent-default-model')?.user
+    return typeof user === 'object' && user !== null && ('provider' in user || 'model' in user)
+  }
+
+  /** Select a current, authorized chat route without changing any existing Session. */
+  async choose(snapshot: AiCloudAccountSnapshot, group: string, provider: string, model: string): Promise<void> {
+    const target = snapshot.models.find(row => row.groupId === group && row.providerId === provider && row.modelId === model)
+    const defaults = this.ctx.get('agentDefaultModel')
+    if (!defaults || snapshot.status !== 'signedIn' || !target || target.stale || target.capability === 'image-generation'
+      || target.capability === 'media' || !this.profiles.has(provider) || groupIdOf(provider) !== group) throw new Error('CLOUD_MODEL_UNAVAILABLE')
+    const selected = defaults.currentSelection()
+    const profiles = this.profiles
+    if (!(await this.secrets.get(KEY_PREFIX + group))?.trim()) throw new Error('CLOUD_MODEL_UNAVAILABLE')
+    await this.persist(target, selected, profiles)
+  }
+
+  private async persist(target: AiCloudManagedModel, selected: ModelSelection, profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile>): Promise<void> {
+    const defaults = this.ctx.get('agentDefaultModel')
+    if (!defaults) throw new Error('CLOUD_DEFAULT_UNAVAILABLE')
     const { providerId: provider, modelId: model } = target
     const { reasoning } = await this.ctx.llm.resolveModelInfo(provider, model)
     const reasoningEffort = reasoning?.defaultEffort
     const selection = { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) }
-    if (sameSelection(selected, selection)) return
-    if (this.profiles !== next || !sameSelection(defaults.currentSelection(), selected)) return
+    if (sameSelection(defaults.currentSelection(), selection)) return
+    if (this.profiles !== profiles || !sameSelection(defaults.currentSelection(), selected)) throw new Error('ACCOUNT_STATE_CHANGED')
     await defaults.saveSelection(selection)
+    if (!sameSelection(defaults.currentSelection(), selection)) throw new Error('CLOUD_DEFAULT_NOT_SAVED')
+    this.ctx.emit('llm/models-updated', provider)
   }
 }
 
@@ -258,13 +282,11 @@ function preferredDefaultModel(
 ): AiCloudManagedModel | undefined {
   const candidates = models.flatMap(model => {
     const rate = rates.get(model.groupId)
-    return !model.stale && /^gpt-/iu.test(model.modelId) && rate !== undefined
-      && Number.isFinite(rate) && rate >= MIN_DEFAULT_GROUP_RATE ? [{ model, rate }] : []
+    return !model.stale && model.modelId === PREFERRED_MODEL && rate !== undefined
+      && Number.isFinite(rate) && rate >= 0 ? [{ model, rate }] : []
   })
-  candidates.sort((a, b) => Number(b.model.modelId === PREFERRED_MODEL) - Number(a.model.modelId === PREFERRED_MODEL)
-    || a.rate - b.rate
-    || a.model.modelId.localeCompare(b.model.modelId)
-    || a.model.providerId.localeCompare(b.model.providerId))
+  candidates.sort((a, b) => Number(b.rate === PREFERRED_GROUP_RATE) - Number(a.rate === PREFERRED_GROUP_RATE)
+    || a.rate - b.rate || a.model.providerId.localeCompare(b.model.providerId))
   return candidates[0]?.model
 }
 
@@ -282,6 +304,7 @@ export const inject = ['llm', 'zerowallAccount', 'credentials']
 export function apply(ctx: Context, config: Config): void {
   const secrets = new DshSecretStore(ctx.credentials)
   const controller = new AiCloudLlmController(ctx, { secrets, promptCacheTtl: config.promptCacheTtl })
+  ctx.provide('zerowallCloudDefaults', controller)
   let mediaIdentityKnown = false, mediaOwner: string | undefined
   const rememberAccount = (snapshot: AiCloudAccountSnapshot) => {
     mediaIdentityKnown = true
@@ -290,20 +313,21 @@ export function apply(ctx: Context, config: Config): void {
     return snapshot
   }
   let mediaJobs: MediaJobLedger | undefined
-  ctx.on('zerowall/account-updated', (snapshot) => {
+  ctx.on('zerowall/account-updated', (snapshot, discovered) => {
     const previousOwner = mediaOwner
     rememberAccount(snapshot)
     if (previousOwner !== mediaOwner) mediaJobs?.suspend()
     if (mediaOwner) void mediaJobs?.resumePending().catch(() => {})
-    return controller.update(snapshot)
+    if (discovered !== true && previousOwner === mediaOwner && mediaOwner) return
+    return controller.update(snapshot, discovered === true)
   })
-  const account = ctx.get('zerowallAccount') as { current(): Promise<AiCloudAccountSnapshot> }
-  const initialAccount = account.current().then((snapshot) => {
+  const account = ctx.get('zerowallAccount') as { cached(): Promise<AiCloudAccountSnapshot> }
+  const initialAccount = account.cached().then((snapshot) => {
     // A login, logout or gateway publication is newer than this bootstrap
     // request. Its late response must not restore an earlier owner or routes.
     if (mediaIdentityKnown) return
     rememberAccount(snapshot)
-    return controller.update(snapshot)
+    return controller.update(snapshot, false)
   })
   const media = new AiCloudMediaService(ctx.get('zerowallAccount')!, secrets)
   ctx.provide('zerowallMedia', media)

@@ -1,10 +1,14 @@
 import type { Dispatch, SetStateAction } from 'react'
 import type { AiCloudAccountView, AiCloudCheckoutView, AiCloudOrderView } from './AiCloudAccountButton.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 export type AccountTab = 'overview' | 'billing' | 'models'
 export interface AccountData {
+  startupReady?: boolean
+  syncing?: boolean
+  syncError?: string | undefined
+  selection?: { provider: string; model: string } | undefined
+  explicit?: boolean
   authenticationOpen: boolean
   account: AiCloudAccountView | undefined
   checkout: AiCloudCheckoutView | undefined
@@ -15,6 +19,7 @@ export interface AccountSurfaceSnapshot extends AccountData { target: HTMLElemen
 
 /** Plugin-owned presentation state. Authentication secrets never enter this store. */
 export class AccountSurface {
+  prompted = false
   private value: AccountSurfaceSnapshot = { target: null, request: 0, tab: 'overview', authenticationOpen: false, account: undefined, checkout: undefined, orders: [], activeOrder: undefined }
   private readonly listeners = new Set<() => void>()
   readonly getSnapshot = () => this.value
@@ -35,22 +40,6 @@ export class AccountSurface {
   dispose(): void { this.listeners.clear(); this.value = { target: null, request: 0, tab: 'overview', authenticationOpen: false, account: undefined, checkout: undefined, orders: [], activeOrder: undefined } }
 }
 
-/** Serialize automatic sign-in with the settings shell's other first-run steps. */
-export function AccountOnboarding({ surface, useSurface, complete }: PropsRuntime<'settings.onboarding'> & InjectFace<{
-  surface: AccountSurface; hooks: { surface: AccountSurface }
-}>) {
-  const state = useSurface(value => value)
-  const entered = useRef(false)
-  const shown = useRef(false)
-  useEffect(() => {
-    if (state.account?.status === 'signedIn') { complete(); return }
-    if (!entered.current) { entered.current = true; surface.open(); return }
-    if (state.authenticationOpen) shown.current = true
-    else if (shown.current) complete()
-  }, [state.account?.status, state.authenticationOpen, complete, surface])
-  return null
-}
-
 /** Settings owns the viewport; the plugin-lifetime controller owns its contents. */
 export function AccountSection({ surface }: { surface: AccountSurface }) {
   const cleanup = useRef<(() => void) | undefined>(undefined)
@@ -69,4 +58,13 @@ export function useAccountData<K extends keyof AccountData>(surface: AccountSurf
     else surface.update(key, update)
   }, [surface, key])
   return [snapshot === undefined ? local : snapshot[key], set]
+}
+
+/** Signal that the settings shell finished its first-run dialogs. */
+export function AccountReady({ surface, complete }: { surface: AccountSurface; complete(): void }) {
+  useEffect(() => {
+    surface.update('startupReady', true)
+    complete()
+  }, [surface, complete])
+  return null
 }

@@ -2134,6 +2134,8 @@ describe('desktop main startup', () => {
     vi.stubEnv('DSH_DESKTOP_UPDATE_CHECK_JITTER', '0')
     harness.updateCheck.mockResolvedValue({ phase: 'error', failedOperation: 'check', message: 'offline' })
     const host = await readyWorkspace()
+    expect(harness.updateCheck).not.toHaveBeenCalled()
+    await invoke(DESKTOP_IPC.bootComplete, 'app')
     await vi.advanceTimersByTimeAsync(0)
     expect(harness.updateCheck).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(1999)

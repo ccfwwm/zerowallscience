@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { DshSecretStore } from '../../secrets/host/index.js'
 import type {
-  AiCloudAccountSnapshot, AiCloudCreateOrderRequest, AiCloudGateway, AiCloudLoginRequest, AiCloudManagedModel,
+  AiCloudAccountSnapshot, AiCloudCreateOrderRequest, AiCloudGateway, AiCloudGatewayProbe, AiCloudLoginRequest, AiCloudManagedModel,
   AiCloudCheckoutInfo, AiCloudGetOrderRequest, AiCloudPaymentOrder, AiCloudPublicConfig,
   AiCloudRegisterRequest, AiCloudSendCodeRequest, AiCloudSendCodeResult, AiCloudForgotPasswordRequest, AiCloudVerifyOrderRequest,
   AiCloudSavedLogin, AiCloudMediaModel, AiCloudGroup, AiCloudGroupCatalog, ImageProtocol, ImageProtocolSource,
@@ -15,7 +15,7 @@ import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 export { uniqueMediaModels } from '../shared/types.js'
 
 export type {
-  AiCloudAccountSnapshot, AiCloudCheckoutInfo, AiCloudCreateOrderRequest, AiCloudGateway, AiCloudGetOrderRequest,
+  AiCloudAccountSnapshot, AiCloudCheckoutInfo, AiCloudCreateOrderRequest, AiCloudGateway, AiCloudGatewayProbe, AiCloudGetOrderRequest,
   AiCloudLoginRequest, AiCloudManagedModel, AiCloudPaymentOrder, AiCloudPublicConfig,
   AiCloudRegisterRequest, AiCloudSendCodeRequest, AiCloudVerifyOrderRequest,
   AiCloudSendCodeResult, AiCloudForgotPasswordRequest,
@@ -64,6 +64,8 @@ export interface AccountSecretStore {
 }
 
 export interface AiCloudClientOptions {
+  /** The desktop returns after authentication and requests the catalog separately. */
+  deferSync?: boolean
   metadata?: ModelMetadata
   secrets?: AccountSecretStore
   fetch?: typeof fetch
@@ -71,6 +73,7 @@ export interface AiCloudClientOptions {
 }
 
 export class AiCloudClient {
+  private readonly deferSync: boolean
   private readonly metadata: ModelMetadata
   private identityRevision = 0
   private secretWrites: Promise<unknown> = Promise.resolve()
@@ -84,6 +87,7 @@ export class AiCloudClient {
 
   constructor(options: AiCloudClientOptions = {}) {
     if (!options.secrets) throw new Error('AI Cloud requires a DSH credential store.')
+    this.deferSync = options.deferSync === true
     this.secrets = options.secrets
     this.fetcher = options.fetch ?? fetch
     this.bases = options.bases ?? [...DEFAULT_BASES]
@@ -106,25 +110,82 @@ export class AiCloudClient {
     }))
   }
 
-  /** Persist a selected supported endpoint without exposing account credentials. */
-  async selectGateway(baseUrl: string): Promise<AiCloudAccountSnapshot> {
-    const revision = ++this.identityRevision
-    return this.trackIdentityAction(revision, this.selectGatewayAtRevision(baseUrl, revision))
+  /** Probe public endpoint metadata only when the user explicitly requests it. */
+  async probeGateways(): Promise<AiCloudGatewayProbe[]> {
+    const gateways = await this.gateways()
+    const probe = async (gateway: AiCloudGateway): Promise<AiCloudGatewayProbe> => {
+      const samples: number[] = []
+      let failure: AiCloudGatewayProbe['failure']
+      for (let index = 0; index < 3; index++) {
+        const started = performance.now()
+        try {
+          const response = await this.fetcher(gateway.baseUrl + '/api/v1/settings/public', {
+            method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(3_000),
+          })
+          await response.arrayBuffer()
+          if (response.ok) samples.push(Math.max(0, Math.round(performance.now() - started)))
+          else failure = 'http'
+        } catch (error) {
+          failure = error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'network'
+        }
+      }
+      const sorted = [...samples].sort((a, b) => a - b)
+      const medianMs = sorted.length === 0 ? undefined : (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[Math.floor(sorted.length / 2)]!) / 2
+      return {
+        ...gateway,
+        successes: samples.length, ...(failure ? { failure } : {}),
+        status: samples.length >= 2 ? 'ready' : samples.length > 0 ? 'partial' : 'failed',
+        ...(medianMs === undefined ? {} : { medianMs }),
+      }
+    }
+    return Promise.all(gateways.map(probe))
   }
 
-  private async selectGatewayAtRevision(baseUrl: string, revision: number): Promise<AiCloudAccountSnapshot> {
+  /** Persist a selected supported endpoint without exposing account credentials. */
+  async selectGateway(baseUrl: string, model?: string, provider?: string): Promise<AiCloudAccountSnapshot> {
+    const revision = ++this.identityRevision
+    return this.trackIdentityAction(revision, this.selectGatewayAtRevision(baseUrl, revision, model, provider))
+  }
+
+  private async selectGatewayAtRevision(baseUrl: string, revision: number, model?: string, provider?: string): Promise<AiCloudAccountSnapshot> {
     const selected = this.requireBase(baseUrl)
-    await this.mutateSecrets(revision, () => this.secrets.set(PREFERRED_BASE_KEY, selected))
     const login = await this.loadLogin(revision)
-    if (login === undefined || await this.isManuallySignedOut()) return signedOut(selected)
-    const authenticated = await this.authenticate(login.email, login.password, [selected])
-    const account = await this.finishAuthentication(authenticated.baseUrl, login.email, login.password, authenticated.accessToken, undefined, true, revision)
-    try {
-      return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
-    } catch {
-      if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-      return this.catalogFailure(account, revision)
+    if (login === undefined || await this.isManuallySignedOut()) {
+      if (await this.loadSession()) throw new Error('GATEWAY_LOGIN_REQUIRED')
+      await this.mutateSecrets(revision, () => this.secrets.set(PREFERRED_BASE_KEY, selected))
+      return signedOut(selected)
     }
+    const staged = new Map<string, string | undefined>()
+    const candidate = new AiCloudClient({ fetch: this.fetcher, bases: [selected], metadata: this.metadata,
+      secrets: {
+        get: async key => staged.has(key) ? staged.get(key) : undefined,
+        set: async (key, value) => { staged.set(key, value) },
+        delete: async key => { staged.set(key, undefined) },
+      },
+    })
+    const next = await candidate.login({ email: login.email, password: login.password, rememberPassword: true })
+    if (next.status !== 'signedIn' || !next.models.some(row => !row.stale && row.capability !== 'image-generation' && row.capability !== 'media')
+      || next.modelSync?.status === 'failed'
+      || (model && !next.models.some(row => !row.stale && row.modelId === model && (!provider || row.providerId === provider)))) {
+      throw new Error('GATEWAY_MODEL_UNAVAILABLE')
+    }
+    staged.set(PREFERRED_BASE_KEY, selected)
+    await this.mutateSecrets(revision, async () => {
+      const previous = new Map<string, string | undefined>()
+      const put = (key: string, value: string | undefined) => value === undefined ? this.secrets.delete(key) : this.secrets.set(key, value)
+      try {
+        for (const [key, value] of staged) {
+          previous.set(key, await this.secrets.get(key))
+          await put(key, value)
+        }
+        if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+      } catch (error) {
+        for (const [key, value] of [...previous].reverse()) await put(key, value)
+        throw error
+      }
+    })
+    for (const id of candidate.discoveredGroups) this.discoveredGroups.add(id)
+    return next
   }
 
   async publicConfig(gatewayBaseUrl?: string): Promise<AiCloudPublicConfig> {
@@ -160,10 +221,12 @@ export class AiCloudClient {
     const password = requiredPassword(input.password)
     const authenticated = await this.authenticate(email, password)
     const account = await this.finishAuthentication(authenticated.baseUrl, email, password, authenticated.accessToken, undefined, input.rememberPassword !== false, revision)
-    // Authentication is complete once the session is persisted. Catalog discovery
-    // runs in the background so the login response and signed-in UI are immediate.
-    void this.discoverModels().catch(() => undefined)
-    return account
+    if (this.deferSync) return account
+    try {
+      return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
+    } catch {
+      return this.catalogFailure(account, revision)
+    }
   }
 
   async register(input: AiCloudRegisterRequest): Promise<AiCloudAccountSnapshot> {
@@ -191,6 +254,7 @@ export class AiCloudClient {
       token = accessToken(login.body)
     }
     const account = await this.finishAuthentication(registered.base, email, password, token, config, input.rememberPassword !== false, revision)
+    if (this.deferSync) return account
     try {
       return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
     } catch {
@@ -221,9 +285,7 @@ export class AiCloudClient {
     try {
       const { body } = await this.request(session.baseUrl, '/auth/me', { token: session.accessToken })
       const funds = accountFunds(body)
-      const refreshed = { ...session, ...funds }
-      if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-      await this.storeSession(refreshed, revision)
+      const refreshed = await this.mergeSession(session, revision, funds)
       return snapshot(refreshed, 'current')
     } catch (error) {
       if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
@@ -288,6 +350,12 @@ export class AiCloudClient {
     const session = await this.loadSession()
     if (session === undefined) return { groups: [], routes: [] }
     return accountGroupCatalog(snapshot(session, 'stale'))
+  }
+
+  /** Return the last verified account projection without authentication or network I/O. */
+  async cached(): Promise<AiCloudAccountSnapshot> {
+    const state = await this.metadataSnapshot()
+    return state ?? signedOut()
   }
 
   async discoverModels(): Promise<AiCloudAccountSnapshot> {
@@ -403,9 +471,8 @@ export class AiCloudClient {
     const mediaFailures = mediaResults.filter(group => group.status === 'failed').length
     const mediaSync: NonNullable<AiCloudAccountSnapshot['mediaSync']> = { checkedAt, status: mediaFailures === 0 ? 'succeeded' : mediaFailures === mediaResults.length ? 'failed' : 'partial', groups: mediaResults }
     const groupMetadata: AiCloudGroup[] = groups.map(({ id, name, ...metadata }) => ({ groupId: String(id), groupName: name, ...metadata }))
-    const updated = { ...live, models, groupIds, groups: groupMetadata, modelSync, mediaModels: uniqueMediaModels(mediaModels), mediaSync }
-    await this.storeSession(updated, revision)
-    return snapshot(updated, 'current')
+    const updated = await this.mergeSession(session, revision, { models, groupIds, groups: groupMetadata, modelSync, mediaModels: uniqueMediaModels(mediaModels), mediaSync })
+    return snapshot(updated, 'stale')
   }
 
   /** Returns only user-facing authorization settings and debt. */
@@ -501,7 +568,7 @@ export class AiCloudClient {
     let balance = retained?.balance ?? 0
     let currency = retained?.currency ?? 'CNY'
     let freshness: 'current' | 'stale' = 'stale'
-    try {
+    if (!this.deferSync) try {
       const me = await this.request(baseUrl, '/auth/me', { token: accessToken })
       ;({ balance, currency } = accountFunds(me.body))
       freshness = 'current'
@@ -552,6 +619,7 @@ export class AiCloudClient {
         authenticated.baseUrl, login.email, login.password, authenticated.accessToken,
         undefined, true, revision, previous,
       )
+      if (this.deferSync) return account
       try {
         return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
       } catch {
@@ -647,6 +715,18 @@ export class AiCloudClient {
     this.secretWrites = next
     await next
   }
+  /** Merge independent billing and catalog writes inside the same serialized operation. */
+  private async mergeSession(session: StoredSession, revision: number, patch: Partial<StoredSession>): Promise<StoredSession> {
+    let updated = session
+    await this.mutateSecrets(revision, async () => {
+      const live = await this.loadSession()
+      if (live?.accessToken !== session.accessToken || live.baseUrl !== session.baseUrl || live.email !== session.email) throw new Error('ACCOUNT_STATE_CHANGED')
+      updated = { ...live, ...patch }
+      await this.secrets.set(SESSION_KEY, JSON.stringify(updated))
+    })
+    return updated
+  }
+
   private storeSession(session: StoredSession, revision = this.identityRevision): Promise<void> {
     return this.mutateSecrets(revision, () => this.secrets.set(SESSION_KEY, JSON.stringify(session)))
   }
@@ -753,7 +833,7 @@ class GatewayHttpError extends Error { constructor(readonly status: number, mess
 declare module '@deepseek-ai/cordis' {
   interface Context { zerowallAccount: ZeroWallAccountService }
   interface Events {
-    'zerowall/account-updated'(snapshot: AiCloudAccountSnapshot): void
+    'zerowall/account-updated'(snapshot: AiCloudAccountSnapshot, discovered?: boolean): void
   }
 }
 
@@ -763,7 +843,7 @@ export class ZeroWallAccountService extends TypertRemoteService {
   constructor(private readonly runtimeCtx: Context) {
     super(runtimeCtx, 'zerowallAccount')
     const metadata = new ModelMetadata()
-    this.client = new AiCloudClient({ secrets: new DshSecretStore(runtimeCtx.credentials), metadata })
+    this.client = new AiCloudClient({ secrets: new DshSecretStore(runtimeCtx.credentials), metadata, deferSync: true })
     runtimeCtx.effect(() => {
       const abort = new AbortController()
       const path = dshHomePath('cache', 'zerowall', 'models-dev.json')
@@ -785,30 +865,41 @@ export class ZeroWallAccountService extends TypertRemoteService {
   }
   @Remote('publicConfig') publicConfig(gatewayBaseUrl?: string): Promise<AiCloudPublicConfig> { return this.client.publicConfig(gatewayBaseUrl) }
   @Remote('gateways') gateways(): Promise<AiCloudGateway[]> { return this.client.gateways() }
+  @Remote('probeGateways') probeGateways(): Promise<AiCloudGatewayProbe[]> { return this.client.probeGateways() }
   @Remote('groupCatalog') groupCatalog(): Promise<AiCloudGroupCatalog> { return this.client.groupCatalog() }
-  @Remote('selectGateway') async selectGateway(baseUrl: string): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.selectGateway(baseUrl)) }
-  @Remote('sendCode') sendCode(input: AiCloudSendCodeRequest): Promise<AiCloudSendCodeResult> { return this.client.sendCode(input) }
-  @Remote('forgotPassword') forgotPassword(input: AiCloudForgotPasswordRequest): Promise<void> { return this.client.forgotPassword(input) }
-  @Remote('login') async login(input: AiCloudLoginRequest): Promise<AiCloudAccountSnapshot> {
-    const snapshot = this.publish(await this.client.login(input))
-    void this.discoverModels().catch(() => undefined)
+  @Remote('selectGateway') async selectGateway(baseUrl: string, model?: string, provider?: string): Promise<AiCloudAccountSnapshot> {
+    const selected = this.runtimeCtx.get('agentDefaultModel')?.currentSelection()
+    const managed = selected?.provider.startsWith('zerowall-ai-cloud-') ? selected : undefined
+    const snapshot = await this.client.selectGateway(baseUrl, model ?? managed?.model, provider ?? managed?.provider)
+    await this.runtimeCtx.parallel('zerowall/account-updated', snapshot, true)
     return snapshot
   }
+  @Remote('sendCode') sendCode(input: AiCloudSendCodeRequest): Promise<AiCloudSendCodeResult> { return this.client.sendCode(input) }
+  @Remote('forgotPassword') forgotPassword(input: AiCloudForgotPasswordRequest): Promise<void> { return this.client.forgotPassword(input) }
+  @Remote('login') async login(input: AiCloudLoginRequest): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.login(input)) }
   @Remote('register') async register(input: AiCloudRegisterRequest): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.register(input)) }
   @Remote('current') async current(): Promise<AiCloudAccountSnapshot> {
-    let state = await this.client.current()
-    if (state.status === 'signedIn' && state.mediaSync === undefined) {
-      try { state = await this.client.discoverModels() } catch { /* retain account on catalog failure */ }
-    }
-    return this.publish(state)
+    return this.publish(await this.client.current())
   }
+  @Remote('cached') cached(): Promise<AiCloudAccountSnapshot> { return this.client.cached() }
+
+  @Remote('hasSavedDefault') hasSavedDefault(): boolean {
+    return this.runtimeCtx.get('zerowallCloudDefaults')?.hasSavedDefault() ?? false
+  }
+
+  @Remote('setDefaultModel') async setDefaultModel(groupId: string, providerId: string, modelId: string): Promise<void> {
+    const controller = this.runtimeCtx.get('zerowallCloudDefaults')
+    if (!controller) throw new Error('CLOUD_MODEL_SERVICE_UNAVAILABLE')
+    await controller.choose(await this.client.cached(), groupId, providerId, modelId)
+  }
+
   @Remote('forgetLogin') forgetLogin(): Promise<void> { return this.client.forgetLogin() }
   @Remote('savedLogin') savedLogin(): Promise<AiCloudSavedLogin | undefined> { return this.client.savedLogin() }
   @Remote('relogin') async relogin(): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.relogin()) }
   @Remote('logout') async logout(): Promise<void> { await this.client.logout(); this.publish(signedOut()) }
   @Remote('discoverModels') async discoverModels(): Promise<AiCloudAccountSnapshot> {
     const snapshot = await this.client.discoverModels()
-    await this.runtimeCtx.parallel('zerowall/account-updated', snapshot)
+    await this.runtimeCtx.parallel('zerowall/account-updated', snapshot, true)
     return snapshot
   }
   @Remote('listOrders') listOrders(): Promise<AiCloudPaymentOrder[]> { return this.client.listOrders() }
@@ -858,7 +949,9 @@ function numberField(value: Record<string, unknown>, names: string[]): number | 
 function booleanField(value: Record<string, unknown>, names: string[]): boolean { for (const name of names) { const hit = value[name]; if (typeof hit === 'boolean') return hit; if (hit === 1 || hit === '1' || hit === 'true') return true } return false }
 function optionalAccessToken(body: string): string | undefined { return stringField(envelope(body), ['access_token', 'accessToken', 'token']) }
 function accessToken(body: string): string { const token = optionalAccessToken(body); if (!token) throw new Error('AI Cloud returned no access token.'); return token }
-function accountFunds(body: string): { balance: number; currency: string } { const data = envelope(body); const account = isRecord(data.user) ? data.user : isRecord(data.account) ? data.account : data; return { balance: numberField(account, ['balance', 'credit', 'amount']) ?? 0, currency: stringField(account, ['currency', 'currency_code', 'unit']) ?? 'CNY' } }
+function accountFunds(body: string): { balance: number; currency: string } { const data = envelope(body); const account = isRecord(data.user) ? data.user : isRecord(data.account) ? data.account : data; const balance = numberField(account, ['balance', 'credit', 'amount'])
+  if (balance === undefined) throw new Error('ACCOUNT_BALANCE_UNAVAILABLE')
+  return { balance, currency: stringField(account, ['currency', 'currency_code', 'unit']) ?? 'CNY' } }
 function parsePublicConfig(body: string): AiCloudPublicConfig { const data = envelope(body); const recharge = stringField(data, ['rechargeUrl', 'recharge_url']); const lowBalanceThreshold = numberField(data, ['lowBalanceThreshold', 'low_balance_threshold']); return { registrationEnabled: booleanField(data, ['registrationEnabled', 'registration_enabled']), emailVerifyEnabled: booleanField(data, ['emailVerifyEnabled', 'email_verify_enabled']), invitationCodeEnabled: booleanField(data, ['invitationCodeEnabled', 'invitation_code_enabled']), captchaEnabled: ['captchaEnabled', 'captcha_enabled', 'turnstile_enabled', 'tencent_captcha_enabled', 'aliyun_captcha_enabled'].some(key => booleanField(data, [key])), passwordResetEnabled: booleanField(data, ['passwordResetEnabled', 'password_reset_enabled']), ...(recharge === undefined ? {} : { rechargeUrl: validateRechargeUrl(recharge) }), ...(lowBalanceThreshold === undefined ? {} : { lowBalanceThreshold }) } }
 function validateRechargeUrl(raw: string): string { const url = new URL(raw); if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash || !['aicodeme.cn', 'aicodeme.xyz'].some((root) => url.hostname === root || url.hostname.endsWith(`.${root}`))) throw new Error('AI Cloud returned an unsafe recharge URL.'); return raw }
 function list(body: string): unknown[] {

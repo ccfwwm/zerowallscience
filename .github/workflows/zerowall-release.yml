@@ -12,8 +12,7 @@ on:
       candidate:
         description: Candidate tag
         type: string
-        default: v9.2.5-rc.1
-        required: true
+        required: false
       acceptance:
         description: Approved acceptance report SHA-256 for promotion
         type: string
@@ -27,8 +26,8 @@ env:
   CI: '1'
   NODE_OPTIONS: --max-old-space-size=6144
   DSH_CLIENT_TITLE: ZeroWall Science
-  DSH_CLIENT_VERSION: 9.2.5
-  RC_TAG: ${{ inputs.candidate || 'v9.2.5-rc.1' }}
+  DSH_CLIENT_VERSION: 9.2.6
+  RC_TAG: ${{ inputs.candidate }}
 
 jobs:
   inputs:

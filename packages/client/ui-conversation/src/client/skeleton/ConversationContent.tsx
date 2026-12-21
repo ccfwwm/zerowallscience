@@ -190,6 +190,8 @@ export function ConversationContent(props: ConversationContentProps) {
   const composerBar = (
     <div className={clsx(css.composerStack, hero && css.composerHero)}>
       {hero && <HeroShell t={t} renderSlot={renderSlot} headline={props.headline} />}
+      {hero && !inert && !blocked && props.variant !== 'embedded' && inputState?.phase === 'plain' && inputState.draft === '' &&
+        renderSlot('conversation.hero.starters', { fill: props.fillDraft })}
       {hero && heroWorkspaceRow}
       {zone !== undefined && renderSlot('conversation.input.dock', zone)}
       {inputBar}
@@ -231,7 +233,7 @@ export function ConversationContent(props: ConversationContentProps) {
           </div>
         ),
       })}
-      <WidthControls container={body} phase={phase} />
+      <WidthControls container={body} phase={phase} label={t('resize.width')} />
     </div>
   )
 }

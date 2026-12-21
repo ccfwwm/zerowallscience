@@ -15,6 +15,8 @@ export interface DesktopUpdateIndex {
   readonly platform: 'win-x64' | 'linux-x64'
   readonly channel: 'stable'
   readonly version: string
+  /** Integer percentage of installations eligible for this release. Absent on legacy feeds. */
+  readonly stagingPercentage?: number
   readonly releaseDate: string
   readonly releaseNotes: string
   readonly installer: {
@@ -39,6 +41,8 @@ export function verifyDesktopUpdateIndex(value: unknown, trust: ResourceUpdateTr
   const p = value.payload
   if (!record(p) || (p.schema !== 1 && p.schema !== 2) || p.platform !== platform || (p.schema === 1 && platform !== 'win-x64') || p.channel !== 'stable'
     || typeof p.version !== 'string' || valid(p.version) === null || p.version.includes('-')
+    || (p.stagingPercentage !== undefined && (typeof p.stagingPercentage !== 'number' ||
+      !Number.isInteger(p.stagingPercentage) || p.stagingPercentage < 0 || p.stagingPercentage > 100))
     || typeof p.releaseDate !== 'string' || !Number.isFinite(Date.parse(p.releaseDate))
     || typeof p.releaseNotes !== 'string' || p.releaseNotes.length > 32_768 || !record(p.installer) || !record(p.plugins)) throw new Error('Invalid update index')
   const i = p.installer
@@ -56,6 +60,7 @@ export function verifyDesktopUpdateIndex(value: unknown, trust: ResourceUpdateTr
     plugins[name] = version
   }
   return { schema: p.schema, platform, channel: 'stable', version: p.version, releaseDate: p.releaseDate,
+    ...(p.stagingPercentage === undefined ? {} : { stagingPercentage: p.stagingPercentage }),
     releaseNotes: p.releaseNotes,
     installer: { url: i.url, ...(p.schema === 2 ? { mirror } : {}), bytes: i.bytes, sha256: i.sha256, sha512: i.sha512 }, plugins }
 }
@@ -116,6 +121,7 @@ export class SignedDesktopUpdates {
     if (index === undefined) throw new Error('No authenticated update index')
     const url = index.installer.url
     return { version: index.version, path: url, sha512: index.installer.sha512,
+      ...(index.stagingPercentage === undefined ? {} : { stagingPercentage: index.stagingPercentage }),
       releaseDate: index.releaseDate, releaseNotes: index.releaseNotes,
       files: [{ url, size: index.installer.bytes, sha512: index.installer.sha512 }] }
   }

@@ -36,6 +36,22 @@ it('authenticates file identity and rejects edits to a signed candidate', async 
   expect(() => verifyDesktopUpdateIndex(f.envelope, { ...f.trust, keyId: 'other' })).toThrow('signature')
 })
 
+it.each([0, 10, 50, 100])('retains the signed rollout percentage %i with the verified installer', async (stagingPercentage) => {
+  const f = await fixture()
+  const payload = { ...f.payload, stagingPercentage }
+  const signature = sign(null, Buffer.from(JSON.stringify(payload)), f.pair.privateKey).toString('base64')
+  const envelope = { keyId: f.trust.keyId, payload, signature }
+  expect(verifyDesktopUpdateIndex(envelope, f.trust)).toEqual(payload)
+  expect(() => verifyDesktopUpdateIndex({ ...envelope, payload: { ...payload, stagingPercentage: (stagingPercentage + 1) % 101 } }, f.trust)).toThrow('signature')
+})
+
+it.each([-1, 101, 0.5, null, '0'])('rejects invalid signed rollout values including %s', async (stagingPercentage) => {
+  const f = await fixture()
+  const payload = { ...f.payload, stagingPercentage }
+  const signature = sign(null, Buffer.from(JSON.stringify(payload)), f.pair.privateKey).toString('base64')
+  expect(() => verifyDesktopUpdateIndex({ keyId: f.trust.keyId, payload, signature }, f.trust)).toThrow('Invalid update index')
+})
+
 it('recovers an authorized newer installer offline and discards receipts after successful installation', async () => {
   const f = await fixture()
   const updates = new SignedDesktopUpdates(f.trust, f.receipt)
@@ -150,8 +166,13 @@ it('uses the signed primary and mirror through the NSIS download and verificatio
   Object.assign(updater, { httpExecutor: new DesktopUpdateHttpExecutor(5000, undefined, request) })
   const updates = new SignedDesktopUpdates(f.trust, f.receipt)
   updates.configure(updater)
-  vi.stubGlobal('fetch', async () => Response.json({ keyId: f.trust.keyId, payload, signature }))
   try {
+    const paused = { ...payload, stagingPercentage: 0 }
+    const pausedSignature = sign(null, Buffer.from(JSON.stringify(paused)), f.pair.privateKey).toString('base64')
+    vi.stubGlobal('fetch', async () => Response.json({ keyId: f.trust.keyId, payload: paused, signature: pausedSignature }))
+    expect((await updater.checkForUpdates())?.isUpdateAvailable).toBe(false)
+    expect(request).not.toHaveBeenCalled()
+    vi.stubGlobal('fetch', async () => Response.json({ keyId: f.trust.keyId, payload, signature }))
     expect((await updater.checkForUpdates())?.isUpdateAvailable).toBe(true)
     const paths = await updater.downloadUpdate()
     expect(request).toHaveBeenCalledTimes(2)

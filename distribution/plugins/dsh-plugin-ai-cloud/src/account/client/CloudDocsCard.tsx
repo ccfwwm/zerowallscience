@@ -14,8 +14,8 @@ export function CloudDocsCard({ t, openDocs }: PropsLocale<typeof NS> & { openDo
 }
 
 export function ZeroWallDocsFooterAction({ t, openDocs, wide }: PropsLocale<typeof NS> & { openDocs: () => void; wide: boolean }) {
-  return <button className={css.footerAction} type="button" onClick={openDocs} aria-label={t('account.docsTitle')}>
+  return <button className={css.footerAction} title={t('account.docsTitle')} type="button" onClick={openDocs} aria-label={t('account.docsTitle')}>
     <BookOpen size={17} aria-hidden="true" />
-    {wide && <span>{t('account.docsTitle')}</span>}
+    {wide && <span>{t('account.docsShort')}</span>}
   </button>
 }

@@ -14,8 +14,8 @@ describe('AI Cloud navigation', () => {
     }
     applyAccount(ctx as never)
     expect(register.mock.calls.map(call => call[0].name)).toEqual([
-      'settings.models.provider-card', 'sidebar.footer.action', 'sidebar.footer.action', 'conversation.hero.frame',
-      'settings.onboarding', 'settings.section', 'plugins.bundle.config',
+      'settings.onboarding', 'settings.models.header', 'sidebar.footer.action', 'sidebar.footer.action', 'conversation.hero.frame',
+      'conversation.hero.starters', 'settings.section', 'plugins.bundle.config',
     ])
     expect(zh['account.nav']).toBe('登录 AI 云平台')
   })

@@ -823,6 +823,10 @@ describe('ModelsSection', () => {
     // A pi-ai provider row is a namespace of its own, and its card goes to the same registrant as a dict route's.
     expect(cards).toContainEqual(['team-gateway', true, false, 'llm-pi-ai'])
     // The footer seat renders once below the rows and the add controls.
+    expect(renderSlot.mock.calls.findIndex(call => call[0] === 'settings.models.header')).toBeGreaterThanOrEqual(0)
+    expect(renderSlot.mock.calls.findIndex(call => call[0] === 'settings.models.header')).toBeLessThan(
+      renderSlot.mock.calls.findIndex(call => call[0] === 'settings.models.provider-card'),
+    )
     expect(renderSlot.mock.calls.filter(call => call[0] === 'settings.models.footer')).toEqual([
       ['settings.models.footer', {}],
     ])

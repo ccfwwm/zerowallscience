@@ -17,7 +17,7 @@ export interface DesktopUpdateScheduleConfig {
  * @returns Validated durations and fractional jitter.
  */
 export function resolveDesktopUpdateScheduleConfig(env: NodeJS.ProcessEnv): DesktopUpdateScheduleConfig {
-  const intervalMs = resolveDurationMs(env, 'DSH_DESKTOP_UPDATE_CHECK_INTERVAL_MS', 86_400_000)
+  const intervalMs = resolveDurationMs(env, 'DSH_DESKTOP_UPDATE_CHECK_INTERVAL_MS', 43_200_000)
   const maxBackoffMs = resolveDurationMs(env, 'DSH_DESKTOP_UPDATE_CHECK_MAX_BACKOFF_MS', Math.max(intervalMs, 86_400_000))
   const jitter = Number(env.DSH_DESKTOP_UPDATE_CHECK_JITTER ?? 0)
   if (!Number.isFinite(jitter) || jitter < 0 || jitter > 1 || maxBackoffMs < intervalMs) {
@@ -76,6 +76,16 @@ export class DesktopUpdateSchedule {
     return this.pending
   }
 
+  /** Restore the remainder of a successful polling interval.
+   * @param timestamp - Timestamp from this version and channel.
+   */
+  restore(timestamp: unknown): void {
+    if (this.disposed || this.pending || this.nextCheck !== -Infinity || typeof timestamp !== 'number'
+      || !Number.isSafeInteger(timestamp) || timestamp <= 0) return
+    const age = Date.now() - timestamp
+    if (age >= 0 && age < this.config.intervalMs) this.arm(this.config.intervalMs - age)
+  }
+
   /** Stop timers and prevent late completion from rearming; the coordinator owns pending network teardown. */
   dispose(): void {
     this.disposed = true
@@ -97,6 +107,10 @@ export class DesktopUpdateSchedule {
     const lower = Math.max(1_000, this.delay * (1 - jitter))
     const upper = Math.min(maxBackoffMs, this.delay * (1 + jitter))
     const delay = Math.round(lower + (upper - lower) * this.random())
+    this.arm(delay)
+  }
+
+  private arm(delay: number): void {
     this.nextCheck = this.now() + delay
     this.timer = setTimeout(() => {
       void this.check(false, true).catch((error: unknown) => { console.error(error) })

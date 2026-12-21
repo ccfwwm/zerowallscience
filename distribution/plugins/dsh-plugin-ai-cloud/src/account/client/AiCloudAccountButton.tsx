@@ -30,6 +30,7 @@ import type { ComputePreferences } from '../shared/compute.js'
 export interface Actions {
   computeSettings?: (input?: ComputePreferences) => Promise<ComputePreferences>
   /** Standalone embeddings may prompt themselves; product first-run steps use the settings coordinator. */
+  managed?: boolean
   automaticPrompt?: boolean
   catalog?: GroupCatalogStore
   surface?: AccountSurface
@@ -150,19 +151,37 @@ export function AiCloudAccountButton(props: Props) {
   }, [codeCooldown, resetCooldown])
 
   useEffect(() => {
-    if (account?.status !== 'signedIn' || account.balanceFreshness !== 'current') {
+    if (account?.status !== 'signedIn') {
+      balancePrompted.current = undefined
       setBalancePrompt(false)
       return
     }
-    const identity = JSON.stringify([account.gatewayBaseUrl, account.email])
-    if (account.balance !== undefined && Number.isFinite(account.balance) && account.balance < 5 && balancePrompted.current !== identity) {
-      balancePrompted.current = identity
-      setBalancePrompt(true)
-    } else if (account.balance !== undefined && account.balance >= 5) {
-      balancePrompted.current = undefined
+    const amount = account.balance
+    if (account.balanceFreshness !== 'current' || amount === undefined || !Number.isFinite(amount) || amount >= 5) {
       setBalancePrompt(false)
+      return
     }
-  }, [account])
+    const identity = account.email?.toLowerCase() ?? ''
+    if (props.managed && !surface?.startupReady) return
+    if (amount <= 0) {
+      setBalancePrompt(false)
+      if (balancePrompted.current === identity) return
+      balancePrompted.current = identity
+      setTab('billing')
+      if (props.openSettings) props.openSettings()
+      else setOpen(true)
+      return
+    }
+    const key = 'zerowall.lowBalance.' + identity
+    try {
+      const last = Number(localStorage.getItem(key))
+      if (last > 0 && Date.now() - last < 86_400_000) return
+      localStorage.setItem(key, String(Date.now()))
+    } catch (error) {
+      // A restricted storage profile still gets a reminder for this login.
+    }
+    setBalancePrompt(true)
+  }, [account, surface?.startupReady])
   useEffect(() => {
     if (!balancePrompt) return
     const previous = document.activeElement as HTMLElement | null
@@ -204,8 +223,8 @@ export function AiCloudAccountButton(props: Props) {
     try {
       const nextAccount = await props.getAccount()
       if (identity !== identityRevision.current) return
-      setAccount({ ...nextAccount })
-      if (nextAccount.status === 'signedIn') await loadBilling()
+      if (!props.managed) setAccount({ ...nextAccount })
+      if (nextAccount.status === 'signedIn') void loadBilling()
       return nextAccount
     } catch (reason) {
       if (identity === identityRevision.current) setError(message(reason))
@@ -223,12 +242,13 @@ export function AiCloudAccountButton(props: Props) {
   }, [refresh])
 
   useEffect(() => {
-    if (props.automaticPrompt === false) return
-    if (startupPrompted.current || busy || (account === undefined && error === undefined)) return
-    if (account?.status === 'signedIn' || open) { startupPrompted.current = true; return }
+    if (props.automaticPrompt === false || (props.managed && !surface?.startupReady)) return
+    if (startupPrompted.current || props.surface?.prompted || busy || !account || account.autoLoginRetryable) return
+    if (account?.status === 'signedIn' || open) { startupPrompted.current = true; if (props.surface) props.surface.prompted = true; return }
     const prompt = () => {
       if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return
       startupPrompted.current = true
+      if (props.surface) props.surface.prompted = true
       observer.disconnect()
       setOpen(true)
     }
@@ -236,10 +256,10 @@ export function AiCloudAccountButton(props: Props) {
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'aria-modal'] })
     prompt()
     return () => observer.disconnect()
-  }, [account, busy, error, open, props.automaticPrompt])
+  }, [account, busy, error, open, props.automaticPrompt, surface?.startupReady, props.managed])
 
   useEffect(() => {
-    if (props.automaticPrompt === false && account?.status === 'signedIn') setOpen(false)
+    if (props.managed && account?.status === 'signedIn') setOpen(false)
   }, [account?.status, props.automaticPrompt])
 
   useEffect(() => {
@@ -357,21 +377,17 @@ export function AiCloudAccountButton(props: Props) {
       const next = registering
         ? await props.register(email.trim().toLowerCase(), password, code.trim(), rememberPassword, verificationGateway ?? selectedGateway)
         : await props.login(email.trim().toLowerCase(), password, rememberPassword)
-      if (revision !== formRevision.current) { void refresh(); return }
-      setAccount(next)
+      if (!props.managed) {
+        setAccount(next)
+        const identity = identityRevision.current
+        void props.discoverModels().then(value => {
+          if (identity === identityRevision.current) setAccount(value)
+        }).catch(reason => { if (identity === identityRevision.current) setError(message(reason)) })
+      }
       setSavedLoginAvailable(rememberPassword)
       setCode('')
-      // Authentication completes before catalog and billing refreshes. Keep the
-      // signed-in panel responsive while those independent requests continue.
       setOpen(false)
-      void props.discoverModels().then(next => {
-        if (revision === formRevision.current) setAccount(next)
-      }).catch(reason => {
-        if (revision === formRevision.current) setError(message(reason))
-      })
-      void loadBilling().catch(reason => {
-        if (revision === formRevision.current) setError(message(reason))
-      })
+      void loadBilling()
     } catch (reason) {
       if (revision === formRevision.current) setError(message(reason))
     } finally {
@@ -463,9 +479,9 @@ export function AiCloudAccountButton(props: Props) {
       if (identity !== identityRevision.current || revision !== formRevision.current) return
       setAccount(next)
       if (next.status !== 'signedIn') throw new Error('Saved AI Cloud login is unavailable or expired.')
-      if (next.balanceFreshness === 'stale') throw new Error('Network refresh failed.')
+      if (!props.managed && next.balanceFreshness === 'stale') throw new Error('Network refresh failed.')
       await props.refreshModelCatalog?.()
-      await loadBilling()
+      void loadBilling()
       if (identity !== identityRevision.current || revision !== formRevision.current) return
       setSuccess(props.t(hasIncompleteCatalog(next) ? 'account.modelsSyncPartial' : 'account.reloginSuccess'))
       if (!signedIn) setOpen(false)
@@ -592,6 +608,8 @@ export function AiCloudAccountButton(props: Props) {
             {!target && <button className={css.iconButton} type="button" onClick={() => setOpen(false)} title={props.t('common.close')} aria-label={props.t('common.close')}><X size={18} /></button>}
           </div>
         </header>
+        {signedIn && account.balanceFreshness === 'stale' && !busy && <p role="status" className={css.error}>{props.t('account.balanceFailed')}</p>}
+        {surface?.syncError && <p role="alert" className={css.error}>{surface.syncError}</p>}
         {error && <p className={css.error} role="alert">{accountError(error, props.t)}</p>}
         {success && <p className={css.success} role="status">{success}</p>}
         {!signedIn && <aside className={css.brandPanel} aria-hidden="true"><img src={brandIcon} alt="" /><p>ZeroWall Science</p><h3>{props.t('account.brandTitle')}</h3><span>{props.t('account.brandDescription')}</span><div className={css.scienceLines}><i /><i /><i /></div></aside>}
@@ -631,7 +649,7 @@ export function AiCloudAccountButton(props: Props) {
           <div className={css.authActions}>
             {!target && <button className={css.secondary} type="button" onClick={() => setOpen(false)}>{props.t('account.skip')}</button>}
             {savedLoginAvailable && !forgotMode && !registering && <button className={css.secondary} type="button" onClick={() => void relogin()} disabled={busy || relogging}><RefreshCw size={15} className={relogging ? css.spin : undefined} />{relogging ? props.t('account.relogging') : props.t('account.relogin')}</button>}
-            <button className={css.primary} type="submit" disabled={busy || !validEmail(email) || (forgotMode ? resetCooldown > 0 || !resetAvailable : password === '' || (registering && (!registrationAvailable || password.length < 6 || !/^[0-9]{6}$/.test(code.trim()))))}>{busy && !sendingCode ? props.t('account.working') : forgotMode ? (resetCooldown > 0 ? props.t('account.codeResend', { seconds: resetCooldown }) : props.t('account.sendReset')) : registering ? props.t('account.registerConfigure') : props.t('account.loginConfigure')}</button>
+            <button className={css.primary} type="submit" disabled={busy || !validEmail(email) || (forgotMode ? resetCooldown > 0 || !resetAvailable : password === '' || (registering && (!registrationAvailable || password.length < 6 || !/^[0-9]{6}$/.test(code.trim()))))}>{busy && !sendingCode ? <><RefreshCw size={16} className={css.spin} />{props.t(registering || forgotMode ? 'account.working' : 'account.signingIn')}</> : forgotMode ? (resetCooldown > 0 ? props.t('account.codeResend', { seconds: resetCooldown }) : props.t('account.sendReset')) : registering ? props.t('account.registerConfigure') : props.t('account.loginConfigure')}</button>
           </div>
           {forgotMode && <button className={css.textButton} type="button" disabled={busy} onClick={() => changeMode('login')}>{props.t('account.backToLogin')}</button>}
         </form> : <><nav className={css.tabs} aria-label={props.t('account.centerTitle')}>{(['overview', 'billing', 'models'] as const).map(id => <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>{props.t(`account.tab.${id}`)}</button>)}</nav><div className={css.content}>
@@ -654,7 +672,7 @@ export function AiCloudAccountButton(props: Props) {
           {lowBalance && <p className={css.warning} role="status">{props.t('account.lowBalance')}</p>}</>}
           {tab === 'models' && <><section className={css.modelSync} aria-live="polite">
             <div><h3>{props.t('account.modelsTitle')}</h3><p>{props.t('account.modelsDescription')}</p>{(account.modelSync?.checkedAt || account.mediaSync?.checkedAt) && <p>{tModels('updated')}：{formatDate([account.modelSync?.checkedAt, account.mediaSync?.checkedAt].filter(Boolean).sort().at(-1))}</p>}</div>
-            <button className={css.syncButton} type="button" onClick={() => void syncModels()} disabled={busy || syncingModels}>
+            <button className={css.syncButton} type="button" onClick={() => void syncModels()} disabled={busy || syncingModels || surface?.syncing}>
               <RefreshCw size={15} className={syncingModels ? css.spin : undefined} />
               {syncingModels ? props.t('account.modelsSyncing') : props.t('account.modelsSync')}
             </button>

@@ -4,6 +4,8 @@ English | [中文](providers.zh.md)
 
 This guide assumes you started the Web UI through the [root README](../../../README.md#run). Model changes take effect on the next request without restarting the server.
 
+With the ZeroWall AI Cloud plugin installed, open **Settings → Models** and sign in at the top to sync groups. Search by group or model name, check the multiplier, then choose **Set as default**. Image and video models are available in their respective media tools.
+
 ## Configure DeepSeek
 
 Open **Settings → Models**. The DeepSeek API card exposes one API-key field; enter the key and save it.

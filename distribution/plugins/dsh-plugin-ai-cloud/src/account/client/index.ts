@@ -8,29 +8,33 @@ import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-models/client'
-import type { AiCloudAccountSnapshot, AiCloudSavedLogin } from '../shared/types.js'
+import type { AiCloudGateway, AiCloudGatewayProbe, AiCloudAccountSnapshot, AiCloudSavedLogin } from '../shared/types.js'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { GroupCatalogStore } from './group-catalog.js'
 import { GroupedModelSelect } from './GroupedModelSelect.js'
 import { MODEL_NS, zh, en } from './model-locales.js'
-import { AccountSurface, AccountSection, AccountOnboarding } from './account-surface.js'
+import { AccountSurface, AccountSection, AccountReady } from './account-surface.js'
 import { AiCloudAccountButton, type Actions } from './AiCloudAccountButton.tsx'
 import { ManagedProviderCard } from './ManagedProviderCard.js'
 import { CLOUD_ACCOUNT_DOCS_URL, ZeroWallDocsFooterAction } from './CloudDocsCard.js'
-import { ZeroWallHomeFrame } from './HomeFrame.js'
+import { ZeroWallHomeFrame, ZeroWallStarters } from './HomeFrame.js'
 import { NS, unwrapRemoteResult } from '../../base-client-helpers.js'
 import { zh as accountZh, en as accountEn } from './locales.js'
 
 type AccountRemote = import('@deepseek-ai/dsh-typert-protocol').TypertClientRemote['zerowallAccount']
 
-export const inject = ['slots', 'locale', 'remote', 'connection', 'sidebarRight', 'remote.zerowallAccount', 'remote.session']
+export const inject = ['slots', 'locale', 'remote', 'connection', 'sidebarRight', 'remote.zerowallAccount', 'remote.models']
 type DocsSidebar = { openTab: (kind: string, options?: { params?: { url: string } }) => void }
 
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh: accountZh, en: accountEn }), 'account: dictionaries')
   ctx.effect(() => ctx.locale.register(MODEL_NS, { zh, en }), 'account: model dictionaries')
   const t = ctx.locale.bind(NS)
-  const openDocs = () => (ctx.get('sidebarRight') as DocsSidebar).openTab('browser', { params: { url: CLOUD_ACCOUNT_DOCS_URL } })
+  const openDocs = () => {
+    if (ctx.get('sidebarRightTabs')?.get('browser')) {
+      (ctx.get('sidebarRight') as DocsSidebar).openTab('browser', { params: { url: CLOUD_ACCOUNT_DOCS_URL } })
+    } else window.open(CLOUD_ACCOUNT_DOCS_URL, '_blank', 'noopener,noreferrer')
+  }
   const modelText = ctx.locale.bind(MODEL_NS)
   const surface = new AccountSurface()
   ctx.effect(() => () => surface.dispose())
@@ -47,59 +51,202 @@ export function apply(ctx: ClientContext): void {
     if (accountRemote === undefined) throw new Error('AI 云账户服务尚未连接，请稍后重试。')
     return accountRemote
   }
-  const sessionRemote = ctx.get('remote.session')
-  const accountResult = async (operation: () => Promise<RemoteResult<AiCloudAccountSnapshot>>, changesIdentity = false): Promise<AiCloudAccountSnapshot> => {
-    if (changesIdentity) ++identityRevision
-    const revision = identityRevision
-    const result = unwrapRemoteResult('zerowall.account', await operation()) as AiCloudAccountSnapshot
-    if (revision === identityRevision) catalog.update(result)
+  const modelsRemote = ctx.get('remote.models')
+  let active: AiCloudAccountSnapshot | undefined
+  let discovery: Promise<AiCloudAccountSnapshot> | undefined
+  let started = false
+  const reset = () => {
+    ++identityRevision
+    discovery = undefined
+    started = false
+    surface.update('syncing', false)
+    surface.update('syncError', undefined)
+    surface.update('selection', undefined)
+    surface.update('explicit', false)
+  }
+  const publish = (result: AiCloudAccountSnapshot) => {
+    if (active?.email !== result.email || active?.gatewayBaseUrl !== result.gatewayBaseUrl) {
+      surface.update('orders', [])
+      surface.update('checkout', undefined)
+      surface.update('activeOrder', undefined)
+    }
+    active = result
+    catalog.update(result)
+    surface.update('account', result)
     return result
   }
-  const refreshGroups = () => {
-    if (accountRemote?.discoverModels === undefined) return
-    void accountResult(() => accountRemote.discoverModels()).catch(() => undefined)
+  const refreshModelCatalog = async (revision = identityRevision) => {
+    if (!modelsRemote) return
+    const { default: selection } = unwrapRemoteResult<{ default: { provider: string; model: string } }>('models.catalog', await modelsRemote.catalog())
+    if (revision === identityRevision) surface.update('selection', selection)
   }
-  refreshGroups()
-  ctx.on('connection/reset', () => { ++identityRevision; catalog.clear(); refreshGroups() })
-  ctx.inject(['modelDirectories', 'sessions'], scope => {
+  const accountResult = async (operation: () => Promise<RemoteResult<AiCloudAccountSnapshot>>, changesIdentity = false) => {
+    if (changesIdentity) reset()
+    const revision = identityRevision
+    const result = unwrapRemoteResult('zerowall.account', await operation())
+    if (revision !== identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+    if (result.status !== 'signedIn' && active?.status === 'signedIn') reset()
+    return publish(result)
+  }
+  const sync = () => {
+    if (discovery) return discovery
+    const revision = identityRevision
+    surface.update('syncing', true)
+    surface.update('syncError', undefined)
+    discovery = (async () => {
+      try {
+        const result = unwrapRemoteResult('zerowall.account.discoverModels', await requireAccountRemote().discoverModels())
+        if (revision !== identityRevision || !active || active.email !== result.email || active?.gatewayBaseUrl !== result.gatewayBaseUrl) throw new Error('ACCOUNT_STATE_CHANGED')
+        publish({ ...result, balance: active.balance, currency: active.currency, balanceFreshness: active.balanceFreshness, lowBalance: active.lowBalance })
+        await refreshModelCatalog(revision)
+        if (revision !== identityRevision || !active) throw new Error('ACCOUNT_STATE_CHANGED')
+        return active
+      } catch (error) {
+        if (revision === identityRevision) surface.update('syncError', error instanceof Error ? error.message : t('account.syncFailed'))
+        throw error
+      } finally {
+        if (revision === identityRevision) { discovery = undefined; surface.update('syncing', false) }
+      }
+    })()
+    return discovery
+  }
+  const current = async () => {
+    const result = await accountResult(() => requireAccountRemote().current())
+    if (result.status === 'signedIn' && !started) start(result, result.balanceFreshness === 'stale')
+    return result
+  }
+  function start(result: AiCloudAccountSnapshot, refreshBalance: boolean, discovered = false) {
+    if (result.status !== 'signedIn') return result
+    started = true
+    const revision = identityRevision
+    void requireAccountRemote().hasSavedDefault().then(value => {
+      if (revision === identityRevision && value.ok) surface.update('explicit', value.value)
+    })
+    if (refreshBalance) void current().catch(() => { if (revision === identityRevision) surface.update('syncError', t('account.balanceFailed')) })
+    if (!discovered) void sync().catch(() => { /* Reported through the shared account surface. */ })
+    else void refreshModelCatalog().catch(() => { if (revision === identityRevision) surface.update('syncError', t('account.syncFailed')) })
+    return result
+  }
+  const authenticated = async (op: () => Promise<RemoteResult<AiCloudAccountSnapshot>>) => start(await accountResult(op, true), true)
+  const nodes = {
+    list: async () => unwrapRemoteResult<AiCloudGateway[]>('zerowall.account.gateways', await requireAccountRemote().gateways()),
+    probe: async () => unwrapRemoteResult<AiCloudGatewayProbe[]>('zerowall.account.probeGateways', await requireAccountRemote().probeGateways()),
+    switch: async (url: string, model?: string, provider?: string) => {
+      const next = await accountResult(() => requireAccountRemote().selectGateway(url, model, provider), true)
+      return start(next, false, true)
+    },
+  }
+  const bootstrap = async () => {
+    const revision = identityRevision
+    const cached = await requireAccountRemote().cached()
+    if (revision === identityRevision && !active && cached.ok && cached.value.status === 'signedIn') publish(cached.value)
+  }
+  if (accountRemote) void bootstrap().catch(() => { /* The live check remains authoritative. */ })
+  ctx.on('connection/reset', () => {
+    reset()
+    active = undefined
+    catalog.clear()
+    surface.update('account', undefined)
+    void current().catch(() => surface.update('syncError', t('account.networkError')))
+  })
+  ctx.effect(() => () => { ++identityRevision })
+  ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
+    name: 'settings.onboarding', id: 'zerowall-account', order: 100, inject: () => ({ surface }),
+  }, AccountReady))
+  ctx.inject(['sessions'], scope => {
+    const sessions = scope.sessions.list
+    const restored = () => {
+      if (surface.getSnapshot().startupReady) return
+      const state = sessions.getSnapshot()
+      if (state.phase === 'ready' && Object.values(state.byId).some(session => (session.retainedBy.mainView ?? 0) > 0 && !session.blank)) {
+        surface.update('startupReady', true)
+      }
+    }
+    restored()
+    scope.effect(() => sessions.subscribe(restored))
+  })
+  ctx.inject(['modelDirectories', 'sessions', 'conversation'], scope => {
     const models = scope.modelDirectories
     const sessions = scope.sessions
+    const blocks = scope.conversation.blocks
+    const guarded = new WeakSet<object>()
     scope.slots.inject('conversation.input.model', () => scope.slots.register({
       name: 'conversation.input.model', priority: -20, locale: MODEL_NS,
       inject: (sessionId: any) => {
         const directory = models.directoryFor(sessionId)
         const available = sessions.subagentAddress(sessionId) === undefined
-        return { catalog, available, directory: directory.store, t: modelText, resolveText: (text: Parameters<typeof scope.locale.resolveText>[0]) => scope.locale.resolveText(text),
+        const binding = sessions.binding(sessionId)
+        const owner = sessions.scope(sessionId)
+        if (available && binding && owner && !guarded.has(binding)) {
+          guarded.add(binding)
+          owner.effect(() => {
+            const projection = binding.session.projections.faceOf('modelSelection')
+            const blockStore = blocks.storeFor(sessionId)
+            let own: { reason: string } | undefined
+            const clear = () => {
+              if (own && blockStore.getSnapshot() === own) blocks.set(sessionId, undefined)
+              own = undefined
+            }
+            const check = () => {
+              const state = surface.getSnapshot()
+              const selection = directory.store.getSnapshot().current
+              const projected = projection.getSnapshot()
+              const factory = !selection || (selection.provider === 'deepseek-official' && selection.model === 'deepseek-flash')
+                || (selection.provider === 'deepseek' && selection.model === 'deepseek-chat')
+              if (!factory || !binding.session.getSnapshot().blank || state.explicit || state.account?.status !== 'signedIn'
+                || (projected && typeof projected === 'object' && 'next' in projected && projected.next)) { clear(); return }
+              if (blockStore.getSnapshot() !== own) return
+              const reason = state.syncing ? t('account.waitModel') : state.syncError ?? t('account.missingModel')
+              if (own?.reason === reason) return
+              own = { reason }
+              blocks.set(sessionId, own)
+            }
+            const off = [surface.subscribe(check), directory.store.subscribe(check), projection.subscribe(check), binding.session.subscribe(check)]
+            check()
+            return () => { for (const dispose of off) dispose(); clear(); guarded.delete(binding) }
+          })
+        }
+        return { catalog, nodes, available, directory: directory.store, t: modelText, resolveText: (text: Parameters<typeof scope.locale.resolveText>[0]) => scope.locale.resolveText(text),
           load: () => { if (available) void directory.load().catch(() => {}) },
           select: (selection: any) => available ? directory.select(selection) : Promise.resolve(undefined),
         }
       },
     }, GroupedModelSelect))
   })
-  ctx.slots.inject('settings.models.provider-card', () => ctx.slots.register({ name: 'settings.models.provider-card', key: 'zerowall-ai-cloud', locale: NS, inject: () => ({ openAccount: () => surface.open(), getAccount: () => accountResult(() => requireAccountRemote().current()), openDocs }) }, ManagedProviderCard))
+  ctx.slots.inject('settings.models.header', () => ctx.slots.register({
+    name: 'settings.models.header', id: 'zerowall-ai-cloud', order: -20, locale: NS,
+    inject: () => ({
+      surface, sync,
+      choose: async (group: string, provider: string, model: string) => {
+        const revision = identityRevision
+        unwrapRemoteResult('zerowall.account.setDefaultModel', await requireAccountRemote().setDefaultModel(group, provider, model))
+        await refreshModelCatalog(revision)
+      },
+    }),
+  }, ManagedProviderCard))
   ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
     name: 'sidebar.footer.action', id: 'zerowall-ai-cloud', order: -20, locale: NS,
     inject: (): Omit<Actions, 'useSurface' | 'useCatalog'> & { hooks: { surface: AccountSurface; catalog: GroupCatalogStore } } => ({
-      surface, openSettings, automaticPrompt: false, hooks: { surface, catalog },
-      getAccount: () => accountResult(() => requireAccountRemote().current()),
+      surface, openSettings, automaticPrompt: true, managed: true, hooks: { surface, catalog },
+      getAccount: current,
       catalog,
       modelText,
       forgetLogin: async () => { unwrapRemoteResult('zerowall.account.forgetLogin', await requireAccountRemote().forgetLogin()) },
       savedLogin: async () => unwrapRemoteResult<AiCloudSavedLogin | undefined>('zerowall.account.savedLogin', await requireAccountRemote().savedLogin()),
-      relogin: () => accountResult(() => requireAccountRemote().relogin(), true),
+      relogin: () => authenticated(() => requireAccountRemote().relogin()),
       getPublicConfig: async (gatewayBaseUrl?: string) => unwrapRemoteResult('zerowall.account.publicConfig', await requireAccountRemote().publicConfig(gatewayBaseUrl)),
       gateways: async () => unwrapRemoteResult('zerowall.account.gateways', await requireAccountRemote().gateways()),
-      selectGateway: (baseUrl: string) => accountResult(() => requireAccountRemote().selectGateway(baseUrl), true),
-      login: (email: string, password: string, rememberPassword: boolean) => accountResult(() => requireAccountRemote().login({ email, password, rememberPassword }), true),
-      register: (email: string, password: string, verificationCode: string, rememberPassword: boolean, gatewayBaseUrl?: string) => accountResult(() => requireAccountRemote().register({ email, password, verificationCode, rememberPassword, ...(gatewayBaseUrl === undefined ? {} : { gatewayBaseUrl }) }), true),
+      selectGateway: nodes.switch,
+      login: (email: string, password: string, rememberPassword: boolean) => authenticated(() => requireAccountRemote().login({ email, password, rememberPassword })),
+      register: (email: string, password: string, verificationCode: string, rememberPassword: boolean, gatewayBaseUrl?: string) => authenticated(() => requireAccountRemote().register({ email, password, verificationCode, rememberPassword, ...(gatewayBaseUrl === undefined ? {} : { gatewayBaseUrl }) })),
       sendCode: async (email: string, gatewayBaseUrl?: string) => unwrapRemoteResult('zerowall.account.sendCode', await requireAccountRemote().sendCode({ email, ...(gatewayBaseUrl === undefined ? {} : { gatewayBaseUrl }) })),
       forgotPassword: async (email: string, gatewayBaseUrl?: string) => { unwrapRemoteResult('zerowall.account.forgotPassword', await requireAccountRemote().forgotPassword({ email, ...(gatewayBaseUrl === undefined ? {} : { gatewayBaseUrl }) })) },
-      logout: async () => { ++identityRevision; catalog.clear(); unwrapRemoteResult('zerowall.account.logout', await requireAccountRemote().logout()) },
-      discoverModels: () => accountResult(() => requireAccountRemote().discoverModels()),
-      refreshModelCatalog: async () => {
-        if (sessionRemote?.modelCatalog === undefined) return
-        unwrapRemoteResult('zerowall.account.modelCatalog', await sessionRemote.modelCatalog())
+      logout: async () => {
+        reset()
+        unwrapRemoteResult('zerowall.account.logout', await requireAccountRemote().logout())
+        publish({ status: 'signedOut', models: [], lowBalance: false, balanceFreshness: 'stale' })
       },
+      discoverModels: sync,
       checkoutInfo: async () => unwrapRemoteResult('zerowall.account.checkoutInfo', await requireAccountRemote().checkoutInfo()),
       computeSettings: async (input) => unwrapRemoteResult('zerowall.account.computeSettings', await requireAccountRemote().computeSettings(input)),
       listOrders: async () => unwrapRemoteResult('zerowall.account.listOrders', await requireAccountRemote().listOrders()),
@@ -113,9 +260,9 @@ export function apply(ctx: ClientContext): void {
     inject: () => ({ openDocs }),
   }, ZeroWallDocsFooterAction))
   ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({ name: 'conversation.hero.frame', id: 'zerowall-home-frame', locale: NS, inject: () => ({ t, openDocs }) }, ZeroWallHomeFrame))
-  ctx.slots.inject('settings.onboarding', () => ctx.slots.register({ name: 'settings.onboarding', id: 'zerowall-account', order: 100,
-    inject: () => ({ surface, hooks: { surface } }),
-  }, AccountOnboarding))
+  ctx.slots.inject('conversation.hero.starters', () => ctx.slots.register({
+    name: 'conversation.hero.starters', priority: -20, locale: NS, inject: () => ({ openDocs }),
+  }, ZeroWallStarters))
   ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'zerowall-account', order: 20, locale: NS, label: () => t('account.settingsNav'), inject: () => ({ surface }) }, AccountSection))
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
     name: 'plugins.bundle.config', key: '@zerowall/dsh-plugin-ai-cloud',

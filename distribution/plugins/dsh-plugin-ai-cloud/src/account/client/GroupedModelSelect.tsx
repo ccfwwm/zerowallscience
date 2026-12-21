@@ -10,10 +10,18 @@ import { MODEL_NS } from './model-locales.js'
 import { useFloatingPanel } from './use-floating-panel.js'
 import css from './GroupedModelSelect.module.css'
 
-type Pane = 'root' | 'group' | 'model' | 'effort'
-type Props = ModelSelectInjected & PropsLocale<typeof MODEL_NS> & { locked?: boolean; catalog: GroupCatalogStore }
+import type { AiCloudGateway, AiCloudGatewayProbe } from '../shared/types.js'
 
-export function GroupedModelSelect({ available, locked, directory, load, select, catalog, t }: Props) {
+type Nodes = {
+  list(): Promise<AiCloudGateway[]>
+  probe(): Promise<AiCloudGatewayProbe[]>
+  switch(url: string, model?: string, provider?: string): Promise<unknown>
+}
+
+type Pane = 'gateway' | 'root' | 'group' | 'model' | 'effort'
+type Props = ModelSelectInjected & PropsLocale<typeof MODEL_NS> & { nodes?: Nodes; locked?: boolean; catalog: GroupCatalogStore }
+
+export function GroupedModelSelect({ available, locked, directory, load, select, catalog, nodes, t }: Props) {
   const state = useSyncExternalStore(fn => directory.subscribe(fn), () => directory.getSnapshot())
   const metadata = useSyncExternalStore(catalog.subscribe, catalog.getSnapshot)
   const groups = useMemo(() => displayGroups(state.groups, metadata), [state.groups, metadata])
@@ -23,8 +31,12 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
   const highEffort = reasoning?.efforts.find(level => level.id === 'xhigh') ?? reasoning?.efforts.find(level => level.id === 'high')
   const effectiveEffort = state.current?.reasoningEffort ?? highEffort?.id ?? reasoning?.defaultEffort
   const effortLabel = reasoning?.efforts.find(effort => effort.id === effectiveEffort)?.name ?? state.retainedEffort ?? effectiveEffort
-  const busy = state.pending !== null
+  const [gateways, setGateways] = useState<AiCloudGateway[]>([])
+  const [probes, setProbes] = useState<AiCloudGatewayProbe[]>([])
+  const [testing, setTesting] = useState(false)
+  const busy = state.pending !== null || testing
   const [open, setOpen] = useState(false)
+  const [closing, setClosing] = useState(false)
   const [pane, setPane] = useState<Pane>('root')
   const [browseKey, setBrowseKey] = useState<string>()
   const [query, setQuery] = useState('')
@@ -36,12 +48,12 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
   const search = useRef<HTMLInputElement>(null)
   const mounted = useRef(true)
   const id = useId()
-  const position = useFloatingPanel(open, trigger, menu)
+  const position = useFloatingPanel(open || closing, trigger, menu)
   const browsing = groups.find(group => group.key === browseKey) ?? currentGroup ?? groups[0]
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const filteredGroups = groups.filter(group => `${group.name} ${group.metadata?.description ?? ''}`.toLocaleLowerCase().includes(normalizedQuery))
   const models = browsing?.models.filter(row => `${row.model.name} ${row.model.id}`.toLocaleLowerCase().includes(normalizedQuery)) ?? []
-  const close = (focus = true) => { setOpen(false); setBrowseKey(undefined); setQuery(''); if (focus) trigger.current?.focus() }
+  const close = (focus = true) => { setClosing(true); setOpen(false); if (focus) trigger.current?.focus() }
   const drill = (next: Pane) => { setQuery(''); setPane(next); if (next === 'root') setBrowseKey(undefined) }
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => {
@@ -55,10 +67,17 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
     return () => document.removeEventListener('mousedown', outside)
   }, [open])
   useEffect(() => {
-    if (!open) return
+    if (!open || position.visibility === 'hidden') return
     const target = search.current ?? menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled), [data-choice]:not(:disabled)')
     target?.focus()
-  }, [open, pane])
+  }, [open, pane, position.visibility])
+  useEffect(() => {
+    if (!closing || open) return
+    let live = true
+    const animations = menu.current?.getAnimations?.() ?? []
+    void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { if (live) setClosing(false) })
+    return () => { live = false }
+  }, [closing, open])
   useEffect(() => {
     if (locked || !available) { setOpen(false); setBrowseKey(undefined) }
   }, [locked, available])
@@ -102,6 +121,37 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
       if (document.activeElement === controls.at(-1)) { event.preventDefault(); controls[0]?.focus() }
     }
   }
+  useEffect(() => {
+    if (!open || !nodes) return
+    let live = true
+    void nodes.list().then(list => { if (live) setGateways(list) }).catch(() => { if (live) setError(t('failed')) })
+    return () => { live = false }
+  }, [open, nodes, metadata.gatewayBaseUrl])
+  const active = metadata.gatewayBaseUrl ?? gateways.find(row => row.preferred)?.baseUrl
+  const chooseNode = async (target: string | boolean) => {
+    if (!nodes || busy) return
+    setTesting(true)
+    setError(undefined)
+    try {
+      let url = typeof target === 'string' ? target : undefined
+      if (!url) {
+        const results = await nodes.probe()
+        setProbes(results)
+        if (!target || !mounted.current) return
+        const eligible = results.filter(row => row.successes >= 2 && row.medianMs !== undefined)
+          .sort((left, right) => left.medianMs! - right.medianMs!)
+        const best = eligible[0]
+        if (!best) { setError(t('noNode')); return }
+        url = best.baseUrl
+      }
+      if (url !== active) {
+        await nodes.switch(url, currentGroup?.cloud ? state.current?.model : undefined, currentGroup?.cloud ? state.current?.provider : undefined)
+        setGateways(list => list.map(row => ({ ...row, preferred: row.baseUrl === url })))
+        load()
+      }
+    } catch (_error) { setError(t('failed')) }
+    finally { setTesting(false) }
+  }
   if (!available) return null
   const modelLabel = current?.model.name ?? state.current?.model ?? t('select')
   const rate = currentGroup?.cloud ? groupRate(currentGroup.metadata) ?? t('unknownRate') : undefined
@@ -112,21 +162,37 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
       onKeyDown={event => { if (open) keyDown(event) }} onClick={() => {
         if (busy) return
         if (open) { close(); return }
-        setBrowseKey(currentGroup?.key); setPane('root'); setQuery(''); setError(undefined); setRetrySelection(undefined); setOpen(true)
+        setBrowseKey(currentGroup?.key); setPane('root'); setQuery(''); setError(undefined); setRetrySelection(undefined); setClosing(false); setOpen(true)
       }}>
       <Cpu size={16} className={css.triggerIcon} aria-hidden="true" /><span className={css.triggerName}>{modelLabel}</span>
       {rate && <span className={css.triggerMeta}>· {rate}</span>}{effortLabel && <span className={css.triggerMeta}>· {effortLabel}</span>}
       {busy ? <LoaderCircle size={14} className={css.spin} /> : <ChevronDown size={13} aria-hidden="true" />}
     </button>
-    {open && createPortal(<div ref={menu} id={id} className={css.menu} style={position} role="dialog" aria-label={t('menu')} onKeyDown={keyDown}>
+    {(open || closing) && createPortal(<div ref={menu} id={id} className={css.menu} data-closing={closing || undefined} inert={!open} style={position} role="dialog" aria-label={t('menu')} onKeyDown={keyDown}>
       {pane === 'root' ? <>
+        {nodes && metadata.gatewayBaseUrl && <button data-choice type="button" className={css.row} disabled={busy} onClick={() => drill('gateway')}>
+          <span>{t('gateway')}</span><span className={css.value}>{gateways.find(row => row.baseUrl === active)?.label ?? active}</span><ChevronRight size={14} />
+        </button>}
         <div className={css.rootRow}><button data-choice type="button" className={css.row} disabled={busy} aria-label={`${t('group')} ${currentGroup?.name ?? ''}`} onClick={() => drill('group')}><span>{t('group')}</span><span className={css.value}>{currentGroup?.name ?? t('group')}</span>{currentGroup?.cloud && <RateBadge group={currentGroup.metadata} t={t} />}<ChevronRight size={14} /></button>{currentGroup && <GroupInfo name={currentGroup.name} group={currentGroup.metadata} cloud={currentGroup.cloud} t={t} />}</div>
         <button data-choice type="button" className={css.row} disabled={busy} aria-label={`${t('model')} ${modelLabel}`} onClick={() => drill('model')}><span>{t('model')}</span><span className={css.value}>{modelLabel}</span>{currentGroup?.cloud && <RateBadge group={currentGroup.metadata} t={t} />}<ChevronRight size={14} /></button>
         <button data-choice type="button" className={css.row} disabled={!reasoning || busy} onClick={() => drill('effort')} title={!reasoning ? t('noEffort') : undefined}><span>{t('effort')}</span><span className={css.value}>{effortLabel ?? t('noEffort')}</span><ChevronRight size={14} /></button>
       </> : <>
         <header className={css.paneHeader}><button type="button" className={css.infoButton} aria-label={t('back')} onClick={() => drill('root')}><ArrowLeft size={16} /></button><strong>{pane === 'model' ? browsing?.name ?? t('model') : t(pane)}</strong>{pane === 'model' && browsing && <GroupInfo name={browsing.name} group={browsing.metadata} cloud={browsing.cloud} t={t} />}</header>
-        {pane !== 'effort' && <input ref={search} className={css.search} type="search" aria-label={t(pane === 'group' ? 'searchGroups' : 'searchModels')} placeholder={t(pane === 'group' ? 'searchGroups' : 'searchModels')} value={query} onChange={event => setQuery(event.target.value)} />}
+        {pane !== 'effort' && pane !== 'gateway' && <input ref={search} className={css.search} type="search" aria-label={t(pane === 'group' ? 'searchGroups' : 'searchModels')} placeholder={t(pane === 'group' ? 'searchGroups' : 'searchModels')} value={query} onChange={event => setQuery(event.target.value)} />}
         <div className={css.choices} role="menu" aria-label={t(pane)}>
+          {pane === 'gateway' && <>
+            <p className={css.section}>{t('rtt')}</p>
+            {gateways.map(row => {
+              const probe = probes.find(item => item.baseUrl === row.baseUrl)
+              return <button data-choice className={css.row} type="button" key={row.baseUrl} disabled={busy}
+                role="menuitemradio" aria-checked={row.baseUrl === active} onClick={() => void chooseNode(row.baseUrl)}>
+                <span>{row.label}</span><span className={css.value}>{probe && (probe.status === 'ready' ? String(probe.medianMs) + ' ms' : t('offline'))}</span>
+                {row.baseUrl === active && <Check size={15} />}
+              </button>
+            })}
+            <button data-choice className={css.row} type="button" disabled={busy} onClick={() => void chooseNode(false)}>{t('latency')}</button>
+            <button data-choice className={css.row} type="button" disabled={busy} onClick={() => void chooseNode(true)}>{t('best')}</button>
+          </>}
           {pane === 'group' && filteredGroups.map((group, index) => <div key={group.key}>
             {(index === 0 || filteredGroups[index - 1]?.cloud !== group.cloud) && <div className={css.section}>{t(group.cloud ? 'cloud' : 'configured')}</div>}
             <div className={css.groupRow}><button data-choice className={css.row} type="button" role="menuitemradio" aria-checked={group.key === currentGroup?.key} disabled={busy} title={group.name} onClick={() => { setBrowseKey(group.key); drill('model') }}><span className={css.groupName}>{group.name}<small>{group.models.length}</small></span>{group.cloud && <RateBadge group={group.metadata} t={t} />}<span className={css.check}>{group.key === currentGroup?.key && <Check size={15} />}</span></button><GroupInfo name={group.name} group={group.metadata} cloud={group.cloud} t={t} /></div>

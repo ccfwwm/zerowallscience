@@ -1,6 +1,7 @@
 .root { position: relative; min-width: 0; }
 .trigger { display:flex; align-items:center; gap:4px; min-width:0; max-width:min(380px, 48cqw); height:28px; padding:0 6px; border:0; border-radius:7px; background:transparent; color:var(--dsw-alias-label-secondary, #626770); font:inherit; font-size:13px; font-weight:400; cursor:pointer; }
 .trigger:hover, .row:hover:not(:disabled), .row:focus-visible, .infoButton:hover { background:var(--dsw-alias-interactive-bg-hover, #8882); }
+.trigger:active, .row:active:not(:disabled), .infoButton:active { background:var(--dsw-alias-interactive-bg-hover, #8882); opacity:.75; }
 .triggerName { display:var(--dsh-composer-model-text-display, block); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .triggerMeta { display:var(--dsh-composer-model-text-display, block); flex:0 0 auto; white-space:nowrap; color:var(--dsw-alias-label-caption, #858a92); }
 .triggerIcon { display:var(--dsh-composer-model-icon-display, none); flex-shrink:0; }
@@ -39,3 +40,12 @@
 @keyframes zws-model-spin { to { transform:rotate(360deg); } }
 :is(.trigger, .row, .infoButton, .search):focus-visible { outline:2px solid var(--dsw-alias-link, #315b7d); outline-offset:-2px; }
 @media(prefers-reduced-motion:reduce) { .spin { animation:none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .menu, .choices { animation: appear 160ms cubic-bezier(.22,1,.36,1); }
+  .menu[data-closing] { animation: leave 110ms ease-in; pointer-events:none; }
+}
+@keyframes appear { from { transform:translateY(5px); opacity:0; } }
+@keyframes leave { to { transform:translateY(3px); opacity:0; } }
+@keyframes fade { to { opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .menu[data-closing] { animation:fade 140ms ease-out; pointer-events:none; } }

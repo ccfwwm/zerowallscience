@@ -11,30 +11,35 @@ type HomeFrameProps = HeroFrameOwnerProps & PropsLocale<typeof NS> & {
   openDocs: () => void
 }
 
-/** Render the ZeroWall home artwork and its quick-start cards behind the shared composer. */
-export function ZeroWallHomeFrame({ hero, children, t, openDocs }: HomeFrameProps) {
+/** Render the ZeroWall home artwork behind the shared composer. */
+export function ZeroWallHomeFrame({ hero, children }: HomeFrameProps) {
   return <div className={css.layer}>
     {hero && <>
       <div className={css.background} style={{ backgroundImage: `url(${background})` }} aria-hidden="true" />
+    </>}
+    {children}
+  </div>
+}
+/** Each starter fills the current draft without sending a turn. */
+export function ZeroWallStarters({ t, openDocs, fill }: PropsLocale<typeof NS> & { openDocs(): void; fill(text: string): void }) {
+  return <div className={css.starters}>
       <section className={css.quickStart} aria-label={t('account.quickStartLabel')}>
-        <article className={css.card}>
+        <button type="button" className={css.card} onClick={() => fill(t('account.promptLiterature'))}>
           <span className={css.cardIcon}><FileSearch size={22} aria-hidden="true" /></span>
           <span><strong>{t('account.quickLiteratureTitle')}</strong><small>{t('account.quickLiteratureDescription')}</small></span>
-        </article>
-        <article className={css.card}>
+        </button>
+        <button type="button" className={css.card} onClick={() => fill(t('account.promptData'))}>
           <span className={css.cardIcon}><Database size={22} aria-hidden="true" /></span>
           <span><strong>{t('account.quickDataTitle')}</strong><small>{t('account.quickDataDescription')}</small></span>
-        </article>
-        <article className={css.card}>
+        </button>
+        <button type="button" className={css.card} onClick={() => fill(t('account.promptCreation'))}>
           <span className={css.cardIcon}><FlaskConical size={22} aria-hidden="true" /></span>
           <span><strong>{t('account.quickCreationTitle')}</strong><small>{t('account.quickCreationDescription')}</small></span>
-        </article>
+        </button>
         <button className={css.card} type="button" onClick={openDocs}>
           <span className={css.cardIcon}><BookOpen size={22} aria-hidden="true" /></span>
           <span><strong>{t('account.docsTitle')}</strong><small>{t('account.docsDescription')}</small></span>
         </button>
       </section>
-    </>}
-    {children}
   </div>
 }

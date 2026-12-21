@@ -13,6 +13,29 @@ function json(value: unknown, status = 200): Response {
 }
 
 describe('AI Cloud account client', () => {
+  it('returns login before billing and discovery, and never reports absent funds as a fresh zero', async () => {
+    const secrets = new MemorySecrets()
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/login')) return json({ data: { access_token: 'token' } })
+      if (url.endsWith('/auth/me')) return json({ data: { currency: 'CNY' } })
+      if (url.endsWith('/groups/available')) return json({ data: [{ id: 1, name: 'Test', rate_multiplier: 0.3 }] })
+      if (url.includes('/keys?')) return json({ data: [{ group_id: 1, key: 'fixture' }] })
+      if (url.endsWith('/v1/models')) return json({ data: [{ id: 'gpt-6.3-astra' }] })
+      throw new Error('Unexpected operation')
+    })
+    const client = new AiCloudClient({ fetch: fetcher, secrets, deferSync: true })
+    const login = await client.login({ email: 'user@example.test', password: 'fixture' })
+    expect(login.balanceFreshness).toBe('stale')
+    expect(fetcher).toHaveBeenCalledOnce()
+    const [account, first, second] = await Promise.all([client.current(), client.discoverModels(), client.discoverModels()])
+    expect(account.balanceFreshness).toBe('stale')
+    expect(first).toEqual(second)
+    expect(first.balanceFreshness).toBe('stale')
+    expect((await client.cached()).models).toHaveLength(1)
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/v1/models'))).toHaveLength(1)
+  })
+
   it('prefers XYZ direct access by default and preserves HK and CN as ordered backups', async () => {
     const client = new AiCloudClient({ secrets: new MemorySecrets(), fetch: vi.fn() })
     const gateways = await client.gateways()
@@ -20,6 +43,51 @@ describe('AI Cloud account client', () => {
       'https://code.aicodeme.xyz', 'https://hkcode.aicodeme.xyz', 'https://code.aicodeme.cn',
     ])
     expect(gateways.filter(gateway => gateway.preferred).map(gateway => gateway.baseUrl)).toEqual(['https://code.aicodeme.xyz'])
+  })
+
+  it('probes every gateway three times without credentials and reports median latency', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      calls.push({ url: String(input), init })
+      return json({ registration_enabled: true })
+    })
+    const client = new AiCloudClient({
+      secrets: new MemorySecrets(), fetch: fetcher,
+      bases: ['https://code.aicodeme.xyz', 'https://hkcode.aicodeme.xyz'],
+    })
+
+    const result = await client.probeGateways()
+
+    expect(result).toHaveLength(2)
+    expect(result.every(gateway => gateway.status === 'ready' && gateway.successes === 3 && gateway.medianMs !== undefined)).toBe(true)
+    expect(fetcher).toHaveBeenCalledTimes(6)
+    expect(calls.every(({ url, init }) => url.endsWith('/api/v1/settings/public')
+      && init?.credentials === 'omit'
+      && init?.method === 'GET'
+      && init?.redirect === 'error')).toBe(true)
+    expect(calls.every(({ init }) => !(init?.headers as Record<string, string> | undefined)?.authorization)).toBe(true)
+  })
+
+  it('classifies public gateway probe HTTP, timeout, and network failures', async () => {
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const host = new URL(String(input)).hostname
+      if (host === 'http.example') return json({ message: 'down' }, 503)
+      if (host === 'timeout.example') throw Object.assign(new Error('timed out'), { name: 'TimeoutError' })
+      throw new Error('connection refused')
+    })
+    const client = new AiCloudClient({
+      secrets: new MemorySecrets(), fetch: fetcher,
+      bases: ['https://http.example', 'https://timeout.example', 'https://network.example'],
+    })
+
+    const result = await client.probeGateways()
+
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ baseUrl: 'https://http.example', status: 'failed', successes: 0, failure: 'http' }),
+      expect.objectContaining({ baseUrl: 'https://timeout.example', status: 'failed', successes: 0, failure: 'timeout' }),
+      expect.objectContaining({ baseUrl: 'https://network.example', status: 'failed', successes: 0, failure: 'network' }),
+    ]))
+    expect(fetcher).toHaveBeenCalledTimes(9)
   })
 
   it('persists gateway descriptions and standard multipliers, including zero, and reads metadata without network or secret writes', async () => {
@@ -604,6 +672,24 @@ describe('AI Cloud account client', () => {
     }))
     expect(secrets.values.get('zerowall.ai-cloud.group.2')).toBe('shared-group-key')
     expect(secrets.values.get('zerowall.ai-cloud.preferred-base')).toBe('https://hkcode.aicodeme.xyz')
+  })
+
+  it('does not mutate the active account when gateway authentication fails', async () => {
+    const secrets = new MemorySecrets()
+    const login = JSON.stringify({ baseUrl: 'https://code.aicodeme.xyz', email: 'saved@example.com', password: 'saved-password' })
+    const session = JSON.stringify({ baseUrl: 'https://code.aicodeme.xyz', email: 'saved@example.com', accessToken: 'old-token', balance: 8, currency: 'CNY', models: [], groupIds: [] })
+    secrets.values.set('zerowall.ai-cloud.login', login)
+    secrets.values.set('zerowall.ai-cloud.session', session)
+    secrets.values.set('zerowall.ai-cloud.preferred-base', 'https://code.aicodeme.xyz')
+    const client = new AiCloudClient({
+      secrets, bases: ['https://code.aicodeme.xyz', 'https://hkcode.aicodeme.xyz'],
+      fetch: async input => String(input).startsWith('https://hkcode.aicodeme.xyz/') ? json({ message: 'invalid credentials' }, 401) : json({}),
+    })
+
+    await expect(client.selectGateway('https://hkcode.aicodeme.xyz')).rejects.toThrow()
+    expect(secrets.values.get('zerowall.ai-cloud.login')).toBe(login)
+    expect(secrets.values.get('zerowall.ai-cloud.session')).toBe(session)
+    expect(secrets.values.get('zerowall.ai-cloud.preferred-base')).toBe('https://code.aicodeme.xyz')
   })
 
   it('re-authenticates once after a restored session is rejected', async () => {

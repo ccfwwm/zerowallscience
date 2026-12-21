@@ -8,7 +8,7 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
 import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
-import { access, readFile, writeFile } from 'node:fs/promises'
+import { access, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -1088,13 +1088,25 @@ async function main(): Promise<void> {
     return state
   }
 
+  const updateScheduleConfig = resolveDesktopUpdateScheduleConfig(process.env)
+  const updateCheckRecordPath = join(app.getPath('userData'), 'update-check.json')
+  let rendererReady = false
+  let recording = Promise.resolve()
   const updateSchedule = new DesktopUpdateSchedule({
     get state() { return updates.state },
     check: async (manual) => {
       const [state] = await Promise.all([updates.check(manual), checkRuntime()])
+      if (state.phase === 'idle' || state.phase === 'available') {
+        const text = JSON.stringify({ schema: 1, at: Date.now(), channel: updates.selectedChannel, version: app.getVersion() })
+        recording = recording.then(async () => {
+          const temporary = updateCheckRecordPath + '.writing'
+          await writeFile(temporary, text + '\n', { mode: 0o600, flush: true })
+          await rename(temporary, updateCheckRecordPath)
+        }).catch((error: unknown) => { console.warn('Could not persist update check timestamp', error) })
+      }
       return state
     },
-  }, resolveDesktopUpdateScheduleConfig(process.env))
+  }, updateScheduleConfig)
 
   const downloadUpdate = async (version: string, revision = updates.revision): Promise<DesktopUpdateState> => {
     void track('desktop_upgrade_click', {})
@@ -1166,6 +1178,20 @@ async function main(): Promise<void> {
       }
     }
     updateJournal?.action('renderer-ready')
+    if (!rendererReady) {
+      try {
+        const record: unknown = JSON.parse(await readFile(updateCheckRecordPath, 'utf8'))
+        if (typeof record === 'object' && record !== null && 'schema' in record && record.schema === 1
+          && 'version' in record && record.version === app.getVersion()
+          && 'channel' in record && record.channel === updates.selectedChannel && 'at' in record) {
+          updateSchedule.restore(record.at)
+        }
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) console.warn('Ignored unreadable update timestamp')
+      }
+      rendererReady = true
+      automaticCheck()
+    }
     if (migrationNoticePending && migrationResult !== undefined) {
       migrationNoticePending = false
       const summary = migrationResult
@@ -1670,7 +1696,7 @@ async function main(): Promise<void> {
 
   const automaticCheck = (): void => {
     if (!quitting) void mandatoryPolicy?.check('foreground-or-resume').catch((error: unknown) => { console.error(error) })
-    if (!quitting) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
+    if (!quitting && rendererReady) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
   }
   powerMonitor.on('resume', automaticCheck)
   app.on('will-quit', () => {
@@ -2134,7 +2160,6 @@ async function main(): Promise<void> {
     } finally { installingOnLaunch = false }
   }
   await reconcileBackend().catch(() => undefined)
-  automaticCheck()
   // Window lifecycle callbacks run while backend startup is pending.
   if (isQuitting()) return
   const window = currentMainWindow()

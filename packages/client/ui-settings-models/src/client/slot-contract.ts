@@ -36,9 +36,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /** Optional account login choice before the credential editor. */
     'settings.models.sign-in': { kind: 'single'; scope: 'root'; owner: { complete: () => void; useApiKey: () => void } }
     /**
-     * Ordered extension area after the provider rows and the add controls.
+     * Account-managed models above the provider rows and the add controls.
      * Without a registrant the area renders nothing.
      */
+    'settings.models.header': { kind: 'list'; scope: 'root'; owner: ModelsFooterOwnerProps }
+    /** Additional controls below the provider list. */
     'settings.models.footer': { kind: 'list'; scope: 'root'; owner: ModelsFooterOwnerProps }
   }
 }
