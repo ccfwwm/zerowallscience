@@ -111,6 +111,10 @@ export interface AiCloudManagedModel {
   contextWindow?: number
   maxOutputTokens?: number
   capacitySource?: 'gateway' | 'models-dev'
+  /** Reasoning levels declared by the live model directory, in ascending order. */
+  reasoningEfforts?: string[]
+  /** Whether reasoningEfforts came from the gateway catalog or a family fallback. */
+  reasoningCapabilitySource?: 'gateway' | 'family-fallback'
 }
 export interface AiCloudModelSync {
   checkedAt: string

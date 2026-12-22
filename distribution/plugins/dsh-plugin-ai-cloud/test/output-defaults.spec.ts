@@ -68,6 +68,45 @@ it('uses the preferred Astra model even when another eligible GPT costs less', a
   expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.3-astra', reasoningEffort: 'xhigh' })
 })
 
+it('repairs a saved Astra minimal effort once using the current gateway levels', async () => {
+  const { controller, save } = defaultsFixture({ provider: route('4'), model: 'gpt-6.3-astra', reasoningEffort: ReasoningEffortId('minimal') })
+  const snapshot = { ...defaultSnapshot, models: defaultSnapshot.models.map(row => ({ ...row, reasoningEfforts: ['low', 'high'] })) }
+  await controller.update(snapshot)
+  await controller.update(snapshot)
+  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'gpt-6.3-astra', reasoningEffort: 'high' })
+})
+
+it('keeps minimal when the selected gateway model declares it', async () => {
+  const { controller, save } = defaultsFixture({ provider: route('2'), model: 'gpt-6.2-sol', reasoningEffort: ReasoningEffortId('minimal') })
+  await controller.update({ ...defaultSnapshot, models: defaultSnapshot.models.map(row => ({ ...row, reasoningEfforts: ['minimal', 'low'] })) })
+  expect(save).not.toHaveBeenCalled()
+})
+
+it('repairs a resumed Astra selection before request validation while rejecting explicit minimal', async () => {
+  const { controller, ctx } = defaultsFixture(nativeDefault)
+  await controller.update(defaultSnapshot)
+  const provider = route('4')
+  const model = 'gpt-6.3-astra'
+  const initial = { provider, model, reasoningEffort: ReasoningEffortId('minimal') }
+  let selected: ModelSelection = initial
+  const agent = { model: { current: () => selected, select: (value: ModelSelection) => { selected = value } } }
+  await ctx.serial('agent/created', { agent, source: 'resume' } as never)
+  expect(selected).toEqual({ provider, model })
+  expect((await ctx.llm.prepareCall(selected)).config.reasoningEffort).toBe('xhigh')
+  await expect(ctx.llm.prepareCall(initial)).rejects.toMatchObject({ code: 'UNSUPPORTED_REASONING_EFFORT' })
+})
+
+it('does not advertise minimal reasoning for Astra', async () => {
+  const ctx = new Context()
+  contexts.push(ctx)
+  const llm = new LlmRuntime(ctx)
+  const provider = route('4')
+  const controller = new AiCloudLlmController(ctx, { secrets: { get: async () => 'fixture-key', set: async () => {}, delete: async () => {} } })
+  await controller.update({ ...defaultSnapshot, models: [{ providerId: provider, groupId: '4', groupName: 'Eligible', modelId: 'gpt-6.3-astra', baseUrl: 'https://code.aicodeme.xyz' }] })
+  const info = await llm.resolveModelInfo(provider, 'gpt-6.3-astra')
+  expect(info.reasoning?.efforts.map(level => level.id)).not.toContain('minimal')
+})
+
 it('waits for a catalog with a known eligible multiplier', async () => {
   const { controller, save } = defaultsFixture(nativeDefault)
   await controller.update({
@@ -133,7 +172,7 @@ function responseEvents(model: string): object[] {
 }
 
 it.each([
-  ['gpt-6.1-sol', 'responses'], ['gpt-6.2-sol', 'responses'], ['gpt-6.2-astra', 'responses'],
+  ['gpt-6.1-sol', 'responses'], ['gpt-6.2-sol', 'responses'], ['gpt-6.2-astra', 'responses'], ['gpt-6.3-astra', 'responses'],
   ['deepseek-v4-flash', 'completions'], ['gemini-4-argon-search', 'gemini'], ['claude-opus-4-6', 'messages'], ['claude-fable-5-2', 'messages'],
 ])('uses upstream output defaults for %s and preserves an explicit caller cap', async (model, protocol) => {
   const requests: Record<string, unknown>[] = []

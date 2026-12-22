@@ -18,7 +18,7 @@ Claude chat models expose Low, Medium and High thinking intensity. Adaptive Clau
 
 After sign-in, balance and model groups refresh independently. New chats prefer `gpt-6.3-astra` at 0.3×, then the same model in the available group with the lowest known multiplier. If none qualifies, choose a chat model in Settings → Models. Existing conversations and explicit available defaults keep their selections. A confirmed nonpositive balance opens billing. A positive balance below CNY 5 triggers at most one reminder per account in 24 hours.
 
-Managed requests with no explicit effort use the model's supported default, preferring Xhigh, High, Medium, Low, then Minimal. A model without reasoning options leaves the effort unset. Explicit supported efforts continue to apply to their selected routes.
+Managed requests with no explicit effort use the model's supported default, preferring Xhigh, High, Medium, then Low. Gateway declarations restrict the available levels. A saved unsupported Minimal setting is replaced with the supported default. A model without reasoning options leaves the effort unset. Explicit supported efforts continue to apply to their selected routes.
 
 In standard DSH conversations, managed Claude requests through Anthropic Messages default to `5m` prompt-cache retention. The plugin's `promptCacheTtl` setting accepts `5m` or `1h`, and an explicit value takes precedence.
 

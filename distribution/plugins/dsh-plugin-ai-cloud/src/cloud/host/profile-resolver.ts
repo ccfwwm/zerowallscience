@@ -95,7 +95,11 @@ export function resolveManagedProfiles(
 
 function toPiModel(provider: string, baseUrl: string, api: ManagedApi, profile: ManagedModelProfile): Model<Api> {
   const efforts = profile.reasoningEfforts === false ? undefined : profile.reasoningEfforts
-  const thinkingLevelMap = efforts ? { ...efforts } : undefined
+  // pi-ai treats omitted levels as available. Mark every undeclared level unavailable.
+  const thinkingLevelMap = efforts ? {
+    off: null, minimal: null, low: null, medium: null, high: null, xhigh: null, max: null,
+    ...efforts,
+  } : undefined
   return {
     id: profile.id,
     name: profile.name ?? profile.id,

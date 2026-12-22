@@ -71,8 +71,7 @@ export class ManagedPiAiAdapter extends PiAiAdapter {
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     const call = await super.prepareCall(provider, model, signal)
     const info = defaultReasoning(call.model)
-    return { ...call, model: info, stream: options => managedStream(call.stream({ ...options,
-      ...options.reasoningEffort !== undefined || info.reasoning?.defaultEffort === undefined ? {} : { reasoningEffort: info.reasoning.defaultEffort } })) }
+    return { ...call, model: info, stream: options => managedStream(call.stream(normalizeManagedOptions(options, info))) }
   }
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
@@ -81,7 +80,20 @@ export class ManagedPiAiAdapter extends PiAiAdapter {
   }
 }
 
-const preferredEfforts = ['xhigh', 'high', 'medium', 'low', 'minimal'] as const
+const preferredEfforts = ['xhigh', 'high', 'medium', 'low'] as const
+
+function normalizeManagedOptions<T extends GenerateOptions>(options: T, info: LlmResolvedModelInfo): T {
+  const reasoning = info.reasoning
+  if (reasoning === undefined) {
+    if (options.reasoningEffort === undefined) return options
+    const normalized = { ...options }
+    delete normalized.reasoningEffort
+    return normalized
+  }
+  return options.reasoningEffort === undefined && reasoning.defaultEffort !== undefined
+    ? { ...options, reasoningEffort: reasoning.defaultEffort }
+    : options
+}
 
 /** Managed models use the highest supported standard level up to Xhigh. */
 function defaultReasoning(info: LlmResolvedModelInfo): LlmResolvedModelInfo {

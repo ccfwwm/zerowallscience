@@ -93,6 +93,14 @@ export class AiCloudLlmController {
   private credentialRefreshAt = 0
   constructor(private readonly ctx: Context, options: AiCloudLlmControllerOptions = {}) {
     ctx.llm.registerConfigurableProviders([{ provider: 'zerowall-ai-cloud', displayName: 'ZeroWall AI 云平台', settingsNs: 'zerowall-ai-cloud', settingsPath: [] }])
+    ctx.on('agent/created', ({ agent, source }) => {
+      if (source !== 'resume' && source !== 'compact') return
+      const selected = agent.model.current()
+      if (!selected?.provider.startsWith(ROUTE_PREFIX) || selected.reasoningEffort !== 'minimal') return
+      if (selected.model.toLowerCase().replace(/^openai\//u, '') !== PREFERRED_MODEL) return
+      // Resume resolves the current adapter default before LLM validation and records the repair.
+      agent.model.select({ provider: selected.provider, model: selected.model })
+    })
     this.secrets = options.secrets ?? new DshSecretStore(ctx.credentials)
     this.promptCacheTtl = options.promptCacheTtl ?? DEFAULT_PROMPT_CACHE_TTL
     this.adapter = (options.createAdapter ?? ((adapterOptions) => new ManagedPiAiAdapter(adapterOptions)))({
@@ -223,11 +231,19 @@ export class AiCloudLlmController {
     } else {
       this.registration.replace(routes)
     }
-    if (!discovered || snapshot.status !== 'signedIn') return
+    if (snapshot.status !== 'signedIn') return
     const defaults = this.ctx.get('agentDefaultModel')
     if (!defaults) return
     const selected = defaults.currentSelection()
     const current = chatModels.find(model => model.providerId === selected.provider && model.modelId === selected.model)
+    if (current && !current.stale && selected.reasoningEffort === 'minimal' && snapshot.modelSync?.status !== 'failed') {
+      const { reasoning } = await this.ctx.llm.resolveModelInfo(selected.provider, selected.model)
+      if (!reasoning?.efforts.some(level => level.id === selected.reasoningEffort)) {
+        await this.persist(current, selected, next)
+      }
+      return
+    }
+    if (!discovered) return
     const factory = (selected.provider === 'deepseek-official' && selected.model === 'deepseek-flash')
       || (selected.provider === 'deepseek' && selected.model === 'deepseek-chat')
     if (factory && this.hasSavedDefault()) return
@@ -397,7 +413,7 @@ function managedProfiles(models: readonly AiCloudManagedModel[], promptCacheTtl:
           input: ['text', 'image'],
           ...(managedModel.contextWindow ? { contextWindow: managedModel.contextWindow } : {}),
           ...(managedModel.maxOutputTokens ? { maxTokens: managedModel.maxOutputTokens } : {}),
-          ...managedReasoning(id),
+          ...managedReasoning(id, managedModel.reasoningEfforts),
         }
       }),
     }
@@ -433,17 +449,15 @@ function managedApi(provider: string, modelId: string): ManagedWireApi {
   return 'openai-completions'
 }
 
-function managedReasoning(modelId: string): Pick<NonNullable<PiAiProviderProfile['models']>[number], 'reasoningEfforts' | 'compat'> {
-  // Capability is decided by model FAMILY, not by exact release ids. A gateway
-  // publishes whatever aliases it likes, and an allowlist of exact names
-  // silently strips the reasoning selector the moment the gateway ships a
-  // release the list has never heard of — while the model itself reasons
-  // perfectly well. Family matching widens on its own. The id is lowercased
-  // first so alias casing never decides.
+function managedReasoning(modelId: string, declared?: readonly string[]): Pick<NonNullable<PiAiProviderProfile['models']>[number], 'reasoningEfforts' | 'compat'> {
   const id = modelId.toLowerCase().replace(/^(?:anthropic|openai)\//u, '')
   if (/^(?:claude|anthropic)/u.test(id)) return claudeReasoning(modelId)
-  // OpenAI reasoning lines: gpt-5 and later, an optional point release, then
-  // any alias suffix (gpt-5.6-sol, gpt-6-astra, gpt-7.1-flux).
+  if (declared !== undefined) {
+    const supported = [...new Set(declared.map(value => value.toLowerCase()).filter(value => ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value)
+      && !(id === 'gpt-6.3-astra' && value === 'minimal')))]
+    if (supported.length === 0 || supported.every(value => value === 'off')) return {}
+    return { reasoningEfforts: Object.fromEntries(supported.map(value => [value, value === 'off' ? null : value])) }
+  }
   const isGpt = /^gpt-[5-9](?:\.\d+)?(?:[._-].*)?$/.test(id)
   // Legacy conversational lines carry no effort parameter at all; naming one
   // would dispatch a field the gateway rejects, so they are carved back out.
@@ -455,17 +469,8 @@ function managedReasoning(modelId: string): Pick<NonNullable<PiAiProviderProfile
       reasoningEfforts: { off: null, low: 'low', medium: 'medium', high: 'high', max: 'max' },
     }
   }
-  return {
-    reasoningEfforts: {
-      off: null,
-      minimal: 'minimal',
-      low: 'low',
-      medium: 'medium',
-      high: 'high',
-      xhigh: 'xhigh',
-      max: 'max',
-    },
-  }
+  const efforts = { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' } as const
+  return { reasoningEfforts: efforts }
 }
 
 function groupIdOf(provider: string): string {

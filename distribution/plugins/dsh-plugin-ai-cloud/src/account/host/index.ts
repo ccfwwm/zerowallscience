@@ -440,6 +440,7 @@ export class AiCloudClient {
               ...(image.responseFormats?.length ? { imageResponseFormats: image.responseFormats } : {}),
             } : {}),
             ...modelCapacity(modelReply, modelId, this.metadata),
+            ...modelReasoning(modelReply, modelId),
             // OpenAI-compatible transports append their resource path to a
             // `/v1` base URL, while the Anthropic SDK appends `/v1/messages`
             // itself. Keeping the protocol-specific base here avoids the
@@ -848,14 +849,18 @@ export class ZeroWallAccountService extends TypertRemoteService {
       const abort = new AbortController()
       const path = dshHomePath('cache', 'zerowall', 'models-dev.json')
       const operation = Promise.resolve().then(async () => {
+        const metadataStarted = performance.now()
         await metadata.load(path, abort.signal)
         if (abort.signal.aborted) return
+        runtimeCtx.logger.debug(`ai-cloud: model metadata cache load ${Math.round(performance.now() - metadataStarted)}ms`)
         const publish = async () => {
           const state = await this.client.metadataSnapshot()
           if (!abort.signal.aborted && state !== undefined) this.publish(state)
         }
         await publish()
+        const refreshStarted = performance.now()
         await metadata.refresh(path, abort.signal)
+        runtimeCtx.logger.debug(`ai-cloud: model metadata refresh ${Math.round(performance.now() - refreshStarted)}ms`)
         await publish()
       }).catch((_error: unknown) => {
         if (!abort.signal.aborted) runtimeCtx.logger.warn('Model metadata refresh failed; retained the cached or bundled catalog.')
@@ -1009,6 +1014,21 @@ function modelCapacity(body: string, id: string, metadata: ModelMetadata): Parti
     ...(positive(resolvedOutput) ? { maxOutputTokens: resolvedOutput } : {}),
     ...(source === undefined ? {} : { capacitySource: source }),
   }
+}
+const REASONING_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+function modelReasoning(body: string, id: string): Pick<AiCloudManagedModel, 'reasoningEfforts' | 'reasoningCapabilitySource'> {
+  const value: unknown = JSON.parse(body)
+  const rows = Array.isArray(value) ? value : isRecord(value) ? value.data : undefined
+  const entry = Array.isArray(rows) ? rows.find(row => isRecord(row) && row.id === id) : undefined
+  if (!isRecord(entry)) return {}
+  const raw = entry.reasoning_efforts ?? entry.reasoningEfforts ?? entry.supported_reasoning_efforts
+    ?? entry.supportedReasoningEfforts ?? entry.thinking_levels ?? entry.thinkingLevels
+  if (!Array.isArray(raw)) return {}
+  const efforts = raw.flatMap(item => {
+    const level = typeof item === 'string' ? item.trim().toLowerCase() : isRecord(item) && typeof item.id === 'string' ? item.id.trim().toLowerCase() : ''
+    return REASONING_LEVELS.has(level) ? [level] : []
+  })
+  return { reasoningEfforts: [...new Set(efforts)], reasoningCapabilitySource: 'gateway' }
 }
 function modelQualities(body: string, id: string): string[] {
   const value = JSON.parse(body)
