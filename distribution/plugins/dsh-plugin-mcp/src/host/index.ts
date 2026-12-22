@@ -1057,8 +1057,8 @@ export class ZeroWallMcpService extends TypertRemoteService {
     })
     this.operation = this.recordsReady
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
-      await this.recordsReady
       if (this.discovery.toolLoading !== 'all') return next()
+      await this.recordsReady
       const configured = this.projects().listMcpServers().filter(record => record.enabled)
       if (context.agent !== undefined) {
         const connections = await Promise.allSettled(configured.map(record => this.ensureConnected(record.serverName)))

@@ -10,7 +10,7 @@ MCP configuration. Manages MCP connections and credential references. databasePa
 
 Use the desktop `cellgemma` tool for cloud orders. Price inquiries are read-only. An unavailable estimate or an unanswered cost notice allows explicitly requested work to proceed with account authorization. The desktop keeps computation remote.
 
-Standard conversations default to `toolLoading: on-demand`: basic tools and `tool_search` are presented first. Search by capability or exact name to load optional plugin definitions on the next model step. `mcp_search` connects a matching server and loads up to `toolSearchLimit` matching definitions (default 5); `mcp_connect` explicitly loads one server's full live tool list. Selection is isolated per conversation and restored from successful discovery results. Permissions and native execution remain enforced. Custom and PTC presets retain their executors.
+Standard conversations default to `toolLoading: on-demand`: basic tools and `tool_search` are presented first. Prompt assembly does not wait for the MCP catalog in this mode. Search by capability or exact name to load optional plugin definitions on the next model step. `mcp_search` connects a matching server and loads up to `toolSearchLimit` matching definitions (default 5); `mcp_connect` explicitly loads one server's full live tool list. Selection is isolated per conversation and restored from successful discovery results. Permissions and native execution remain enforced. Custom and PTC presets retain their executors.
 
 Set `alwaysAvailableTools` to replace the basic tool-name list, or set `toolLoading: all` on the MCP plugin entry to retain full presentation and automatic connection during prompt assembly. Restart Desktop after updating this plugin.
 

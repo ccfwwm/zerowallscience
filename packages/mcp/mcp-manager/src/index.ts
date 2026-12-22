@@ -440,6 +440,7 @@ export default class McpServerManager extends TypertRemoteService {
 
   /** Reconcile the live instance set against the current entries. */
   private async reconcileOnce(): Promise<void> {
+    const started = performance.now()
     const servers = this.entries()
     for (const [name, record] of this.instances) {
       const entry = servers[name]
@@ -460,6 +461,7 @@ export default class McpServerManager extends TypertRemoteService {
       if (record?.instance !== undefined) continue
       this.mount(name, entry, record)
     }
+    this.ctx.logger.debug(`mcp-manager: reconcile ${Math.round(performance.now() - started)}ms (${Object.keys(servers).length} configured)`)
   }
 
   private async remount(name: string): Promise<void> {

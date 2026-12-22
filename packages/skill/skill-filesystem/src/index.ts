@@ -181,6 +181,8 @@ export class FileSystemSkillProvider implements SkillProvider {
   private readonly agentsHome: string
   private readonly customSkillDirs: string[]
   private readonly watchManager: SkillWatchManager
+  private readonly cacheEnabled: boolean
+  private discoveryCache = new Map<string, SkillCandidate[]>()
   private readonly bundledSkillDir: string | undefined
   private readonly localFiles: SkillDiscoveryFiles = createLocalDiscoveryFiles()
   private disposal: Promise<void> | undefined
@@ -200,7 +202,12 @@ export class FileSystemSkillProvider implements SkillProvider {
     this.dshHome = resolveDshHome(config.dshHome)
     this.agentsHome = resolveAgentsHome(config.agentsHome)
     this.customSkillDirs = (config.customSkillDirs ?? []).map(root => resolve(root))
-    this.watchManager = new SkillWatchManager(ctx, control.invalidate, resolveWatchConfig(config))
+    const watch = resolveWatchConfig(config)
+    this.cacheEnabled = watch.enabled
+    this.watchManager = new SkillWatchManager(ctx, () => {
+      this.discoveryCache = new Map()
+      control.invalidate()
+    }, watch)
     control.signal.addEventListener('abort', () => { void this.dispose() }, { once: true })
     // The environment bundled root is a default root: an isolated provider
     // must see only its explicit roots, or every such provider would
@@ -229,6 +236,7 @@ export class FileSystemSkillProvider implements SkillProvider {
    *   agent's only machine: its home roots replace the custom, user, and bundled roots of the local host.
    */
   async list(options: SkillLookupOptions): Promise<SkillCandidate[] | SkillProviderObservation> {
+    const started = performance.now()
     const host = options.host
     const execHostProject = host !== undefined && this.includeDefaultRoots && options.cwd !== undefined
     const onlyMachine = host !== undefined && this.ctx.get('toolExecHosts')?.allowHostSwitch === false
@@ -240,6 +248,16 @@ export class FileSystemSkillProvider implements SkillProvider {
     } catch (error) {
       if (this.disposal !== undefined) throw error
       complete = false
+    }
+    options.signal?.throwIfAborted()
+    const cache = this.discoveryCache
+    const cacheKey = complete && this.cacheEnabled && !execHostProject
+      ? JSON.stringify([host ?? '', options.cwd ?? '', onlyMachine, hostRoots.map(root => `${root.source}:${root.path}`)])
+      : undefined
+    const cached = cacheKey === undefined ? undefined : cache.get(cacheKey)
+    if (cached !== undefined) {
+      this.ctx.logger.debug(`skill-filesystem: catalog cache hit (${Math.round(performance.now() - started)}ms)`)
+      return cached
     }
     const candidates: SkillCandidate[] = []
     if (execHostProject) {
@@ -258,7 +276,10 @@ export class FileSystemSkillProvider implements SkillProvider {
       if (!collected.complete) complete = false
       candidates.push(...collected.candidates)
     }
-    return complete ? candidates : { candidates, complete }
+    const result = complete ? candidates : { candidates, complete }
+    if (cacheKey !== undefined && complete) cache.set(cacheKey, candidates)
+    this.ctx.logger.debug(`skill-filesystem: catalog ${cacheKey === undefined ? 'scan' : 'miss'} (${Math.round(performance.now() - started)}ms, ${candidates.length} skills)`)
+    return result
   }
 
   /**

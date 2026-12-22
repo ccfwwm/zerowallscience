@@ -427,9 +427,12 @@ export class ReactLoopAgent implements Agent {
     signal.throwIfAborted()
 
     const { assembly } = decision
+    const stepStarted = performance.now()
     let firstAttempt = true
     while (true) {
+      const prepareStarted = performance.now()
       const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal)
+      const preparedAt = performance.now()
       const currentContext = this.loopCtx.systemPrompt.refreshContext(assembly, {
         ...assembleContextFor(this, signal), modelSelection: decision.selection,
       })
@@ -459,6 +462,7 @@ export class ReactLoopAgent implements Agent {
       }
       firstAttempt = false
       const request = this.buildRequest(config, preparedCall, assembly.tools, { turn, step }, startsRequestSeries, signal)
+      const requestReadyAt = performance.now()
       const live = new AssistantStreamAttempt(
         this.session.id,
         ++this.assistantAttemptCounter,
@@ -468,6 +472,7 @@ export class ReactLoopAgent implements Agent {
         (frame) => { this.dispatch.emit('agent/assistant-stream', { frame }) },
       )
       let started = false
+      let firstTextAt: number | undefined
       try {
         const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request)
         signal.throwIfAborted()
@@ -475,6 +480,10 @@ export class ReactLoopAgent implements Agent {
         started = true
         for await (const chunk of stream) {
           signal.throwIfAborted()
+          if ((chunk.type === 'text-delta' && chunk.text.length > 0)
+            || (chunk.type === 'block-end' && chunk.block.type === 'text' && chunk.block.text.length > 0)) {
+            firstTextAt ??= performance.now()
+          }
           live.push(chunk)
         }
         signal.throwIfAborted()
@@ -522,6 +531,12 @@ export class ReactLoopAgent implements Agent {
       }
       try {
         const finish = live.finish
+        this.loopCtx.logger.debug(
+          `agent-loop: step ${turn}/${step} prepare=${Math.round(preparedAt - prepareStarted)}ms `
+          + `request=${Math.round(requestReadyAt - preparedAt)}ms `
+          + `firstText=${firstTextAt === undefined ? 'none' : `${Math.round(firstTextAt - requestReadyAt)}ms`} `
+          + `stream=${Math.round(performance.now() - requestReadyAt)}ms total=${Math.round(performance.now() - stepStarted)}ms`,
+        )
         if (finish.kind === 'error' || finish.kind === 'aborted') {
           live.settle(
             'assistant/attempt',

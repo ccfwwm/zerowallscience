@@ -190,6 +190,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (decision.kind === 'reject' || signal.aborted) return decision
     const now = Date.now()
     const state = timeContextProjectionHandle.stateOf(agent.session)
+    if (config.refreshIntervalMs === undefined && state.lastTurnInjectionTime !== null) return decision
     if (refreshIntervalMs > 0) {
       const lastInjection = state.lastInjectionTime
       if (lastInjection != null

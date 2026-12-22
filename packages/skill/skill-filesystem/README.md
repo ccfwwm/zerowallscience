@@ -25,7 +25,7 @@ Agents can use local skills from the repository, a custom directory, or the user
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the plugin to make local skills available to agents. It scans the project, custom, and user skill roots below, parses each skill's frontmatter into a catalog entry, and loads the body on demand; it also watches the roots so new, renamed, or deleted skills reach the next catalog without a restart.
+Mount the plugin to make local skills available to agents. It scans the project, custom, and user skill roots below, parses each skill's frontmatter into a catalog entry, and loads the body on demand; it also watches the roots so new, renamed, or deleted skills reach the next catalog without a restart. Complete local scans are reused while their roots remain watched. Watcher invalidation clears cached scans, and remote project roots are rescanned.
 
 ### When to choose it
 

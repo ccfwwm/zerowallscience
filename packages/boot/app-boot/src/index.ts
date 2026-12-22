@@ -1376,6 +1376,7 @@ export async function boot(
   bareModuleBaseUrl?: string,
 ): Promise<Context> {
   const ctx = new Context()
+  const bootStarted = performance.now()
   const startupLogs: StartupLogRecord[] = []
   // The collector must outlive root disposal to retain asynchronous cleanup errors.
   const diagnostics = new Context()
@@ -1394,8 +1395,11 @@ export async function boot(
     ctx.provide('dshHomePath', dshHomePath)
     ctx.provide('dshPath', dshPath)
     await ctx.plugin(Loader)
+    const preparationStarted = performance.now()
     await prepare?.(ctx)
+    ctx.logger.debug(`dsh boot: host preparation ${Math.round(performance.now() - preparationStarted)}ms`)
     stage = 'plugin tree failed to load'
+    const activationStarted = performance.now()
     await mountRootInclude(ctx, absoluteConfigPath, patches, bareModuleBaseUrl, binName)
     // A surface can finish and dispose the whole tree while startup is still
     // in flight, before the last entry settles. The Loader service goes with
@@ -1404,6 +1408,7 @@ export async function boot(
     // as asked. Re-check after settlement before auditing the tree.
     await ctx.get('loader')?.await()
     if (ctx.get('loader') === undefined) return ctx
+    ctx.logger.debug(`dsh boot: plugin activation ${Math.round(performance.now() - activationStarted)}ms, total ${Math.round(performance.now() - bootStarted)}ms`)
     await auditStartupEntries(ctx, binName)
     return ctx
   } catch (cause) {

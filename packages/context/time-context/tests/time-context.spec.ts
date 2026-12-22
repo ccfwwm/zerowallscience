@@ -322,6 +322,21 @@ describe('durable step context', () => {
     )
   })
 
+  it('keeps one default reading in a long turn and refreshes on the next turn', async () => {
+    const { ctx } = await mount({})
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('long-turn') })
+    const agent = sessionAgent(session)
+    openMessageTurn(session, 1)
+    await fire(ctx, agent, 1, 1)
+    vi.setSystemTime(BASE + 601_000)
+    await fire(ctx, agent, 1, 2)
+    expect(contextTexts(session)).toHaveLength(1)
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    openMessageTurn(session, 2)
+    await fire(ctx, agent, 2, 1)
+    expect(contextTexts(session)).toHaveLength(2)
+  })
+
   it('injects after backward wall-clock movement and clamps elapsed time to zero', async () => {
     const { ctx } = await mount({ refreshIntervalMs: 60_000 })
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('backward') })
