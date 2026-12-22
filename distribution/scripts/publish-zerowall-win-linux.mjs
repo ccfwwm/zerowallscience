@@ -26,7 +26,7 @@ const store = await openQiniuStore(process.env)
 if (store.base !== origin) throw new Error('Unexpected Qiniu release origin')
 
 const targets = [
-  { name: 'win-x64', extension: 'exe', feed: 'stable.yml', files: ['.blockmap', '.plugins.json'] },
+  { name: 'win-x64', extension: 'exe', feed: 'stable.yml', files: ['.exe.blockmap', '.exe.plugins.json'] },
   { name: 'linux-x64', extension: 'AppImage', feed: 'stable-linux.yml', files: [] },
 ]
 const uploaded = []
