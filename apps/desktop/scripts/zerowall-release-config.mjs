@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 const settings = JSON.parse(readFileSync(new URL('../config/zerowall-release.json', import.meta.url), 'utf8'))
 
 /**
- * Resolve the isolated ZeroWall feed without loading storage credentials.
+ * Resolve the isolated ZeroWall feed. The macOS updater calls the production feed stable.
  * @param {NodeJS.ProcessEnv} env Release settings.
  * @param {NodeJS.Platform} platform Target platform.
  * @param {string} arch Target architecture.
@@ -32,7 +32,7 @@ export function resolveZeroWallReleaseConfig(env, platform, arch) {
   if (settings.prefix !== 'newui') throw new Error('ZeroWall release: the newui prefix is required')
   const keyPrefix = `${settings.prefix}/${channel === 'latest' ? 'stable' : 'preview'}/${target}`
   return {
-    provider: 'qiniu', environment, channel, target, origin: origin.origin,
+    provider: 'qiniu', environment, channel: platform === 'darwin' && channel === 'latest' ? 'stable' : channel, target, origin: origin.origin,
     keyPrefix, binaryKeyPrefix: `${settings.prefix}/releases`, publicUrl: `${origin.origin}/${keyPrefix}/`,
     bucket: env.QINIU_BUCKET || '', secretIdEnvName: 'QINIU_ACCESS_KEY', secretKeyEnvName: 'QINIU_SECRET_KEY',
   }
