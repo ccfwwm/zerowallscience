@@ -47,6 +47,7 @@ for (const target of targets) {
   for (const path of artifactNames) {
     const name = path.split(/[\\/]/u).at(-1)
     const asset = { path, key: `${prefix}/${name}` }
+    console.log(`Preparing upload: ${asset.key}`)
     await store.upload(asset)
     await store.verify(asset)
     releaseFiles.push({ key: asset.key, bytes: await bytes(path), sha256: await digest(path) })
@@ -56,6 +57,7 @@ for (const target of targets) {
   const releasePath = file(`${target.name}-release.json`)
   await writeFile(releasePath, JSON.stringify({ version, target: target.name, commit, files: releaseFiles }, null, 2) + '\n')
   const releaseAsset = { path: releasePath, key: `${prefix}/release.json` }
+  console.log(`Preparing upload: ${releaseAsset.key}`)
   await store.upload(releaseAsset)
   await store.verify(releaseAsset)
   uploaded.push(releaseAsset.key)
@@ -72,9 +74,11 @@ for (const target of targets) {
   const feedPath = file(target.feed)
   await writeFile(feedPath, dump(feed))
   const immutableFeed = { path: feedPath, key: `${prefix}/${target.feed}` }
+  console.log(`Preparing upload: ${immutableFeed.key}`)
   await store.upload(immutableFeed)
   await store.verify(immutableFeed)
   const pointer = { path: feedPath, key: `newui/stable/${target.name}/${target.feed}`, cacheControl: 'public,max-age=60,must-revalidate' }
+  console.log(`Updating release pointer: ${pointer.key}`)
   await store.upload(pointer, true)
   await store.refresh([pointer.key])
   await store.verify(pointer)

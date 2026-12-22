@@ -92,4 +92,5 @@ jobs:
           QINIU_REGION: ${{ vars.QINIU_REGION }}
           QINIU_DOMAIN: ${{ vars.QINIU_DOMAIN }}
           QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
+          QINIU_REQUEST_TIMEOUT_MS: '120000'
         run: node distribution/scripts/publish-zerowall-win-linux.mjs

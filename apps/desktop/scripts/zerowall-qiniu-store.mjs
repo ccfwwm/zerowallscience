@@ -8,11 +8,14 @@ async function fileDigest(path) { const hash = createHash('sha256'); for await (
 /** Open the release store from explicit credentials; errors never contain secret values. */
 export async function openQiniuStore(env) {
   const qiniu = createRequire(import.meta.url)('qiniu')
+  const requestTimeoutMs = Number(env.QINIU_REQUEST_TIMEOUT_MS ?? 120_000)
+  if (!Number.isSafeInteger(requestTimeoutMs) || requestTimeoutMs < 10_000 || requestTimeoutMs > 900_000) throw new Error('Invalid QINIU_REQUEST_TIMEOUT_MS')
   for (const name of ['QINIU_ACCESS_KEY', 'QINIU_SECRET_KEY', 'QINIU_BUCKET', 'QINIU_REGION', 'QINIU_DOMAIN']) if (!env[name]) throw new Error('Missing Qiniu setting: ' + name)
   const base = (/^https?:\/\//u.test(env.QINIU_DOMAIN) ? env.QINIU_DOMAIN : `https://${env.QINIU_DOMAIN}`).replace(/\/$/u, '')
   if (new URL(base).protocol !== 'https:') throw new Error('Public release requires HTTPS')
   const mac = new qiniu.auth.digest.Mac(env.QINIU_ACCESS_KEY, env.QINIU_SECRET_KEY)
   const config = new qiniu.conf.Config({ useHttpsDomain: true })
+  qiniu.conf.RPC_TIMEOUT = requestTimeoutMs
   const regions = { 'cn-east-1': 'z0', 'cn-east-2': 'cnEast2', 'cn-north-1': 'z1', 'cn-south-1': 'z2', 'na0': 'na0', 'as0': 'as0', 'ap-southeast-1': 'as0' }
   const region = env.QINIU_REGION.replace(/^Zone_/u, '')
   config.zone = qiniu.zone['Zone_' + (regions[region] ?? region)]
@@ -20,6 +23,7 @@ export async function openQiniuStore(env) {
   const manager = new qiniu.rs.BucketManager(mac, config)
   const uploader = new qiniu.form_up.FormUploader(config)
   const resumable = new qiniu.resume_up.ResumeUploader(config)
+  manager._httpClient.timeout = requestTimeoutMs
   const sleep = ms => new Promise(accept => setTimeout(accept, ms))
   async function exists(key) {
     return new Promise((accept, reject) => manager.stat(env.QINIU_BUCKET, key, (_error, _body, info) => {
@@ -51,7 +55,7 @@ export async function openQiniuStore(env) {
     const url = `${base}/${asset.key}`
     for (let attempt = 1; attempt <= 5; attempt++) {
       try {
-        const response = await fetch(`${url}?zws_verify=${Date.now()}`, { redirect: 'error', signal: AbortSignal.timeout(900_000), cache: 'no-store' })
+        const response = await fetch(`${url}?zws_verify=${Date.now()}`, { redirect: 'error', signal: AbortSignal.timeout(requestTimeoutMs), cache: 'no-store' })
         if (!response.ok || !response.body) throw new Error(`Public object HTTP ${response.status}`)
         if (asset.cacheControl !== undefined && response.headers.get('cache-control') !== asset.cacheControl) throw new Error('Public cache policy differs from mutable metadata policy')
         const hash = createHash('sha256'); let bytes = 0
