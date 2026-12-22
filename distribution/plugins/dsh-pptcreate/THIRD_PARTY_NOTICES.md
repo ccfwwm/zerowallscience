@@ -61,5 +61,5 @@ SOFTWARE.
 
 ## 技能与语料
 
-`skills/ppt-maker/` 与 `tests/corpus/` 是本项目的自有内容；语料已脱敏，不含来源机构的专名与真实人名，
+`skills/presentation-maker/` 与 `tests/corpus/` 是本项目的自有内容；语料已脱敏，不含来源机构的专名与真实人名，
 生成与复查办法见 `scripts/desensitize-corpus.mjs`。

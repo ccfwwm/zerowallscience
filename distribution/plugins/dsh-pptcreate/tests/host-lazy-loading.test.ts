@@ -93,7 +93,11 @@ describe('published Host implementation boundary', () => {
       }});
       const { Context } = await import(pathToFileURL(path.join(runtime, 'node_modules/@deepseek-ai/cordis/lib/index.js')).href);
       const { default: SessionProjections } = await import(pathToFileURL(path.join(runtime, 'node_modules/@deepseek-ai/dsh-session-projection/lib/index.js')).href);
+      const { default: SessionStore } = await import(pathToFileURL(path.join(runtime, 'node_modules/@deepseek-ai/dsh-session-store/lib/index.js')).href);
+      const { MemorySessionDataService } = await import(pathToFileURL(path.join(runtime, 'node_modules/@deepseek-ai/dsh-agent-loop-testkit/lib/index.js')).href);
       const projectionCtx = new Context();
+      await projectionCtx.plugin(SessionStore);
+      await projectionCtx.plugin(MemorySessionDataService);
       await projectionCtx.plugin(SessionProjections).await();
       const warnings = [], events = new Map(), tools = new Map(), services = new Map(), disposers = [];
       try {

@@ -604,7 +604,7 @@ const workspaceSetups: Record<string, (cwd: string) => Promise<void>> = {
     await workspaceSetups['editing-cordis-skill']!(cwd)
     const target = join(cwd, 'image-plugin', 'SKILL.md')
     await mkdir(dirname(target), { recursive: true })
-    await copyFile(join(repoRoot, 'distribution/plugins/dsh-imagecreate/skills/gpt-image-generator/SKILL.md'), target)
+    await copyFile(join(repoRoot, 'distribution/plugins/dsh-imagecreate/skills/image-generation/SKILL.md'), target)
   },
   async 'plugin-mineru-instructions'(cwd) {
     await workspaceSetups['editing-cordis-skill']!(cwd)

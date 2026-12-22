@@ -12,7 +12,7 @@ const fixture = vi.hoisted(() => ({ missingSkill: false }))
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   return { ...actual, readFile: (...args: Parameters<typeof actual.readFile>) => {
-    if (fixture.missingSkill && String(args[0]).endsWith(`${path.sep}ppt-maker${path.sep}SKILL.md`)) {
+    if (fixture.missingSkill && String(args[0]).endsWith(`${path.sep}presentation-maker${path.sep}SKILL.md`)) {
       return Promise.reject(new Error('Bundled skill missing'))
     }
     return actual.readFile(...args)

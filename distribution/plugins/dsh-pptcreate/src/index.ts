@@ -38,7 +38,7 @@ export const name = '@zerowall/dsh-pptcreate'
 export const inject = ['tools', 'sessions', 'skills', 'webServer', 'officeKit', 'sessionProjections', 'systemPrompt']
 export { PACKAGE_ROOT }
 
-const SKILL_DIR = path.join(PACKAGE_ROOT, 'skills', 'ppt-maker')
+const SKILL_DIR = path.join(PACKAGE_ROOT, 'skills', 'presentation-maker')
 const SKILL_FILE = path.join(SKILL_DIR, 'SKILL.md')
 
 interface ApplyCtx {
@@ -166,12 +166,27 @@ function registerRoutes(ctx: ApplyCtx, routes: HostRoutesModule): void {
 
 /** Create the bundled presentation instructions provider. @returns The owner skill provider. */
 export function presentationSkill(): SkillProvider {
-  const descriptor = { name: 'ppt-maker', description: 'Create PowerPoint/PPTX presentations: full-page images first, then OCR to an editable copy. Also edit and review existing decks.',
-    provider: name, source: 'bundled' as const, metadata: { ownerPackage: name }, invocation: { modelInvocable: true, userInvocable: true }, rank: 100,
-    locator: pathToFileURL(SKILL_FILE), path: SKILL_FILE, resourceBase: { kind: 'directory' as const, path: SKILL_DIR } }
-  return { name, async list() { return [descriptor] }, async get(candidate) {
-    if (candidate.provider !== name || candidate.name !== descriptor.name) return undefined
-    return { ...descriptor, content: (await readFile(SKILL_FILE, 'utf8')).replace(/^---[\s\S]*?---\s*/, '') }
+  const descriptors = [
+    { name: 'presentation-maker', description: 'Create, edit, reverse-engineer, render, check and export PowerPoint/PPTX presentations.', rank: 100 },
+    { name: 'ppt-maker', description: 'Compatibility alias for presentation-maker.', rank: 101 },
+  ].map(({ name: skillName, description, rank }) => ({
+    name: skillName,
+    description,
+    provider: name,
+    source: 'bundled' as const,
+    metadata: { ownerPackage: name, ...(skillName === 'ppt-maker' ? { compatibilityAliasFor: 'presentation-maker' } : {}) },
+    // Keep the legacy address resolvable for old sessions and model calls,
+    // while hiding it from human-facing skill pickers.
+    invocation: { modelInvocable: true, userInvocable: skillName === 'presentation-maker' },
+    rank,
+    locator: pathToFileURL(SKILL_FILE),
+    path: SKILL_FILE,
+    resourceBase: { kind: 'directory' as const, path: SKILL_DIR },
+  }))
+  return { name, async list() { return descriptors }, async get(candidate) {
+    const descriptor = descriptors.find(row => row.provider === candidate.provider && row.name === candidate.name)
+    if (descriptor === undefined) return undefined
+    return { ...descriptor, content: (await readFile(descriptor.path, 'utf8')).replace(/^---[\s\S]*?---\s*/, '') }
   } }
 }
 
@@ -259,7 +274,7 @@ function applyProjectTools(ctx: ApplyCtx, modules: { routes: HostRoutesModule; s
       }
       return disposeSuite
     }
-    // 懒展开（browser-skill 同款）：常驻的只有技能目录行；模型 invoke "ppt-maker"
+    // 懒展开（browser-skill 同款）：常驻的只有技能目录行；模型 invoke "presentation-maker"
     // 技能成功后整组工具才进场。webServer 路由不进懒展开——工作台面板随时要用。
     const lazyTools = armLazyTools(ctx, registerToolSuite)
     ctx.provide?.('dshPptMakerTools', { ensureRegistered: lazyTools.ensureRegistered })

@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Image creation. Provides the image Skill, generate_image, edit_image and result presentation. This plugin owns the model, quality, aspect ratio and dimensions; missing required dimensions fail before generation is submitted.
+Image creation. Provides the `image-generation` skill (formerly `gpt-image-generator`), generate_image, edit_image and result presentation. This plugin owns the model, quality, aspect ratio and dimensions; missing required dimensions fail before generation is submitted.
 
 ## Use
 

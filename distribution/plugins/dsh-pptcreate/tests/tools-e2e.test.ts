@@ -135,7 +135,10 @@ describe('宿主入口', () => {
     const { ctx, skillDefs, fire } = await makeCtx(cwd)
     await apply(ctx as never)
     expect(skillDefs).toHaveLength(1)
-    expect(await (skillDefs[0] as () => { list(): Promise<Array<{ name: string }>> })().list()).toEqual([expect.objectContaining({ name: 'ppt-maker' })])
+    expect(await (skillDefs[0] as () => { list(): Promise<Array<{ name: string; invocation?: { userInvocable?: boolean } }>> })().list()).toEqual([
+      expect.objectContaining({ name: 'presentation-maker', invocation: expect.objectContaining({ userInvocable: true }) }),
+      expect.objectContaining({ name: 'ppt-maker', invocation: expect.objectContaining({ userInvocable: false }) }),
+    ])
     // 懒展开：技能未 invoke 时工具不进表
     expect(defs.size).toBe(0)
     // 别的技能被 invoke 不触发

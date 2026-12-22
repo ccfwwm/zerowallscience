@@ -60,7 +60,7 @@ dsh plugin --profile <profile> add "@zerowall/dsh-pptcreate"
 
 > **Desktop users:** the desktop `desktop` profile is managed exclusively by the app and cannot be installed via CLI — install this plugin inside the desktop application. After installing, refresh the browser page and open "PPT Research Master" from the right-hand rail — restarting the host alone is not enough, the client bundle is fetched when the page loads.
 
-> **Dependencies:** the main pipeline is pure TypeScript with no Python; `@deepseek-ai/libreoffice-kit@0.1.2`, used by `ppt_render` and QA, is a hard dependency (about 183MB per platform, installed with the package). The Python scripts under `skills/ppt-maker/scripts/` are an escape hatch only — see the "Python escape hatch" section in SKILL.md.
+> **Dependencies:** the main pipeline is pure TypeScript with no Python; `@deepseek-ai/libreoffice-kit@0.1.2`, used by `ppt_render` and QA, is a hard dependency (about 183MB per platform, installed with the package). The Python scripts under `skills/presentation-maker/scripts/` are an escape hatch only — see the "Python escape hatch" section in SKILL.md.
 
 **Getting started**
 
@@ -122,7 +122,7 @@ src/core/          engine: pptd contract / officekit builder / project store & s
 src/tools/         raw JSON-Schema contracts of the 11 tools
 client/            right-hand workbench source (TSX → esbuild bundles lib/client.js)
 plugin/            loading shell + host routes (plain JS, core injected via deps.core)
-skills/ppt-maker/  the ppt-maker skill: design-system reference and generation discipline (the model reads it on demand)
+skills/presentation-maker/  the ppt-maker skill: design-system reference and generation discipline (the model reads it on demand)
 tests/             host contract / tool e2e / reverse / fonts / bundle guards (corpus .pptx not committed)
 docs/              PPTD spec / decision log / fallback font table
 lib/               build artifacts (committed; dsh plugin add installs without building)

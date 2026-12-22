@@ -27,6 +27,20 @@ async function setup(home?: string, providerOwners: Record<string, string> = {})
   return { root, ctx, service: ctx.zerowallSkills }
 }
 describe('shared management policy', () => {
+  it('keeps bundled aliases callable without listing them or bypassing disablement', async () => {
+    const { ctx, service } = await setup()
+    const { createImageSkillProvider } = await import('../../dsh-imagecreate/src/host/skill.js')
+    ctx.effect(() => ctx.skills.registerProvider(createImageSkillProvider))
+    const entries = (await service.request({ action: 'list' })).entries ?? []
+    expect(entries.map(row => row.name)).toContain('image-generation')
+    expect(entries.map(row => row.name)).not.toContain('gpt-image-generator')
+    const direct = { invocation: 'model' as const }
+    const current = await ctx.skills.get('image-generation', direct)
+    expect(current?.content).toContain('generate_image')
+    expect((await ctx.skills.get('gpt-image-generator', direct))?.content).toBe(current?.content)
+    await service.request({ action: 'set-enabled', name: 'image-generation', enabled: false })
+    expect(await ctx.skills.get('gpt-image-generator', direct)).toBeUndefined()
+  })
   it('uses bundled CellGemma over older market imports while keeping user edits and disablement', async () => {
     const { root } = await setup()
     const name = 'zerowall-cellgemma'

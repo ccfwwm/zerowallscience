@@ -3119,6 +3119,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../../packages/test-support/agent-loop-testkit
       '@deepseek-ai/dsh-brand':
         specifier: 0.3.0-rc.4
         version: link:../../../packages/util/brand

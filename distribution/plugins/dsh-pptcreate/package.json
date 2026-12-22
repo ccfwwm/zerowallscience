@@ -2,7 +2,7 @@
   "name": "@zerowall/dsh-pptcreate",
   "version": "0.2.0",
   "type": "module",
-  "description": "DeepSeek Harness plugin that bundles the ppt-maker skill and the PPT tool surface: create, inspect, edit, undo and redo a PPTD project that exports to a locally generated .pptx.",
+  "description": "DeepSeek Harness plugin that bundles the presentation-maker skill and the PPT tool surface: create, inspect, edit, undo and redo a PPTD project that exports to a locally generated .pptx.",
   "author": "OMSociety (https://github.com/OMSociety)",
   "homepage": "https://github.com/OMSociety/dsh-ppt-maker#readme",
   "bugs": "https://github.com/OMSociety/dsh-ppt-maker/issues",
@@ -39,7 +39,7 @@
     "locale/*.json",
     "plugin",
     "skills",
-    "!skills/ppt-maker/tests",
+    "!skills/presentation-maker/tests",
     "cordis.patch.yml",
     "README.md",
     "README_en.md",
@@ -92,6 +92,7 @@
     "zod": "4.6.6"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*",
     "@deepseek-ai/dsh-native-command": "0.3.0-rc.4",
     "@types/node": "^24.10.1",
     "esbuild": "0.27.7",
@@ -150,8 +151,9 @@
       "scripts/ppt-reconstruction-models.json",
       "scripts/ppt-reconstruction-v5-models.json",
       "docs/pptd-spec.md",
-      "skills/ppt-maker/SKILL.md",
-      "skills/ppt-maker/reference/pptd.md"
+      "skills/presentation-maker/SKILL.md",
+      "skills/presentation-maker/reference/pptd.md",
+      "skills/ppt-maker/SKILL.md"
     ],
     "upstreamVersion": "1.0.1",
     "dsh": {

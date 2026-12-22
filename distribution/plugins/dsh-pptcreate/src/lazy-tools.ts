@@ -3,11 +3,11 @@
  * 的 lazyTools 机制落地，只用宿主公开 seam，不碰私有 API：
  *
  * 常驻成本只有技能目录里的一行 name+description；当模型调 `skill` 工具
- * invoke 了 "ppt-maker"（工具结果 isError===false），才把 11 个 ppt_* 工具
+ * invoke 了 "presentation-maker"（工具结果 isError===false），才把 11 个 ppt_* 工具
  * 经 ctx.tools.register 注册进场——此后新组装的轮次/会话的工具表即包含它们。
  *
  * 三个进场通道（任一命中即展开，幂等）：
- *  1. `tools/result` 事件：本会话刚刚成功 invoke 了 ppt-maker 技能；
+ *  1. `tools/result` 事件：本会话刚刚成功 invoke 了 presentation-maker 技能；
  *  2. `session/event` 流：逐事件折叠（SkillInvocationState），识别历史里的
  *     skill-invocation 用户消息与 tool/call→tool/result 成对（断线重放场景）；
  *  3. `session/created` + 启动时全量扫描：老会话恢复（resume）时已 invoke 过
@@ -17,8 +17,9 @@
  * 返回的 disposer 连监听器带已注册的工具组一起拆。
  */
 
-/** 触发展开的技能名（与 skills/ppt-maker/SKILL.md frontmatter 一致）。 */
-export const LAZY_SKILL_NAME = 'ppt-maker'
+/** 触发展开的技能名（与 skills/presentation-maker/SKILL.md frontmatter 一致）。 */
+export const LAZY_SKILL_NAME = 'presentation-maker'
+export const LAZY_SKILL_ALIASES = new Set(['presentation-maker', 'ppt-maker'])
 
 interface LazyCtx {
   on?: (event: string, handler: (...args: never[]) => void) => (() => void) | unknown
@@ -68,7 +69,7 @@ export function skillNameOf(args: unknown): string | undefined {
 /** user/message 事件 data 是否是「成功 invoke 了目标技能」的消息。 */
 function isSkillInvocationMessage(data: unknown): boolean {
   const source = record(record(data)?.source)
-  return source?.kind === 'skill-invocation' && source?.name === LAZY_SKILL_NAME
+  return source?.kind === 'skill-invocation' && typeof source?.name === 'string' && LAZY_SKILL_ALIASES.has(source.name)
 }
 
 /** 同时接受现行 DSH 消息形态与旧的扁平 tool-result 形态。 */
@@ -108,7 +109,7 @@ class SkillInvocationState {
       this.successful = true
     } else if (ev?.type === 'tool/call') {
       const data = record(ev.data)
-      if (data?.name === 'skill' && skillNameOf(data.arguments) === LAZY_SKILL_NAME && isCallId(data.callId)) {
+      if (data?.name === 'skill' && typeof skillNameOf(data.arguments) === 'string' && LAZY_SKILL_ALIASES.has(skillNameOf(data.arguments)!) && isCallId(data.callId)) {
         this.pending.add(data.callId)
       }
     } else if (ev?.type === 'tool/result') {
@@ -185,7 +186,8 @@ export function armLazyTools(ctx: LazyCtx, registerSuite: () => () => void): Laz
       if (r?.isError !== false) return
       const e = record(exec)
       if (e?.name !== 'skill') return
-      if (skillNameOf(e.arguments) === LAZY_SKILL_NAME) ensureSuite()
+      const skillName = skillNameOf(e.arguments)
+      if (skillName !== undefined && LAZY_SKILL_ALIASES.has(skillName)) ensureSuite()
     }
     disposers.push(ctx.on('tools/result', onToolResult as never) as () => void)
 

@@ -1,6 +1,6 @@
 /**
  * Theme catalog: scans the bundled skill's design systems
- * (`skills/ppt-maker/reference/design_system/<family>/<theme>/design.md`).
+ * (`skills/presentation-maker/reference/design_system/<family>/<theme>/design.md`).
  *
  * A directory only counts as a theme when its design.md actually reads — the
  * catalog never lists half-shipped folders. An empty or unreadable catalog
@@ -22,7 +22,7 @@ export interface ThemeInfo {
 }
 
 export async function listThemes(packageRoot: string, designSystem?: string): Promise<ThemeInfo[]> {
-  const root = path.join(packageRoot, 'skills', 'ppt-maker', 'reference', 'design_system')
+  const root = path.join(packageRoot, 'skills', 'presentation-maker', 'reference', 'design_system')
   const out: ThemeInfo[] = []
   let families: Dirent[]
   try {

@@ -119,13 +119,13 @@ Academic presentations in different research fields have different emphases: thi
 - Archive scans should preserve paper edges, page numbers, seals, and collection or accession numbers; when emphasis is needed, point out the evidence with thin boxes, leader lines, and magnified details.
 - Label every archival image with author, title, date, holding institution, and reference number; label every interview excerpt with respondent number, time, and place.
 - Statistical charts stay modern and clearly drawn, with no aged textures overlaid. Use the accent color only to highlight data series directly relevant to the argument.
-- Long quotations excerpt only the passages that support the argument, with explanation and provenance beside them; avoid piling full-page stacks of original text.
+- Long quotations excerpt only the passages that support the argument, with explanation and source beside them; avoid piling full-page stacks of original text.
 
 **Page grammar**:
 1. Cover: the title styled like the title page of an academic monograph, paired with an archive, map, or artwork detail occupying 35%–50% of the picture; also place author, institution, date, and volume/issue-style metadata.
 2. Research-question page: use a three-to-five-line abstract-style lead-in, with locations, dates, subjects, and material scope listed in the margin.
 3. Literature-review page: organize the literature along time or divergences of opinion, connecting scholars, arguments, and response or engagement relationships with thin lines — do not build walls of author cards.
-4. Archival-evidence page: a large original on the left; transcription, translation, interpretation, and provenance in order on the right; use the same numbers to connect original and analysis.
+4. Archival-evidence page: a large original on the left; transcription, translation, interpretation, and source in order on the right; use the same numbers to connect original and analysis.
 5. Empirical-analysis page: the main figure or table occupies two-thirds; the other side holds conclusions, variable descriptions, and limitations; quantitative material also follows the special-issue skeleton.
 6. Map-and-time page: use one main map or one main timeline; the accent color marks only the places and events relevant to the argument.
 7. Argument page: a clear judgment sentence at the top, with textual evidence, visual evidence, and the researcher's interpretation laid out in order below.

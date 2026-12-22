@@ -62,6 +62,7 @@
     "asarUnpack": true,
     "runtimeFiles": [
       "lib/index.js",
+      "skills/image-generation/SKILL.md",
       "skills/gpt-image-generator/SKILL.md"
     ],
     "dsh": {

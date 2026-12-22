@@ -62,7 +62,7 @@ dsh plugin --profile <profile> add "@zerowall/dsh-pptcreate"
 
 > **桌面版用户：**桌面的 `desktop` profile 由应用独占管理，CLI 无法代管安装，请在桌面应用内安装此插件。装好后刷新浏览器页面，从右侧栏打开「PPT 科研大师」——只重启宿主不够，客户端产物是页面加载时取的。
 
-> **依赖：**主链全 TS、无 Python；`ppt_render` 与质检用的 `@deepseek-ai/libreoffice-kit@0.1.2` 是硬依赖（约 183MB/平台，随包安装）。`skills/ppt-maker/scripts/` 下的 Python 脚本仅作逃生舱，见 SKILL.md「Python 逃生舱」。
+> **依赖：**主链全 TS、无 Python；`ppt_render` 与质检用的 `@deepseek-ai/libreoffice-kit@0.1.2` 是硬依赖（约 183MB/平台，随包安装）。`skills/presentation-maker/scripts/` 下的 Python 脚本仅作逃生舱，见 SKILL.md「Python 逃生舱」。
 
 **装完怎么用**
 
@@ -124,7 +124,7 @@ src/core/          引擎：pptd 契约 / officekit 构建 / 工程存储与快�
 src/tools/         11 个工具的 raw JSON-Schema 契约
 client/            右侧栏工作台源码（TSX → esbuild 打成 lib/client.js）
 plugin/            装载壳 + host 路由（纯 JS，经 deps.core 注入 core）
-skills/ppt-maker/  ppt-maker 技能：设计系统参考与生成纪律（模型自己会读）
+skills/presentation-maker/  ppt-maker 技能：设计系统参考与生成纪律（模型自己会读）
 tests/             宿主契约 / 工具 e2e / 逆向 / 字体 / bundle 守卫（语料 .pptx 不入库）
 docs/              PPTD 规格 / 决策登记 / 兜底字体表
 lib/               构建产物（入库；dsh plugin add 只装不构建）

@@ -30,7 +30,7 @@ function makeHost(sessions: unknown[] = []) {
   return { ctx, fire, registered }
 }
 
-const skillOk = { name: 'skill', arguments: { name: 'ppt-maker' } }
+const skillOk = { name: 'skill', arguments: { name: 'presentation-maker' } }
 
 describe('skillNameOf', () => {
   it('对象与 JSON 串两种参数形态都解析', () => {

@@ -4,7 +4,7 @@
 
 ## 摘要
 
-提供生图 Skill、generate_image、edit_image 和结果展示。图片模型、质量、比例与尺寸由生图插件配置管理；缺少必要尺寸时在提交生成前报告错误。
+提供 `image-generation` 生图技能（兼容旧名 `gpt-image-generator`）、generate_image、edit_image 和结果展示。图片模型、质量、比例与尺寸由生图插件配置管理；缺少必要尺寸时在提交生成前报告错误。
 
 ## 使用
 

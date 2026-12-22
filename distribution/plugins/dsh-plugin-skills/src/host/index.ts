@@ -107,9 +107,12 @@ export class SkillsManagement extends TypertRemoteService {
 
   private enabled(candidate: SkillCandidate, options: SkillViewOptions): boolean {
     const cwd = options.cwd ? resolve(options.cwd) : undefined
-    const override = cwd ? this.state.workspaceOverrides[cwd]?.[candidate.name] : undefined
+    const alias = candidate.source === 'bundled' ? candidate.metadata?.compatibilityAliasFor : undefined
+    if (typeof alias === 'string' && options.invocation === undefined) return false
+    const name = typeof alias === 'string' ? alias : candidate.name
+    const override = cwd ? this.state.workspaceOverrides[cwd]?.[name] : undefined
     if (override !== undefined) return override
-    const global = this.state.overrides[candidate.name]
+    const global = this.state.overrides[name]
     if (global !== undefined) return global
     if (candidate.provider !== 'zerowall-curated') return true
     const curated = this.catalog.find(row => row.name === candidate.name)
@@ -198,7 +201,9 @@ export class SkillsManagement extends TypertRemoteService {
 
   private async read(input: SkillsRequest): Promise<SkillsResponse> {
     const snapshot = await this.registry.inventory({ cwd: input.cwd })
-    const entries: ManagedSkill[] = snapshot.entries.map(entry => {
+    const entries: ManagedSkill[] = snapshot.entries.filter(entry =>
+      entry.skill.source !== 'bundled' || typeof entry.metadata?.compatibilityAliasFor !== 'string',
+    ).map(entry => {
       const imported = this.state.imports.find(row => row.path === entry.skill.path)
       const curated = entry.skill.provider === 'zerowall-curated' ? this.catalog.find(row => row.name === entry.skill.name) : undefined
       const owner = entry.skill.source === 'bundled' && !imported && !curated

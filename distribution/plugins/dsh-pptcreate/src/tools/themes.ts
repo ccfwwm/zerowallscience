@@ -9,7 +9,7 @@ export function registerThemesTool(ctx: PluginToolCtx): (() => void) | undefined
   const off = ctx.tools.register({
     name: 'ppt_themes',
     description:
-      '列出插件内置的设计系统主题（skills/ppt-maker/reference/design_system/<族>/<主题>/design.md）。' +
+      '列出插件内置的设计系统主题（skills/presentation-maker/reference/design_system/<族>/<主题>/design.md）。' +
       '可选 designSystem 参数按族过滤；返回 { ok, themes: [{ designSystem, theme, name, path }] }。',
     parameters: {
       type: 'object',
