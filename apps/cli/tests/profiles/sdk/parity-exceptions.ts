@@ -9,10 +9,20 @@ const webSurface = 'Desktop tells the model about the Web GUI that serves it; th
 const harnessSource = 'Desktop composes harness-dev-context to name the Harness checkout that serves its GUI; SDK embedders do not run the GUI.'
 const primaryRuntime = 'Desktop always ships the primary runtime and selects it for the desktop profile; the SDK uses it only when the caller provides DSH_PRIMARY_RUNTIME or downloads it, and otherwise points the Office skills at the user Python.'
 const presetRegistry = 'Desktop mounts each Session agent from an agent preset selected through the registry; the SDK composes its agent rows directly, so its base row stays disabled.'
+const nativeDesktop = process.platform === 'darwin' || process.platform === 'win32'
+const computerUse = 'Desktop loads its native Computer Use provider on macOS and Windows. The SDK exposes Computer Use through the separate cua-mcp profile.'
+const computerTool: ParityException[] = nativeDesktop
+  ? [{ kind: 'tool', key: 'cua_run_code', side: 'desktop', reason: computerUse }]
+  : []
+const computerInstructions: ParityException[] = nativeDesktop ? [
+  { kind: 'section', key: 'computer-use:dsh-cua', side: 'desktop', reason: computerUse },
+  { kind: 'skill', key: 'computer-use', side: 'desktop', reason: computerUse },
+] : []
 const sdkTransport = 'The SDK serves JSON-RPC over stdio instead of a Web server; the rows contribute no model context.'
 
 /** Every accepted difference; an entry that no longer matches an observed difference fails the comparison. */
 export const parityExceptions: readonly ParityException[] = [
+  ...computerTool, ...computerInstructions,
   { kind: 'tool', key: 'list_subagent_models', side: 'desktop', reason: modelSelection },
   { kind: 'schema', key: 'subagent:/parameters/properties/provider', reason: modelSelection },
   { kind: 'schema', key: 'subagent:/parameters/properties/model', reason: modelSelection },
@@ -56,11 +66,17 @@ const graphicalContext: readonly ParityException[] = [
  * entry here.
  */
 export const presetParityExceptions: Readonly<Record<string, readonly ParityException[]>> = {
-  standard: graphicalContext,
+  standard: [...graphicalContext, ...computerTool, ...computerInstructions],
   chat: [],
-  ptc: graphicalContext,
-  minimal: [],
-  cordis: graphicalContext,
+  ptc: [
+    ...graphicalContext, ...computerInstructions,
+    ...(nativeDesktop ? [{
+      kind: 'section' as const, key: 'tools:sdk',
+      reason: 'Desktop PTC includes the native cua binding in its generated SDK instructions.',
+    }] : []),
+  ],
+  minimal: computerTool,
+  cordis: [...graphicalContext, ...computerTool, ...computerInstructions],
 }
 
 const browserTransport = 'Desktop serves a browser client over its Web server; the row carries that transport, the client module roster, or the client runtime. The SDK serves JSON-RPC over stdio.'
@@ -105,7 +121,7 @@ export const presetConfigParityExceptions: readonly ParityException[] = [
   { kind: 'config', key: 'workspace-dependencies:/config/root', reason: primaryRuntime },
   { kind: 'config', key: 'skill-office:/config/pythonEnvironment', reason: primaryRuntime },
   ...desktopOnlyRows(
-    'Computer use is a built-in Web and Desktop setting, off by default, whose rows load the native providers and window previews; the SDK reaches Computer use through the cua-mcp profile instead.',
+    computerUse,
     ['ui-cua', 'cua-runtime'],
   ),
 ]

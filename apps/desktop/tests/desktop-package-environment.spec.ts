@@ -9,7 +9,7 @@ const WINDOWS = { platform: 'win32', arch: 'x64' } as const
 const MACOS = { platform: 'darwin', arch: 'arm64' } as const
 const POLICY = { DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
   DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }) }
-const RELEASE = { ...POLICY, DSH_DESKTOP_APP_ID: 'com.example.desktop', DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com',
+const RELEASE = { ...POLICY, DSH_DESKTOP_APP_ID: 'com.zerowallscience.desktop', DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com',
   DOWNLOAD_TEST_RELEASE_ID: '0123456789abcdef0123456789abcdef' }
 const MAC_IDENTITY = { DSH_DESKTOP_MACOS_SIGNING_IDENTITY: 'Example Company (TEAMID1234)', DSH_DESKTOP_MACOS_TEAM_ID: 'TEAMID1234' }
 
@@ -23,6 +23,11 @@ async function withDirectory(action: (directory: string) => Promise<void>): Prom
 }
 
 describe('Desktop local packaging configuration', () => {
+  it.each(['com.zerowall.science', 'com.deepseek.dsh', 'com.example.other'])('rejects the macOS release identifier %s', (appId) => {
+    expect(() => validateDesktopPackageEnvironment({ ...RELEASE, DSH_DESKTOP_APP_ID: appId }, MACOS))
+      .toThrow('DSH_DESKTOP_APP_ID=com.zerowallscience.desktop')
+  })
+
   it('rejects unsupported packaging platforms', () => {
     // @ts-expect-error JavaScript callers can supply unsupported platforms.
     expect(() => loadDesktopPackageEnvironment('freebsd', {}, '.')).toThrow('Unsupported Desktop packaging platform: freebsd')
@@ -137,9 +142,8 @@ describe('Desktop local packaging configuration', () => {
       PATH: parent.PATH, HTTPS_PROXY: parent.HTTPS_PROXY, DSH_DESKTOP_NPM_REGISTRY: parent.DSH_DESKTOP_NPM_REGISTRY,
       DSH_DESKTOP_APP_ID: 'com.zerowallscience.desktop', DSH_DESKTOP_UNSIGNED: '1',
     })
-    for (const target of [MACOS, WINDOWS]) {
-      expect(() => { validateDesktopPackageEnvironment(local, target, { unsigned: true }) }).not.toThrow()
-    }
+    expect(() => { validateDesktopPackageEnvironment(local, MACOS, { unsigned: true }) }).not.toThrow()
+    expect(() => { validateDesktopPackageEnvironment(local, WINDOWS, { unsigned: true }) }).toThrow('DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN')
     expect(parent.DSH_DESKTOP_UNSIGNED).toBe('0')
     expect(parent.DSH_DESKTOP_APP_ID).toBe('com.example.release')
   })
@@ -269,7 +273,7 @@ describe('Desktop local packaging configuration', () => {
   it('checks application and update configuration before Windows credentials while preserving unsigned and preparation modes', () => {
     expect(() => {
       validateDesktopPackageEnvironment({}, WINDOWS, { unsigned: true })
-    }).not.toThrow()
+    }).toThrow('DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN')
     expect(() => {
       validateDesktopPackageEnvironment({ DSH_DESKTOP_APP_ID: 'invalid' }, WINDOWS)
     }).toThrow(/reverse-DNS/u)

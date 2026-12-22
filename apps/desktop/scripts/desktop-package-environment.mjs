@@ -124,7 +124,10 @@ function requireReadableFile(environment, name) {
  */
 export function validateDesktopPackageEnvironment(environment, target, options = {}) {
   resolveDesktopTargetBuildPaths(environment, target.platform, target.arch)
-  resolveDesktopAppId(environment)
+  const appId = resolveDesktopAppId(environment)
+  if (target.platform === 'darwin' && !options.unsigned && appId !== 'com.zerowallscience.desktop') {
+    throw new Error('desktop package: macOS releases require DSH_DESKTOP_APP_ID=com.zerowallscience.desktop')
+  }
   resolveNpmRegistry(environment)
   if (target.platform === 'linux') {
     if (!options.unsigned) {
