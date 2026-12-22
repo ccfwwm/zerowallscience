@@ -1,0 +1,95 @@
+name: ZeroWall Science Windows and Linux release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: '源码分支或提交所在分支'
+        type: string
+        required: true
+        default: codex/zerowallscience-comprehensive-optimization
+
+permissions:
+  contents: read
+
+env:
+  CI: '1'
+  NODE_OPTIONS: --max-old-space-size=6144
+  DSH_CLIENT_TITLE: ZeroWall Science
+  DSH_CLIENT_VERSION: 9.2.7
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, target: win-x64 }
+          - { os: ubuntu-24.04, target: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_ref }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+      - uses: pnpm/action-setup@v5.0.0
+      - uses: actions/setup-dotnet@v5
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: '10.0.x'
+      - run: pnpm install --frozen-lockfile
+      - run: node distribution/scripts/restore-mcp-assets.mjs
+      - run: node distribution/scripts/sync-update-policy.mjs --check
+      - run: pnpm run zerowall:verify-formal
+      - name: Build and smoke test the official package
+        if: runner.os != 'Linux'
+        run: pnpm --dir apps/desktop run package:zerowall:stable --target ${{ matrix.target }}
+      - name: Build and smoke test the official AppImage
+        if: runner.os == 'Linux'
+        run: xvfb-run -a pnpm --dir apps/desktop run package:zerowall:stable --target linux-x64
+      - run: node distribution/scripts/desktop-assets.mjs
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: science-${{ matrix.target }}
+          path: .artifacts/release/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 21
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_ref }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+      - uses: pnpm/action-setup@v5.0.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          pattern: science-*
+          path: .artifacts/release
+          merge-multiple: true
+      - name: Publish Windows and Linux artifacts without rebuilding macOS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
+          QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
+          QINIU_REGION: ${{ vars.QINIU_REGION }}
+          QINIU_DOMAIN: ${{ vars.QINIU_DOMAIN }}
+          QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
+        run: node distribution/scripts/publish-zerowall-win-linux.mjs
