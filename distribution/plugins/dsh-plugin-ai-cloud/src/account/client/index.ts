@@ -52,22 +52,32 @@ export function apply(ctx: ClientContext): void {
     if (accountRemote === undefined) throw new Error('AI 云账户服务尚未连接，请稍后重试。')
     return accountRemote
   }
+  type Launch = { url: string; proof: string; expiresAt?: number }
   let resetBrowser: (() => void) | undefined
+  let browserRevision = 0
   ctx.inject(['desktopBrowserLogin', 'sidebarRightTabs'], scope => {
     const browser = scope.get('desktopBrowserLogin') as {
-      open: (url: string, proof: string, source?: ProjectSource['actions']) => void
+      open: (url: string, proof: string, source?: ProjectSource['actions'], renewal?: { expiresAt: number; issue: () => Promise<Launch> }) => void
       reset: () => void
     }
     let disposed = false
-    resetBrowser = () => browser.reset()
+    resetBrowser = () => { ++browserRevision; browser.reset() }
     scope.effect(() => () => { disposed = true; browser.reset(); resetBrowser = undefined })
     const openProject = async (project: string, source?: ProjectSource) => {
       const revision = surface.identityRevision
       try {
-        const launch = unwrapRemoteResult<{ url: string; proof: string }>('zerowall.account.projectLogin', await requireAccountRemote().projectLogin(project))
+        const owner = browserRevision
+        const issue = async () => {
+          if (disposed || owner !== browserRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+          const next = unwrapRemoteResult<Launch>('zerowall.account.projectLogin', await requireAccountRemote().projectLogin(project))
+          if (disposed || owner !== browserRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+          return next
+        }
+        const launch = await issue()
         if (disposed || source?.signal.aborted) return
         if (revision !== surface.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-        browser.open(launch.url, launch.proof, source?.actions)
+        if (launch.expiresAt) browser.open(launch.url, launch.proof, source?.actions, { expiresAt: launch.expiresAt, issue })
+        else browser.open(launch.url, launch.proof, source?.actions)
       } catch {
         if (disposed || source?.signal.aborted) return
         if (revision === surface.identityRevision && (!source || active?.status !== 'signedIn')) openSettings()
@@ -95,8 +105,8 @@ export function apply(ctx: ClientContext): void {
   let active: AiCloudAccountSnapshot | undefined
   let discovery: Promise<AiCloudAccountSnapshot> | undefined
   let started = false
-  const reset = () => {
-    resetBrowser?.()
+  const reset = (releaseBrowser = true) => {
+    if (releaseBrowser) resetBrowser?.()
     ++surface.identityRevision
     discovery = undefined
     started = false
@@ -126,7 +136,8 @@ export function apply(ctx: ClientContext): void {
     const revision = surface.identityRevision
     const result = unwrapRemoteResult('zerowall.account', await operation())
     if (revision !== surface.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-    if (result.status !== 'signedIn' && active?.status === 'signedIn') reset()
+    if (active?.status === 'signedIn' && !result.autoLoginRetryable &&
+        (result.status !== 'signedIn' || result.email !== active.email || result.gatewayBaseUrl !== active.gatewayBaseUrl)) reset()
     return publish(result)
   }
   const sync = () => {
@@ -184,10 +195,8 @@ export function apply(ctx: ClientContext): void {
   }
   if (accountRemote) void bootstrap().catch(() => { /* The live check remains authoritative. */ })
   ctx.on('connection/reset', () => {
-    reset()
-    active = undefined
+    reset(active?.status !== 'signedIn')
     catalog.clear()
-    surface.update('account', undefined)
     const revision = surface.identityRevision
     void current().catch(() => {
       if (revision === surface.identityRevision) surface.update('syncError', t('account.networkError'))

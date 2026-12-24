@@ -129,7 +129,7 @@
   "dependencies": {
     "lucide-react": "^0.468.0",
     "zod": "4.6.6",
-    "@zerowall/dsh-plugin-ai-cloud": "0.2.0"
+    "@zerowall/dsh-plugin-ai-cloud": "0.2.1"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.2.1",

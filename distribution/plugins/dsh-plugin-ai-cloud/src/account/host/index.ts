@@ -38,7 +38,37 @@ const PROJECT_CALLBACKS = new Map([
 ])
 const KEYS_PATH = '/keys?page=1&page_size=1000&sort_by=created_at&sort_order=desc'
 
-interface StoredSession {
+interface SessionLifetime {
+  refreshToken?: string
+  expiresAt?: number
+}
+
+function lifetimeOf(body: string): SessionLifetime {
+  const data = envelope(body)
+  const refreshToken = stringField(data, ['refresh_token'])
+  const seconds = numberField(data, ['expires_in'])
+  return {
+    ...(refreshToken ? { refreshToken } : {}),
+    ...(seconds && seconds > 0 ? { expiresAt: Date.now() + seconds * 1000 } : {}),
+  }
+}
+
+// Legacy accounts only have an access token. Its timestamp schedules renewal,
+// while the server authenticates every handoff and refresh.
+function projectExpiry(account: StoredSession): number | undefined {
+  if (account.expiresAt !== undefined) return account.expiresAt
+  const payload = account.accessToken.split('.')[1]
+  if (!payload) return undefined
+  try {
+    const decoded: unknown = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
+    if (isRecord(decoded) && typeof decoded.exp === 'number' && Number.isSafeInteger(decoded.exp)) return decoded.exp * 1000
+  } catch (_error) {
+    // Opaque access tokens carry no local schedule.
+  }
+  return undefined
+}
+
+interface StoredSession extends SessionLifetime {
   userId?: number
   baseUrl: string
   email: string
@@ -83,6 +113,7 @@ export class AiCloudClient {
   private readonly deferSync: boolean
   private readonly metadata: ModelMetadata
   private identityRevision = 0
+  private renewal: { revision: number; operation: Promise<StoredSession> } | undefined
   private secretWrites: Promise<unknown> = Promise.resolve()
   private readonly discoveredGroups = new Set<string>()
   private modelDiscovery: { key: string; operation: Promise<AiCloudAccountSnapshot> } | undefined
@@ -227,7 +258,7 @@ export class AiCloudClient {
     const email = normalizedEmail(input.email)
     const password = requiredPassword(input.password)
     const authenticated = await this.authenticate(email, password)
-    const account = await this.finishAuthentication(authenticated.baseUrl, email, password, authenticated.accessToken, undefined, input.rememberPassword !== false, revision, undefined, authenticated.userId)
+    const account = await this.finishAuthentication(authenticated.baseUrl, email, password, authenticated.accessToken, undefined, input.rememberPassword !== false, revision, undefined, authenticated.userId, authenticated.lifetime)
     if (this.deferSync) return account
     try {
       return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
@@ -255,12 +286,14 @@ export class AiCloudClient {
     const registered = { ...await this.request(base, '/auth/register', {
       method: 'POST', body: { email, password, verify_code: verificationCode, project_code: 'zerowallscience' },
     }), base }
+    let loginBody = registered.body
     let token = optionalAccessToken(registered.body)
     if (token === undefined) {
       const login = await this.request(registered.base, '/auth/login', { method: 'POST', body: { email, password } })
+      loginBody = login.body
       token = accessToken(login.body)
     }
-    const account = await this.finishAuthentication(registered.base, email, password, token, config, input.rememberPassword !== false, revision, undefined, platformUserId(registered.body))
+    const account = await this.finishAuthentication(registered.base, email, password, token, config, input.rememberPassword !== false, revision, undefined, platformUserId(loginBody), lifetimeOf(loginBody))
     if (this.deferSync) return account
     try {
       return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
@@ -302,6 +335,10 @@ export class AiCloudClient {
     } catch (error) {
       if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
       if (error instanceof GatewayHttpError && (error.status === 401 || error.status === 403)) {
+        if (error.status === 401 && session.refreshToken) {
+          const renewed = await this.renewProjectSession(session, revision)
+          if (renewed.accessToken !== session.accessToken) return snapshot(renewed, 'stale')
+        }
         await this.mutateSecrets(revision, () => this.clearSession(session, false))
         return await this.restoreSavedLogin('authExpired', revision, session)
       }
@@ -529,7 +566,37 @@ export class AiCloudClient {
     return paymentOrders(body)
   }
 
-  async projectLogin(application: string): Promise<{ url: string; proof: string }> {
+  private async renewProjectSession(session: StoredSession, revision: number): Promise<StoredSession> {
+    if (this.renewal?.revision === revision) return this.renewal.operation
+    const operation = this.refreshProjectToken(session, revision)
+    this.renewal = { revision, operation }
+    try { return await operation }
+    finally { if (this.renewal?.operation === operation) this.renewal = undefined }
+  }
+
+  private async refreshProjectToken(session: StoredSession, revision: number): Promise<StoredSession> {
+    const current = await this.requireSession()
+    if (revision !== this.identityRevision || current.email !== session.email || current.baseUrl !== session.baseUrl ||
+        (session.userId !== undefined && current.userId !== session.userId)) throw new Error('ACCOUNT_STATE_CHANGED')
+    if (current.accessToken !== session.accessToken) return current
+    if (session.refreshToken) {
+      try {
+        const { body } = await this.request(session.baseUrl, '/auth/refresh', {
+          method: 'POST', body: { refresh_token: session.refreshToken },
+        })
+        return await this.mergeSession(session, revision, { accessToken: accessToken(body), ...lifetimeOf(body) })
+      } catch (error) {
+        if (!(error instanceof GatewayHttpError) || ![400, 401, 403].includes(error.status)) throw error
+      }
+    }
+    const login = await this.loadLogin(revision)
+    if (!login || login.email !== session.email || revision !== this.identityRevision) return session
+    const next = await this.authenticate(login.email, login.password, [session.baseUrl])
+    if (session.userId !== undefined && next.userId !== session.userId) throw new Error('ACCOUNT_STATE_CHANGED')
+    return this.mergeSession(session, revision, { accessToken: next.accessToken, ...next.lifetime })
+  }
+
+  async projectLogin(application: string): Promise<{ url: string; proof: string; expiresAt?: number }> {
     const callback = PROJECT_CALLBACKS.get(application)
     if (!callback) throw new Error('Unknown application')
     const { origin, pathname } = new URL(callback)
@@ -547,11 +614,19 @@ export class AiCloudClient {
       const data = envelope(response.body)
       if (data.callback_url !== callback || typeof data.code !== 'string' || !/^[\w-]{43}$/u.test(data.code) ||
           revision !== this.identityRevision) throw new Error('Invalid project launch')
-      return { url: callback, proof: data.code + '.' + state }
+      const expiresAt = projectExpiry(account)
+      return { url: callback, proof: data.code + '.' + state, ...(expiresAt ? { expiresAt } : {}) }
     }
-    try { return await issue(session) }
+    const deadline = projectExpiry(session)
+    const account = deadline !== undefined && deadline - Date.now() <= 120_000
+      ? await this.renewProjectSession(session, revision) : session
+    try { return await issue(account) }
     catch (error) {
       if (!(error instanceof GatewayHttpError) || error.status !== 401 || revision !== this.identityRevision) throw error
+      if (account.refreshToken && account === session) {
+        const renewed = await this.renewProjectSession(account, revision)
+        if (renewed.accessToken !== account.accessToken) return issue(renewed)
+      }
       // Use the same saved-login recovery as startup. Never replay a ticket or switch identities.
       if ((await this.current()).status !== 'signedIn') throw error
       const next = await this.requireSession()
@@ -611,7 +686,7 @@ export class AiCloudClient {
     }
   }
 
-  private async finishAuthentication(baseUrl: string, email: string, password: string, accessToken: string, config?: AiCloudPublicConfig, rememberPassword = true, revision = this.identityRevision, previous?: StoredSession, userId?: number): Promise<AiCloudAccountSnapshot> {
+  private async finishAuthentication(baseUrl: string, email: string, password: string, accessToken: string, config?: AiCloudPublicConfig, rememberPassword = true, revision = this.identityRevision, previous?: StoredSession, userId?: number, lifetime: SessionLifetime = {}): Promise<AiCloudAccountSnapshot> {
     const prior = previous ?? await this.loadSession().catch(() => undefined)
     // A refreshed token must not erase a working catalog before discovery has
     // succeeded. Never carry routes across accounts or regional gateways.
@@ -636,6 +711,9 @@ export class AiCloudClient {
       ...(config?.rechargeUrl === undefined ? {} : { rechargeUrl: config.rechargeUrl }),
       ...(config?.lowBalanceThreshold === undefined ? {} : { lowBalanceThreshold: config.lowBalanceThreshold }),
     }
+    delete session.refreshToken
+    delete session.expiresAt
+    Object.assign(session, lifetime)
     if (retained === undefined && prior !== undefined) {
       // A new account must never inherit keys discovered for the previous
       // account. The session records the exact group IDs whose credentials
@@ -654,12 +732,12 @@ export class AiCloudClient {
     return snapshot(session, freshness)
   }
 
-  private async authenticate(email: string, password: string, bases?: readonly string[]): Promise<{ baseUrl: string; accessToken: string; userId: number | undefined }> {
+  private async authenticate(email: string, password: string, bases?: readonly string[]): Promise<{ baseUrl: string; accessToken: string; userId: number | undefined; lifetime: SessionLifetime }> {
     const authenticated = await this.withFailover(async (base) => {
       const { body } = await this.request(base, '/auth/login', { method: 'POST', body: { email, password } })
-      return { body: accessToken(body), userId: platformUserId(body) }
+      return { body: accessToken(body), userId: platformUserId(body), lifetime: lifetimeOf(body) }
     }, bases)
-    return { baseUrl: authenticated.base, accessToken: authenticated.body, userId: authenticated.userId }
+    return { baseUrl: authenticated.base, accessToken: authenticated.body, userId: authenticated.userId, lifetime: authenticated.lifetime }
   }
 
   private async restoreSavedLogin(fallback: 'signedOut' | 'authExpired', revision = this.identityRevision, previous?: StoredSession): Promise<AiCloudAccountSnapshot> {
@@ -679,7 +757,7 @@ export class AiCloudClient {
       ])
       const account = await this.finishAuthentication(
         authenticated.baseUrl, login.email, login.password, authenticated.accessToken,
-        undefined, true, revision, previous, authenticated.userId,
+        undefined, true, revision, previous, authenticated.userId, authenticated.lifetime,
       )
       if (this.deferSync) return account
       try {
@@ -784,6 +862,10 @@ export class AiCloudClient {
       const live = await this.loadSession()
       if (live?.accessToken !== session.accessToken || live.baseUrl !== session.baseUrl || live.email !== session.email) throw new Error('ACCOUNT_STATE_CHANGED')
       updated = { ...live, ...patch }
+      if (patch.accessToken && patch.accessToken !== live.accessToken) {
+        if (!patch.expiresAt) delete updated.expiresAt
+        if (!patch.refreshToken) delete updated.refreshToken
+      }
       await this.secrets.set(SESSION_KEY, JSON.stringify(updated))
     })
     return updated
@@ -972,7 +1054,7 @@ export class ZeroWallAccountService extends TypertRemoteService {
   /** Supplies a scoped grant only to the trusted Host transport. */
   computeGrant(scope: string, binding: string): Promise<string> { return this.client.computeGrant(scope, binding) }
   @Remote('computeSettings') computeSettings(input?: ComputePreferences): Promise<ComputePreferences> { return this.client.computeSettings(input) }
-  @Remote('projectLogin') projectLogin(application: string): Promise<{ url: string; proof: string }> { return this.client.projectLogin(application) }
+  @Remote('projectLogin') projectLogin(application: string): Promise<{ url: string; proof: string; expiresAt?: number }> { return this.client.projectLogin(application) }
   @Remote('checkoutInfo') checkoutInfo(): Promise<AiCloudCheckoutInfo> { return this.client.checkoutInfo() }
   @Remote('createOrder') createOrder(input: AiCloudCreateOrderRequest): Promise<AiCloudPaymentOrder> { return this.client.createOrder(input) }
   @Remote('getOrder') getOrder(input: AiCloudGetOrderRequest): Promise<AiCloudPaymentOrder> { return this.client.getOrder(input) }

@@ -2,6 +2,9 @@
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { WebviewElement } from './electron/ElectronWebviewPresentation.ts'
+import type { DesktopBrowserLeaseId } from '../types.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SidebarRightTabActions } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -11,7 +14,7 @@ import { BrowserTitle } from './view/BrowserTitle.tsx'
 import { createBrowserControllers } from './browser/BrowserController.ts'
 import type { BrowserInjected } from './browser/BrowserController.ts'
 import { createIframePage } from './pages.ts'
-import { DesktopLaunches } from './electron/launch.ts'
+import { DesktopLaunches, type DesktopRenewal } from './electron/launch.ts'
 import { createElectronPage } from './electron/pages.ts'
 import type { DesktopBrowserBridge } from '../types.ts'
 import { browserWorkspace } from './electron/workspace.ts'
@@ -90,6 +93,22 @@ export function apply(ctx: Context): void {
         }
         const controller = createBrowserControllers(actions, factory(sessionId), tabId =>
           openTabs.getSnapshot().some(tab => tab.sessionId === sessionId && tab.tabId === tabId))
+        const dropFile = desktop?.dropFile
+        if (dropFile) controller.bindFileDrop = (viewport, report) => {
+          const fiber = scope.inject(['referenceDrag'], (drag) => {
+            drag.effect(() => drag.referenceDrag.registerFileTarget(viewport, (address, x, y) => {
+              const guest = viewport.querySelector<WebviewElement>('webview[data-sidebar-browser-frame]')
+              const lease = guest?.getAttribute('name') as DesktopBrowserLeaseId | null
+              if (!guest || !lease) return
+              const bounds = guest.getBoundingClientRect()
+              report(false)
+              void Promise.resolve().then(() => dropFile(lease, {
+                address, url: guest.getURL(), x: (x - bounds.left) / bounds.width, y: (y - bounds.top) / bounds.height,
+              })).catch(() => { if (viewport.contains(guest)) report(true) })
+            }), 'ui-sidebar-browser.file-drop')
+          })
+          return () => { void fiber.dispose() }
+        }
         controllers.set(sessionId, controller)
         return controller
       },
@@ -101,8 +120,8 @@ export function apply(ctx: Context): void {
     scope.effect(() => () => launches.reset(), 'ui-sidebar-browser.launches')
     scope.provide('desktopBrowserLogin', {
       reset: () => launches.reset(),
-      open: (address: string, proof: string, source?: Pick<SidebarRightTabActions, 'openTab'>) => {
-        const url = launches.prepare(address, proof)
+      open: (address: string, proof: string, source?: Pick<SidebarRightTabActions, 'openTab'>, renewal?: DesktopRenewal) => {
+        const url = launches.prepare(address, proof, renewal)
         if (source) source.openTab('browser', { params: { url }, revealIfOpened: false, replaceTab: true })
         else scope.sidebarRight.openTab('browser', { params: { url }, revealIfOpened: false })
       },

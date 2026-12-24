@@ -14,7 +14,9 @@ function desktop() {
   const open = vi.fn()
   const reset = vi.fn()
   const projectLogin = vi.fn<(app: string) => Promise<Launch>>()
-  const remote = { projectLogin, cached: async () => ({ ok: false }) }
+  const signedIn = { ok: true, value: { status: 'signedIn', email: 'user@example.test', models: [], groups: [] } }
+  const remote = { projectLogin, cached: async () => ({ ok: false }), current: async () => signedIn,
+    hasSavedDefault: async () => ({ ok: true, value: false }), discoverModels: async () => signedIn }
   const cards = new Map<string, Entry>()
   const faces = new Map<string, Pick<Props, 'openProject' | 'application' | 'openSettings'>>()
   const events = new Map<string, () => void>()
@@ -69,6 +71,16 @@ describe('Desktop project cards', () => {
       expect(h.projectLogin).toHaveBeenCalledExactlyOnceWith(app)
       expect(h.open).toHaveBeenCalledExactlyOnceWith('https://example.test/callback', 'fixture', actions)
     } finally { await act(async () => { root.unmount() }) }
+  })
+
+  it('keeps signed-in editors open on a same-account transport reconnect', async () => {
+    const h = desktop()
+    h.events.get('connection/reset')!()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    h.reset.mockClear()
+    h.events.get('connection/reset')!()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(h.reset).not.toHaveBeenCalled()
   })
 
   it.each(['tab', 'account'])('discards the outstanding handoff when the %s changes', async change => {

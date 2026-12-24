@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Desktop sign-in requests can replace their source tab in its own pane. Only a temporary navigation ID enters the tab parameters. The first HTTPS request consumes the login proof held in memory. Changing accounts discards pending requests and releases the isolated guests.
+Desktop opens a project in its original pane. Only a temporary ID enters the tab parameters. The first HTTPS request consumes the login proof. Desktop renews the session without refreshing the editor. Changing accounts clears pending requests and closes the previous account’s pages.
 
 Browse HTTP(S) pages, including loopback services, inside independent right-Sidebar tabs. Web uses an iframe with application-managed history; Desktop uses Electron `<webview>` with native navigation history and retained pages. The package never injects Electron or Node access into visited content.
 
@@ -30,6 +30,8 @@ Browse HTTP(S) pages, including loopback services, inside independent right-Side
 Browser is disabled by default in Web profiles and enabled on Desktop. Enable the shipped entry through the Web profile patch to use it. Open **Browser** from the right-Sidebar guide and enter an HTTP(S) URL. Chat HTTP(S) links open here when the [link preference](../ui-chat/README.md) selects **In-App Sidebar**. A host name without a scheme becomes HTTPS. Public and loopback targets use the same default sandbox. Each guide action or delegated message-link activation creates another Browser tab.
 
 ### When to choose it
+
+Drop a file from the Desktop file tree onto a page to share its contents with that site. The page decides which formats to accept. In the Ciyuan PPT editor, drops outside the attachment form also reach the chat input when available. A Markdown file gets an additional .txt suffix when the form accepts plain text but does not list Markdown. The local file stays unchanged.
 
 Choose Browser for a Web page that should remain beside the current Session. Choose [Document Preview](../ui-sidebar-documentpreview/README.md) for local files, and use the explicit external-browser action when a site refuses iframe embedding or needs browser capabilities this package withholds.
 

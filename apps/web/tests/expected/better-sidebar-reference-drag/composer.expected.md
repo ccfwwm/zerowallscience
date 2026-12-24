@@ -1,3 +1,4 @@
+- separator "Resize input height"
 - textbox "Describe what you want to build, / commands, @ files or sessions":
   - paragraph: Review reference.txt reference.txt
 - button "Add files or run commands"

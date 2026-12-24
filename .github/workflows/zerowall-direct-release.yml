@@ -11,7 +11,7 @@ on:
         description: Stable GitHub release tag
         type: string
         required: true
-        default: v9.2.8
+        default: v9.2.9
 
 permissions:
   contents: write
@@ -40,13 +40,13 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          test "$RELEASE_TAG" = 'v9.2.8'
-          test -f release/zerowall-science-9.2.8-win-x64.exe
-          test -f release/zerowall-science-9.2.8-linux-x64.AppImage
+          test "$RELEASE_TAG" = 'v9.2.9'
+          test -f release/zerowall-science-9.2.9-win-x64.exe
+          test -f release/zerowall-science-9.2.9-linux-x64.AppImage
           for target in mac-arm64 mac-x64; do
-            test -f "release/zerowall-science-9.2.8-${target}.dmg"
-            test -f "release/zerowall-science-9.2.8-${target}.zip"
-            test -f "release/zerowall-science-9.2.8-${target}.zip.blockmap"
+            test -f "release/zerowall-science-9.2.9-${target}.dmg"
+            test -f "release/zerowall-science-9.2.9-${target}.zip"
+            test -f "release/zerowall-science-9.2.9-${target}.zip.blockmap"
           done
           test -f release/manifest.json
           test -f release/installed-validation.json
@@ -63,6 +63,6 @@ jobs:
           gh release create "$RELEASE_TAG" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "ZeroWall Science 9.2.8" \
-            --notes 'ZeroWall Science 9.2.8. Windows, Linux, and signed notarized macOS artifacts were built and smoke-tested by GitHub Actions.' \
+            --title "ZeroWall Science 9.2.9" \
+            --notes 'ZeroWall Science 9.2.9. Windows, Linux, and signed notarized macOS artifacts were built and smoke-tested by GitHub Actions.' \
             --latest

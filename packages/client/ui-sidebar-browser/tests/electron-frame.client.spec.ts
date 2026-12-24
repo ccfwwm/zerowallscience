@@ -30,6 +30,33 @@ it('consumes an isolated credential once and rejects expired or revoked launches
   } finally { launches.reset(); vi.useRealTimers() }
 })
 
+it('renews a shared account partition without reloading editors and stops after reset', async () => {
+  vi.useFakeTimers()
+  const launches = new DesktopLaunches()
+  const url = 'https://example.test/callback'
+  const first = new AbortController()
+  const second = new AbortController()
+  const issue = vi.fn(async () => ({ url, proof: 'fresh', expiresAt: Date.now() + 3600_000 }))
+  const send = vi.fn(async () => {})
+  const renewal = { issue, expiresAt: Date.now() + 180_000 }
+  try {
+    launches.watch('partition', url, renewal, first.signal, send)
+    launches.watch('partition', url, renewal, second.signal, send)
+    first.abort()
+    await vi.advanceTimersByTimeAsync(89_999)
+    expect(issue).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(send).toHaveBeenCalledExactlyOnceWith('fresh')
+    launches.reset()
+    await vi.advanceTimersByTimeAsync(3600_000)
+    expect(issue).toHaveBeenCalledOnce()
+  } finally {
+    second.abort()
+    launches.reset()
+    vi.useRealTimers()
+  }
+})
+
 it('keeps the login header out of tab history and releases the guest on account change', async () => {
   const launches = new DesktopLaunches()
   const proof = 'a'.repeat(43) + '.' + 'b'.repeat(43)

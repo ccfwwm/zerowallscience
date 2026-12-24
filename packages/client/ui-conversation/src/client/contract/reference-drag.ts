@@ -52,6 +52,13 @@ export interface ReferenceDragService {
    * @returns its unregister callback.
    */
   register(target: ReferenceDropTarget): () => void
+  /**
+   * Register a viewport for native file gestures only.
+   * @param element - mounted viewport, marked during an active file drag.
+   * @param drop - called once with the resource address and viewport coordinates on release.
+   * @returns unregister callback.
+   */
+  registerFileTarget(element: HTMLElement, drop: (address: string, x: number, y: number) => void): () => void
 }
 
 declare module '@deepseek-ai/cordis' {

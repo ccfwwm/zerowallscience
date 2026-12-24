@@ -73,7 +73,7 @@
   ],
   "dependencies": {
     "jszip": "3.10.1",
-    "@zerowall/dsh-plugin-ai-cloud": "0.2.0",
+    "@zerowall/dsh-plugin-ai-cloud": "0.2.1",
     "pdf-lib": "1.17.1",
     "zod": "4.6.6"
   },

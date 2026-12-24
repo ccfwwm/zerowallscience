@@ -93,6 +93,27 @@ describe('AI Cloud account client', () => {
     expect(logins).toBe(2)
   })
 
+  it('rotates a near-expiry account once for both projects without saving a password or sharing refresh tokens', async () => {
+    const secrets = new MemorySecrets()
+    const fresh = vi.fn(() => json({ access_token: 'new-session', refresh_token: 'rotated', expires_in: 3600 }))
+    const client = new AiCloudClient({ secrets, deferSync: true, fetch: async (input, init) => {
+      if (String(input).endsWith('/auth/login')) return json({ access_token: 'old-session', refresh_token: 'initial', expires_in: 60 })
+      if (String(input).endsWith('/auth/refresh')) {
+        expect(JSON.parse(String(init?.body))).toEqual({ refresh_token: 'initial' })
+        return fresh()
+      }
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer new-session')
+      const request = JSON.parse(String(init?.body))
+      return json({ code: 'a'.repeat(43), callback_url: request.target_origin + request.callback_path })
+    } })
+    await client.login({ email: 'user@example.test', password: 'fixture', rememberPassword: false })
+    const issued = await Promise.all(['canvas', 'presenton'].map(name => client.projectLogin(name)))
+    expect(fresh).toHaveBeenCalledOnce()
+    for (const launch of issued) expect(launch.expiresAt).toBeGreaterThan(Date.now() + 3_500_000)
+    expect(JSON.stringify([issued, await client.cached()])).not.toContain('rotated')
+    expect(JSON.parse(secrets.values.get('zerowall.ai-cloud.session')!).refreshToken).toBe('rotated')
+  })
+
   it('rejects outstanding project logins on sign-out', async () => {
     const secrets = new MemorySecrets()
     let finish!: (response: Response) => void

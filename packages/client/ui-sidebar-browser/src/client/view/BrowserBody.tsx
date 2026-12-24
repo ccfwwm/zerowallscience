@@ -52,6 +52,11 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const initial = useRef(saved)
   const initialUrl = useRef(tab.navigation.params?.url)
   const viewportId = useId()
+  const viewport = useRef<HTMLDivElement>(null)
+  const [dropFailed, setDropFailed] = useState(false)
+  useEffect(() => {
+    if (viewport.current) return props.bindFileDrop?.(viewport.current, setDropFailed)
+  }, [props.bindFileDrop])
   const [mountEpoch, setMountEpoch] = useState(0)
   const state = useBrowserState(tab.id)
   const frame = state?.frame ?? EMPTY_FRAME
@@ -115,8 +120,9 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         ? t('load.failed.detail', { code: String(error.code), description: error.description })
         : t('load.failed')}</div>}
       {failure !== undefined && <div className={css.failure} role="alert">{t(`error.${failure}`)}</div>}
+      {dropFailed && <div className={css.failure} role="alert">{t('drop.failed')}</div>}
       <div className={css.content} aria-busy={frame.loading}>
-        <div id={viewportId} className={css.viewport} aria-label={t('type.label')} />
+        <div ref={viewport} id={viewportId} className={css.viewport} aria-label={t('type.label')} />
         {restoreTarget !== undefined && <section className={css.restore} aria-label={t('restore.previous')}>
           <p className={css.restoreLabel}>{t('restore.previous')}</p>
           <p className={css.restoreTitle}>{restoreTarget.title}</p>

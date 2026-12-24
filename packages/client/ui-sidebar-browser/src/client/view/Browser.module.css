@@ -199,6 +199,7 @@
 }
 
 /* Native guest input must not consume a docking gesture's window events. */
+.viewport[data-reference-file-target] .webview,
 :global(html:has([data-dockkit-pointer])) .webview {
   pointer-events: none;
 }

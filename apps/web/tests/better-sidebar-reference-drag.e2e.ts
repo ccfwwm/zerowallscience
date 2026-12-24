@@ -1,5 +1,5 @@
 /** The Desktop's published file-tree provider shares the ordinary composer reference gesture. */
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +20,8 @@ it.skipIf(mode === 'record')('drags files from the Desktop sidebar provider with
       fileURLToPath(new URL('./better-sidebar-reference-drag.overlay.yml', import.meta.url)),
     ],
   })
-  const browser = await chromium.launch()
+  const executablePath = process.env.DSH_PLAYWRIGHT_EXECUTABLE_PATH
+  const browser = await chromium.launch(executablePath === undefined ? {} : { executablePath })
   try {
     await mkdir(join(scaffold.workspaceCwd, 'workspace'), { recursive: true })
     await writeFile(join(scaffold.workspaceCwd, 'workspace', 'reference.txt'), 'reference drag fixture\n')
@@ -41,6 +42,19 @@ it.skipIf(mode === 'record')('drags files from the Desktop sidebar provider with
     await file.waitFor({ timeout: 15_000 })
     await file.dragTo(input)
     await expect.poll(() => input.locator('[data-composer-chip]').allTextContents()).toEqual(['reference.txt'])
+    expect(await page.getByRole('group', { name: 'Pending attachments', exact: true }).count()).toBe(0)
+    const upload = page.waitForResponse(response => new URL(response.url()).pathname === '/sidebar/upload')
+    await file.evaluate((row) => {
+      const dataTransfer = new DataTransfer()
+      dataTransfer.items.add(new File(['new bytes'], 'reference.txt', { type: 'text/plain' }))
+      for (const name of ['dragenter', 'dragover', 'drop']) {
+        row.dispatchEvent(new DragEvent(name, { dataTransfer, bubbles: true, cancelable: true }))
+      }
+    })
+    expect((await upload).status()).toBe(200)
+    const workspace = join(scaffold.workspaceCwd, 'workspace')
+    expect(await readFile(join(workspace, 'reference.txt'), 'utf8')).toBe('reference drag fixture\n')
+    expect(await readFile(join(workspace, 'reference (1).txt'), 'utf8')).toBe('new bytes')
     expect(await page.getByRole('group', { name: 'Pending attachments', exact: true }).count()).toBe(0)
     await file.click()
     const tab = page.getByRole('tab', { name: /reference\.txt/ })

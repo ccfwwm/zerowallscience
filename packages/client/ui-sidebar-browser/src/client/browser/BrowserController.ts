@@ -181,6 +181,8 @@ export interface BrowserMountRequest {
 
 /** Plain Slot callbacks and a framework-bound state source, not a desktop protocol. */
 export interface BrowserInjected {
+  /** @param viewport - guest container. @param report - delivery status. @returns unregister callback. */
+  bindFileDrop?(viewport: HTMLElement, report: (failed: boolean) => void): () => void
   readonly keyedHooks: {
     readonly browserState: (key: string) => HostObservable<BrowserControllerState> | undefined
   }

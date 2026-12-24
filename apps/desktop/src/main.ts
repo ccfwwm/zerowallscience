@@ -1238,6 +1238,16 @@ async function main(): Promise<void> {
     reportFatal(new Error(message), 'web-boot')
   })
 
+  ipcMain.handle(DESKTOP_IPC.browserRenewLogin, (event, lease: unknown, url: unknown, proof: unknown) => {
+    assertProductSender(event)
+    return browserGuests.renewLogin(event.sender, lease, url, proof)
+  })
+  ipcMain.handle(DESKTOP_IPC.browserDropFile, (event, lease: unknown, request: unknown) => {
+    assertProductSender(event)
+    const host = backend.host
+    if (!host) throw new Error('File drag Host unavailable')
+    return browserGuests.dropFile(event.sender, lease, request, (address, signal) => host.resolveDragResource(address, signal))
+  })
   ipcMain.handle(DESKTOP_IPC.browserAcquire, (event, workspace: unknown) => {
     assertProductSender(event)
     return browserGuests.acquire(event.sender, workspace)

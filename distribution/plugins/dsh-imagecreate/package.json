@@ -132,7 +132,7 @@
     "plugin-detail.zh.md"
   ],
   "dependencies": {
-    "@zerowall/dsh-plugin-ai-cloud": "0.2.0",
+    "@zerowall/dsh-plugin-ai-cloud": "0.2.1",
     "@zerowall/dsh-plugin-environment": "0.2.0",
     "sharp": "^0.35.5",
     "lucide-react": "^0.468.0",

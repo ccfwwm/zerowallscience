@@ -20,6 +20,7 @@ interface Gesture {
 /** One provider lifetime owns all active gestures, registered cards, and browser listeners. */
 export class ReferenceDrags implements ReferenceDragService {
   private readonly targets = new Set<ReferenceDropTarget>()
+  private readonly fileTargets = new Map<HTMLElement, (address: string, x: number, y: number) => void>()
   private active: Gesture | undefined
   private hovered: ReferenceDropTarget | undefined
   private listeners: AbortController | undefined
@@ -34,6 +35,13 @@ export class ReferenceDrags implements ReferenceDragService {
     const owned = (event: DragEvent): boolean => this.active !== undefined && event.dataTransfer?.types.includes(MIME) === true
     document.addEventListener('dragover', (event) => {
       if (!owned(event)) return
+      if (this.fileTarget(event) !== undefined) {
+        this.clearPreview()
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+        return
+      }
       const target = this.move(event.clientX, event.clientY)
       if (target === undefined) return
       event.preventDefault()
@@ -42,6 +50,16 @@ export class ReferenceDrags implements ReferenceDragService {
     }, { capture: true, signal })
     document.addEventListener('drop', (event) => {
       if (!owned(event) || event.dataTransfer?.getData(MIME) !== this.active?.token) return
+      const viewport = this.fileTarget(event)
+      const gesture = this.active
+      if (viewport && gesture?.source.kind === 'file') {
+        event.preventDefault()
+        event.stopPropagation()
+        gesture.consumed = true
+        this.cancel()
+        viewport(gesture.source.address, event.clientX, event.clientY)
+        return
+      }
       if (this.at(event.clientX, event.clientY) === undefined) return
       event.preventDefault()
       event.stopPropagation()
@@ -60,6 +78,9 @@ export class ReferenceDrags implements ReferenceDragService {
     const gesture = this.begin(source)
     transfer.effectAllowed = 'copyMove'
     transfer.setData(MIME, gesture.token)
+    if (source.kind === 'file') {
+      for (const element of this.fileTargets.keys()) element.toggleAttribute('data-reference-file-target', true)
+    }
     return () => {
       if (this.active === gesture) this.cancel()
       return gesture.consumed
@@ -84,12 +105,34 @@ export class ReferenceDrags implements ReferenceDragService {
     return () => {
       if (this.hovered === target) this.cancel()
       this.targets.delete(target)
-      if (this.targets.size === 0) {
-        this.cancel()
-        this.listeners?.abort()
-        this.listeners = undefined
-      }
+      this.stopIfEmpty()
     }
+  }
+
+  /** @param element - mounted file viewport. @param drop - verified gesture consumer. @returns cleanup. */
+  registerFileTarget(element: HTMLElement, drop: (address: string, x: number, y: number) => void): () => void {
+    this.fileTargets.set(element, drop)
+    this.listen()
+    return () => {
+      if (this.fileTargets.get(element) !== drop) return
+      this.fileTargets.delete(element)
+      element.removeAttribute('data-reference-file-target')
+      this.stopIfEmpty()
+    }
+  }
+
+  private fileTarget(event: DragEvent): ((address: string, x: number, y: number) => void) | undefined {
+    if (this.active?.source.kind !== 'file' || !event.isTrusted) return undefined
+    const element = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-reference-file-target]')
+    if (!element || element.closest('[hidden], [inert], [aria-hidden="true"]')) return undefined
+    return this.fileTargets.get(element)
+  }
+
+  private stopIfEmpty(): void {
+    if (this.targets.size + this.fileTargets.size !== 0) return
+    this.cancel()
+    this.listeners?.abort()
+    this.listeners = undefined
   }
 
   /** Release all listeners and feedback before the provider unloads. */
@@ -98,6 +141,7 @@ export class ReferenceDrags implements ReferenceDragService {
     this.listeners?.abort()
     this.listeners = undefined
     this.targets.clear()
+    this.fileTargets.clear()
   }
 
   private begin(source: ReferenceDragSource): Gesture {
@@ -166,6 +210,9 @@ export class ReferenceDrags implements ReferenceDragService {
 
   private cancel(): void {
     this.clearPreview()
+    if (this.active?.source.kind === 'file') {
+      for (const element of this.fileTargets.keys()) element.removeAttribute('data-reference-file-target')
+    }
     this.active = undefined
   }
 }

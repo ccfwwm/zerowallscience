@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-桌面端的免登录请求可以在原面板中替换发起请求的标签页。标签页参数仅携带临时导航标识，首次 HTTPS 请求使用内存中的一次性凭据。切换账户时清除待处理的请求并释放隔离的网页会话。
+桌面端的免登录请求可以在原面板中替换发起请求的标签页。标签页参数仅携带临时导航标识，首次 HTTPS 请求使用内存中的一次性凭据。项目打开期间，桌面端可在授权到期前使用同一存储分区续接登录，无需刷新编辑页面。切换账户时清除待处理的请求并释放隔离的网页会话。
 
 在独立的右侧 Sidebar tab 中浏览 HTTP(S) 页面，包括 loopback 服务。Web 使用 iframe 和应用维护的 history；Desktop 使用 Electron `<webview>`、原生导航 history 和保活页面。本包不会向被访问内容注入 Electron 或 Node 能力。
 
@@ -30,6 +30,8 @@ kind: "package-reference"
 Browser 在 Web profile 中默认禁用，在 Desktop 中默认启用。Web 用户可通过 profile patch 启用随附条目。可以从右侧 Sidebar guide 打开 **浏览器**并输入 HTTP(S) URL。Chat 的[链接偏好](../ui-chat/README.zh.md)选择**应用内侧边栏**时，HTTP(S) 链接会在此打开。不带 scheme 的主机名会补全为 HTTPS。公共目标与 loopback 目标使用相同的默认 sandbox。每次 guide 操作或委托到此的消息链接操作都会创建一个新的 Browser tab。
 
 ### 何时选择
+
+将桌面端文件树中的文件拖放到网页后，该网站会收到文件内容。可接收的格式取决于网页。在词元 PPT 编辑器中，附件表单外的拖放也会转交给可用的聊天输入框。若表单支持纯文本但未列出 Markdown，交付的 Markdown 副本会追加 .txt 后缀，本地文件不变。
 
 当 Web 页面需要保留在当前 Session 旁时，选择 Browser。本地文件使用 [Document Preview](../ui-sidebar-documentpreview/README.zh.md)；站点拒绝 iframe 嵌入或需要本包不授予的浏览器 capability 时，使用明确的外部浏览器操作。
 

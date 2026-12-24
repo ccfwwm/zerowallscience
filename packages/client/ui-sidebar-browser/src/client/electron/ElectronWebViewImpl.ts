@@ -1,5 +1,5 @@
 /** Electron navigation and guest lifetime, independent from DOM placement. */
-import type { DesktopLaunches } from './launch.ts'
+import type { DesktopLaunches, DesktopRenewal } from './launch.ts'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { DesktopBrowserBridge, DesktopBrowserLeaseId } from '../../types.ts'
 import type { ElectronWebviewPresentation, WebviewElement } from './ElectronWebviewPresentation.ts'
@@ -23,6 +23,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private lease: DesktopBrowserLeaseId | undefined
   private workspaceKey: string | undefined
   private loginPartition: string | undefined
+  private login: { url: string; renewal: DesktopRenewal } | undefined
   private initializing: Promise<void> | undefined
   private ready = false
   private pending: BrowserTarget | undefined
@@ -150,6 +151,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
     const scope = this.launches?.scope(this.pending?.url ?? '')
     if (scope && this.loginPartition === undefined) {
       this.loginPartition = scope.partition
+      if (scope.renewal && this.pending) this.login = { url: this.pending.url.replace(/#.*$/u, ''), renewal: scope.renewal }
       scope.signal.addEventListener('abort', () => { void this.dispose() }, { once: true, signal: this.lifetime.signal })
     }
     const partition = this.loginPartition ? this.workspaceKey + ':desktop:' + this.loginPartition : this.workspaceKey
@@ -158,6 +160,11 @@ export class ElectronWebViewImpl implements BrowserFrame {
     this.lease = reservation.lease
     this.guestLifetime = new AbortController()
     const signal = AbortSignal.any([attachmentSignal, this.guestLifetime.signal])
+    const renew = this.bridge.renewLogin
+    if (this.login && renew) {
+      const { url, renewal } = this.login
+      this.launches?.watch(reservation.partition, url, renewal, signal, proof => renew(reservation.lease, url, proof))
+    }
     const element = this.presentation.createElement(reservation)
     this.element = element
     const unsubscribeOpen = this.bridge.onOpenRequested(reservation.lease, (url) => {

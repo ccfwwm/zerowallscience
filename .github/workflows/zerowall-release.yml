@@ -26,7 +26,7 @@ env:
   CI: '1'
   NODE_OPTIONS: --max-old-space-size=6144
   DSH_CLIENT_TITLE: ZeroWall Science
-  DSH_CLIENT_VERSION: 9.2.8
+  DSH_CLIENT_VERSION: 9.2.9
   RC_TAG: ${{ inputs.candidate }}
 
 jobs:
@@ -166,7 +166,7 @@ jobs:
       DSH_DESKTOP_AUTO_UPDATE_ENV: production
       DSH_DESKTOP_UPDATE_CHANNEL: latest
       DSH_DESKTOP_APP_ID: com.zerowallscience.desktop
-      DSH_CLIENT_VERSION: 9.2.8
+      DSH_CLIENT_VERSION: 9.2.9
     steps:
       - uses: actions/checkout@v7.0.1
         with:

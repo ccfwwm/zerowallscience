@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-desktop",
   "description": "Electron desktop shell for a bundled dsh runtime and external plugins",
-  "version": "9.2.8",
+  "version": "9.2.9",
   "private": true,
   "license": "MIT",
   "author": {
@@ -87,6 +87,7 @@
     "cos-nodejs-sdk-v5": "3.0.0",
     "electron": "^44.11.5",
     "electron-builder": "^26.17.0",
+    "mime": "^4.1.1",
     "extract-zip": "^2.0.1",
     "js-yaml": "^4.3.2",
     "koffi": "3.1.1",

@@ -18,6 +18,8 @@ export function createDesktopBrowserBridge(): DesktopBrowserBridge {
   })
   return {
     acquire: workspace => ipcRenderer.invoke(DESKTOP_IPC.browserAcquire, workspace) as ReturnType<DesktopBrowserBridge['acquire']>,
+    renewLogin: (lease, url, proof) => ipcRenderer.invoke(DESKTOP_IPC.browserRenewLogin, lease, url, proof) as Promise<void>,
+    dropFile: (lease, request) => ipcRenderer.invoke(DESKTOP_IPC.browserDropFile, lease, request) as Promise<void>,
     release: lease => ipcRenderer.invoke(DESKTOP_IPC.browserRelease, lease) as Promise<void>,
     onOpenRequested(lease, listener) {
       let callbacks = listeners.get(lease)

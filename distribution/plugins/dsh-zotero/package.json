@@ -150,7 +150,7 @@
     "fast-xml-parser": "^5.11.2",
     "unpdf": "^1.9.0",
     "zod": "4.6.6",
-    "@zerowall/dsh-plugin-ai-cloud": "0.2.0",
+    "@zerowall/dsh-plugin-ai-cloud": "0.2.1",
     "@zerowall/dsh-plugin-environment": "0.2.0",
     "undici": "8.12.4"
   },

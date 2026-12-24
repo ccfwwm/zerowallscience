@@ -1,0 +1,648 @@
+diff --git a/lib/client.js b/lib/client.js
+index 1c5a5b6..0786fe9 100644
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -3511,7 +3511,7 @@ window.__ModuleLoader__.load({
+ 			const params = new URLSearchParams({
+ 				sessionId: scope.sessionId,
+ 				dir,
+-				relativePath
++				relativePath, conflict: "rename"
+ 			});
+ 			if (scope.cwd !== void 0 && scope.cwd !== "") params.set("cwd", scope.cwd);
+ 			let response;
+@@ -6681,6 +6681,9 @@ window.__ModuleLoader__.load({
+ 						preferNewPane: preferNewPane === true
+ 					});
+ 				},
++				startReferenceDrag(sessionId, path, transfer) {
++					return ctx.get("referenceDrag")?.start({ kind: "file", address: fileAddressFor(sessionId, addressBaseOf(ctx, sessionId), path) }, transfer);
++				},
+ 				fileAddress(sessionId, cwd, path) {
+ 					return fileAddressFor(sessionId, addressBaseOf(ctx, sessionId) ?? cwd, path);
+ 				},
+@@ -39793,6 +39796,8 @@ window.__ModuleLoader__.load({
+ 			});
+ 		}
+ 		const FileRow = (0, react.memo)((props) => {
++			const referenceEnd = (0, react.useRef)(void 0);
++			(0, react.useEffect)(() => () => { referenceEnd.current?.(); }, []);
+ 			const { entry, depth, iconsVersion, service, selected, revealed, revealedNext, dropTarget, copied, gitTone, gitLetter, fileActions, root, sessionId, actions } = props;
+ 			const icon = service !== void 0 ? service.fileIcon(entry.path, 14) : builtinFileIcon(entry.path, 14);
+ 			const rowButtons = applicableFileActions(fileActions, {
+@@ -39810,6 +39815,13 @@ window.__ModuleLoader__.load({
+ 				"data-dsh-selected": selected ? "true" : void 0,
+ 				"aria-pressed": selected,
+ 				style: { paddingLeft: depth * 22 + 6 },
++				draggable: !entry.broken && service !== void 0,
++				onDragStart: (event) => {
++					if (event.target !== event.currentTarget) return;
++					referenceEnd.current = service?.startReferenceDrag(sessionId, entry.path, event.dataTransfer);
++					if (referenceEnd.current === void 0) event.preventDefault();
++				},
++				onDragEnd: () => { referenceEnd.current?.(); referenceEnd.current = void 0; },
+ 				title: entry.broken ? `${entry.path} — ${t("brokenSymlink")}` : entry.path,
+ 				onClick: (event) => {
+ 					if (actions.takeLongPressClick()) return;
+@@ -59939,6 +59951,7 @@ window.__ModuleLoader__.load({
+ 				setSurface: (next) => {
+ 					surface = next;
+ 				},
++				startReferenceDrag: (sessionId, path, transfer) => surface?.startReferenceDrag(sessionId, path, transfer),
+ 				nativePathTabs: () => surface?.pathTabs?.() ?? [],
+ 				clearUnread: clearUnreadFor
+ 			};
+diff --git a/lib/index.js b/lib/index.js
+index 7019907..46fbccd 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -1,6 +1,6 @@
+ import { CLUE_ERROR_CATEGORIES, ClueError, isClueError } from "./clues.js";
+ import { execFile, execFileSync, spawn } from "node:child_process";
+-import { access, lstat, mkdir, open, opendir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
++import { access, link, lstat, mkdir, open, opendir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+ import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
+ import { appendFileSync, constants, createReadStream, createWriteStream, existsSync, opendirSync, readFileSync, statSync, watch } from "node:fs";
+ import { createHash, randomBytes, randomUUID } from "node:crypto";
+@@ -26727,11 +26727,30 @@ async function writeWorkspaceUpload(input) {
+ 			stream.end((error) => error === void 0 || error === null ? resolve() : reject(error));
+ 		});
+ 		if (streamError !== void 0) throw streamError;
+-		await renameIntoPlace(tmp, safeTarget);
+-		const info = await stat(safeTarget);
++		let destination = safeTarget
++		if (input.renameOnConflict) {
++			await closed
++			const extension = extname(safeTarget)
++			const stem = basename(safeTarget, extension)
++			for (let i = 1; ; i++) {
++				try {
++					await link(tmp, destination)
++					break
++				}
++				catch (error) {
++					if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
++					destination = join(dirname(safeTarget), stem + ' (' + i + ')' + extension)
++				}
++			}
++			await unlink(tmp)
++		}
++		else {
++			await renameIntoPlace(tmp, safeTarget)
++		}
++		const info = await stat(destination)
+ 		invalidateDirectoryCache(dirname(safeTarget));
+ 		return {
+-			path: target,
++			path: destination,
+ 			size: info.size
+ 		};
+ 	} catch (error) {
+@@ -30062,8 +30081,8 @@ async function etagOf(name, chunkDir) {
+ * chunk scripts live in (overridable for tests).
+ */
+ function createBundleRouteHandler(fence, chunkDir = LIB_DIR) {
+-	return async (req, res) => {
+-		if (!fence(req)) {
++	return async (req, res, peer) => {
++		if (peer?.principal.kind !== 'owner' || !fence(req)) {
+ 			res.writeHead(403);
+ 			res.end("forbidden");
+ 			return;
+@@ -30121,7 +30140,7 @@ function createBundleRouteHandler(fence, chunkDir = LIB_DIR) {
+ /** Register the /sidebar/bundle route (disposed with the fiber). */
+ function registerBundleRoute(ctx, fence) {
+ 	return ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "prefix",
+ 		path: "/sidebar/bundle",
+ 		handler: createBundleRouteHandler(fence)
+@@ -30285,11 +30304,11 @@ async function statFileForRoute(path) {
+ */
+ function registerSidebarRoutes({ ctx, fence, api, archiveTasks, agentOpenRegistry, disposeOpenTools }) {
+ 	ctx.effect(() => ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "prefix",
+ 		path: "/sidebar/api",
+-		handler: async (req, res) => {
+-			if (!fence(req)) {
++		handler: async (req, res, peer) => {
++			if (peer?.principal.kind !== 'owner' || !fence(req)) {
+ 				writeJson(res, 403, {
+ 					ok: false,
+ 					error: {
+@@ -30345,11 +30364,11 @@ function registerSidebarRoutes({ ctx, fence, api, archiveTasks, agentOpenRegistr
+ 		}
+ 	}), "dsh-better-sidebar: /sidebar/api routes");
+ 	ctx.effect(() => ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "exact",
+ 		path: "/sidebar/upload",
+-		handler: async (req, res) => {
+-			if (!fence(req)) {
++		handler: async (req, res, peer) => {
++			if (peer?.principal.kind !== 'owner' || !fence(req)) {
+ 				writeJson(res, 403, {
+ 					ok: false,
+ 					error: {
+@@ -30379,6 +30398,7 @@ function registerSidebarRoutes({ ctx, fence, api, archiveTasks, agentOpenRegistr
+ 					cwd: await activeWorktreeRootOf(ctx, sessionId, await sessionCwdOf(ctx, sessionId, url.searchParams.get("cwd") ?? void 0)),
+ 					dir,
+ 					relativePath,
++					renameOnConflict: url.searchParams.get("conflict") === "rename",
+ 					chunks: req
+ 				});
+ 				writeOk(res, {
+@@ -30391,11 +30411,11 @@ function registerSidebarRoutes({ ctx, fence, api, archiveTasks, agentOpenRegistr
+ 		}
+ 	}), "dsh-better-sidebar: /sidebar/upload route");
+ 	ctx.effect(() => ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "exact",
+ 		path: "/sidebar/write",
+-		handler: async (req, res) => {
+-			if (!fence(req)) {
++		handler: async (req, res, peer) => {
++			if (peer?.principal.kind !== 'owner' || !fence(req)) {
+ 				writeJson(res, 403, {
+ 					ok: false,
+ 					error: {
+@@ -30440,11 +30460,11 @@ function registerSidebarRoutes({ ctx, fence, api, archiveTasks, agentOpenRegistr
+ 	}), "dsh-better-sidebar: /sidebar/write route");
+ 	ctx.effect(() => registerBundleRoute(ctx, fence), "dsh-better-sidebar: /sidebar/bundle chunk route");
+ 	ctx.effect(() => ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "exact",
+ 		path: "/sidebar/archive",
+-		handler: async (req, res) => {
+-			if (!fence(req)) {
++		handler: async (req, res, peer) => {
++			if (peer?.principal.kind !== 'owner' || !fence(req)) {
+ 				writeJson(res, 403, {
+ 					ok: false,
+ 					error: {
+@@ -30476,11 +30496,11 @@ function registerSidebarRoutes({ ctx, fence, api, archiveTasks, agentOpenRegistr
+ 		}
+ 	}), "dsh-better-sidebar: /sidebar/archive route");
+ 	ctx.effect(() => ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "prefix",
+ 		path: "/sidebar/file",
+-		handler: async (req, res) => {
+-			if (!fence(req)) {
++		handler: async (req, res, peer) => {
++			if (peer?.principal.kind !== 'owner' || !fence(req)) {
+ 				res.writeHead(403);
+ 				res.end("forbidden");
+ 				return;
+@@ -30526,11 +30546,11 @@ function registerSidebarRoutes({ ctx, fence, api, archiveTasks, agentOpenRegistr
+ 		}
+ 	}), "dsh-better-sidebar: /sidebar/file media route");
+ 	ctx.effect(() => ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "prefix",
+ 		path: "/sidebar/html",
+-		handler: async (req, res) => {
+-			if (!fence(req)) {
++		handler: async (req, res, peer) => {
++			if (peer?.principal.kind !== 'owner' || !fence(req)) {
+ 				res.writeHead(403);
+ 				res.end("forbidden");
+ 				return;
+@@ -30565,10 +30585,10 @@ function registerSidebarRoutes({ ctx, fence, api, archiveTasks, agentOpenRegistr
+ 	}), "dsh-better-sidebar: /sidebar/html preview route");
+ 	const agentOpenWss = new WebSocketServer({ noServer: true });
+ 	ctx.effect(() => ctx.webServer.registerUpgrade({
+-		auth: "anonymous",
++		auth: "required",
+ 		path: "/sidebar/ws/agent-opens",
+-		handler: (req, socket, head) => {
+-			if (!fence(req)) {
++		handler: (req, socket, head, peer) => {
++			if (peer?.principal.kind !== 'owner' || !fence(req)) {
+ 				socket.destroy();
+ 				return;
+ 			}
+@@ -30579,10 +30599,10 @@ function registerSidebarRoutes({ ctx, fence, api, archiveTasks, agentOpenRegistr
+ 	}), "dsh-better-sidebar: agent-opens push WebSocket");
+ 	const fsWatchWss = new WebSocketServer({ noServer: true });
+ 	ctx.effect(() => ctx.webServer.registerUpgrade({
+-		auth: "anonymous",
++		auth: "required",
+ 		path: "/sidebar/ws/fs-watch",
+-		handler: (req, socket, head) => {
+-			if (!fence(req)) {
++		handler: (req, socket, head, peer) => {
++			if (peer?.principal.kind !== 'owner' || !fence(req)) {
+ 				socket.destroy();
+ 				return;
+ 			}
+diff --git a/lib/types/client/service.d.ts b/lib/types/client/service.d.ts
+index 459d4e5..d5c5508 100644
+--- a/lib/types/client/service.d.ts
++++ b/lib/types/client/service.d.ts
+@@ -889,6 +889,8 @@ export interface NativePathTab {
+  * @internal
+  */
+ export interface SidebarSurface {
++    /** Delegate file gestures to the active reference provider. */
++    startReferenceDrag(sessionId: string, path: string, transfer: DataTransfer): (() => boolean) | undefined;
+     /** Open a page type in one session's native surface. */
+     openTab: (input: {
+         sessionId: string;
+@@ -953,6 +955,8 @@ export interface SidebarSurface {
+  * The registry service published as `ctx.betterSidebar`.
+  */
+ export interface BetterSidebarService {
++    /** Delegate file gestures to the active reference provider. */
++    startReferenceDrag(sessionId: string, path: string, transfer: DataTransfer): (() => boolean) | undefined;
+     /** Contribute inline content beside built-in Tasks agent badges. */
+     registerAgentCardBadge: (descriptor: AgentCardBadgeDescriptor) => () => void;
+     registerTab: (descriptor: TabDescriptor) => () => void;
+diff --git a/lib/types/host/bundle-route.d.ts b/lib/types/host/bundle-route.d.ts
+index 1c256c5..8c00064 100644
+--- a/lib/types/host/bundle-route.d.ts
++++ b/lib/types/host/bundle-route.d.ts
+@@ -7,6 +7,6 @@ export type ChunkName = (typeof CHUNK_NAMES)[number];
+  * trust check every /sidebar route applies; `chunkDir` is the directory the
+  * chunk scripts live in (overridable for tests).
+  */
+-export declare function createBundleRouteHandler(fence: (req: SidebarHttpRequest) => boolean, chunkDir?: string): (req: SidebarHttpRequest, res: SidebarHttpResponse) => Promise<void>;
++export declare function createBundleRouteHandler(fence: (req: SidebarHttpRequest) => boolean, chunkDir?: string): (req: SidebarHttpRequest, res: SidebarHttpResponse, peer?: { principal: { kind: string } }) => Promise<void>;
+ /** Register the /sidebar/bundle route (disposed with the fiber). */
+ export declare function registerBundleRoute(ctx: Context, fence: (req: SidebarHttpRequest) => boolean): () => void;
+diff --git a/lib/types/host/fs/fs-operations.d.ts b/lib/types/host/fs/fs-operations.d.ts
+index 72c902c..4c02b73 100644
+--- a/lib/types/host/fs/fs-operations.d.ts
++++ b/lib/types/host/fs/fs-operations.d.ts
+@@ -6,6 +6,7 @@ export interface WorkspaceUploadInput {
+     dir: string;
+     /** Relative path below `dir` (absolute paths, '.', '..' and empty segments refused). */
+     relativePath: string;
++    renameOnConflict?: boolean;
+     /** The request body stream (raw bytes). */
+     chunks: AsyncIterable<string | Uint8Array>;
+ }
+diff --git a/lib/types/shared/context-types.d.ts b/lib/types/shared/context-types.d.ts
+index 28595d0..3e02eaa 100644
+--- a/lib/types/shared/context-types.d.ts
++++ b/lib/types/shared/context-types.d.ts
+@@ -99,14 +99,14 @@ export interface SidebarWebRoute {
+      *  that enforces admission itself declares `anonymous` and keeps its fence.
+      */
+     auth?: 'anonymous' | 'required' | 'deny';
+-    handler: (req: SidebarHttpRequest, res: SidebarHttpResponse) => void | Promise<void>;
++    handler: (req: SidebarHttpRequest, res: SidebarHttpResponse, peer?: { principal: { kind: string } }) => void | Promise<void>;
+ }
+ /** One exact-path HTTP upgrade registration (mirror of WebUpgradeRoute). */
+ export interface SidebarWebUpgradeRoute {
+     path: string;
+     /** See {@link SidebarWebRoute.auth}: the upgrade handler fences itself. */
+     auth?: 'anonymous' | 'required' | 'deny';
+-    handler: (req: SidebarHttpRequest, socket: SidebarUpgradeSocket, head: SidebarUpgradeHead) => void | Promise<void>;
++    handler: (req: SidebarHttpRequest, socket: SidebarUpgradeSocket, head: SidebarUpgradeHead, peer?: { principal: { kind: string } }) => void | Promise<void>;
+ }
+ /** The webServer service face this plugin uses. */
+ export interface SidebarWebServer {
+@@ -1013,6 +1013,7 @@ export interface SidebarContextShape {
+     sessionPersistence: SidebarSessionPersistenceService;
+     /** The composer draft face (client ui-conversation, lazy `ctx.get` probe). */
+     conversation: SidebarConversation;
++    referenceDrag?: { start(source: { kind: 'file', address: string }, transfer: DataTransfer): () => boolean };
+     /**
+      * The client input-trigger registry (DSH 0.2.1+, optional so older hosts and
+      * test fakes hide it): the quote chip registers a source here so its clicks
+diff --git a/src/client/explorer/file-tree.tsx b/src/client/explorer/file-tree.tsx
+index 68a6584..ac32658 100644
+--- a/src/client/explorer/file-tree.tsx
++++ b/src/client/explorer/file-tree.tsx
+@@ -366,6 +366,8 @@ interface FileRowProps {
+ }
+ 
+ const FileRow = memo((props: FileRowProps): ReactNode => {
++  const referenceEnd = useRef<(() => boolean) | undefined>(undefined)
++  useEffect(() => () => { referenceEnd.current?.() }, [])
+   const { entry, depth, iconsVersion, service, selected, revealed, revealedNext, dropTarget, copied, gitTone, gitLetter, fileActions, root, sessionId, actions } = props
+   // Referenced so a registry change re-renders the row with its new icon.
+   void iconsVersion
+@@ -404,6 +406,13 @@ const FileRow = memo((props: FileRowProps): ReactNode => {
+       data-dsh-selected={selected ? 'true' : undefined}
+       aria-pressed={selected}
+       style={{ paddingLeft: depth * 22 + 6 }}
++      draggable={!entry.broken && service !== undefined}
++      onDragStart={(event) => {
++        if (event.target !== event.currentTarget) return
++        referenceEnd.current = service?.startReferenceDrag(sessionId, entry.path, event.dataTransfer)
++        if (referenceEnd.current === undefined) event.preventDefault()
++      }}
++      onDragEnd={() => { referenceEnd.current?.(); referenceEnd.current = undefined }}
+       title={entry.broken
+         ? `${entry.path} — ${t('brokenSymlink')}`
+         : entry.path}
+diff --git a/src/client/native/surface.ts b/src/client/native/surface.ts
+index 96ac479..375c0fb 100644
+--- a/src/client/native/surface.ts
++++ b/src/client/native/surface.ts
+@@ -334,6 +334,9 @@ export function createNativeSurface(ctx: Context, records: NativeTabRecords): Na
+         preferNewPane: preferNewPane === true,
+       })
+     },
++    startReferenceDrag(sessionId, path, transfer) {
++      return ctx.get('referenceDrag')?.start({ kind: 'file', address: fileAddressFor(sessionId, addressBaseOf(ctx, sessionId), path) }, transfer)
++    },
+     fileAddress(sessionId, cwd, path) {
+       // The address's base is the session's stored header cwd — the value the
+       // HOST builds and reads its own addresses with — not whatever root the
+diff --git a/src/client/service.ts b/src/client/service.ts
+index 6c7b071..689dbb1 100644
+--- a/src/client/service.ts
++++ b/src/client/service.ts
+@@ -959,6 +959,8 @@ export interface NativePathTab {
+  * @internal
+  */
+ export interface SidebarSurface {
++  /** Delegate file gestures to the active reference provider. */
++  startReferenceDrag(sessionId: string, path: string, transfer: DataTransfer): (() => boolean) | undefined
+   /** Open a page type in one session's native surface. */
+   openTab: (input: { sessionId: string, kind: string, params: NativeTabParams, revealIfOpened: boolean, preferNewPane?: boolean, reveal?: boolean, reuseTab?: () => boolean, matchTab?: (tab: SidebarTab) => boolean }) => void
+   /** Find a bound occurrence across live and saved native layouts. */
+@@ -1001,6 +1003,8 @@ export interface SidebarSurface {
+  * The registry service published as `ctx.betterSidebar`.
+  */
+ export interface BetterSidebarService {
++  /** Delegate file gestures to the active reference provider. */
++  startReferenceDrag(sessionId: string, path: string, transfer: DataTransfer): (() => boolean) | undefined
+   /** Contribute inline content beside built-in Tasks agent badges. */
+   registerAgentCardBadge: (descriptor: AgentCardBadgeDescriptor) => () => void
+   registerTab: (descriptor: TabDescriptor) => () => void
+@@ -2274,6 +2278,7 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
+     windowHost: windows,
+     hostRouteUrl: (path: string): string => resolveHostRoute(path).href,
+     setSurface: (next: SidebarSurface | undefined) => { surface = next },
++    startReferenceDrag: (sessionId, path, transfer) => surface?.startReferenceDrag(sessionId, path, transfer),
+     nativePathTabs: () => surface?.pathTabs?.() ?? [],
+     clearUnread: clearUnreadFor,
+   }
+diff --git a/src/client/shell/api.ts b/src/client/shell/api.ts
+index c052bf5..1d61c55 100644
+--- a/src/client/shell/api.ts
++++ b/src/client/shell/api.ts
+@@ -320,7 +320,7 @@ async function fetchUpload<T>(
+   body: Blob,
+   signal?: AbortSignal,
+ ): Promise<T> {
+-  const params = new URLSearchParams({ sessionId: scope.sessionId, dir, relativePath })
++  const params = new URLSearchParams({ sessionId: scope.sessionId, dir, relativePath, conflict: 'rename' })
+   if (scope.cwd !== undefined && scope.cwd !== '')
+     params.set('cwd', scope.cwd)
+   let response: Response
+diff --git a/src/host/bundle-route.ts b/src/host/bundle-route.ts
+index 2eccd85..1f78032 100644
+--- a/src/host/bundle-route.ts
++++ b/src/host/bundle-route.ts
+@@ -79,9 +79,9 @@ async function etagOf(name: ChunkName, chunkDir: string): Promise<{ etag: string
+ export function createBundleRouteHandler(
+   fence: (req: SidebarHttpRequest) => boolean,
+   chunkDir: string = LIB_DIR,
+-): (req: SidebarHttpRequest, res: SidebarHttpResponse) => Promise<void> {
+-  return async (req, res): Promise<void> => {
+-    if (!fence(req)) {
++): (req: SidebarHttpRequest, res: SidebarHttpResponse, peer?: { principal: { kind: string } }) => Promise<void> {
++  return async (req, res, peer): Promise<void> => {
++    if (peer?.principal.kind !== 'owner' || !fence(req)) {
+       res.writeHead(403)
+       res.end('forbidden')
+       return
+@@ -145,7 +145,7 @@ export function createBundleRouteHandler(
+ /** Register the /sidebar/bundle route (disposed with the fiber). */
+ export function registerBundleRoute(ctx: Context, fence: (req: SidebarHttpRequest) => boolean): () => void {
+   return ctx.webServer.register({
+-    auth: 'anonymous',
++    auth: 'required',
+     kind: 'prefix',
+     path: '/sidebar/bundle',
+     handler: createBundleRouteHandler(fence),
+diff --git a/src/host/fs/fs-operations.ts b/src/host/fs/fs-operations.ts
+index 69e5236..e382724 100644
+--- a/src/host/fs/fs-operations.ts
++++ b/src/host/fs/fs-operations.ts
+@@ -23,8 +23,8 @@
+ import { randomUUID } from 'node:crypto'
+ import { once } from 'node:events'
+ import { createWriteStream } from 'node:fs'
+-import { access, lstat, mkdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+-import { basename, dirname, join } from 'node:path'
++import { access, link, lstat, mkdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
++import { basename, dirname, extname, join } from 'node:path'
+ import { SidebarError } from '../wire.ts'
+ import { invalidateDirectoryCache, requireAbsolute } from './fs-tree.ts'
+ import { resolveTarget } from './path-security.ts'
+@@ -49,6 +49,7 @@ export interface WorkspaceUploadInput {
+   dir: string
+   /** Relative path below `dir` (absolute paths, '.', '..' and empty segments refused). */
+   relativePath: string
++  renameOnConflict?: boolean
+   /** The request body stream (raw bytes). */
+   chunks: AsyncIterable<string | Uint8Array>
+ }
+@@ -170,11 +171,30 @@ export async function writeWorkspaceUpload(input: WorkspaceUploadInput): Promise
+     })
+     if (streamError !== undefined)
+       throw streamError
+-    await renameIntoPlace(tmp, safeTarget)
+-    const info = await stat(safeTarget)
++    let destination = safeTarget
++    if (input.renameOnConflict) {
++      await closed
++      const extension = extname(safeTarget)
++      const stem = basename(safeTarget, extension)
++      for (let i = 1; ; i++) {
++        try {
++          await link(tmp, destination)
++          break
++        }
++        catch (error) {
++          if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
++          destination = join(dirname(safeTarget), stem + ' (' + i + ')' + extension)
++        }
++      }
++      await unlink(tmp)
++    }
++    else {
++      await renameIntoPlace(tmp, safeTarget)
++    }
++    const info = await stat(destination)
+     // The target's level (and, for a new folder, its parent) is now stale.
+     invalidateDirectoryCache(dirname(safeTarget))
+-    return { path: target, size: info.size }
++    return { path: destination, size: info.size }
+   }
+   catch (error) {
+     // Wait for the stream to fully close before unlinking (Windows locks open
+diff --git a/src/host/routes/http-routes.ts b/src/host/routes/http-routes.ts
+index a66ef0d..ee6bb5b 100644
+--- a/src/host/routes/http-routes.ts
++++ b/src/host/routes/http-routes.ts
+@@ -114,11 +114,11 @@ export function registerSidebarRoutes({
+   disposeOpenTools,
+ }: RegisterSidebarRoutesOptions): void {
+   ctx.effect(() => ctx.webServer.register({
+-    auth: 'anonymous',
++    auth: 'required',
+     kind: 'prefix',
+     path: '/sidebar/api',
+-    handler: async (req, res) => {
+-      if (!fence(req)) {
++    handler: async (req, res, peer) => {
++      if (peer?.principal.kind !== 'owner' || !fence(req)) {
+         writeJson(res, 403, {
+           ok: false,
+           error: { code: 'forbidden', message: 'forbidden' },
+@@ -222,11 +222,11 @@ export function registerSidebarRoutes({
+   // failed or oversized upload never leaves a partial file (see
+   // fs-operations.ts for the containment and shape rules).
+   ctx.effect(() => ctx.webServer.register({
+-    auth: 'anonymous',
++    auth: 'required',
+     kind: 'exact',
+     path: '/sidebar/upload',
+-    handler: async (req, res) => {
+-      if (!fence(req)) {
++    handler: async (req, res, peer) => {
++      if (peer?.principal.kind !== 'owner' || !fence(req)) {
+         writeJson(res, 403, {
+           ok: false,
+           error: { code: 'forbidden', message: 'forbidden' },
+@@ -253,6 +253,7 @@ export function registerSidebarRoutes({
+           cwd,
+           dir,
+           relativePath,
++          renameOnConflict: url.searchParams.get('conflict') === 'rename',
+           chunks: req,
+         })
+         writeOk(res, { path, size })
+@@ -268,11 +269,11 @@ export function registerSidebarRoutes({
+   // envelope no longer caps what an editor can write back. The encoding and
+   // line-ending round-trip lives in writeWorkspaceText, unchanged.
+   ctx.effect(() => ctx.webServer.register({
+-    auth: 'anonymous',
++    auth: 'required',
+     kind: 'exact',
+     path: '/sidebar/write',
+-    handler: async (req, res) => {
+-      if (!fence(req)) {
++    handler: async (req, res, peer) => {
++      if (peer?.principal.kind !== 'owner' || !fence(req)) {
+         writeJson(res, 403, {
+           ok: false,
+           error: { code: 'forbidden', message: 'forbidden' },
+@@ -335,11 +336,11 @@ export function registerSidebarRoutes({
+   // file once, with the RFC 5987 disposition. `archiveTasks` owns the
+   // concurrency cap, the TTL, and deleting the temp file.
+   ctx.effect(() => ctx.webServer.register({
+-    auth: 'anonymous',
++    auth: 'required',
+     kind: 'exact',
+     path: '/sidebar/archive',
+-    handler: async (req, res) => {
+-      if (!fence(req)) {
++    handler: async (req, res, peer) => {
++      if (peer?.principal.kind !== 'owner' || !fence(req)) {
+         writeJson(res, 403, {
+           ok: false,
+           error: { code: 'forbidden', message: 'forbidden' },
+@@ -368,11 +369,11 @@ export function registerSidebarRoutes({
+ 
+   // ── Media route (images for the editor) ─────────────────────────────────
+   ctx.effect(() => ctx.webServer.register({
+-    auth: 'anonymous',
++    auth: 'required',
+     kind: 'prefix',
+     path: '/sidebar/file',
+-    handler: async (req, res) => {
+-      if (!fence(req)) {
++    handler: async (req, res, peer) => {
++      if (peer?.principal.kind !== 'owner' || !fence(req)) {
+         res.writeHead(403)
+         res.end('forbidden')
+         return
+@@ -459,11 +460,11 @@ export function registerSidebarRoutes({
+   // the URL (e.g. a popup opened by a previewed page) stays in an opaque
+   // origin with no same-origin access to the GUI.
+   ctx.effect(() => ctx.webServer.register({
+-    auth: 'anonymous',
++    auth: 'required',
+     kind: 'prefix',
+     path: '/sidebar/html',
+-    handler: async (req, res) => {
+-      if (!fence(req)) {
++    handler: async (req, res, peer) => {
++      if (peer?.principal.kind !== 'owner' || !fence(req)) {
+         res.writeHead(403)
+         res.end('forbidden')
+         return
+@@ -522,10 +523,10 @@ export function registerSidebarRoutes({
+   // editor / folder-window / browser tab open.
+   const agentOpenWss = new WebSocketServer({ noServer: true })
+   ctx.effect(() => ctx.webServer.registerUpgrade({
+-    auth: 'anonymous',
++    auth: 'required',
+     path: '/sidebar/ws/agent-opens',
+-    handler: (req, socket, head) => {
+-      if (!fence(req)) {
++    handler: (req, socket, head, peer) => {
++      if (peer?.principal.kind !== 'owner' || !fence(req)) {
+         socket.destroy()
+         return
+       }
+@@ -544,10 +545,10 @@ export function registerSidebarRoutes({
+   // lexical rules), so the watch observes what the tree can list.
+   const fsWatchWss = new WebSocketServer({ noServer: true })
+   ctx.effect(() => ctx.webServer.registerUpgrade({
+-    auth: 'anonymous',
++    auth: 'required',
+     path: '/sidebar/ws/fs-watch',
+-    handler: (req, socket, head) => {
+-      if (!fence(req)) {
++    handler: (req, socket, head, peer) => {
++      if (peer?.principal.kind !== 'owner' || !fence(req)) {
+         socket.destroy()
+         return
+       }
+diff --git a/src/shared/context-types.ts b/src/shared/context-types.ts
+index 133c635..4e4fac6 100644
+--- a/src/shared/context-types.ts
++++ b/src/shared/context-types.ts
+@@ -105,7 +105,7 @@ export interface SidebarWebRoute {
+    *  that enforces admission itself declares `anonymous` and keeps its fence.
+    */
+   auth?: 'anonymous' | 'required' | 'deny'
+-  handler: (req: SidebarHttpRequest, res: SidebarHttpResponse) => void | Promise<void>
++  handler: (req: SidebarHttpRequest, res: SidebarHttpResponse, peer?: { principal: { kind: string } }) => void | Promise<void>
+ }
+ 
+ /** One exact-path HTTP upgrade registration (mirror of WebUpgradeRoute). */
+@@ -113,7 +113,7 @@ export interface SidebarWebUpgradeRoute {
+   path: string
+   /** See {@link SidebarWebRoute.auth}: the upgrade handler fences itself. */
+   auth?: 'anonymous' | 'required' | 'deny'
+-  handler: (req: SidebarHttpRequest, socket: SidebarUpgradeSocket, head: SidebarUpgradeHead) => void | Promise<void>
++  handler: (req: SidebarHttpRequest, socket: SidebarUpgradeSocket, head: SidebarUpgradeHead, peer?: { principal: { kind: string } }) => void | Promise<void>
+ }
+ 
+ /** The webServer service face this plugin uses. */
+@@ -1016,6 +1016,7 @@ export interface SidebarContextShape {
+   sessionPersistence: SidebarSessionPersistenceService
+   /** The composer draft face (client ui-conversation, lazy `ctx.get` probe). */
+   conversation: SidebarConversation
++  referenceDrag?: { start(source: { kind: 'file', address: string }, transfer: DataTransfer): () => boolean }
+   /**
+    * The client input-trigger registry (DSH 0.2.1+, optional so older hosts and
+    * test fakes hide it): the quote chip registers a source here so its clicks

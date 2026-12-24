@@ -1,6 +1,9 @@
 /** Main-process ownership and fixed isolation policy for Sidebar webview guests. */
-import { randomUUID } from 'node:crypto'
-import { app, session, type BrowserWindow, type Session, type WebContents } from 'electron'
+import { randomUUID, createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { basename, join } from 'node:path'
+import mime from 'mime'
+import { app, session, WebContentsView, type BrowserWindow, type Session, type WebContents } from 'electron'
 import type { DesktopBrowserLeaseId, DesktopBrowserOpenRequest, DesktopBrowserReservation } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { DESKTOP_IPC } from './ipc.ts'
 
@@ -84,6 +87,7 @@ export class DesktopBrowserGuests {
       }
       Object.assign(preferences, {
         partition: lease.partition,
+        preload: join(import.meta.dirname, 'preload-browser-guest.cjs'),
         nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
         contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false,
         webviewTag: false, plugins: false, navigateOnDragDrop: false, disableDialogs: true,
@@ -136,6 +140,105 @@ export class DesktopBrowserGuests {
     })
     owner.on('render-process-gone', releaseAll)
     owner.once('destroyed', releaseAll)
+  }
+
+  /**
+   * Deliver one Host-authorized file to the document under the pointer.
+   * @param owner - authenticated product window.
+   * @param id - claimed lease.
+   * @param request - observed URL, relative coordinates and session file address.
+   * @param resolve - Host permission and content identity lookup.
+   */
+  async dropFile(owner: WebContents, id: unknown, request: unknown, resolve: (address: string, signal: AbortSignal) =>
+  Promise<{ path: string; sha256: string; size: number } | null>): Promise<void> {
+    if (typeof id !== 'string' || !request || typeof request !== 'object'
+      || !('address' in request) || typeof request.address !== 'string' || !request.address.startsWith('dsh-resource://file/session/')
+      || !('url' in request) || typeof request.url !== 'string' || !this.allowedNavigation(request.url)
+      || !('x' in request) || typeof request.x !== 'number' || !(request.x >= 0 && request.x < 1)
+      || !('y' in request) || typeof request.y !== 'number' || !(request.y >= 0 && request.y < 1)) {
+      throw new Error('Invalid browser file drop')
+    }
+    const key = id as DesktopBrowserLeaseId
+    const lease = this.leases.get(key)
+    const guest = lease?.guest
+    if (!guest || lease?.owner !== owner || guest.isDestroyed() || guest.isLoadingMainFrame() || guest.getURL() !== request.url) {
+      throw new Error('Browser drop target unavailable')
+    }
+    const frame = guest.mainFrame
+    const abort = new AbortController()
+    const cancel = (): void => { abort.abort() }
+    const navigate = (_event: Electron.Event, _url: string, _inPlace: boolean, main: boolean): void => {
+      if (main) cancel()
+    }
+    guest.once('destroyed', cancel)
+    guest.on('did-start-navigation', navigate)
+    try {
+      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(30_000)])
+      const resource = await resolve(request.address, signal)
+      if (!resource || resource.size > 128 * 1024 * 1024) throw new Error('Browser file unavailable or too large')
+      const bytes = new Uint8Array(resource.size)
+      let offset = 0
+      const chunks: AsyncIterable<unknown> = createReadStream(resource.path, { signal })
+      for await (const part of chunks) {
+        if (!(part instanceof Uint8Array)) throw new Error('Invalid file bytes')
+        bytes.set(part, offset)
+        offset += part.byteLength
+      }
+      if (offset !== bytes.length || createHash('sha256').update(bytes).digest('hex') !== resource.sha256) {
+        throw new Error('File changed during drop')
+      }
+      signal.throwIfAborted()
+      if (owner.isDestroyed() || this.leases.get(key) !== lease || guest.isDestroyed() || guest.mainFrame !== frame
+        || guest.getURL() !== request.url || guest.isLoadingMainFrame()) throw new Error('Browser drop target changed')
+      const name = basename(resource.path)
+      frame.send(DESKTOP_IPC.browserDropFile, {
+        url: request.url, x: request.x, y: request.y, name, type: mime.getType(name) ?? '', bytes,
+      })
+    } finally {
+      guest.removeListener('destroyed', cancel)
+      guest.removeListener('did-start-navigation', navigate)
+    }
+  }
+
+  /**
+   * Exchange a single sign-in proof without replacing the page or its unsaved edits.
+   * @param owner - authenticated application window.
+   * @param id - current guest lease.
+   * @param url - exact service callback.
+   * @param proof - fresh handoff from the account provider.
+   */
+  async renewLogin(owner: WebContents, id: unknown, url: unknown, proof: unknown): Promise<void> {
+    const lease = typeof id === 'string' ? this.leases.get(id as DesktopBrowserLeaseId) : undefined
+    const guest = lease?.guest
+    if (!guest || lease?.owner !== owner || guest.isDestroyed() || typeof proof !== 'string'
+      || !/^[\w-]{43}\.[\w-]{43}$/u.test(proof)
+      || (url !== 'https://ppt.aicodeme.xyz/api/v1/auth/sub2api/callback' && url !== 'https://canvas.aicodeme.xyz/api/studio/callback')
+      || new URL(guest.getURL()).origin !== new URL(url).origin) throw new Error('Invalid desktop renewal')
+    const view = new WebContentsView({ webPreferences: {
+      session: guest.session, sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false,
+      webSecurity: true, devTools: false, webviewTag: false, disableDialogs: true,
+    } })
+    const contents = view.webContents
+    const close = (): void => { if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: false }) }
+    const timeout = setTimeout(close, 20_000)
+    guest.once('destroyed', close)
+    const expected = new URL(url.includes('ppt.aicodeme.xyz') ? '/dashboard' : '/', url).href
+    let accepted = false
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    contents.on('will-redirect', (event, destination) => {
+      if (destination !== expected) event.preventDefault()
+    })
+    contents.on('did-navigate', (_event, destination, code) => {
+      accepted = destination === expected && code >= 200 && code < 300
+    })
+    try {
+      await contents.loadURL(url, { extraHeaders: 'X-Desktop-Handoff: ' + proof + '\r\n' })
+      if (!accepted) throw new Error('Desktop renewal failed')
+    } finally {
+      clearTimeout(timeout)
+      guest.removeListener('destroyed', close)
+      close()
+    }
   }
 
   private configureSession(browserSession: Session): void {

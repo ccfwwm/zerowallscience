@@ -13,7 +13,7 @@ const repository = 'ccfwwm/zerowallscience'
 const version = JSON.parse(await readFile('apps/desktop/package.json', 'utf8')).version
 const commit = process.env.GITHUB_SHA
 const expectedTag = 'v' + version
-if (version !== '9.2.8' || !/^[a-f0-9]{40}$/u.test(commit ?? '')) throw new Error('Expected a clean 9.2.8 GitHub build')
+if (version !== '9.2.9' || !/^[a-f0-9]{40}$/u.test(commit ?? '')) throw new Error('Expected a clean 9.2.9 GitHub build')
 
 const digest = async (path, algorithm = 'sha256', encoding = 'hex') => {
   const hash = createHash(algorithm)
