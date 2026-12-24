@@ -177,6 +177,10 @@ jobs:
           node-version: 24.22.3
           architecture: ${{ matrix.target == 'mac-x64' && 'x64' || 'arm64' }}
       - uses: pnpm/action-setup@v5.0.0
+      - name: Select the installed macOS SDK
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
+          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
       - name: Check Rosetta for Intel packaging
         if: matrix.target == 'mac-x64'
         run: |
