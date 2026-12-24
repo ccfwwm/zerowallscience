@@ -11,7 +11,7 @@ const files = await readdir(paths.unsignedArtifacts)
 const read = async file => JSON.parse(await readFile(file, 'utf8'))
 const { version } = await read('apps/desktop/package.json')
 const windows = target === 'win-x64'
-const extensions = windows ? ['exe', 'exe.blockmap', 'exe.plugins.json'] : target === 'linux-x64' ? ['AppImage'] : ['dmg', 'zip']
+const extensions = windows ? ['exe', 'exe.blockmap', 'exe.plugins.json'] : target === 'linux-x64' ? ['AppImage'] : ['dmg', 'zip', 'zip.blockmap']
 await mkdir(dir, { recursive: true })
 for (const ext of extensions) {
   const filename = 'zerowall-science-' + version + '-' + target + '.' + ext
@@ -26,4 +26,4 @@ const abi = execFileSync(preparedElectronExecutable(paths.electron, process.plat
 if (!/^\d+$/.test(abi)) throw new Error('Unknown Electron ABI')
 const { release } = await read(join(paths.dsh, 'desktop-runtime.json'))
 await writeFile(join(dir, target + '.json'), JSON.stringify({ target, version, dsh, plugins, abi,
-  hostProtocol: release.hostProtocolVersion, commit: process.env.GITHUB_SHA, preview: target.startsWith('mac-') }) + '\n')
+  hostProtocol: release.hostProtocolVersion, commit: process.env.GITHUB_SHA, preview: false }) + '\n')

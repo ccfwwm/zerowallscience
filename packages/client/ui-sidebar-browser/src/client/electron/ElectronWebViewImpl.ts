@@ -1,4 +1,5 @@
 /** Electron navigation and guest lifetime, independent from DOM placement. */
+import type { DesktopLaunches } from './launch.ts'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { DesktopBrowserBridge, DesktopBrowserLeaseId } from '../../types.ts'
 import type { ElectronWebviewPresentation, WebviewElement } from './ElectronWebviewPresentation.ts'
@@ -21,6 +22,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private element: WebviewElement | undefined
   private lease: DesktopBrowserLeaseId | undefined
   private workspaceKey: string | undefined
+  private loginPartition: string | undefined
   private initializing: Promise<void> | undefined
   private ready = false
   private pending: BrowserTarget | undefined
@@ -35,11 +37,12 @@ export class ElectronWebViewImpl implements BrowserFrame {
    * @param options - saved address, persistence and source-tab opening callback.
    * @param bridge - main-process guest operations.
    * @param workspace - resolves the storage account once for this frame lifetime.
+   * @param launches - optional desktop sign-in lifetime.
    * @param presentation - tag and Sidebar placement adapter.
    */
   constructor(private readonly options: BrowserPageOptions, private readonly bridge: DesktopBrowserBridge,
     private readonly workspace: (signal: AbortSignal) => Promise<string>,
-    private readonly presentation: ElectronWebviewPresentation) {
+    private readonly presentation: ElectronWebviewPresentation, private readonly launches?: DesktopLaunches) {
     this.checkpoint = currentBrowserTarget(options.initial)
     this.store = createSnapshotStore(emptyBrowserFrame())
   }
@@ -144,8 +147,13 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private async createGuest(attachmentSignal: AbortSignal): Promise<void> {
     this.workspaceKey ??= await this.workspace(attachmentSignal)
     if (attachmentSignal.aborted) return
-    const reservation = await this.bridge.acquire(this.workspaceKey)
-    // oxlint-disable-next-line typescript/no-unnecessary-condition -- The signal can abort while acquire is pending.
+    const scope = this.launches?.scope(this.pending?.url ?? '')
+    if (scope && this.loginPartition === undefined) {
+      this.loginPartition = scope.partition
+      scope.signal.addEventListener('abort', () => { void this.dispose() }, { once: true, signal: this.lifetime.signal })
+    }
+    const partition = this.loginPartition ? this.workspaceKey + ':desktop:' + this.loginPartition : this.workspaceKey
+    const reservation = await this.bridge.acquire(partition)
     if (attachmentSignal.aborted) { await this.release(reservation.lease); return }
     this.lease = reservation.lease
     this.guestLifetime = new AbortController()
@@ -193,7 +201,17 @@ export class ElectronWebViewImpl implements BrowserFrame {
     if (!this.ready || target === undefined || element === undefined) return
     const revision = this.revision
     this.pending = undefined
-    void element.loadURL(target.url).catch((error: unknown) => {
+    const scope = this.launches?.scope(target.url)
+    if (scope && scope.partition !== this.loginPartition) {
+      this.failed()
+      return
+    }
+    const proof = this.launches?.consume(target.url)
+    const hashIndex = target.url.indexOf('#')
+    const cleanUrl = hashIndex === -1 ? target.url : target.url.slice(0, hashIndex)
+    const navigation = proof === undefined ? element.loadURL(target.url)
+      : element.loadURL(cleanUrl, { extraHeaders: 'X-Desktop-Handoff: ' + proof + '\r\n' })
+    void navigation.catch((error: unknown) => {
       if (this.element !== element || this.lifetime.signal.aborted || this.revision !== revision) return
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ERR_ABORTED') return
       if (this.store.getSnapshot().error === undefined) this.commandFailed(error)

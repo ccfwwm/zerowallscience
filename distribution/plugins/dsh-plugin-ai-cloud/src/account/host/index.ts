@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import type { ComputePreferences } from '../shared/compute.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -33,6 +34,7 @@ const KEY_PREFIX = 'zerowall.ai-cloud.group.'
 const KEYS_PATH = '/keys?page=1&page_size=1000&sort_by=created_at&sort_order=desc'
 
 interface StoredSession {
+  userId?: number
   baseUrl: string
   email: string
   accessToken: string
@@ -220,7 +222,7 @@ export class AiCloudClient {
     const email = normalizedEmail(input.email)
     const password = requiredPassword(input.password)
     const authenticated = await this.authenticate(email, password)
-    const account = await this.finishAuthentication(authenticated.baseUrl, email, password, authenticated.accessToken, undefined, input.rememberPassword !== false, revision)
+    const account = await this.finishAuthentication(authenticated.baseUrl, email, password, authenticated.accessToken, undefined, input.rememberPassword !== false, revision, undefined, authenticated.userId)
     if (this.deferSync) return account
     try {
       return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
@@ -246,14 +248,14 @@ export class AiCloudClient {
     // Verification codes belong to one gateway. Never replay a one-time
     // registration on a backup after a timeout or validation failure.
     const registered = { ...await this.request(base, '/auth/register', {
-      method: 'POST', body: { email, password, verify_code: verificationCode },
+      method: 'POST', body: { email, password, verify_code: verificationCode, project_code: 'zerowallscience' },
     }), base }
     let token = optionalAccessToken(registered.body)
     if (token === undefined) {
       const login = await this.request(registered.base, '/auth/login', { method: 'POST', body: { email, password } })
       token = accessToken(login.body)
     }
-    const account = await this.finishAuthentication(registered.base, email, password, token, config, input.rememberPassword !== false, revision)
+    const account = await this.finishAuthentication(registered.base, email, password, token, config, input.rememberPassword !== false, revision, undefined, platformUserId(registered.body))
     if (this.deferSync) return account
     try {
       return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
@@ -284,7 +286,12 @@ export class AiCloudClient {
     if (session === undefined) return await this.restoreSavedLogin('signedOut', revision)
     try {
       const { body } = await this.request(session.baseUrl, '/auth/me', { token: session.accessToken })
-      const funds = accountFunds(body)
+      const userId = platformUserId(body)
+      if (session.userId && userId && session.userId !== userId) {
+        await this.mutateSecrets(revision, () => this.clearSession(session, true))
+        return signedOut()
+      }
+      const funds = { ...accountFunds(body), ...(userId ? { userId } : {}) }
       const refreshed = await this.mergeSession(session, revision, funds)
       return snapshot(refreshed, 'current')
     } catch (error) {
@@ -393,7 +400,13 @@ export class AiCloudClient {
       const groupId = String(group.id)
       groupIds.push(groupId)
       try {
+      // Prefer the server's explicit group binding. A local key is only a
+      // fallback for a group already recorded in this account's session. This
+      // prevents stale credentials from being reused after an account switch.
       let apiKey = keys.find((candidate) => candidate.groupId === group.id)?.key
+      if (apiKey === undefined && session.groupIds.includes(groupId)) {
+        apiKey = await this.secrets.get(`${KEY_PREFIX}${groupId}`)
+      }
       if (apiKey === undefined) {
         const created = await this.request(session.baseUrl, '/keys', {
           method: 'POST', token: session.accessToken, body: { name: 'ZeroWall Science', group_id: group.id },
@@ -511,6 +524,29 @@ export class AiCloudClient {
     return paymentOrders(body)
   }
 
+  async projectLogin(application: string): Promise<{ url: string; proof: string }> {
+    const paths = new Map([
+      ['canvas', '/api/studio/callback'], ['presenton', '/api/v1/auth/sub2api/callback'],
+      ['compainexus', '/api/compai/auth/sub2api/callback'],
+    ])
+    const path = paths.get(application)
+    if (!path) throw new Error('Unknown application')
+    const revision = this.identityRevision
+    if (this.identityAction?.revision === revision) await this.identityAction.settled
+    const session = await this.requireSession()
+    if (revision !== this.identityRevision || await this.isManuallySignedOut()) throw new Error('ACCOUNT_STATE_CHANGED')
+    const state = randomBytes(32).toString('base64url')
+    const response = await this.request(session.baseUrl, '/creative-studio/handoff', {
+      method: 'POST', token: session.accessToken, body: { application, state, callback_path: path },
+    })
+    const data = envelope(response.body)
+    const url = new URL(String(data.callback_url))
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search ||
+        url.pathname !== path || typeof data.code !== 'string' || !/^[\w-]{43}$/u.test(data.code) ||
+        revision !== this.identityRevision) throw new Error('Invalid project launch')
+    return { url: url.href, proof: data.code + '.' + state }
+  }
+
   async checkoutInfo(): Promise<AiCloudCheckoutInfo> {
     const session = await this.requireSession()
     const { body } = await this.request(session.baseUrl, '/payment/checkout-info', { token: session.accessToken })
@@ -561,16 +597,18 @@ export class AiCloudClient {
     }
   }
 
-  private async finishAuthentication(baseUrl: string, email: string, password: string, accessToken: string, config?: AiCloudPublicConfig, rememberPassword = true, revision = this.identityRevision, previous?: StoredSession): Promise<AiCloudAccountSnapshot> {
+  private async finishAuthentication(baseUrl: string, email: string, password: string, accessToken: string, config?: AiCloudPublicConfig, rememberPassword = true, revision = this.identityRevision, previous?: StoredSession, userId?: number): Promise<AiCloudAccountSnapshot> {
     const prior = previous ?? await this.loadSession().catch(() => undefined)
     // A refreshed token must not erase a working catalog before discovery has
     // succeeded. Never carry routes across accounts or regional gateways.
-    const retained = prior?.email.toLowerCase() === email.toLowerCase() && prior.baseUrl === baseUrl ? prior : undefined
+    const sameIdentity = prior?.userId && userId ? prior.userId === userId : prior?.email.toLowerCase() === email.toLowerCase()
+    const retained = sameIdentity && prior?.baseUrl === baseUrl ? prior : undefined
     let balance = retained?.balance ?? 0
     let currency = retained?.currency ?? 'CNY'
     let freshness: 'current' | 'stale' = 'stale'
     if (!this.deferSync) try {
       const me = await this.request(baseUrl, '/auth/me', { token: accessToken })
+      userId ??= platformUserId(me.body)
       ;({ balance, currency } = accountFunds(me.body))
       freshness = 'current'
     } catch {
@@ -578,10 +616,19 @@ export class AiCloudClient {
     }
     const session: StoredSession = {
       ...retained,
+      ...(userId ? { userId } : {}),
       baseUrl, email, accessToken, balance, currency, models: [], groupIds: [],
       ...(retained === undefined ? {} : { models: retained.models, groupIds: retained.groupIds }),
       ...(config?.rechargeUrl === undefined ? {} : { rechargeUrl: config.rechargeUrl }),
       ...(config?.lowBalanceThreshold === undefined ? {} : { lowBalanceThreshold: config.lowBalanceThreshold }),
+    }
+    if (retained === undefined && prior !== undefined) {
+      // A new account must never inherit keys discovered for the previous
+      // account. The session records the exact group IDs whose credentials
+      // were created or reused, so cleanup remains scoped to known keys.
+      await this.mutateSecrets(revision, async () => {
+        for (const groupId of prior.groupIds) await this.secrets.delete(`${KEY_PREFIX}${groupId}`)
+      })
     }
     await this.storeSession(session, revision)
     if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
@@ -593,12 +640,12 @@ export class AiCloudClient {
     return snapshot(session, freshness)
   }
 
-  private async authenticate(email: string, password: string, bases?: readonly string[]): Promise<{ baseUrl: string; accessToken: string }> {
+  private async authenticate(email: string, password: string, bases?: readonly string[]): Promise<{ baseUrl: string; accessToken: string; userId: number | undefined }> {
     const authenticated = await this.withFailover(async (base) => {
       const { body } = await this.request(base, '/auth/login', { method: 'POST', body: { email, password } })
-      return { body: accessToken(body) }
+      return { body: accessToken(body), userId: platformUserId(body) }
     }, bases)
-    return { baseUrl: authenticated.base, accessToken: authenticated.body }
+    return { baseUrl: authenticated.base, accessToken: authenticated.body, userId: authenticated.userId }
   }
 
   private async restoreSavedLogin(fallback: 'signedOut' | 'authExpired', revision = this.identityRevision, previous?: StoredSession): Promise<AiCloudAccountSnapshot> {
@@ -618,7 +665,7 @@ export class AiCloudClient {
       ])
       const account = await this.finishAuthentication(
         authenticated.baseUrl, login.email, login.password, authenticated.accessToken,
-        undefined, true, revision, previous,
+        undefined, true, revision, previous, authenticated.userId,
       )
       if (this.deferSync) return account
       try {
@@ -911,6 +958,7 @@ export class ZeroWallAccountService extends TypertRemoteService {
   /** Supplies a scoped grant only to the trusted Host transport. */
   computeGrant(scope: string, binding: string): Promise<string> { return this.client.computeGrant(scope, binding) }
   @Remote('computeSettings') computeSettings(input?: ComputePreferences): Promise<ComputePreferences> { return this.client.computeSettings(input) }
+  @Remote('projectLogin') projectLogin(application: string): Promise<{ url: string; proof: string }> { return this.client.projectLogin(application) }
   @Remote('checkoutInfo') checkoutInfo(): Promise<AiCloudCheckoutInfo> { return this.client.checkoutInfo() }
   @Remote('createOrder') createOrder(input: AiCloudCreateOrderRequest): Promise<AiCloudPaymentOrder> { return this.client.createOrder(input) }
   @Remote('getOrder') getOrder(input: AiCloudGetOrderRequest): Promise<AiCloudPaymentOrder> { return this.client.getOrder(input) }
@@ -952,6 +1000,11 @@ function isRecord(value: unknown): value is Record<string, unknown> { return val
 function stringField(value: Record<string, unknown>, names: string[]): string | undefined { for (const name of names) { const hit = value[name]; if (typeof hit === 'string' && hit.trim()) return hit.trim() } return undefined }
 function numberField(value: Record<string, unknown>, names: string[]): number | undefined { const hit = stringField(value, names) ?? names.map((name) => value[name]).find((item) => typeof item === 'number'); const parsed = Number(hit); return Number.isFinite(parsed) ? parsed : undefined }
 function booleanField(value: Record<string, unknown>, names: string[]): boolean { for (const name of names) { const hit = value[name]; if (typeof hit === 'boolean') return hit; if (hit === 1 || hit === '1' || hit === 'true') return true } return false }
+function platformUserId(body: string): number | undefined {
+  const data = envelope(body)
+  const id = (isRecord(data.user) ? data.user : data).id
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : undefined
+}
 function optionalAccessToken(body: string): string | undefined { return stringField(envelope(body), ['access_token', 'accessToken', 'token']) }
 function accessToken(body: string): string { const token = optionalAccessToken(body); if (!token) throw new Error('AI Cloud returned no access token.'); return token }
 function accountFunds(body: string): { balance: number; currency: string } { const data = envelope(body); const account = isRecord(data.user) ? data.user : isRecord(data.account) ? data.account : data; const balance = numberField(account, ['balance', 'credit', 'amount'])
@@ -981,7 +1034,7 @@ function availableGroups(body: string): AvailableGroup[] {
     const disabled = [item.visible, item.available, item.enabled, item.is_visible, item.is_available].includes(false)
       || ['disabled', 'inactive', 'unavailable', 'closed'].includes(String(item.status ?? '').toLowerCase())
     if (!Number.isInteger(id) || id <= 0 || !name || disabled) return []
-    const rawRate = item.rate_multiplier
+    const rawRate = item.effective_rate_multiplier ?? item.rate_multiplier
     const rate = typeof rawRate === 'number' ? rawRate : typeof rawRate === 'string' && rawRate.trim() ? Number(rawRate) : undefined
     return [{ id, name, protocol, protocolSource, ...(imageCapability ? { imageCapability: true } : {}),
       ...(typeof item.platform === 'string' ? { platform: item.platform } : {}),

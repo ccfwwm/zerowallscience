@@ -9,6 +9,9 @@ export const MACOS_SIGNING_IDENTITY_ENV = 'DSH_DESKTOP_MACOS_SIGNING_IDENTITY'
 /** Environment variable that supplies the expected Apple Developer Team ID. */
 export const MACOS_TEAM_ID_ENV = 'DSH_DESKTOP_MACOS_TEAM_ID'
 
+/** Environment variable that supplies the Developer ID intermediate certificate. */
+export const MACOS_INTERMEDIATE_CERT_ENV = 'DSH_DESKTOP_MACOS_INTERMEDIATE_CERT'
+
 /** Environment variable that selects the npm registry used for the bundled runtime install. */
 export const NPM_REGISTRY_ENV = 'DSH_DESKTOP_NPM_REGISTRY'
 

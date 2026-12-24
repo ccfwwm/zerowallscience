@@ -13,6 +13,52 @@ function json(value: unknown, status = 200): Response {
 }
 
 describe('AI Cloud account client', () => {
+  it('binds one-use desktop launches to the authenticated identity and callback', async () => {
+    const secrets = new MemorySecrets()
+    const callback = 'https://canvas.example.test/api/studio/callback'
+    let url = callback
+    const code = 'z'.repeat(43)
+    let state = ''
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input).endsWith('/auth/login')) return json({ data: { access_token: 'test-token', user: { id: 44 } } })
+      expect(String(input)).toMatch(/\/creative-studio\/handoff$/u)
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-token')
+      const payload = JSON.parse(String(init?.body))
+      expect(payload.application).toBe('canvas')
+      expect(payload.callback_path).toBe('/api/studio/callback')
+      expect(payload.state).toMatch(/^[\w-]{43}$/u)
+      state = payload.state
+      return json({ data: { callback_url: url, code } })
+    })
+    const client = new AiCloudClient({ fetch: fetcher, secrets, deferSync: true })
+    await client.login({ email: 'user@example.test', password: 'fixture' })
+    expect(JSON.parse(secrets.values.get('zerowall.ai-cloud.session')!).userId).toBe(44)
+    const result = await client.projectLogin('canvas')
+    expect(result).toEqual({ url, proof: code + '.' + state })
+    expect([...secrets.values.values()].join('')).not.toContain(code)
+    await expect(client.projectLogin('unknown')).rejects.toThrow()
+    for (url of [callback + '?x=1', callback + '#other', callback + '/other', callback.replace('https:', 'http:')]) {
+      await expect(client.projectLogin('canvas')).rejects.toThrow()
+    }
+  })
+
+  it('rejects outstanding project logins on sign-out', async () => {
+    const secrets = new MemorySecrets()
+    let finish!: (response: Response) => void
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      if (String(input).endsWith('/auth/login')) return json({ access_token: 'auth-token' })
+      return new Promise(resolve => { finish = resolve })
+    })
+    const client = new AiCloudClient({ fetch: fetcher, secrets, deferSync: true })
+    await client.login({ email: 'user@example.test', password: 'fixture' })
+    const request = client.projectLogin('presenton')
+    await vi.waitFor(() => expect(finish).toBeDefined())
+    await client.logout()
+    finish(json({ code: 'a'.repeat(43), callback_url: 'https://ppt.example.test/api/v1/auth/sub2api/callback' }))
+    await expect(request).rejects.toThrow()
+    await expect(client.projectLogin('presenton')).rejects.toThrow()
+  })
+
   it('returns login before billing and discovery, and never reports absent funds as a fresh zero', async () => {
     const secrets = new MemorySecrets()
     const fetcher = vi.fn<typeof fetch>(async input => {
@@ -90,14 +136,14 @@ describe('AI Cloud account client', () => {
     expect(fetcher).toHaveBeenCalledTimes(9)
   })
 
-  it('persists gateway descriptions and standard multipliers, including zero, and reads metadata without network or secret writes', async () => {
+  it('prefers personal rates, falls back to group rates including zero, and reads saved metadata without network or secret writes', async () => {
     const secrets = new MemorySecrets()
     secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({ baseUrl: 'https://code.aicodeme.xyz', email: 'test@example.com', accessToken: 'fixture', balance: 1, currency: 'CNY', models: [], groupIds: [] }))
     const fetcher = vi.fn<typeof fetch>(async input => {
       const url = String(input)
       if (url.endsWith('/groups/available')) return json({ data: [
         { id: 1, name: 'Economy', description: 'Platform supplied\nDetails', rate_multiplier: 0 },
-        { id: 2, name: 'Pro', rate_multiplier: '0.6', description: null },
+        { id: 2, name: 'Pro', rate_multiplier: '0.6', effective_rate_multiplier: '0.4', description: null },
         { id: 3, name: 'Unknown', rate_multiplier: null },
         { id: 4, name: 'Invalid', rate_multiplier: -2 },
       ] })
@@ -109,7 +155,7 @@ describe('AI Cloud account client', () => {
     const result = await client.discoverModels()
     expect(result.groups).toEqual([
       { groupId: '1', groupName: 'Economy', protocol: 'openai', protocolSource: 'openai-default', description: 'Platform supplied\nDetails', rateMultiplier: 0 },
-      { groupId: '2', groupName: 'Pro', protocol: 'openai', protocolSource: 'openai-default', rateMultiplier: 0.6 },
+      { groupId: '2', groupName: 'Pro', protocol: 'openai', protocolSource: 'openai-default', rateMultiplier: 0.4 },
       { groupId: '3', groupName: 'Unknown', protocol: 'openai', protocolSource: 'openai-default' }, { groupId: '4', groupName: 'Invalid', protocol: 'openai', protocolSource: 'openai-default' },
     ])
     const stored = [...secrets.values]
@@ -279,7 +325,7 @@ describe('AI Cloud account client', () => {
       }
       if (url.pathname.endsWith('/auth/register')) {
         expect(url.origin).toBe(issuedGateway)
-        expect(body).toEqual({ email: issuedEmail, password: ' password with spaces ', verify_code: '012345' })
+        expect(body).toEqual({ email: issuedEmail, password: ' password with spaces ', verify_code: '012345', project_code: 'zerowallscience' })
         return json({ data: { access_token: 'test-token' } })
       }
       if (url.pathname.endsWith('/auth/me')) return json({ data: { balance: 1 } })
@@ -363,6 +409,83 @@ describe('AI Cloud account client', () => {
 
     expect(account.models).toEqual([expect.objectContaining({ groupId: '3', modelId: 'science-model' })])
     expect(await secrets.get('zerowall.ai-cloud.group.3')).toBe('group-key')
+  })
+
+  it('discovers the exact ZeroWall Science free group, reuses keys, and creates a missing key once', async () => {
+    const secrets = new MemorySecrets()
+    let created = 0
+    let generated = ''
+    const calls: Array<{ url: string; authorization?: string; body?: string }> = []
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input)
+      const headers = new Headers(init?.headers)
+      calls.push({ url, authorization: headers.get('authorization') ?? undefined, body: typeof init?.body === 'string' ? init.body : undefined })
+      if (url.endsWith('/auth/login')) return json({ data: { access_token: 'session-token' } })
+      if (url.endsWith('/groups/available')) return json({ data: [
+        { id: 41, name: 'zerowallscience免费分组', enabled: true },
+        { id: 42, name: 'Existing group', enabled: true },
+      ] })
+      if (url.includes('/keys?')) return json({ data: { items: [
+        { id: 1, name: 'ZeroWall Science', group_id: 42, key: 'existing-group-key' },
+        // A legacy name-only key must not be guessed as group 41.
+        { id: 2, name: 'ZeroWall Science', key: 'legacy-name-only-key' },
+        ...(generated ? [{ id: 3, name: 'ZeroWall Science', group_id: 41, key: generated }] : []),
+      ] } })
+      if (url.endsWith('/keys')) {
+        ++created
+        const payload = JSON.parse(String(init?.body))
+        expect(payload).toEqual({ name: 'ZeroWall Science', group_id: 41 })
+        generated = 'created-group-key'
+        return json({ data: { key: generated } })
+      }
+      if (url.endsWith('/v1/models')) {
+        const authorization = headers.get('authorization')
+        if (authorization === 'Bearer created-group-key') return json({ data: [{ id: 'free-model' }] })
+        if (authorization === 'Bearer existing-group-key') return json({ data: [{ id: 'existing-model' }] })
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    const client = new AiCloudClient({ secrets, fetch: fetcher, bases: ['https://code.aicodeme.xyz'] })
+
+    const first = await client.login({ email: 'science@example.com', password: 'test-password' })
+    expect(first.groups).toEqual(expect.arrayContaining([
+      expect.objectContaining({ groupId: '41', groupName: 'zerowallscience免费分组' }),
+    ]))
+    expect(first.models).toEqual(expect.arrayContaining([
+      expect.objectContaining({ groupId: '41', groupName: 'zerowallscience免费分组', modelId: 'free-model' }),
+      expect.objectContaining({ groupId: '42', modelId: 'existing-model' }),
+    ]))
+    expect(secrets.values.get('zerowall.ai-cloud.group.41')).toBe('created-group-key')
+    expect(secrets.values.get('zerowall.ai-cloud.group.42')).toBe('existing-group-key')
+    expect(calls.find(call => call.url.endsWith('/v1/models') && call.authorization === 'Bearer created-group-key')).toBeDefined()
+    expect(calls.find(call => call.url.endsWith('/v1/models') && call.authorization === 'Bearer existing-group-key')).toBeDefined()
+    expect(created).toBe(1)
+
+    const second = await client.discoverModels()
+    expect(second.groups).toEqual(expect.arrayContaining([
+      expect.objectContaining({ groupId: '41', groupName: 'zerowallscience免费分组' }),
+    ]))
+    expect(created).toBe(1)
+  })
+
+  it('removes old group keys when switching accounts before the new catalog is discovered', async () => {
+    const secrets = new MemorySecrets()
+    secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({
+      baseUrl: 'https://code.aicodeme.xyz', email: 'old@example.com', accessToken: 'old-token',
+      balance: 1, currency: 'CNY', models: [], groupIds: ['41'],
+    }))
+    secrets.values.set('zerowall.ai-cloud.group.41', 'old-account-key')
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/login')) return json({ data: { access_token: 'new-token', user: { id: 2 } } })
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    const client = new AiCloudClient({ secrets, fetch: fetcher, deferSync: true, bases: ['https://code.aicodeme.xyz'] })
+
+    await client.login({ email: 'new@example.com', password: 'new-password' })
+
+    expect(secrets.values.has('zerowall.ai-cloud.group.41')).toBe(false)
+    expect(JSON.parse(secrets.values.get('zerowall.ai-cloud.session')!).email).toBe('new@example.com')
   })
 
   it('keeps the Anthropic route at the gateway root because the SDK appends /v1/messages', async () => {
@@ -488,7 +611,7 @@ describe('AI Cloud account client', () => {
         return json({ data: { access_token: 'restored-token' } })
       }
       if (url.endsWith('/auth/me')) return json({ data: { balance: 9, currency: 'CNY' } })
-      if (url.endsWith('/groups/available')) return json({ data: [{ id: 7, name: 'DeepSeek', enabled: true }] })
+      if (url.endsWith('/groups/available')) return json({ data: [{ id: 7, name: 'zerowallscience免费分组', enabled: true }] })
       if (url.includes('/keys?')) return json({ data: { items: [{ group_id: 7, key: 'saved-group-key' }] } })
       if (url.endsWith('/v1/models')) return json({ data: [{ id: 'deepseek-chat' }] })
       throw new Error(`Unexpected request: ${url}`)
@@ -496,7 +619,7 @@ describe('AI Cloud account client', () => {
     const client = new AiCloudClient({ secrets, fetch: fetcher, bases: ['https://code.aicodeme.xyz'] })
 
     await expect(client.current()).resolves.toEqual(expect.objectContaining({
-      status: 'signedIn', email: 'saved@example.com', models: [expect.objectContaining({ modelId: 'deepseek-chat' })],
+      status: 'signedIn', email: 'saved@example.com', groups: [expect.objectContaining({ groupName: 'zerowallscience免费分组' })], models: [expect.objectContaining({ modelId: 'deepseek-chat', groupName: 'zerowallscience免费分组' })],
     }))
     expect(secrets.values.get('zerowall.ai-cloud.session')).toContain('restored-token')
     expect(secrets.values.get('zerowall.ai-cloud.group.7')).toBe('saved-group-key')

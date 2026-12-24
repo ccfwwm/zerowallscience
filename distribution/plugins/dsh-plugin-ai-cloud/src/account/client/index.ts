@@ -1,4 +1,5 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { ProjectMenu } from './ProjectMenu.js'
 import { createElement } from 'react'
 import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -50,11 +51,29 @@ export function apply(ctx: ClientContext): void {
     if (accountRemote === undefined) throw new Error('AI 云账户服务尚未连接，请稍后重试。')
     return accountRemote
   }
+  let resetBrowser: (() => void) | undefined
+  ctx.inject(['desktopBrowserLogin'], scope => {
+    const browser = scope.get('desktopBrowserLogin') as { open: (url: string, proof: string) => void; reset: () => void }
+    resetBrowser = () => browser.reset()
+    scope.effect(() => () => { browser.reset(); resetBrowser = undefined })
+    const openProject = async (project: string) => {
+      const revision = surface.identityRevision
+      try {
+        const launch = unwrapRemoteResult<{ url: string; proof: string }>('zerowall.account.projectLogin', await requireAccountRemote().projectLogin(project))
+        if (revision === surface.identityRevision) browser.open(launch.url, launch.proof)
+      } catch { openSettings() }
+    }
+    scope.slots.inject('sidebar.panellist.actions', () => scope.slots.register({
+      name: 'sidebar.panellist.actions', id: 'zerowall-projects', locale: NS,
+      inject: () => ({ openProject }),
+    }, ProjectMenu))
+  })
   const modelsRemote = ctx.get('remote.models')
   let active: AiCloudAccountSnapshot | undefined
   let discovery: Promise<AiCloudAccountSnapshot> | undefined
   let started = false
   const reset = () => {
+    resetBrowser?.()
     ++surface.identityRevision
     discovery = undefined
     started = false

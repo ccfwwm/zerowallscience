@@ -11,7 +11,7 @@ on:
         description: Stable GitHub release tag
         type: string
         required: true
-        default: v9.2.6
+        default: v9.2.8
 
 permissions:
   contents: write
@@ -40,11 +40,14 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          test "$RELEASE_TAG" = 'v9.2.6'
-          test -f release/zerowall-science-9.2.6-win-x64.exe
-          test -f release/zerowall-science-9.2.6-linux-x64.AppImage
-          test -f release/zerowall-science-9.2.6-mac-arm64.dmg
-          test -f release/zerowall-science-9.2.6-mac-x64.dmg
+          test "$RELEASE_TAG" = 'v9.2.8'
+          test -f release/zerowall-science-9.2.8-win-x64.exe
+          test -f release/zerowall-science-9.2.8-linux-x64.AppImage
+          for target in mac-arm64 mac-x64; do
+            test -f "release/zerowall-science-9.2.8-${target}.dmg"
+            test -f "release/zerowall-science-9.2.8-${target}.zip"
+            test -f "release/zerowall-science-9.2.8-${target}.zip.blockmap"
+          done
           test -f release/manifest.json
           test -f release/installed-validation.json
 
@@ -60,6 +63,6 @@ jobs:
           gh release create "$RELEASE_TAG" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "ZeroWall Science 9.2.6" \
-            --notes 'ZeroWall Science 9.2.6. Built and smoke-tested by the unified GitHub Actions build. Automatic updates have not been enabled for this release.' \
+            --title "ZeroWall Science 9.2.8" \
+            --notes 'ZeroWall Science 9.2.8. Windows, Linux, and signed notarized macOS artifacts were built and smoke-tested by GitHub Actions.' \
             --latest

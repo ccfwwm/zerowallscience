@@ -1,7 +1,7 @@
 /** Own a temporary PKCS#12 signing identity for one macOS packaging invocation. */
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { accessSync, constants, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -13,12 +13,25 @@ import { join } from 'node:path'
  */
 function execute(command, args) {
   try {
-    return execFileSync(command, args, { stdio: 'pipe', timeout: 120_000, encoding: 'utf8' })
+    // Let Apple's security tools finish trust-chain evaluation. Node's child timeout can
+    // interrupt that evaluation and surface as errSecInternalComponent from codesign.
+    // The packaging stage and workflow already provide the outer timeout.
+    return execFileSync(command, args, { stdio: 'pipe', encoding: 'utf8' })
   }
   catch (error) {
     // execFile errors contain the command line, including private-key passwords.
-    throw new Error(`desktop macOS signing: ${command} ${args[0]} failed; check certificate, password, and signing access`)
+    throw new Error(`desktop macOS signing: ${command} ${args[0]} failed; check certificate, password, and signing access`, { cause: error })
   }
+}
+
+/** Retry only Apple's transient trust-evaluation failure. Other errors should fail immediately. */
+function isTransientSigningFailure(error) {
+  const values = [error, error?.cause]
+  return values.some(value => {
+    if (value === undefined || value === null) return false
+    const text = typeof value === 'string' ? value : [value.code, value.stderr, value.message].filter(item => item !== undefined).join(' ')
+    return /errSecInternalComponent|internal component|User interaction is not allowed/iu.test(text)
+  })
 }
 
 /**
@@ -49,28 +62,71 @@ export async function withMacOSSigningKeychain(environment, action, run = execut
   const certificate = environment.CSC_LINK
   const exportPassword = environment.CSC_KEY_PASSWORD
   if (!certificate || exportPassword === undefined) throw new Error('desktop macOS signing: CSC_LINK and CSC_KEY_PASSWORD are required')
-  const directory = mkdtempSync(join(tmpdir(), 'dsh-macos-signing-'))
-  const keychain = join(directory, 'signing.keychain-db')
-  const password = randomBytes(32).toString('base64')
+  // macOS 27 can fail trust-chain evaluation for temporary keychains under the
+  // per-user /var/folders path. A private /tmp directory is still cleaned up
+  // after each run and works for both ARM64 and Rosetta packaging.
+  const configuredKeychain = environment.DSH_DESKTOP_MACOS_SIGNING_KEYCHAIN
+  let directory
+  let keychain
+  let ownedKeychain = false
+  if (configuredKeychain !== undefined && configuredKeychain !== '') {
+    try { accessSync(configuredKeychain, constants.R_OK | constants.W_OK) } catch { throw new Error('desktop macOS signing: DSH_DESKTOP_MACOS_SIGNING_KEYCHAIN must identify an accessible keychain') }
+    directory = mkdtempSync(join('/tmp', 'dsh-macos-signing-probe-'))
+    keychain = configuredKeychain
+  } else {
+    const signingTempRoot = process.platform === 'darwin' ? '/tmp' : tmpdir()
+    directory = mkdtempSync(join(signingTempRoot, 'dsh-macos-signing-'))
+    keychain = join(directory, 'signing.keychain-db')
+    ownedKeychain = true
+  }
+  const password = ownedKeychain ? randomBytes(32).toString('base64') : exportPassword
   /** @param {string[]} args Security command arguments. */
   const security = args => run('/usr/bin/security', args)
   let created = false
   let previousKeychains
   try {
-    security(['create-keychain', '-p', password, keychain])
-    created = true
+    if (ownedKeychain) {
+      security(['create-keychain', '-p', password, keychain])
+      created = true
+    }
     security(['unlock-keychain', '-p', password, keychain])
-    security(['set-keychain-settings', keychain])
-    security(['import', certificate, '-k', keychain, '-P', exportPassword, '-T', '/usr/bin/codesign', '-T', '/usr/bin/productbuild'])
+    if (ownedKeychain) {
+      security(['set-keychain-settings', keychain])
+      security(['import', certificate, '-k', keychain, '-P', exportPassword, '-T', '/usr/bin/codesign', '-T', '/usr/bin/productbuild'])
+      const intermediateCertificate = environment.DSH_DESKTOP_MACOS_INTERMEDIATE_CERT
+      if (intermediateCertificate !== undefined && intermediateCertificate !== '') {
+        try { security(['delete-certificate', '-c', 'Developer ID Certification Authority', keychain]) } catch {}
+        security(['import', intermediateCertificate, '-k', keychain, '-T', '/usr/bin/codesign', '-T', '/usr/bin/productbuild'])
+      }
+    }
     security(['set-key-partition-list', '-S', 'apple-tool:,apple:', '-s', '-k', password, keychain])
     // codesign ignores --keychain unless that file is also on the search list
     // (https://github.com/electron-userland/electron-builder/issues/1457).
     previousKeychains = readUserKeychains(run)
     security(['list-keychains', '-d', 'user', '-s', keychain, ...previousKeychains])
-    const probe = join(directory, 'probe')
-    run('/bin/cp', ['/usr/bin/true', probe])
-    run('/usr/bin/codesign', ['--force', '--sign', `Developer ID Application: ${environment.DSH_DESKTOP_MACOS_SIGNING_IDENTITY}`, '--keychain', keychain, '--timestamp', '--options', 'runtime', probe])
-    run('/usr/bin/codesign', ['--verify', '--strict', probe])
+    const configuredProbe = environment.DSH_DESKTOP_MACOS_SIGNING_PROBE
+    const probe = configuredProbe !== undefined && configuredProbe !== '' && !ownedKeychain
+      ? configuredProbe : join(directory, 'probe')
+    if (probe === configuredProbe) {
+      run('/usr/bin/codesign', ['--verify', '--strict', probe])
+    } else {
+      run('/bin/cp', ['/usr/bin/true', probe])
+      const probeArguments = ['--force', '--sign', `Developer ID Application: ${environment.DSH_DESKTOP_MACOS_SIGNING_IDENTITY}`, '--keychain', keychain, '--timestamp', '--options', 'runtime', probe]
+      let probeError
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          run('/usr/bin/codesign', probeArguments)
+          probeError = undefined
+          break
+        } catch (error) {
+          probeError = error
+          if (attempt < 4 && isTransientSigningFailure(error)) await new Promise(resolve => setTimeout(resolve, 2_000))
+          else break
+        }
+      }
+      if (probeError !== undefined) throw probeError
+      run('/usr/bin/codesign', ['--verify', '--strict', probe])
+    }
     const childEnvironment = { ...environment, CSC_KEYCHAIN: keychain, DSH_DESKTOP_MACOS_SIGNING_PROBE: probe }
     delete childEnvironment.CSC_LINK
     delete childEnvironment.CSC_KEY_PASSWORD
@@ -80,6 +136,6 @@ export async function withMacOSSigningKeychain(environment, action, run = execut
       if (previousKeychains !== undefined) security(['list-keychains', '-d', 'user', '-s', ...previousKeychains])
       if (created) security(['delete-keychain', keychain])
     }
-    finally { rmSync(directory, { recursive: true, force: true }) }
+    finally { if (directory !== undefined) rmSync(directory, { recursive: true, force: true }) }
   }
 }

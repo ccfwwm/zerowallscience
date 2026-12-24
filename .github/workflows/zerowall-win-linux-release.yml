@@ -16,7 +16,7 @@ env:
   CI: '1'
   NODE_OPTIONS: --max-old-space-size=6144
   DSH_CLIENT_TITLE: ZeroWall Science
-  DSH_CLIENT_VERSION: 9.2.7
+  DSH_CLIENT_VERSION: 9.2.8
 
 jobs:
   build:

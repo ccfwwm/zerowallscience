@@ -4,9 +4,11 @@ import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'nod
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { dump } from 'js-yaml'
 import { openQiniuStore } from '../../apps/desktop/scripts/zerowall-qiniu-store.mjs'
 import { stageStableRelease, promoteStableRelease } from '../../apps/desktop/scripts/publish-zerowall-stable.ts'
 import { verifyDesktopUpdateIndex } from '../../apps/desktop/src/signed-update-index.ts'
+import { resolveZeroWallReleaseConfig } from '../../apps/desktop/scripts/zerowall-release-config.mjs'
 
 const env = process.env
 const repo = 'ccfwwm/zerowallscience'
@@ -45,8 +47,8 @@ async function upload(name, key, mutable = false) {
   await store.verify(asset)
 }
 async function githubRelease(id, names, preview) {
-  const notes = preview ? 'ZeroWall Science 9.2 测试版。macOS 未公证，Windows 未使用 Authenticode 签名。请备份用户数据。'
-    : 'ZeroWall Science 9.2，适用于 Windows 和 Linux。macOS 测试版保留在候选发布页。'
+  const notes = preview ? 'ZeroWall Science 9.2.8 候选版。macOS 产物来自已签名、公证的 ccfmacmini 构建，请在观察窗口内完成安装与更新验收。'
+    : 'ZeroWall Science 9.2.8，包含 Windows、Linux、macOS ARM64 和 macOS Intel 产物。'
   gh('create', id, '--target', env.GITHUB_SHA, '--draft', '--title', 'ZeroWall Science ' + id, '--notes', notes,
     ...(preview ? ['--prerelease'] : []))
   for (const name of names) gh('upload', id, file(name))
@@ -81,7 +83,7 @@ for (const target of targets) {
   if (info.target !== target || info.commit !== env.GITHUB_SHA || info.version !== version || info.dsh !== dsh
     || !Number.isInteger(info.hostProtocol) || !/^\d+$/.test(info.abi) || !Object.keys(info.plugins).length) throw new Error('Invalid ' + target)
   if (target.startsWith('mac-')) {
-    for (const ext of ['dmg', 'zip']) names.push('zerowall-science-' + version + '-' + target + '.' + ext)
+    for (const ext of ['dmg', 'zip', 'zip.blockmap']) names.push('zerowall-science-' + version + '-' + target + '.' + ext)
   }
 }
 for (const item of archives) {
@@ -124,6 +126,36 @@ if (mode === 'candidate') {
     await upload(filename, prefix + filename)
     pointers.push([filename, 'stable/updates/v2/' + target + '.json'])
   }
+  const macFeedNames = []
+  for (const target of ['mac-arm64', 'mac-x64']) {
+    const arch = target === 'mac-arm64' ? 'arm64' : 'x64'
+    const config = resolveZeroWallReleaseConfig({
+      DSH_DESKTOP_APP_ID: 'com.zerowallscience.desktop',
+      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
+      DSH_DESKTOP_UPDATE_CHANNEL: 'latest',
+    }, 'darwin', arch)
+    const base = 'zerowall-science-' + version + '-' + target
+    const dmg = base + '.dmg'
+    const zip = base + '.zip'
+    const blockmap = base + '.zip.blockmap'
+    const binaryPrefix = `${config.binaryKeyPrefix}/${version}/${target}`
+    for (const name of [dmg, zip, blockmap]) await upload(name, `${binaryPrefix}/${name}`)
+    const feedName = `stable-mac-${arch}.yml`
+    const feedPath = file(feedName)
+    const zipBytes = (await stat(file(zip))).size
+    const zipSha512 = await digest(zip, 'sha512', 'base64')
+    const zipUrl = `${store.base}/${binaryPrefix}/${zip}`
+    await writeFile(feedPath, dump({
+      version,
+      files: [{ url: zipUrl, sha512: zipSha512, size: zipBytes }],
+      path: zipUrl,
+      sha512: zipSha512,
+      releaseDate: new Date().toISOString(),
+    }))
+    await upload(feedName, `${config.keyPrefix}/stable-mac.yml`, true)
+    macFeedNames.push(feedName)
+    pointers.push([feedName, `${config.keyPrefix}/stable-mac.yml`])
+  }
   const npm = args => execFileSync('npm', args, { encoding: 'utf8', env: { ...env, NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org' } })
   for (const item of archives) {
     const response = await fetch('https://registry.npmjs.org/' + encodeURIComponent(item.name) + '/' + item.version)
@@ -131,8 +163,7 @@ if (mode === 'candidate') {
     else if (!response.ok || (await response.json()).dist?.integrity !== item.integrity) throw new Error('npm version collision ' + item.name)
     if (npm(['view', item.name + '@' + item.version, 'dist.integrity']).trim() !== item.integrity) throw new Error('npm digest mismatch')
   }
-  const stableNames = names.filter(name => !name.includes('mac-'))
-  await githubRelease(stable, [...stableNames, manifest, ...pointers.map(([name]) => name)], false)
+  await githubRelease(stable, [...names, manifest, ...pointers.map(([name]) => name).filter(name => !macFeedNames.includes(name)), ...macFeedNames], false)
   await writeFile(file('plugins.json'), await readFile('market/dsh-0.3/index.json'))
   await upload('plugins.json', 'stable/catalog/dsh-0.3/plugins.json', true)
   for (const [name, path] of pointers) await upload(name, path, true)

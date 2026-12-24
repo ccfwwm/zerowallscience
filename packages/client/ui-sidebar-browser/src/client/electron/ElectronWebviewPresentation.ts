@@ -5,7 +5,7 @@ import css from '../view/Browser.module.css'
 
 /** The Electron tag API used by its navigation provider. */
 export interface WebviewElement extends HTMLElement {
-  loadURL(url: string): Promise<void>
+  loadURL(url: string, options?: { extraHeaders: string }): Promise<void>
   getURL(): string
   getTitle(): string
   canGoBack(): boolean

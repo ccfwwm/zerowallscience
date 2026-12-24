@@ -1,4 +1,5 @@
 /** Assemble Electron navigation and presentation behind the shared BrowserPage interface. */
+import type { DesktopLaunches } from './launch.ts'
 import type { DesktopBrowserBridge } from '../../types.ts'
 import type { BrowserPage, BrowserPageOptions } from '../browser/BrowserPage.ts'
 import { ElectronWebViewImpl } from './ElectronWebViewImpl.ts'
@@ -9,14 +10,15 @@ import { ElectronWebviewPresentation } from './ElectronWebviewPresentation.ts'
  * @param options - checkpoint and source-tab callbacks.
  * @param bridge - desktop-only transport.
  * @param workspace - storage account resolver.
+ * @param launches - desktop sign-in lifetime and one-use credentials.
  * @returns separate navigation and presentation faces.
  */
 export function createElectronPage(options: BrowserPageOptions, bridge: DesktopBrowserBridge,
-  workspace: (signal: AbortSignal) => Promise<string>): BrowserPage {
+  workspace: (signal: AbortSignal) => Promise<string>, launches?: DesktopLaunches): BrowserPage {
   const presentation = new ElectronWebviewPresentation({
     mounted: () => { frame.attach() },
     unmounted: () => { frame.detach() },
   })
-  const frame = new ElectronWebViewImpl(options, bridge, workspace, presentation)
+  const frame = new ElectronWebViewImpl(options, bridge, workspace, presentation, launches)
   return { frame, presentation }
 }

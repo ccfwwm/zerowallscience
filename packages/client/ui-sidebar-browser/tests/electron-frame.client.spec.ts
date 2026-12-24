@@ -1,8 +1,74 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
+import { DesktopLaunches } from '../src/client/electron/launch.ts'
 import { ElectronWebViewImpl } from '../src/client/electron/ElectronWebViewImpl.ts'
 import { ElectronWebviewPresentation, type WebviewElement } from '../src/client/electron/ElectronWebviewPresentation.ts'
 import type { DesktopBrowserBridge, DesktopBrowserLeaseId } from '../src/types.ts'
+
+it('consumes an isolated credential once and rejects expired or revoked launches', () => {
+  const launches = new DesktopLaunches()
+  const proof = 'a'.repeat(43) + '.' + 'b'.repeat(43)
+  const address = 'https://example.test/callback'
+  expect(() => launches.prepare('http://example.test', proof)).toThrow()
+  expect(() => launches.prepare(address, proof + '\r\nOther: value')).toThrow()
+  const url = launches.prepare(address, proof)
+  expect(url).not.toContain(proof)
+  expect(launches.consume(url + 'other')).toBeUndefined()
+  expect(launches.consume(url)).toBe(proof)
+  expect(launches.consume(url)).toBeUndefined()
+  vi.useFakeTimers()
+  try {
+    const stale = launches.prepare(address, proof)
+    vi.advanceTimersByTime(31_000)
+    expect(launches.consume(stale)).toBeUndefined()
+    const pending = launches.prepare(address, proof)
+    const scope = launches.scope(pending)!
+    launches.reset()
+    expect(scope.signal.aborted).toBe(true)
+    expect(launches.consume(pending)).toBeUndefined()
+    expect(launches.scope(launches.prepare(address, proof))?.partition).not.toBe(scope.partition)
+  } finally { launches.reset(); vi.useRealTimers() }
+})
+
+it('keeps the login header out of tab history and releases the guest on account change', async () => {
+  const launches = new DesktopLaunches()
+  const proof = 'a'.repeat(43) + '.' + 'b'.repeat(43)
+  const address = 'https://example.test/api/callback'
+  const target = launches.prepare(address, proof)
+  const element: WebviewElement = Object.assign(document.createElement('div'), {
+    loadURL: vi.fn(async () => {}), getURL: () => 'about:blank', getTitle: () => '',
+    canGoBack: () => false, canGoForward: () => false, clearHistory: vi.fn(),
+    goBack: vi.fn(), goForward: vi.fn(), reload: vi.fn(), isLoading: () => false,
+  })
+  const bridge: DesktopBrowserBridge = {
+    acquire: vi.fn(async () => ({ lease: 'test' as DesktopBrowserLeaseId, partition: 'login' })),
+    release: vi.fn(async () => {}), onOpenRequested: () => () => {},
+  }
+  const persist = vi.fn()
+  const presentation = new ElectronWebviewPresentation({ mounted: () => { frame.attach() }, unmounted: () => { frame.detach() } })
+  const frame = new ElectronWebViewImpl({ initial: undefined, persist, openRequested: vi.fn() },
+    bridge, async () => 'workspace', presentation, launches)
+  const create = vi.spyOn(presentation, 'createElement').mockReturnValue(element)
+  const host = document.createElement('div')
+  host.id = 'electron-frame-handoff'
+  document.body.append(host)
+  try {
+    presentation.mount(host.id)
+    frame.loadUrl({ kind: 'https', url: target, title: 'Preview' })
+    await vi.waitFor(() => { expect(host.firstElementChild).toBe(element) })
+    element.dispatchEvent(new Event('dom-ready'))
+    expect(bridge.acquire).toHaveBeenCalledWith(expect.stringMatching(/^workspace:desktop:/u))
+    expect(element.loadURL).toHaveBeenCalledExactlyOnceWith(address, { extraHeaders: 'X-Desktop-Handoff: ' + proof + '\r\n' })
+    expect(JSON.stringify(persist.mock.calls)).not.toContain(proof)
+    expect(launches.consume(target)).toBeUndefined()
+    launches.reset()
+    await vi.waitFor(() => { expect(bridge.release).toHaveBeenCalledWith('test') })
+  } finally {
+    await frame.dispose()
+    create.mockRestore()
+    host.remove()
+  }
+})
 
 it('clears a failed load when the main page retries without a toolbar command', async () => {
   let url = 'about:blank'

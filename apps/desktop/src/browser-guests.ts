@@ -144,6 +144,23 @@ export class DesktopBrowserGuests {
     browserSession.setDevicePermissionHandler(() => false)
     browserSession.setDisplayMediaRequestHandler((_request, callback) => { callback({}) })
     browserSession.on('will-download', (event) => { event.preventDefault() })
+    // Chromium carries loadURL extraHeaders through HTTP redirects. Only the first
+    // main-frame request may present a desktop handoff, even for same-origin hops.
+    const presented = new Set<number>()
+    browserSession.webRequest.onCompleted((details) => { presented.delete(details.id) })
+    browserSession.webRequest.onErrorOccurred((details) => { presented.delete(details.id) })
+    browserSession.webRequest.onBeforeSendHeaders((details, callback) => {
+      const headers = details.requestHeaders
+      const hasHandoff = Object.keys(headers).some(name => name.toLowerCase() === 'x-desktop-handoff')
+      const shouldRemove = presented.has(details.id) || details.resourceType !== 'mainFrame' ||
+        details.method !== 'GET' || !details.url.startsWith('https://')
+      if (hasHandoff && shouldRemove) {
+        callback({ requestHeaders: Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'x-desktop-handoff')) })
+        return
+      }
+      if (hasHandoff) presented.add(details.id)
+      callback({ requestHeaders: headers })
+    })
     browserSession.webRequest.onBeforeRequest((details, callback) => {
       const url = new URL(details.url)
       const network = ['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)

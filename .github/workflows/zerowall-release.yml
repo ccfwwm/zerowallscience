@@ -26,7 +26,7 @@ env:
   CI: '1'
   NODE_OPTIONS: --max-old-space-size=6144
   DSH_CLIENT_TITLE: ZeroWall Science
-  DSH_CLIENT_VERSION: 9.2.7
+  DSH_CLIENT_VERSION: 9.2.8
   RC_TAG: ${{ inputs.candidate }}
 
 jobs:
@@ -55,7 +55,7 @@ jobs:
           parent=$(git rev-parse HEAD^)
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/zerowall-release.yml/runs?event=push&head_sha=$parent" --jq '.workflow_runs[0].id // empty')
           if [ -z "$run" ]; then exit 0; fi
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '[.jobs[] | select((.name | startswith("build (")) and .conclusion == "success")] | length')
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '[.jobs[] | select((.name | startswith("build")) and .conclusion == "success")] | length')
           assets=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select((.name | startswith("python-")) and .expired == false)] | length')
           if [ "$passed" = 4 ] && [ "$assets" = 4 ]; then
             echo "previous=$run" >> "$GITHUB_OUTPUT"
@@ -71,8 +71,6 @@ jobs:
         include:
           - { os: windows-2025, target: win-x64 }
           - { os: ubuntu-24.04, target: linux-x64 }
-          - { os: macos-26, target: mac-arm64 }
-          - { os: macos-26-intel, target: mac-x64 }
     runs-on: ${{ matrix.os }}
     env:
       TARGET: ${{ matrix.target }}
@@ -144,11 +142,92 @@ jobs:
           compression-level: 0
           retention-days: 21
 
+  build-macos:
+    needs: inputs
+    if: needs.inputs.outputs.previous == '' && inputs.operation != 'promote'
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [mac-arm64, mac-x64]
+    runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]
+    concurrency:
+      group: macos-desktop-package
+      cancel-in-progress: false
+    env:
+      TARGET: ${{ matrix.target }}
+      DSH_PACKAGING_CONFIG_DIR: /Users/ccf/.zerowallscience-signing
+      DSH_PACKAGING_PRESET: production
+      DSH_DESKTOP_AUTO_UPDATE_ENV: production
+      DSH_DESKTOP_UPDATE_CHANNEL: latest
+      DSH_DESKTOP_APP_ID: com.zerowallscience.desktop
+      DSH_CLIENT_VERSION: 9.2.8
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          clean: true
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+      - uses: pnpm/action-setup@v5.0.0
+      - name: Check Rosetta for Intel packaging
+        if: matrix.target == 'mac-x64'
+        run: arch -x86_64 /usr/bin/true
+      - run: pnpm install --frozen-lockfile
+      - run: node distribution/scripts/restore-mcp-assets.mjs
+      - run: node distribution/scripts/sync-update-policy.mjs --check
+      - run: pnpm run zerowall:verify-formal
+      - name: Verify the Skills registry and the shipped instruction files
+        run: |
+          node distribution/plugins/dsh-plugin-skills/scripts/sync-registry.mjs --check
+          pnpm --filter @zerowall/dsh-plugin-skills exec vitest run test/catalog-sources.spec.ts test/management.spec.ts
+          pnpm --filter @zerowall/dsh-plugin-mcp exec vitest run test/cellgemma.spec.ts
+      - run: pnpm --filter @zerowall/dsh-plugin-python exec vitest run test/runtime-assets.spec.ts
+      - run: pnpm exec vitest run apps/desktop-host/tests/profile.spec.ts
+      - name: Check signed macOS packaging configuration
+        run: |
+          if [[ "$TARGET" == 'mac-arm64' ]]; then
+            pnpm run package:desktop:mac:arm64 --check --build-version "$DSH_CLIENT_VERSION"
+          else
+            pnpm run package:desktop:mac:x64 --check --build-version "$DSH_CLIENT_VERSION"
+          fi
+      - name: Build signed macOS installer
+        run: |
+          if [[ "$TARGET" == 'mac-arm64' ]]; then
+            pnpm run package:desktop:mac:arm64 --build-version "$DSH_CLIENT_VERSION"
+          else
+            pnpm run package:desktop:mac:x64 --build-version "$DSH_CLIENT_VERSION"
+          fi
+      - run: node distribution/scripts/desktop-assets.mjs
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: python-${{ matrix.target }}
+          path: distribution/plugins/dsh-plugin-python/resources/runtime/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Check startup, migration and update recovery
+        run: >-
+          pnpm exec vitest run
+          apps/desktop/tests/upgrade-backup.spec.ts apps/desktop/tests/project-manager.spec.ts
+          apps/desktop/tests/main-startup.spec.ts apps/desktop/tests/signed-update-index.spec.ts
+          apps/desktop/tests/resumable-installer.spec.ts apps/desktop/tests/update-http-executor.spec.ts
+          apps/desktop/tests/update-coordinator.spec.ts apps/desktop/tests/update-settings.spec.ts
+          apps/desktop/tests/settings.spec.ts packages/client/ui-plugin-manager/tests/manager-store.client.spec.ts
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: science-${{ matrix.target }}
+          path: .artifacts/release/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 21
+
   plugins:
-    needs: [inputs, build]
+    needs: [inputs, build, build-macos]
     if: >-
       always() && !cancelled() && needs.inputs.result == 'success' &&
-      (needs.build.result == 'success' || (github.event_name == 'push' && needs.inputs.outputs.previous != '' && needs.build.result == 'skipped'))
+      ((needs.build.result == 'success' && needs.build-macos.result == 'success') ||
+      (github.event_name == 'push' && needs.inputs.outputs.previous != '' && needs.build.result == 'skipped' && needs.build-macos.result == 'skipped'))
     permissions:
       contents: read
       actions: read
@@ -191,9 +270,9 @@ jobs:
     if: >-
       always() && github.event_name == 'workflow_dispatch' &&
       github.repository == 'ccfwwm/zerowallscience' && github.ref == 'refs/heads/main' &&
-      ((inputs.operation == 'candidate' && needs.build.result == 'success' && needs.plugins.result == 'success') ||
-      (inputs.operation == 'promote' && needs.build.result == 'skipped'))
-    needs: [build, plugins]
+      ((inputs.operation == 'candidate' && needs.build.result == 'success' && needs.build-macos.result == 'success' && needs.plugins.result == 'success') ||
+      (inputs.operation == 'promote' && needs.build.result == 'skipped' && needs.build-macos.result == 'skipped'))
+    needs: [build, build-macos, plugins]
     environment: ${{ inputs.operation == 'promote' && 'zerowall-production' || 'zerowall-candidate' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90

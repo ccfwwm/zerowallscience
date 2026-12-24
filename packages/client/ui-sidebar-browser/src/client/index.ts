@@ -11,6 +11,7 @@ import { BrowserTitle } from './view/BrowserTitle.tsx'
 import { createBrowserControllers } from './browser/BrowserController.ts'
 import type { BrowserInjected } from './browser/BrowserController.ts'
 import { createIframePage } from './pages.ts'
+import { DesktopLaunches } from './electron/launch.ts'
 import { createElectronPage } from './electron/pages.ts'
 import type { DesktopBrowserBridge } from '../types.ts'
 import { browserWorkspace } from './electron/workspace.ts'
@@ -96,8 +97,17 @@ export function apply(ctx: Context): void {
   }
   if (desktop === undefined) installFrames(ctx, () => createIframePage)
   else ctx.inject(['workspaces'], (scope) => {
+    const launches = new DesktopLaunches()
+    scope.effect(() => () => launches.reset(), 'ui-sidebar-browser.launches')
+    scope.provide('desktopBrowserLogin', {
+      reset: () => launches.reset(),
+      open: (address: string, proof: string) => {
+        const url = launches.prepare(address, proof)
+        scope.sidebarRight.openTab('browser', { params: { url }, revealIfOpened: false })
+      },
+    })
     installFrames(scope, sessionId => options => createElectronPage(options, desktop,
-      signal => browserWorkspace(scope.workspaces.list, sessionId, signal)))
+      signal => browserWorkspace(scope.workspaces.list, sessionId, signal), launches))
   })
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: BROWSER_ID, store,

@@ -30,7 +30,7 @@ it('isolates preview and stable feeds and rejects channel, platform, or old serv
   expect(resolveZeroWallReleaseConfig({ DSH_DESKTOP_UPDATE_CHANNEL: 'latest' }, 'win32', 'x64').publicUrl).toContain('/newui/stable/win-x64/')
   expect(() => resolveZeroWallReleaseConfig({ DSH_DESKTOP_UPDATE_CHANNEL: 'latest', DSH_DESKTOP_AUTO_UPDATE_ENV: 'test' }, 'win32', 'x64')).toThrow()
   expect(() => resolveZeroWallReleaseConfig({ ZEROWALL_DOWNLOAD_ORIGIN: 'https://download.deepseek.com' }, 'win32', 'x64')).toThrow()
-  expect(() => resolveZeroWallReleaseConfig({}, 'linux', 'x64')).toThrow()
+  expect(resolveZeroWallReleaseConfig({}, 'linux', 'x64').publicUrl).toContain('/newui/preview/linux-x64/')
 })
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'zerowall-publish-')); roots.push(root)
