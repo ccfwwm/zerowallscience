@@ -136,7 +136,7 @@
     "@types/node": "24.10.1",
     "tsx": "^4.22.4",
     "vitest": "^4.0.18",
-    "esbuild": "0.27.7",
+    "esbuild": "0.28.1",
     "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.4",
     "@deepseek-ai/dsh-attachment": "0.3.0-rc.4",
     "@deepseek-ai/dsh-client-connection": "0.3.0-rc.4",

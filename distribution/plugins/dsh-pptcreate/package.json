@@ -95,7 +95,7 @@
     "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*",
     "@deepseek-ai/dsh-native-command": "0.3.0-rc.4",
     "@types/node": "^24.10.1",
-    "esbuild": "0.27.7",
+    "esbuild": "0.28.1",
     "tsup": "^8.5.0",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4",

@@ -100,7 +100,7 @@
     "@deepseek-ai/dsh-credentials": "0.3.0-rc.4",
     "typescript": "6.0.3",
     "vitest": "^4.1.10",
-    "esbuild": "0.27.7",
+    "esbuild": "0.28.1",
     "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.4",
     "@deepseek-ai/dsh-skill": "0.3.0-rc.4",
     "@zerowall/dsh-plugin-environment": "0.2.0",
