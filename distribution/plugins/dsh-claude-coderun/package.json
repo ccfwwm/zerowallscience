@@ -242,7 +242,7 @@
     "@deepseek-ai/dsh-permission-presets": "0.3.0-rc.4",
     "@deepseek-ai/dsh-sandbox-policy": "0.3.0-rc.4",
     "@deepseek-ai/dsh-user-approval": "0.3.0-rc.4",
-    "esbuild": "0.27.7",
+    "esbuild": "0.28.1",
     "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.4",
     "react": "^19.3.1",
     "@deepseek-ai/dsh-client-ui-plugin-manager": "0.3.0-rc.4",
