@@ -82,7 +82,7 @@
   },
   "dependencies": {
     "zod": "4.6.6",
-    "semver": "7.8.5"
+    "semver": "7.8.6"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.1.0",
