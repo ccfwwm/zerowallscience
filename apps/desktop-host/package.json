@@ -143,7 +143,7 @@
     "@deepseek-ai/dsh-remote-config": "workspace:*"
   },
   "devDependencies": {
-    "ws": "^8.21.3",
+    "ws": "^8.23.0",
     "@types/ws": "^8.18.1",
     "@deepseek-ai/dsh-api-gateway": "workspace:*",
     "@deepseek-ai/dsh-api-remote-access": "workspace:*",
