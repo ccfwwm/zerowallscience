@@ -1,0 +1,43 @@
+import { useEffect, useState } from 'react'
+import { Palette, Presentation } from 'lucide-react'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { NS } from '../../base-client-helpers.js'
+
+/** Both cards fit under Files and Side chat even in the single-column guide. */
+export const projectCards = [
+  { application: 'presenton', order: 12, title: 'account.pptPreview', description: 'account.pptDescription', icon: Presentation },
+  { application: 'canvas', order: 13, title: 'account.canvasPreview', description: 'account.canvasDescription', icon: Palette },
+] as const
+
+type TabProps = PropsRuntime<'sidebar.right.pane.tab'>
+type Tab = ReturnType<TabProps['useTabInfo']>['tab']
+export type ProjectSource = Pick<Tab, 'signal' | 'actions'>
+type ProjectProps = TabProps & PropsLocale<typeof NS> & {
+  application: typeof projectCards[number]['application']
+  openProject: (project: string, source: ProjectSource) => Promise<void>
+  openSettings: () => void
+}
+
+/** Replace only the initiating pane after the account service issues a fresh ticket. */
+export function ProjectTab({ application, openProject, openSettings, useTabInfo, t }: ProjectProps) {
+  const { tab: { actions, signal, visible } } = useTabInfo()
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!visible || failed || signal.aborted) return
+    const lifetime = new AbortController()
+    const active = AbortSignal.any([signal, lifetime.signal])
+    void Promise.resolve().then(async () => {
+      if (!active.aborted) await openProject(application, { actions, signal: active })
+    }).catch(() => { if (!active.aborted) setFailed(true) })
+    return () => { lifetime.abort() }
+  }, [actions, application, failed, openProject, signal, visible])
+
+  return <div style={{ display: 'grid', gap: 12, justifyItems: 'center', padding: 24 }}>
+    <span role="status">{t(failed ? 'account.projectFailed' : 'account.projectOpening')}</span>
+    {failed && <>
+      <button type="button" onClick={() => setFailed(false)}>{t('account.projectRetry')}</button>
+      <button type="button" onClick={openSettings}>{t('account.settingsNav')}</button>
+    </>}
+  </div>
+}

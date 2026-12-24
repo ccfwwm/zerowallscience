@@ -375,8 +375,14 @@ it.each([undefined, '2'])('passes macOS pack concurrency %s only to workspace pa
   const packs = calls.filter(call => call[0].startsWith('run release:pack'))
   expect(packs).toHaveLength(2)
   for (const call of packs) expect(call[2].slice(-2)).toEqual(['--concurrency', concurrency ?? '4'])
+  const python = calls.filter(call => call[0].startsWith('exec node distribution/scripts/prepare-python-runtime.mjs '))
+  expect(python).toHaveLength(1)
+  expect(python[0]![0]).toContain('--target mac-arm64')
+  expect(python[0]![0]).toContain('--refresh-lock')
+  expect(calls.indexOf(python[0]!)).toBeLessThan(calls.findIndex(call => call[0] === 'run prepare:packages'))
   for (const call of calls) {
-    expect(call[3].env.HTTP_PROXY).toBe(/^run prepare:(?:runtime|dsh)$/u.test(call[0]) ? 'http://downloads.example:8080' : undefined)
+    const downloads = /^run prepare:(?:runtime|dsh)$/u.test(call[0]) || call === python[0]
+    expect(call[3].env.HTTP_PROXY).toBe(downloads ? 'http://downloads.example:8080' : undefined)
   }
   expect(withMacOSNotarizationProxy).not.toHaveBeenCalled()
 })

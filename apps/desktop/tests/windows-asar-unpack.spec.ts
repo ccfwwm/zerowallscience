@@ -108,7 +108,7 @@ async function fixture(external: boolean) {
   return { root, appDir, source, resources, config, context, names }
 }
 
-async function packageFixture(input: Awaited<ReturnType<typeof fixture>>) {
+async function packageFixture(input: Awaited<ReturnType<typeof fixture>>, shellFiles: readonly string[] = []) {
   const destination = join(input.resources, 'app')
   const matchers = getFileMatchers(input.config, 'asarUnpack', destination, {
     defaultSrc: input.appDir, globalOutDir: dirname(input.resources), customBuildOptions: {},
@@ -127,9 +127,21 @@ async function packageFixture(input: Awaited<ReturnType<typeof fixture>>) {
     }
   }
   await visit(mapping.from)
+  const sets = [{ src: mapping.from, destination: join(destination, 'dsh'), files, metadata }]
+  if (shellFiles.length) {
+    const shell = { src: input.appDir, destination, files: Array<string>(), metadata: new Map<string, Stats>() }
+    for (const relative of shellFiles) {
+      const file = join(shell.src, 'node_modules', relative)
+      await mkdir(dirname(file), { recursive: true })
+      await writeFile(file, relative.endsWith('.json') ? '{}' : 'export {}')
+      shell.files.push(file)
+      shell.metadata.set(file, await lstat(file))
+    }
+    sets.push(shell)
+  }
   await new AsarPackager({ info: { getWorkspaceRoot: async () => input.root } }, {
     defaultDestination: destination, resourcePath: input.resources, options: {}, unpackPattern: matchers[0]!.createFilter(),
-  }).pack([{ src: mapping.from, destination: join(destination, 'dsh'), files, metadata }])
+  }).pack(sets)
 }
 
 it('includes the diagnostic worker in the archive selected by the shipping file rules', async () => {
@@ -237,7 +249,7 @@ it.each([true, false])('validates the real builder hook for unsigned=%s', async 
   // Packaging hooks may mutate a separate builder config object during execution.
   input.config.asarUnpack = [...config.asarUnpack]
   await config.beforePack(input.context)
-  await packageFixture(input)
+  await packageFixture(input, ['debug/package.json', 'debug/src/index.js', 'ms/package.json', 'ms/index.js'])
   await config.afterPack(input.context)
   if (!unsigned) await config.afterSign(input.context)
   const file = join(input.resources, 'app.asar.unpacked', 'dsh', 'node_modules', 'foo', 'custom.binary')

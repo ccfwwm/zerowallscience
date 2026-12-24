@@ -66,10 +66,27 @@ async function boot(platform: ShortcutPlatform = 'macos', runtime: 'desktop' | '
   ctx.provide('locale', locale as never)
   const fiber = ctx.plugin({ inject: [...inject], apply })
   await fiber.await()
-  return { tabs, registered, dictionaries, fiber, openTabs, registry, sidebar, target }
+  return { ctx, tabs, registered, dictionaries, fiber, openTabs, registry, sidebar, target }
 }
 
 describe('ui-sidebar-browser apply', () => {
+  it('replaces the requesting project tab without passing its proof to the tab store', async () => {
+    vi.stubGlobal('dshDesktop', { protocolVersion: 1, browser: {} })
+    const { ctx } = await boot()
+    const login = ctx.get('desktopBrowserLogin') as {
+      open: (url: string, proof: string, source: { openTab: () => void }) => void
+    }
+    const openTab = vi.fn()
+    const proof = 'a'.repeat(43) + '.' + 'b'.repeat(43)
+    const url = 'https://ppt.aicodeme.xyz/api/v1/auth/sub2api/callback'
+    login.open(url, proof, { openTab })
+    expect(openTab).toHaveBeenCalledExactlyOnceWith('browser', {
+      params: { url: expect.stringMatching(/^https:\/\/ppt\.aicodeme\.xyz\/api\/v1\/auth\/sub2api\/callback#[a-f0-9-]{36}$/u) },
+      replaceTab: true, revealIfOpened: false,
+    })
+    expect(JSON.stringify(openTab.mock.calls)).not.toContain(proof)
+  })
+
   it.each([0, 1])('binds and rebinds session controllers under desktop protocol %s', async (protocolVersion) => {
     const acquire = vi.fn(async () => ({ lease: 'test-lease' as DesktopBrowserLeaseId, partition: 'test-partition' }))
     const bridge: DesktopBrowserBridge = {

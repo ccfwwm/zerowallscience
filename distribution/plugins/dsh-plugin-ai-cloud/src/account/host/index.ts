@@ -31,6 +31,11 @@ const LOGIN_KEY = 'zerowall.ai-cloud.login'
 const MANUAL_SIGNOUT_KEY = 'zerowall.ai-cloud.manual-signout'
 const PREFERRED_BASE_KEY = 'zerowall.ai-cloud.preferred-base'
 const KEY_PREFIX = 'zerowall.ai-cloud.group.'
+const PROJECT_CALLBACKS = new Map([
+  ['presenton', 'https://ppt.aicodeme.xyz/api/v1/auth/sub2api/callback'],
+  ['canvas', 'https://canvas.aicodeme.xyz/api/studio/callback'],
+  ['compainexus', 'https://comainexus.com/api/compai/auth/sub2api/callback'],
+])
 const KEYS_PATH = '/keys?page=1&page_size=1000&sort_by=created_at&sort_order=desc'
 
 interface StoredSession {
@@ -525,26 +530,35 @@ export class AiCloudClient {
   }
 
   async projectLogin(application: string): Promise<{ url: string; proof: string }> {
-    const paths = new Map([
-      ['canvas', '/api/studio/callback'], ['presenton', '/api/v1/auth/sub2api/callback'],
-      ['compainexus', '/api/compai/auth/sub2api/callback'],
-    ])
-    const path = paths.get(application)
-    if (!path) throw new Error('Unknown application')
+    const callback = PROJECT_CALLBACKS.get(application)
+    if (!callback) throw new Error('Unknown application')
+    const { origin, pathname } = new URL(callback)
     const revision = this.identityRevision
     if (this.identityAction?.revision === revision) await this.identityAction.settled
     const session = await this.requireSession()
     if (revision !== this.identityRevision || await this.isManuallySignedOut()) throw new Error('ACCOUNT_STATE_CHANGED')
-    const state = randomBytes(32).toString('base64url')
-    const response = await this.request(session.baseUrl, '/creative-studio/handoff', {
-      method: 'POST', token: session.accessToken, body: { application, state, callback_path: path },
-    })
-    const data = envelope(response.body)
-    const url = new URL(String(data.callback_url))
-    if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search ||
-        url.pathname !== path || typeof data.code !== 'string' || !/^[\w-]{43}$/u.test(data.code) ||
-        revision !== this.identityRevision) throw new Error('Invalid project launch')
-    return { url: url.href, proof: data.code + '.' + state }
+    const issue = async (account: StoredSession) => {
+      if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+      const state = randomBytes(32).toString('base64url')
+      const response = await this.request(account.baseUrl, '/creative-studio/handoff', {
+        method: 'POST', token: account.accessToken,
+        body: { application, state, target_origin: origin, callback_path: pathname },
+      })
+      const data = envelope(response.body)
+      if (data.callback_url !== callback || typeof data.code !== 'string' || !/^[\w-]{43}$/u.test(data.code) ||
+          revision !== this.identityRevision) throw new Error('Invalid project launch')
+      return { url: callback, proof: data.code + '.' + state }
+    }
+    try { return await issue(session) }
+    catch (error) {
+      if (!(error instanceof GatewayHttpError) || error.status !== 401 || revision !== this.identityRevision) throw error
+      // Use the same saved-login recovery as startup. Never replay a ticket or switch identities.
+      if ((await this.current()).status !== 'signedIn') throw error
+      const next = await this.requireSession()
+      if (next.accessToken === session.accessToken || next.email !== session.email ||
+          (session.userId !== undefined && session.userId !== next.userId)) throw error
+      return issue(next)
+    }
   }
 
   async checkoutInfo(): Promise<AiCloudCheckoutInfo> {

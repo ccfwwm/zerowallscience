@@ -556,11 +556,11 @@ export async function packageTarget(
     await prepareRuntime()
   }
   if (signPrimaryRuntime) await execute(['run', 'sign:primary-runtime'], electronBuilderEnv)
-  if (targetEnv.ZEROWALL_OFFICIAL_UNSIGNED === '1' || targetEnv.ZEROWALL_MAC_PREVIEW === '1') {
+  if (target.platform === 'darwin' || targetEnv.ZEROWALL_OFFICIAL_UNSIGNED === '1') {
     const python = join(buildPaths.runtime, 'primary-runtime', 'dependencies', 'python',
       ...target.platform === 'win32' ? ['python.exe'] : ['bin', 'python3'])
     await execute(['exec', 'node', 'distribution/scripts/prepare-python-runtime.mjs', '--target', target.name,
-      '--python', python, ...target.platform === 'win32' ? [] : ['--refresh-lock']], targetEnv, REPOSITORY_ROOT)
+      '--python', python, ...target.platform === 'win32' ? [] : ['--refresh-lock']], downloadEnv, REPOSITORY_ROOT)
   }
   await execute(['run', 'prepare:packages'], targetEnv)
   await execute(['run', 'prepare:dsh', ...(signPrimaryRuntime ? ['--defer-runtime-smoke'] : [])], downloadEnv)

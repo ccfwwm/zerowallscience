@@ -4,6 +4,8 @@ English | [中文](README.zh.md)
 
 ## Summary
 
+Choose Ciyuan PPT or Ciyuan Creative Studio on the Desktop right sidebar's Start page to open the project with your current cloud account. Custom ordering or row limits may put the cards under More. Each launch sends a single-use credential to the project's fixed HTTPS callback. Switching accounts or signing out ends the previous account's browser sessions.
+
 On official Desktop 9.x, remembered credentials use an OS-encrypted Electron vault through private parent-process IPC. Child-process disconnects and timeouts reject the operation and release listeners. Other hosts retain the configured credential provider.
 
 AI Cloud. Provides ZeroWall sign-in, model catalogs, chat and media calls. Credentials stay in Host secure storage. Sign in and synchronize the catalog before choosing models in each feature plugin.

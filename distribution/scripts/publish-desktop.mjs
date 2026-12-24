@@ -4,11 +4,10 @@ import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'nod
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { dump } from 'js-yaml'
+import { verifyMacFeed, verifyPluginInventory } from './desktop-inventory.mjs'
 import { openQiniuStore } from '../../apps/desktop/scripts/zerowall-qiniu-store.mjs'
 import { stageStableRelease, promoteStableRelease } from '../../apps/desktop/scripts/publish-zerowall-stable.ts'
 import { verifyDesktopUpdateIndex } from '../../apps/desktop/src/signed-update-index.ts'
-import { resolveZeroWallReleaseConfig } from '../../apps/desktop/scripts/zerowall-release-config.mjs'
 
 const env = process.env
 const repo = 'ccfwwm/zerowallscience'
@@ -47,8 +46,8 @@ async function upload(name, key, mutable = false) {
   await store.verify(asset)
 }
 async function githubRelease(id, names, preview) {
-  const notes = preview ? 'ZeroWall Science 9.2.8 候选版。macOS 产物来自已签名、公证的 ccfmacmini 构建，请在观察窗口内完成安装与更新验收。'
-    : 'ZeroWall Science 9.2.8，包含 Windows、Linux、macOS ARM64 和 macOS Intel 产物。'
+  const notes = 'ZeroWall Science ' + version + (preview ? ' 候选版' : '') +
+    '。右侧栏「开始」页新增词元PPT和词元创意坊，可直接使用当前云账户。升级后自动同步可用模型分组。支持 Windows、Linux、macOS ARM64 和 Intel。'
   gh('create', id, '--target', env.GITHUB_SHA, '--draft', '--title', 'ZeroWall Science ' + id, '--notes', notes,
     ...(preview ? ['--prerelease'] : []))
   for (const name of names) gh('upload', id, file(name))
@@ -75,7 +74,8 @@ if (mode === 'promote') {
 }
 const installer = target => 'zerowall-science-' + version + '-' + target + (target === 'win-x64' ? '.exe' : '.AppImage')
 const archives = (await read(file('manifest.json'))).packages
-if (archives.length !== 16 || new Set(archives.map(row => row.name)).size !== 16) throw new Error('Incomplete plugin archives')
+verifyPluginInventory(archives, await read('apps/desktop-host/package.json'))
+const macUploads = []
 const names = ['manifest.json', 'installed-validation.json', installer('win-x64'), installer('win-x64') + '.blockmap',
   installer('win-x64') + '.plugins.json', installer('linux-x64'), ...targets.map(t => t + '.json')]
 for (const target of targets) {
@@ -83,11 +83,17 @@ for (const target of targets) {
   if (info.target !== target || info.commit !== env.GITHUB_SHA || info.version !== version || info.dsh !== dsh
     || !Number.isInteger(info.hostProtocol) || !/^\d+$/.test(info.abi) || !Object.keys(info.plugins).length) throw new Error('Invalid ' + target)
   if (target.startsWith('mac-')) {
-    for (const ext of ['dmg', 'zip', 'zip.blockmap']) names.push('zerowall-science-' + version + '-' + target + '.' + ext)
+    const base = 'zerowall-science-' + version + '-' + target
+    const feed = 'stable-' + target + '.yml'
+    const binaries = ['dmg', 'zip', 'zip.blockmap'].map(ext => base + '.' + ext)
+    const destination = verifyMacFeed(info, await readFile(file(feed), 'utf8'),
+      (await stat(file(base + '.zip'))).size, await digest(base + '.zip', 'sha512', 'base64'))
+    macUploads.push({ ...destination, feed, binaries })
+    names.push(...binaries, feed)
   }
 }
 for (const item of archives) {
-  if (!/^@zerowall\/[a-z0-9-]+$/.test(item.name) || item.version !== '0.2.0'
+  if (!/^@zerowall\/[a-z0-9-]+$/.test(item.name)
     || item.file !== item.name.slice(1).replace('/', '-') + '-' + item.version + '.tgz'
     || 'sha512-' + await digest(item.file, 'sha512', 'base64') !== item.integrity) throw new Error('Plugin archive mismatch')
   names.push(item.file)
@@ -126,35 +132,9 @@ if (mode === 'candidate') {
     await upload(filename, prefix + filename)
     pointers.push([filename, 'stable/updates/v2/' + target + '.json'])
   }
-  const macFeedNames = []
-  for (const target of ['mac-arm64', 'mac-x64']) {
-    const arch = target === 'mac-arm64' ? 'arm64' : 'x64'
-    const config = resolveZeroWallReleaseConfig({
-      DSH_DESKTOP_APP_ID: 'com.zerowallscience.desktop',
-      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
-      DSH_DESKTOP_UPDATE_CHANNEL: 'latest',
-    }, 'darwin', arch)
-    const base = 'zerowall-science-' + version + '-' + target
-    const dmg = base + '.dmg'
-    const zip = base + '.zip'
-    const blockmap = base + '.zip.blockmap'
-    const binaryPrefix = `${config.binaryKeyPrefix}/${version}/${target}`
-    for (const name of [dmg, zip, blockmap]) await upload(name, `${binaryPrefix}/${name}`)
-    const feedName = `stable-mac-${arch}.yml`
-    const feedPath = file(feedName)
-    const zipBytes = (await stat(file(zip))).size
-    const zipSha512 = await digest(zip, 'sha512', 'base64')
-    const zipUrl = `${store.base}/${binaryPrefix}/${zip}`
-    await writeFile(feedPath, dump({
-      version,
-      files: [{ url: zipUrl, sha512: zipSha512, size: zipBytes }],
-      path: zipUrl,
-      sha512: zipSha512,
-      releaseDate: new Date().toISOString(),
-    }))
-    await upload(feedName, `${config.keyPrefix}/stable-mac.yml`, true)
-    macFeedNames.push(feedName)
-    pointers.push([feedName, `${config.keyPrefix}/stable-mac.yml`])
+  for (const mac of macUploads) {
+    for (const name of mac.binaries) await upload(name, mac.prefix + '/' + name)
+    pointers.push([mac.feed, mac.pointer])
   }
   const npm = args => execFileSync('npm', args, { encoding: 'utf8', env: { ...env, NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org' } })
   for (const item of archives) {
@@ -163,7 +143,7 @@ if (mode === 'candidate') {
     else if (!response.ok || (await response.json()).dist?.integrity !== item.integrity) throw new Error('npm version collision ' + item.name)
     if (npm(['view', item.name + '@' + item.version, 'dist.integrity']).trim() !== item.integrity) throw new Error('npm digest mismatch')
   }
-  await githubRelease(stable, [...names, manifest, ...pointers.map(([name]) => name).filter(name => !macFeedNames.includes(name)), ...macFeedNames], false)
+  await githubRelease(stable, [...new Set([...names, manifest, ...pointers.map(([name]) => name)])], false)
   await writeFile(file('plugins.json'), await readFile('market/dsh-0.3/index.json'))
   await upload('plugins.json', 'stable/catalog/dsh-0.3/plugins.json', true)
   for (const [name, path] of pointers) await upload(name, path, true)

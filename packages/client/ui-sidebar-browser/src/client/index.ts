@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type { SidebarRightTabActions } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { BrowserBody, type BrowserBodyProps } from './view/BrowserBody.tsx'
 import { BrowserTitle } from './view/BrowserTitle.tsx'
@@ -101,9 +101,10 @@ export function apply(ctx: Context): void {
     scope.effect(() => () => launches.reset(), 'ui-sidebar-browser.launches')
     scope.provide('desktopBrowserLogin', {
       reset: () => launches.reset(),
-      open: (address: string, proof: string) => {
+      open: (address: string, proof: string, source?: Pick<SidebarRightTabActions, 'openTab'>) => {
         const url = launches.prepare(address, proof)
-        scope.sidebarRight.openTab('browser', { params: { url }, revealIfOpened: false })
+        if (source) source.openTab('browser', { params: { url }, revealIfOpened: false, replaceTab: true })
+        else scope.sidebarRight.openTab('browser', { params: { url }, revealIfOpened: false })
       },
     })
     installFrames(scope, sessionId => options => createElectronPage(options, desktop,

@@ -24,7 +24,7 @@ async function withDirectory(action: (directory: string) => Promise<void>): Prom
 
 describe('Desktop local packaging configuration', () => {
   it.each(['com.zerowall.science', 'com.deepseek.dsh', 'com.example.other'])('rejects the macOS release identifier %s', (appId) => {
-    expect(() => validateDesktopPackageEnvironment({ ...RELEASE, DSH_DESKTOP_APP_ID: appId }, MACOS))
+    expect(() => validateDesktopPackageEnvironment({ ...RELEASE, DSH_PACKAGING_PRESET: 'production', DSH_DESKTOP_APP_ID: appId }, MACOS))
       .toThrow('DSH_DESKTOP_APP_ID=com.zerowallscience.desktop')
   })
 

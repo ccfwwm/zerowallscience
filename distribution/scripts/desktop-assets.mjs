@@ -1,5 +1,6 @@
 /** Collect only allowlisted installer outputs and their compatibility metadata. */
-import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { desktopTargetBuildPaths, preparedElectronExecutable } from '../../apps/desktop/scripts/desktop-build-paths.mjs'
 import { execFileSync } from 'node:child_process'
@@ -7,17 +8,47 @@ import { execFileSync } from 'node:child_process'
 const target = process.env.TARGET
 const dir = '.artifacts/release'
 const paths = desktopTargetBuildPaths(target, process.env)
-const files = await readdir(paths.unsignedArtifacts)
+const mac = target === 'mac-arm64' || target === 'mac-x64'
+const output = mac ? paths.artifacts : paths.unsignedArtifacts
+const files = await readdir(output)
 const read = async file => JSON.parse(await readFile(file, 'utf8'))
 const { version } = await read('apps/desktop/package.json')
 const windows = target === 'win-x64'
 const extensions = windows ? ['exe', 'exe.blockmap', 'exe.plugins.json'] : target === 'linux-x64' ? ['AppImage'] : ['dmg', 'zip', 'zip.blockmap']
 await mkdir(dir, { recursive: true })
+let signing
+if (mac) {
+  if (process.platform !== 'darwin') throw new Error('Signed Mac assets must be checked on macOS')
+  const { createDesktopUploadPlan } = await import('../../apps/desktop/scripts/desktop-upload-plan.ts')
+  const { verifyMacOSDiskImage, verifyMacOSNotarizedApplication } = await import('../../apps/desktop/scripts/verify-macos-signature.mjs')
+  const environment = { ...process.env, DSH_DESKTOP_UPDATE_PROVIDER: 'qiniu' }
+  const plan = await createDesktopUploadPlan(target, { environment, packagedProductVersion: version, artifactsRoot: output })
+  if (plan.version !== version || plan.environment !== 'production' || !plan.commit ||
+      (process.env.GITHUB_SHA && (plan.dirty !== false || plan.commit !== process.env.GITHUB_SHA))) {
+    throw new Error('Signed Mac build does not match the release checkout')
+  }
+  const identity = { signingIdentity: 'changfu chen (RW4KSAZTM7)', teamId: 'RW4KSAZTM7' }
+  const base = 'zerowall-science-' + version + '-' + target
+  verifyMacOSDiskImage(join(output, base + '.dmg'), identity)
+  const unpacked = await mkdtemp(join(tmpdir(), 'zerowall-verify-'))
+  try {
+    execFileSync('/usr/bin/ditto', ['-x', '-k', join(output, base + '.zip'), unpacked])
+    const app = join(unpacked, 'ZeroWall Science.app')
+    verifyMacOSNotarizedApplication(app, identity)
+    const binary = join(app, 'Contents/MacOS/ZeroWall Science')
+    execFileSync('/usr/bin/lipo', ['-verify_arch', target === 'mac-arm64' ? 'arm64' : 'x86_64', binary])
+  } finally { await rm(unpacked, { recursive: true, force: true }) }
+  const feed = plan.artifacts.find(asset => asset.channelMetadata)
+  if (!feed?.contents || feed.filename !== 'stable-mac.yml') throw new Error('Missing stable Mac feed')
+  await writeFile(join(dir, 'stable-' + target + '.yml'), feed.contents)
+  signing = { teamId: identity.teamId, notarized: true, dirty: plan.dirty, commit: plan.commit }
+}
 for (const ext of extensions) {
   const filename = 'zerowall-science-' + version + '-' + target + '.' + ext
   const matches = files.filter(entry => entry.endsWith('.' + ext) && entry.includes(version))
   if (matches.length !== 1) throw new Error('Expected one ' + ext + ' for ' + target + ' in ' + files.join(', '))
-  await copyFile(join(paths.unsignedArtifacts, matches[0]), join(dir, filename))
+  if (mac && matches[0] !== filename) throw new Error('Unexpected Mac artifact name')
+  await copyFile(join(output, matches[0]), join(dir, filename))
 }
 const { plugins, dsh } = await read(join(paths.dsh, 'bundled-plugins.json'))
 const abi = execFileSync(preparedElectronExecutable(paths.electron, process.platform), ['-p', 'process.versions.modules'], {
@@ -26,4 +57,4 @@ const abi = execFileSync(preparedElectronExecutable(paths.electron, process.plat
 if (!/^\d+$/.test(abi)) throw new Error('Unknown Electron ABI')
 const { release } = await read(join(paths.dsh, 'desktop-runtime.json'))
 await writeFile(join(dir, target + '.json'), JSON.stringify({ target, version, dsh, plugins, abi,
-  hostProtocol: release.hostProtocolVersion, commit: process.env.GITHUB_SHA, preview: false }) + '\n')
+  hostProtocol: release.hostProtocolVersion, commit: process.env.GITHUB_SHA, preview: false, ...signing }) + '\n')

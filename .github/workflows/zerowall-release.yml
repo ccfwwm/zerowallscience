@@ -155,6 +155,11 @@ jobs:
       group: macos-desktop-package
       cancel-in-progress: false
     env:
+      https_proxy: http://127.0.0.1:7897
+      http_proxy: http://127.0.0.1:7897
+      all_proxy: socks5://127.0.0.1:7897
+      no_proxy: localhost,127.0.0.1,::1
+      NODE_USE_ENV_PROXY: '1'
       TARGET: ${{ matrix.target }}
       DSH_PACKAGING_CONFIG_DIR: /Users/ccf/.zerowallscience-signing
       DSH_PACKAGING_PRESET: production
@@ -177,6 +182,11 @@ jobs:
         run: |
           arch -x86_64 /usr/bin/true
           test "$(node -p 'process.arch')" = x64
+          # Use native developer tools with x64 Node when the CLT shims lack Intel slices.
+          tools="$(xcode-select -p)/usr/bin"
+          test -x "$tools/git"
+          echo "$tools" >> "$GITHUB_PATH"
+          PATH="$tools:$PATH" node -e "require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'])"
       - run: pnpm install --frozen-lockfile
       - run: node distribution/scripts/restore-mcp-assets.mjs
       - run: node distribution/scripts/sync-update-policy.mjs --check
@@ -202,7 +212,10 @@ jobs:
           else
             pnpm run package:desktop:mac:x64 --build-version "$DSH_CLIENT_VERSION"
           fi
-      - run: node distribution/scripts/desktop-assets.mjs
+      - name: Verify signed Mac packages and prepare the update feed
+        env:
+          QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
+        run: node --import tsx distribution/scripts/desktop-assets.mjs
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: python-${{ matrix.target }}
@@ -256,7 +269,7 @@ jobs:
           path: .artifacts/python-inputs
       - run: node distribution/scripts/assemble-python-assets.mjs
       - run: pnpm run zerowall:pack
-      - run: node --test distribution/scripts/office-versions.test.mjs
+      - run: node --test distribution/scripts/office-versions.test.mjs distribution/scripts/desktop-inventory.test.mjs
       - run: pnpm run zerowall:isolated
       - uses: actions/upload-artifact@v7.0.1
         with:

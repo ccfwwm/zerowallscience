@@ -1,5 +1,6 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { ProjectMenu } from './ProjectMenu.js'
+import { ProjectTab, projectCards, type ProjectSource } from './ProjectTab.js'
 import { createElement } from 'react'
 import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -52,16 +53,38 @@ export function apply(ctx: ClientContext): void {
     return accountRemote
   }
   let resetBrowser: (() => void) | undefined
-  ctx.inject(['desktopBrowserLogin'], scope => {
-    const browser = scope.get('desktopBrowserLogin') as { open: (url: string, proof: string) => void; reset: () => void }
+  ctx.inject(['desktopBrowserLogin', 'sidebarRightTabs'], scope => {
+    const browser = scope.get('desktopBrowserLogin') as {
+      open: (url: string, proof: string, source?: ProjectSource['actions']) => void
+      reset: () => void
+    }
+    let disposed = false
     resetBrowser = () => browser.reset()
-    scope.effect(() => () => { browser.reset(); resetBrowser = undefined })
-    const openProject = async (project: string) => {
+    scope.effect(() => () => { disposed = true; browser.reset(); resetBrowser = undefined })
+    const openProject = async (project: string, source?: ProjectSource) => {
       const revision = surface.identityRevision
       try {
         const launch = unwrapRemoteResult<{ url: string; proof: string }>('zerowall.account.projectLogin', await requireAccountRemote().projectLogin(project))
-        if (revision === surface.identityRevision) browser.open(launch.url, launch.proof)
-      } catch { openSettings() }
+        if (disposed || source?.signal.aborted) return
+        if (revision !== surface.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+        browser.open(launch.url, launch.proof, source?.actions)
+      } catch {
+        if (disposed || source?.signal.aborted) return
+        if (revision === surface.identityRevision && (!source || active?.status !== 'signedIn')) openSettings()
+        if (source) throw new Error('PROJECT_UNAVAILABLE')
+      }
+    }
+    for (const card of projectCards) {
+      const id = 'zerowall-' + card.application
+      const title = () => t(card.title)
+      scope.effect(() => scope.sidebarRightTabs.register({
+        id, kind: id, title,
+        guide: [{ id, order: card.order, title, description: () => t(card.description), icon: card.icon }],
+      }))
+      scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
+        name: 'sidebar.right.pane.tab', key: id, locale: NS,
+        inject: () => ({ application: card.application, openProject, openSettings }),
+      }, ProjectTab))
     }
     scope.slots.inject('sidebar.panellist.actions', () => scope.slots.register({
       name: 'sidebar.panellist.actions', id: 'zerowall-projects', locale: NS,

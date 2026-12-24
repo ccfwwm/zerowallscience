@@ -15,7 +15,7 @@ function json(value: unknown, status = 200): Response {
 describe('AI Cloud account client', () => {
   it('binds one-use desktop launches to the authenticated identity and callback', async () => {
     const secrets = new MemorySecrets()
-    const callback = 'https://canvas.example.test/api/studio/callback'
+    const callback = 'https://canvas.aicodeme.xyz/api/studio/callback'
     let url = callback
     const code = 'z'.repeat(43)
     let state = ''
@@ -25,6 +25,7 @@ describe('AI Cloud account client', () => {
       expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-token')
       const payload = JSON.parse(String(init?.body))
       expect(payload.application).toBe('canvas')
+      expect(payload.target_origin).toBe('https://canvas.aicodeme.xyz')
       expect(payload.callback_path).toBe('/api/studio/callback')
       expect(payload.state).toMatch(/^[\w-]{43}$/u)
       state = payload.state
@@ -37,9 +38,59 @@ describe('AI Cloud account client', () => {
     expect(result).toEqual({ url, proof: code + '.' + state })
     expect([...secrets.values.values()].join('')).not.toContain(code)
     await expect(client.projectLogin('unknown')).rejects.toThrow()
-    for (url of [callback + '?x=1', callback + '#other', callback + '/other', callback.replace('https:', 'http:')]) {
+    for (url of [callback + '?x=1', callback + '#other', callback + '/other', callback.replace('https:', 'http:'),
+      callback.replace('canvas.', 'ppt.'), callback.replace('.xyz', '.xyz.example.test'), callback.replace('https://', 'https://user@')]) {
       await expect(client.projectLogin('canvas')).rejects.toThrow()
     }
+  })
+
+  it('opens PPT from a restored desktop session without another password or model key', async () => {
+    const secrets = new MemorySecrets()
+    const original = new AiCloudClient({ secrets, deferSync: true, fetch: async () => json({ access_token: 'fixture-session' }) })
+    await original.login({ email: 'user@example.test', password: 'fixture' })
+    const url = 'https://ppt.aicodeme.xyz/api/v1/auth/sub2api/callback'
+    const states = new Set<string>()
+    const issue = vi.fn<typeof fetch>(async (input, init) => {
+      expect(String(input)).toBe('https://code.aicodeme.xyz/api/v1/creative-studio/handoff')
+      expect(init?.method).toBe('POST')
+      expect(init?.redirect).toBe('error')
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-session')
+      const body = JSON.parse(String(init?.body))
+      expect(body).toEqual({
+        application: 'presenton', callback_path: '/api/v1/auth/sub2api/callback',
+        target_origin: 'https://ppt.aicodeme.xyz', state: expect.stringMatching(/^[\w-]{43}$/u),
+      })
+      states.add(body.state)
+      return json({ data: { callback_url: url, code: 'a'.repeat(43) } })
+    })
+    const upgraded = new AiCloudClient({ secrets, deferSync: true, fetch: issue })
+    for (let i = 0; i < 2; i++) {
+      const launch = await upgraded.projectLogin('presenton')
+      expect(launch.url).toBe(url)
+      expect(states.has(launch.proof.split('.')[1]!)).toBe(true)
+    }
+    expect(states.size).toBe(2)
+    expect(issue).toHaveBeenCalledTimes(2)
+  })
+
+  it('recovers an expired saved session once before issuing a new project login', async () => {
+    const secrets = new MemorySecrets()
+    let logins = 0
+    const grants: string[] = []
+    const url = 'https://canvas.aicodeme.xyz/api/studio/callback'
+    const client = new AiCloudClient({ secrets, deferSync: true, fetch: async (input, init) => {
+      if (String(input).endsWith('/auth/login')) return json({ access_token: 'token-' + ++logins, user: { id: 42 } })
+      if (String(input).endsWith('/auth/me')) return json({}, 401)
+      if (!String(input).endsWith('/creative-studio/handoff')) throw new Error('Unexpected endpoint')
+      const auth = new Headers(init?.headers).get('authorization')!
+      grants.push(auth)
+      if (auth === 'Bearer token-1') return json({}, 401)
+      return json({ data: { callback_url: url, code: 'b'.repeat(43) } })
+    } })
+    await client.login({ email: 'user@example.test', password: 'fixture', rememberPassword: true })
+    expect((await client.projectLogin('canvas')).url).toBe(url)
+    expect(grants).toEqual(['Bearer token-1', 'Bearer token-2'])
+    expect(logins).toBe(2)
   })
 
   it('rejects outstanding project logins on sign-out', async () => {
@@ -54,7 +105,7 @@ describe('AI Cloud account client', () => {
     const request = client.projectLogin('presenton')
     await vi.waitFor(() => expect(finish).toBeDefined())
     await client.logout()
-    finish(json({ code: 'a'.repeat(43), callback_url: 'https://ppt.example.test/api/v1/auth/sub2api/callback' }))
+    finish(json({ code: 'a'.repeat(43), callback_url: 'https://ppt.aicodeme.xyz/api/v1/auth/sub2api/callback' }))
     await expect(request).rejects.toThrow()
     await expect(client.projectLogin('presenton')).rejects.toThrow()
   })

@@ -9,6 +9,8 @@ kind: "package-reference"
 
 ## 概述
 
+桌面端的免登录请求可以在原面板中替换发起请求的标签页。标签页参数仅携带临时导航标识，首次 HTTPS 请求使用内存中的一次性凭据。切换账户时清除待处理的请求并释放隔离的网页会话。
+
 在独立的右侧 Sidebar tab 中浏览 HTTP(S) 页面，包括 loopback 服务。Web 使用 iframe 和应用维护的 history；Desktop 使用 Electron `<webview>`、原生导航 history 和保活页面。本包不会向被访问内容注入 Electron 或 Node 能力。
 
 ## 目录

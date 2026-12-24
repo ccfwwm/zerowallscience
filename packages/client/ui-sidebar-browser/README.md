@@ -9,6 +9,8 @@ English | [中文](README.zh.md)
 
 ## Summary
 
+Desktop sign-in requests can replace their source tab in its own pane. Only a temporary navigation ID enters the tab parameters. The first HTTPS request consumes the login proof held in memory. Changing accounts discards pending requests and releases the isolated guests.
+
 Browse HTTP(S) pages, including loopback services, inside independent right-Sidebar tabs. Web uses an iframe with application-managed history; Desktop uses Electron `<webview>` with native navigation history and retained pages. The package never injects Electron or Node access into visited content.
 
 ## Table of Contents
