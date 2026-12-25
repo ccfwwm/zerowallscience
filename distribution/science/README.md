@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package supplies the plugin dependencies and Qiniu Discover configuration for the ZeroWall distribution. The desktop installer selects its declared default bundles individually. It selects the cloud account interface and disables automatic onboarding for official model credentials. New sessions default to full access without approval prompts. Explicit session permissions and user defaults remain effective. Install it into a Web or Desktop profile running DSH `>=0.2.3-alpha.1` and Node.js `>=24.9.0`. The ZeroWall desktop distribution provides native desktop branding.
+This package supplies the plugin dependencies and Qiniu Discover configuration for the ZeroWall distribution. The desktop installer selects its declared default bundles individually. It selects the cloud account interface and disables automatic onboarding for official model credentials. New sessions default to full access without approval prompts. Explicit session permissions and user defaults remain effective. Install it into a Web or Desktop profile running DSH `>=0.3.0-rc.4` and Node.js `^24.22.3 || >=26.13.1`. The ZeroWall desktop distribution provides native desktop branding.
 
 ## Table of Contents
 

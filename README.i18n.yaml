@@ -2,21 +2,48 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
-/zerowall-science-9-2:
-  en: e0c3a89dee1b3348
-  zh: 4983341ce54a5bcc
-/zerowall-science-9-2/research-in-one-workspace:
-  en: 78ead7e4435d4f18
-  zh: 8a7e19675402ab0d
-/zerowall-science-9-2/install-and-upgrade:
-  en: 458344cc3544890d
-  zh: 5255bfb7c8be67aa
-/zerowall-science-9-2/data-and-credentials:
-  en: f73d8961bd8454c4
-  zh: e1d3ddd59a0e8024
-/zerowall-science-9-2/develop:
-  en: cc12b478742162de
-  zh: aa509d3356e660f9
-/zerowall-science-9-2/scope-and-licenses:
-  en: 98c64ab1fc0333ca
-  zh: e91d3d4bbfe05885
+/zerowall-science:
+  en: 79029f94dab59114
+  zh: c63a7527507bec28
+/zerowall-science/what-you-can-do:
+  en: fbe2831c87568db2
+  zh: ee8d1c3b45bdedba
+/zerowall-science/one-workspace-for-the-full-research-loop:
+  en: a5711906c18af542
+  zh: 18dbf41350e646bf
+/zerowall-science/control-your-computer-with-approval:
+  en: f8b6e57ac35d8c5f
+  zh: 6d80b5ec13795ddf
+/zerowall-science/generate-and-refine-images:
+  en: 70f8bf1e6d57f43a
+  zh: bcffd5c6a8f8a9e0
+/zerowall-science/keep-context-close-to-the-evidence:
+  en: 9ab176b3c53c78f6
+  zh: 13f1fd5b4f81ab53
+/zerowall-science/built-to-extend:
+  en: e81dec96edc1ce72
+  zh: 88d35148a9f22dc6
+/zerowall-science/start-in-minutes:
+  en: 00f8f7059d5d752f
+  zh: 4c869c222006370e
+/zerowall-science/start-in-minutes/download-the-desktop-app:
+  en: 43617ba044859228
+  zh: 9c0c3d828711855b
+/zerowall-science/start-in-minutes/describe-the-outcome:
+  en: 038fd7981835845f
+  zh: ad6f8501a3b2cba4
+/zerowall-science/start-in-minutes/keep-control-where-it-matters:
+  en: df05b33de9223283
+  zh: 8f6d67cfb99483a9
+/zerowall-science/for-contributors:
+  en: ed13e3f3bc514cb3
+  zh: ae3b620c9ffd86f6
+/zerowall-science/repository-map:
+  en: e7def4103f6fe1da
+  zh: 21adf1ab2a475639
+/zerowall-science/trust-privacy-and-responsibility:
+  en: 51b4065b1d14c3be
+  zh: 19e37ef414de0a09
+/zerowall-science/license-and-attribution:
+  en: c957d5de529d90ef
+  zh: 8dda05c24492c7f9
