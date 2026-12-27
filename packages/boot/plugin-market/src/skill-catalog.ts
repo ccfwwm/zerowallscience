@@ -18,7 +18,7 @@ export class SkillCatalog {
   private readonly receipts = new Map<string, string>()
   private readonly ready: Promise<void>
   private receiptFailure: unknown
-  private inventory: readonly string[] = []
+  private inventory: Awaited<ReturnType<MarketSkillInstaller['installed']>> = []
 
   constructor(private readonly options: {
     url: string
@@ -122,10 +122,12 @@ export class SkillCatalog {
     return this.view()
   }
   private view(): MarketSkillCatalog {
-    const installed = new Set(this.inventory)
+    const installed = new Map(this.inventory.map(row => [row.name, row.version]))
     return { available: this.installer !== undefined && !this.abort.signal.aborted, fetchedAt: this.fetchedAt,
       entries: this.entries.map((skill) => {
-        const version = this.receipts.get(skill.id)
+        const single = skill.names.length === 1 ? skill.names[0] : undefined
+        const fileVersion = single === undefined ? undefined : semver.valid(installed.get(single))
+        const version = fileVersion ?? this.receipts.get(skill.id)
         const present = skill.names.every(name => installed.has(name))
         return { ...skill, ...version === undefined ? {} : { installedVersion: version },
           status: !present ? 'available' : version !== undefined && semver.gt(skill.version, version) ? 'update' : 'installed' }

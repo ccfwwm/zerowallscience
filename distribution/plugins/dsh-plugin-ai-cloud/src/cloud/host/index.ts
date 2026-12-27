@@ -89,8 +89,8 @@ export class AiCloudLlmController {
   // its per-group credentials. Refresh lazily on the first request and share
   // the in-flight operation across concurrent model/tool calls. The cooldown
   // prevents a broken gateway from turning every request into a catalog storm.
-  private credentialRefresh: Promise<void> | undefined
-  private credentialRefreshAt = 0
+  private readonly credentialRefreshes = new Map<string, Promise<void>>()
+  private readonly credentialRefreshAt = new Map<string, number>()
   constructor(private readonly ctx: Context, options: AiCloudLlmControllerOptions = {}) {
     ctx.llm.registerConfigurableProviders([{ provider: 'zerowall-ai-cloud', displayName: 'ZeroWall AI 云平台', settingsNs: 'zerowall-ai-cloud', settingsPath: [] }])
     ctx.on('agent/created', ({ agent, source }) => {
@@ -111,7 +111,7 @@ export class AiCloudLlmController {
         let key = await this.secrets.get(secretName)
         if (key === undefined || key.trim().length === 0) {
           try {
-            await this.refreshManagedCredentials()
+            await this.refreshManagedCredentials(groupId)
           } catch {
             // Keep the public failure stable and credential-safe. The account
             // service may fail because the session expired or the gateway is
@@ -180,7 +180,7 @@ export class AiCloudLlmController {
         let key = await this.secrets.get(secretName)
         if (key === undefined || key.trim().length === 0) {
           try {
-            await this.refreshManagedCredentials()
+            await this.refreshManagedCredentials(groupId)
           } catch {
             this.ctx.logger.warn(`ZeroWall AI Cloud credential refresh failed for managed route "${provider}".`)
           }
@@ -191,10 +191,11 @@ export class AiCloudLlmController {
     } as never)
   }
 
-  private async refreshManagedCredentials(): Promise<void> {
+  private async refreshManagedCredentials(groupId: string): Promise<void> {
     const now = Date.now()
-    if (now - this.credentialRefreshAt < 5_000) return
-    if (this.credentialRefresh !== undefined) return this.credentialRefresh
+    if (now - (this.credentialRefreshAt.get(groupId) ?? 0) < 5_000) return
+    const pending = this.credentialRefreshes.get(groupId)
+    if (pending !== undefined) return pending
 
     let account: AccountModelRefreshService | undefined
     try {
@@ -207,9 +208,9 @@ export class AiCloudLlmController {
     if (account === undefined || typeof account.discoverModels !== 'function') return
 
     const refresh = account.discoverModels()
-      .then(() => { this.credentialRefreshAt = Date.now() })
-      .finally(() => { this.credentialRefresh = undefined })
-    this.credentialRefresh = refresh
+      .then(() => { this.credentialRefreshAt.set(groupId, Date.now()) })
+      .finally(() => { this.credentialRefreshes.delete(groupId) })
+    this.credentialRefreshes.set(groupId, refresh)
     await refresh
   }
 

@@ -39,10 +39,21 @@ function normalizeFailure(failure: LlmFailure): LlmFailure {
  * cancellable backoff and UI retry events. Never replay a whole conversation. */
 export async function* managedStream(source: AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk> {
   let generated = false
+  let output = ''
   try {
     for await (const chunk of source) {
-      if ((chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') && chunk.text.length > 0
-        || chunk.type === 'tool-call-delta'
+      if ((chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') && chunk.text.length > 0) {
+        generated = true
+        output = (output + chunk.text).slice(-16_384)
+        if (repetitionLimitReached(output)) {
+          yield { type: 'finish', reason: { kind: 'error', failure: {
+            code: 'MODEL_REPETITION_LIMIT',
+            message: 'The model produced repeated output. Generation stopped before the duplicate result could grow further.',
+          } } }
+          return
+        }
+      }
+      if (chunk.type === 'tool-call-delta'
         || chunk.type === 'block-end' && chunk.block.type !== 'text' && chunk.block.type !== 'reasoning'
         || chunk.type === 'block-end' && (chunk.block.type === 'text' || chunk.block.type === 'reasoning') && chunk.block.text.length > 0
         || chunk.type === 'usage' && (chunk.usage.outputTokens > 0 || (chunk.usage.reasoningTokens ?? 0) > 0)) generated = true
@@ -61,6 +72,19 @@ export async function* managedStream(source: AsyncIterable<StreamChunk>): AsyncI
     if (failure === error.failure) throw error
     throw LlmError.fromFailure(failure, { cause: error })
   }
+}
+
+/** Detect an obviously degenerate repeated response before it reaches the UI or a tool parser. */
+function repetitionLimitReached(value: string): boolean {
+  if (value.length < 256) return false
+  const lines = value.split(/\r?\n/u).map(line => line.trim()).filter(Boolean)
+  const lineCounts = new Map<string, number>()
+  for (const line of lines) lineCounts.set(line, (lineCounts.get(line) ?? 0) + 1)
+  if ([...lineCounts.values()].some(count => count >= 32)) return true
+  const tokens = value.match(/[A-Za-z0-9_.-]+/gu) ?? []
+  if (tokens.length < 64) return false
+  const tail = tokens.slice(-64)
+  return new Set(tail).size === 1
 }
 
 export class ManagedPiAiAdapter extends PiAiAdapter {

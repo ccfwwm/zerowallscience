@@ -13,7 +13,7 @@ import { ConfigForms } from './config-form.ts'
 import { SettingsDescribeMirror } from './settings-mirror.ts'
 import { UpdateCenter } from './update-center.ts'
 
-export type { UpdateCenter, UpdateCenterSnapshot, UpdateGroup, UpdateSource, UpdateStatus } from './update-center.ts'
+export type { UpdateCenter, UpdateCenterSnapshot, UpdateGroup, UpdateItem, UpdateSource, UpdateStatus } from './update-center.ts'
 
 export type {
   SettingsLauncherOwnerProps, SettingsGeneralItemOwnerProps, SettingsGeneralGroupOwnerProps, SettingsGeneralGroupItemSlot,

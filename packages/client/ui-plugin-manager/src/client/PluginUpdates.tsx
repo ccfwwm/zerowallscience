@@ -77,6 +77,7 @@ export function PluginUpdates(props: Props) {
       return <article className={css.package} key={pkg.name}>
         <div className={css.packageInfo}><h4>{packageText(pkg,
           props.resolveText).title}</h4><span>{pkg.version ?? '—'}{candidate && <> → {candidate.version}</>}</span>
+        {candidate?.releaseNotes !== undefined && <small>{props.resolveText(candidate.releaseNotes)}</small>}
         {failed ? <small role="alert">{t('refreshError')}</small> : null}
         </div>
         <div className={css.actions}>{check === undefined || failed ? <Button variant="outline" size="sm" disabled={checking || pending || state.update?.phase === 'running'} onClick={actions.get(pkg.name)?.check}>{t('featuresCheck')}</Button> : null}
@@ -84,7 +85,7 @@ export function PluginUpdates(props: Props) {
           <Button variant="ghost" size="sm" aria-expanded={expanded === pkg.name} onClick={actions.get(pkg.name)?.toggle}>{t('featuresDetails')}</Button>
         </div>
         {expanded === pkg.name && <div className={css.details}><code>{pkg.name}</code>
-          {check?.phase === 'done' && check.list.status === 'listed' && check.list.versions.map(version => <div key={version.version}><span>{version.version}</span><small>{version.incompatible ? t('versionsBlocked') : version.deprecated ?? version.publishedAt?.slice(0,
+          {check?.phase === 'done' && check.list.status === 'listed' && check.list.versions.map(version => <div key={version.version}><span>{version.version}{version.releaseNotes !== undefined && <small>{props.resolveText(version.releaseNotes)}</small>}</span><small>{version.incompatible ? t('versionsBlocked') : version.deprecated ?? version.publishedAt?.slice(0,
             10)}</small></div>)}
         </div>}
       </article>

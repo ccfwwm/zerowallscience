@@ -138,3 +138,16 @@ it('starts independent metadata checks together and excludes Desktop from plugin
   expect(runtime).toHaveBeenCalledOnce()
   expect(desktop).not.toHaveBeenCalled()
 })
+
+it('prepares only the selected group while an independent check runs', async () => {
+  const { center } = await fixture()
+  const plugins = status()
+  plugins.set({ ...plugins.getSnapshot(), busy: true })
+  const prepare = vi.fn(async () => true)
+  const other = vi.fn(async () => true)
+  center.register('plugins', { status: plugins, prepare: other })
+  center.register('skills', { status: status(), prepare })
+  expect(await center.prepareAll(['skills'])).toBe(true)
+  expect(prepare).toHaveBeenCalledOnce()
+  expect(other).not.toHaveBeenCalled()
+})

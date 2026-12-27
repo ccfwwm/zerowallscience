@@ -13,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-plugin-market/types'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { DiscoverSection } from './DiscoverSection.tsx'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { UpdateStatus } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { createSkillCatalogController, pendingSkillReleases } from './skill-catalog-store.ts'
 import { SkillCatalogTab, SkillCatalogUpdates, SkillCatalogFeedback, type SkillCatalogFace } from './SkillCatalog.tsx'
 import { skillEn, skillZh } from './skill-locales.ts'
@@ -88,14 +88,24 @@ export function apply(ctx: ClientContext): void {
     name: 'shell.overlay', id: 'market-skills-feedback', locale: 'pluginMarket.skills', inject: skillFace,
   }, SkillCatalogFeedback))
   ctx.inject(['updateCenter'], (scope) => {
-    const status = createSnapshotStore({ available: 0, revision: '', ready: false, busy: false, failed: false, checked: false })
+    const status = createSnapshotStore<UpdateStatus>({ available: 0, revision: '', ready: false, busy: false, failed: false, checked: false })
     const publish = (): void => {
       const state = skills.store.getSnapshot()
       const releases = pendingSkillReleases(state.catalog)
-      status.set({ available: releases.length, revision: releases.map(row => `${row.id}@${row.version}`).sort().join(','),
+      const { resolveText } = skillFace()
+      const error = state.catalog.error
+      const items = releases.map(row => ({
+        id: row.id, title: resolveText(row.title), currentVersion: row.installedVersion, targetVersion: row.version,
+        releaseNotes: resolveText(row.releaseNotes ?? row.description), publishedAt: row.publishedAt,
+        source: new URL(row.url).hostname,
+      }))
+      status.set({ available: releases.length, items,
+        problem: error === undefined ? undefined : ctx.locale.bind('pluginMarket.skills')(error.code === 'partial' ? 'partial' : 'failed') + ' · ' + error.code, revision: releases.map(row => `${row.id}@${row.version}`).sort().join(','),
         ready: false, busy: state.busy, failed: state.catalog.error !== undefined, checked: state.checked })
     }
+    publish()
     scope.effect(() => skills.store.subscribe(publish))
+    scope.effect(() => ctx.locale.subscribe(publish))
     scope.effect(() => scope.updateCenter.register('skills', { status, check: () => skills.read(true), prepare: skills.update }))
     scope.effect(() => {
       const refresh = () => { void skills.read(true) }

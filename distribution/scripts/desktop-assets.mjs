@@ -1,5 +1,6 @@
 /** Collect only allowlisted installer outputs and their compatibility metadata. */
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { dump, load } from 'js-yaml'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { desktopTargetBuildPaths, preparedElectronExecutable } from '../../apps/desktop/scripts/desktop-build-paths.mjs'
@@ -13,6 +14,8 @@ const output = mac ? paths.artifacts : paths.unsignedArtifacts
 const files = await readdir(output)
 const read = async file => JSON.parse(await readFile(file, 'utf8'))
 const { version } = await read('apps/desktop/package.json')
+const releaseNotes = (await readFile('distribution/release-notes/' + version + '.txt', 'utf8')).trim()
+if (!releaseNotes) throw new Error('Missing Desktop release notes for ' + version)
 const windows = target === 'win-x64'
 const extensions = windows ? ['exe', 'exe.blockmap', 'exe.plugins.json'] : target === 'linux-x64' ? ['AppImage'] : ['dmg', 'zip', 'zip.blockmap']
 await mkdir(dir, { recursive: true })
@@ -35,12 +38,19 @@ if (mac) {
     execFileSync('/usr/bin/ditto', ['-x', '-k', join(output, base + '.zip'), unpacked])
     const app = join(unpacked, 'ZeroWall Science.app')
     verifyMacOSNotarizedApplication(app, identity)
+    const arch = target === 'mac-arm64' ? 'arm64' : 'x64'
+    const native = join(app, 'Contents/Resources/app.asar.unpacked/dsh/node_modules/@deepseek-ai/dsh-cua-macos/native/bin', 'darwin-' + arch)
+    const { bundle } = await read(join(native, 'current.json'))
+    if (typeof bundle !== 'string' || !/^[a-f0-9]{64}$/u.test(bundle)) throw new Error('Invalid macOS Computer Use receipt')
+    const helper = join(native, bundle, 'DSH Computer Use.app')
+    verifyMacOSNotarizedApplication(helper, identity)
+    execFileSync('/usr/bin/lipo', ['-verify_arch', arch === 'arm64' ? 'arm64' : 'x86_64', join(helper, 'Contents/MacOS/dsh-cua-native')])
     const binary = join(app, 'Contents/MacOS/ZeroWall Science')
     execFileSync('/usr/bin/lipo', ['-verify_arch', target === 'mac-arm64' ? 'arm64' : 'x86_64', binary])
   } finally { await rm(unpacked, { recursive: true, force: true }) }
   const feed = plan.artifacts.find(asset => asset.channelMetadata)
   if (!feed?.contents || feed.filename !== 'stable-mac.yml') throw new Error('Missing stable Mac feed')
-  await writeFile(join(dir, 'stable-' + target + '.yml'), feed.contents)
+  await writeFile(join(dir, 'stable-' + target + '.yml'), dump({ ...load(feed.contents), releaseNotes }, { lineWidth: -1 }))
   signing = { teamId: identity.teamId, notarized: true, dirty: plan.dirty, commit: plan.commit }
 }
 for (const ext of extensions) {

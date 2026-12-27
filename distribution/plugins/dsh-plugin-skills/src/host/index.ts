@@ -133,7 +133,11 @@ export class SkillsManagement extends TypertRemoteService {
 
   private async candidate(name: string, description: string, path: string, source: string, rank: number, metadata: Record<string, unknown>): Promise<SkillCandidate> {
     const content = await readFile(path, 'utf8')
-    const { invocation } = parseInstruction(content)
+    const { invocation, metadata: frontmatter } = parseInstruction(content)
+    const details = frontmatter.metadata
+    if (details && typeof details === 'object' && 'version' in details && typeof details.version === 'string') {
+      metadata.version = details.version
+    }
     if (source === 'user-dsh' && name === 'zerowall-cellgemma' && this.catalog.some(row => row.name === name)
       && legacyCellGemma.has(createHash('sha256').update(content.replaceAll('\r\n', '\n')).digest('hex'))) {
       rank = BUNDLED_SKILL_RANK + 1
@@ -212,7 +216,8 @@ export class SkillsManagement extends TypertRemoteService {
       const explicit = cwd ? this.state.workspaceOverrides[cwd]?.[entry.skill.name] ?? this.state.overrides[entry.skill.name] : this.state.overrides[entry.skill.name]
       const onDemand = curated !== undefined && !curated.core && explicit === undefined && !this.state.topics.includes(curated.topic)
         && entry.skill.invocation.modelInvocable
-      return { id: imported?.id ?? `${entry.skill.provider}:${entry.skill.path ?? entry.skill.name}`, name: entry.skill.name, description: entry.skill.description, source: entry.skill.source, provider: entry.skill.provider, kind: owner ? 'plugin-instructions' : 'standalone', ...(owner ? { ownerPackage: owner } : {}), revision: curated?.revision, topic: curated?.topic ?? this.catalog.find(row => row.name === entry.skill.name)?.topic
+      return { id: imported?.id ?? `${entry.skill.provider}:${entry.skill.path ?? entry.skill.name}`, name: entry.skill.name, description: entry.skill.description, source: entry.skill.source, provider: entry.skill.provider, kind: owner ? 'plugin-instructions' : 'standalone', ...(owner ? { ownerPackage: owner } : {}), revision: curated?.revision,
+        ...(typeof entry.metadata?.version === 'string' ? { version: entry.metadata.version } : {}), topic: curated?.topic ?? this.catalog.find(row => row.name === entry.skill.name)?.topic
           ?? (owner ? 'plugin' : 'imported'), enabled: entry.enabled, onDemand, effective: entry.effective, removable: imported !== undefined, ...(entry.skill.path ? { path: entry.skill.path } : {}), ...(curated ? { license: curated.license } : {}), requirements: curated?.requirements ?? [] }
     })
     if (input.action === 'detail') {

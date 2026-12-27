@@ -16,7 +16,7 @@ async function setup(home?: string, providerOwners: Record<string, string> = {})
   const resources = join(root, 'resources')
   await mkdir(resources, { recursive: true })
   const rows = ['core-one', 'topic-one', 'topic-two'].map((name, index) => ({ name, path: `${name}.md`, description: name, topic: index ? 'optional' : 'core', core: !index, license: 'MIT', capabilityId: name, requirements: [] }))
-  if (!home) for (const row of rows) await writeFile(join(resources, row.path), `---\nname: ${row.name}\ndescription: ${row.name}\n---\nBody\n`)
+  if (!home) for (const row of rows) await writeFile(join(resources, row.path), `---\nname: ${row.name}\ndescription: ${row.name}\nmetadata:\n  version: "1.2.3"\n---\nBody\n`)
   if (!home) await writeFile(join(resources, 'catalog.json'), JSON.stringify(rows))
   const ctx = new Context()
   await ctx.plugin(SkillRegistry)
@@ -27,6 +27,11 @@ async function setup(home?: string, providerOwners: Record<string, string> = {})
   return { root, ctx, service: ctx.zerowallSkills }
 }
 describe('shared management policy', () => {
+  it('reports the file version even when a bundled skill is disabled', async () => {
+    const { service } = await setup()
+    const { entries } = await service.request({ action: 'list' })
+    expect(entries?.find(row => row.name === 'topic-one')).toMatchObject({ version: '1.2.3', enabled: false, effective: true })
+  })
   it('keeps bundled aliases callable without listing them or bypassing disablement', async () => {
     const { ctx, service } = await setup()
     const { createImageSkillProvider } = await import('../../dsh-imagecreate/src/host/skill.js')

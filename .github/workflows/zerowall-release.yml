@@ -26,7 +26,7 @@ env:
   CI: '1'
   NODE_OPTIONS: --max-old-space-size=6144
   DSH_CLIENT_TITLE: ZeroWall Science
-  DSH_CLIENT_VERSION: 9.2.9
+  DSH_CLIENT_VERSION: 9.3.0
   RC_TAG: ${{ inputs.candidate }}
 
 jobs:
@@ -166,7 +166,7 @@ jobs:
       DSH_DESKTOP_AUTO_UPDATE_ENV: production
       DSH_DESKTOP_UPDATE_CHANNEL: latest
       DSH_DESKTOP_APP_ID: com.zerowallscience.desktop
-      DSH_CLIENT_VERSION: 9.2.9
+      DSH_CLIENT_VERSION: 9.3.0
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -209,6 +209,21 @@ jobs:
           else
             pnpm run package:desktop:mac:x64 --check --build-version "$DSH_CLIENT_VERSION"
           fi
+      - name: Build and stage notarized Computer Use helpers
+        run: |
+          if ! node -e "process.exit(require('./packages/bundle/web-app/package.json').optionalDependencies?.['@deepseek-ai/dsh-cua-macos'] || require('./apps/cli/package.json').dependencies?.['@deepseek-ai/dsh-cua-bundle'] ? 0 : 1)"; then
+            echo 'This source does not ship Computer Use in Desktop; no helper is staged.'
+            exit 0
+          fi
+          if [[ ! -f scripts/cua-helper/package.ts ]]; then
+            echo 'Computer Use is enabled but helper packaging is unavailable.' >&2
+            exit 1
+          fi
+          mkdir -p dist
+          pnpm exec tsx scripts/cua-helper/package.ts --out dist/cua-helper
+          mkdir -p dist/cua-helper/extracted
+          tar -xzf dist/cua-helper/cua-helper.tgz -C dist/cua-helper/extracted
+          pnpm exec tsx scripts/cua-helper/stage.ts --from dist/cua-helper/extracted
       - name: Build signed macOS installer
         run: |
           if [[ "$TARGET" == 'mac-arm64' ]]; then
@@ -220,6 +235,8 @@ jobs:
         env:
           QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
         run: node --import tsx distribution/scripts/desktop-assets.mjs
+      - name: Check signed Mac ZIP startup with an isolated profile
+        run: node distribution/scripts/check-desktop-launch.mjs
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: python-${{ matrix.target }}

@@ -1,7 +1,8 @@
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, expect, expectTypeOf, it } from 'vitest'
+import { auditBusinessStartup, businessGenerationDir, initProfile, writeBusinessUpdateState, type Profile } from '../src/index.ts'
 import { boot, StartupError, type StartupCompositionDiagnostic, type StartupPluginState, type StartupServiceState } from '../src/index.ts'
 import { captureStartupComposition } from '../src/startup-diagnostics.ts'
 
@@ -130,4 +131,34 @@ it('exports the named types used by startup composition diagnostics', () => {
   expectTypeOf<StartupError['composition']>().toEqualTypeOf<StartupCompositionDiagnostic | undefined>()
   expectTypeOf<StartupCompositionDiagnostic['plugins'][number]>().toEqualTypeOf<StartupPluginState>()
   expectTypeOf<StartupCompositionDiagnostic['services'][number]>().toEqualTypeOf<StartupServiceState>()
+})
+
+it('isolates an optional helper failure during recovery and reports selected import failures', async () => {
+  const config = await configuration()
+  const dir = dirname(config)
+  const active = '00000000-0000-0000-0000-000000000001'
+  const name = '@example/cloud'
+  const profile: Profile = { dir, name: 'desktop', patchPath: '', patches: [], layers: [], skippedBundles: [] }
+  const generation = businessGenerationDir(dir, active)
+  initProfile(generation, [])
+  await writeFile(join(generation, 'package.json'), JSON.stringify({ dependencies: { [name]: '1.2.3' } }))
+  await writeFile(join(dir, 'helper.mjs'), 'export function apply() { throw new Error("helper unavailable") }')
+  await writeFile(config, '- id: optional-helper\n  name: ./helper.mjs\n- id: cloud\n  name: ./missing.mjs\n')
+  const ctx = await boot('diagnostic-test', config)
+  try {
+    writeBusinessUpdateState(dir, { schemaVersion: 1, phase: 'restore-failed', failed: active })
+    await expect(auditBusinessStartup(ctx, profile)).resolves.toBeUndefined()
+    writeBusinessUpdateState(dir, { schemaVersion: 1, phase: 'activating', active })
+    await expect(auditBusinessStartup(ctx, profile)).resolves.toBeUndefined()
+    profile.skippedBundles.push({ packageName: name, reason: 'incompatible release' })
+    await expect(auditBusinessStartup(ctx, profile)).rejects.toThrow('incompatible release')
+    profile.layers.push({ packageName: name, packageDir: generation, patchPaths: [],
+      patches: [{ insert: [{ id: 'cloud', name: './missing.mjs' }] }] })
+    await expect(auditBusinessStartup(ctx, profile)).rejects.toMatchObject({
+      message: expect.stringContaining(active + ' (activating) failed for ' + name),
+      entries: [{ id: 'cloud', module: './missing.mjs', outcome: { phase: 'failed to import' } }],
+    })
+    profile.layers[0]!.patches = [{ insert: [{ id: 'optional-helper', name: './helper.mjs' }] }]
+    await expect(auditBusinessStartup(ctx, profile)).rejects.toThrow('helper unavailable')
+  } finally { await ctx.fiber.dispose() }
 })

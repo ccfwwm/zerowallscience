@@ -57,6 +57,15 @@ const market = JSON.parse(await readFile(join(root, 'market/dsh-0.3/index.json')
 const expected = new Set(host.dsh.installation.profileOverrides)
 for (const plugin of market.plugins) {
   const entry = plugin.versions[0]
+  if (plugin.versions.length > 1) {
+    for (const locale of ['en', 'zh']) {
+      const note = entry.releaseNotes?.[locale]
+      if (typeof note !== 'string' || !note.trim()) throw new Error('Missing ' + locale + ' release notes for ' + plugin.name)
+    }
+    if (plugin.versions.slice(1).some(previous => previous.publishTimestamp > entry.publishTimestamp)) {
+      throw new Error('Release timestamp predates an earlier version of ' + plugin.name)
+    }
+  }
   if (!expected.delete(plugin.name) || entry.version !== pins[plugin.name] || entry.engines.dsh !== '>=' + dsh) {
     throw new Error('Catalog mismatch for ' + plugin.name)
   }

@@ -122,6 +122,7 @@ export class DesktopUpdateSource {
           const state = group === 'desktop' ? native : native?.hostRuntime
           snapshot = {
             available: state?.phase === 'available' ? 1 : 0,
+            revision: (group === 'desktop' ? native?.version : native?.hostRuntime?.candidateVersion) ?? '',
             ready: state?.phase === 'ready' || state?.phase === 'staged',
             busy: view.opening || state !== undefined && ['checking', 'downloading', 'extracting', 'verifying', 'installing'].includes(state.phase),
             failed: view.failed || state?.phase === 'error',

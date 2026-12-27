@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-plugin-skills",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Curated scientific skills, imports and shared enablement management.",
   "type": "module",
   "main": "./lib/index.js",
@@ -35,6 +35,10 @@
     }
   },
   "dsh": {
+    "releaseNotes": {
+      "zh": "识别内置技能的版本，在更新中心单独升级技能并保留原有启用设置。",
+      "en": "Detect bundled skill versions, update skills independently and preserve enablement."
+    },
     "bundle": {
       "patch": "dsh.bundle.patch.yml"
     },

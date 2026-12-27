@@ -83,6 +83,10 @@ interface StoredSession extends SessionLifetime {
   modelSync?: AiCloudAccountSnapshot['modelSync']
   mediaModels?: AiCloudMediaModel[]
   mediaSync?: AiCloudAccountSnapshot['mediaSync']
+  catalogSource?: AiCloudAccountSnapshot['catalogSource']
+  credentialState?: AiCloudAccountSnapshot['credentialState']
+  lastCatalogSyncAt?: string
+  syncErrorCode?: string
 }
 
 interface StoredLogin {
@@ -321,29 +325,11 @@ export class AiCloudClient {
     }
     const session = await this.loadSession()
     if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-    if (session === undefined) return await this.restoreSavedLogin('signedOut', revision)
-    try {
-      const { body } = await this.request(session.baseUrl, '/auth/me', { token: session.accessToken })
-      const userId = platformUserId(body)
-      if (session.userId && userId && session.userId !== userId) {
-        await this.mutateSecrets(revision, () => this.clearSession(session, true))
-        return signedOut()
-      }
-      const funds = { ...accountFunds(body), ...(userId ? { userId } : {}) }
-      const refreshed = await this.mergeSession(session, revision, funds)
-      return snapshot(refreshed, 'current')
-    } catch (error) {
-      if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-      if (error instanceof GatewayHttpError && (error.status === 401 || error.status === 403)) {
-        if (error.status === 401 && session.refreshToken) {
-          const renewed = await this.renewProjectSession(session, revision)
-          if (renewed.accessToken !== session.accessToken) return snapshot(renewed, 'stale')
-        }
-        await this.mutateSecrets(revision, () => this.clearSession(session, false))
-        return await this.restoreSavedLogin('authExpired', revision, session)
-      }
-      return snapshot(session, 'stale')
-    }
+    // Startup, focus, online and model selection reads must stay offline. The
+    // encrypted session and model catalog are authoritative until the user
+    // explicitly logs in again or requests a catalog refresh. A rejected key
+    // is handled by the request that used it, not by a background health check.
+    return session === undefined ? signedOut() : snapshot(session, 'stale')
   }
 
   async logout(): Promise<void> {
@@ -527,7 +513,10 @@ export class AiCloudClient {
     const mediaFailures = mediaResults.filter(group => group.status === 'failed').length
     const mediaSync: NonNullable<AiCloudAccountSnapshot['mediaSync']> = { checkedAt, status: mediaFailures === 0 ? 'succeeded' : mediaFailures === mediaResults.length ? 'failed' : 'partial', groups: mediaResults }
     const groupMetadata: AiCloudGroup[] = groups.map(({ id, name, ...metadata }) => ({ groupId: String(id), groupName: name, ...metadata }))
-    const updated = await this.mergeSession(session, revision, { models, groupIds, groups: groupMetadata, modelSync, mediaModels: uniqueMediaModels(mediaModels), mediaSync })
+    const updated = await this.mergeSession(session, revision, {
+      models, groupIds, groups: groupMetadata, modelSync, mediaModels: uniqueMediaModels(mediaModels), mediaSync,
+      catalogSource: 'remote', credentialState: 'cached', lastCatalogSyncAt: checkedAt, syncErrorCode: undefined,
+    })
     return snapshot(updated, 'stale')
   }
 
@@ -550,14 +539,30 @@ export class AiCloudClient {
 
   /** A short grant for a single binding. Never expose this as a Remote method. */
   async computeGrant(scope: string, binding: string): Promise<string> {
-    const revision = this.identityRevision
-    const session = await this.requireSession()
-    const { body } = await this.request(session.baseUrl, '/service-billing/grants', {
-      method: 'POST', token: session.accessToken, body: { product: 'cellgemma', scope, binding },
-    })
-    const grant = envelope(body).grant
-    if (revision !== this.identityRevision || typeof grant !== 'string' || !/^[a-f0-9]{64}$/u.test(grant)) throw new Error('BILLING_AUTH_REQUIRED')
-    return grant
+    let refreshed = false
+    while (true) {
+      const revision = this.identityRevision
+      const session = await this.requireSession()
+      try {
+        const { body } = await this.request(session.baseUrl, '/service-billing/grants', {
+          method: 'POST', token: session.accessToken, body: { product: 'cellgemma', scope, binding },
+        })
+        const data = envelope(body)
+        const grant = stringField(data, ['grant', 'service_grant', 'serviceGrant'])
+        if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+        if (!grant || !/^[a-f0-9]{64}$/u.test(grant)) throw new Error('BILLING_GRANT_INVALID')
+        return grant
+      } catch (error) {
+        if (!refreshed && error instanceof GatewayHttpError && [401, 403].includes(error.status) && revision === this.identityRevision) {
+          const renewed = await this.renewProjectSession(session, revision).catch(() => undefined)
+          if (renewed && renewed.accessToken !== session.accessToken) {
+            refreshed = true
+            continue
+          }
+        }
+        throw error
+      }
+    }
   }
 
   async listOrders(): Promise<AiCloudPaymentOrder[]> {
@@ -789,7 +794,8 @@ export class AiCloudClient {
       })),
     })
     const retained: StoredSession = { ...session, models: session.models.map(model => ({ ...model, stale: true })),
-      mediaModels: (session.mediaModels ?? []).map(model => ({ ...model, stale: true })), modelSync: failed(session.models), mediaSync: failed(session.mediaModels ?? []) }
+      mediaModels: (session.mediaModels ?? []).map(model => ({ ...model, stale: true })), modelSync: failed(session.models), mediaSync: failed(session.mediaModels ?? []),
+      catalogSource: 'cache', syncErrorCode: 'MODEL_SYNC_FAILED' }
     await this.storeSession(retained, revision)
     return snapshot(retained, account.balanceFreshness)
   }
@@ -1206,7 +1212,7 @@ function modelImageCapability(body: string, id: string, imageGroup = false): { r
     responseFormats,
   }
 }
-function snapshot(session: StoredSession, freshness: 'current' | 'stale'): AiCloudAccountSnapshot { return { status: 'signedIn', email: session.email, balance: session.balance, currency: session.currency, balanceFreshness: freshness, gatewayBaseUrl: session.baseUrl, ...(session.groups ? { groups: session.groups } : {}), ...(session.rechargeUrl === undefined ? {} : { rechargeUrl: session.rechargeUrl }), lowBalance: session.lowBalanceThreshold !== undefined && session.balance <= session.lowBalanceThreshold, models: session.models, mediaModels: session.mediaModels ?? [], ...(session.mediaSync ? { mediaSync: session.mediaSync } : {}), ...(session.modelSync ? { modelSync: session.modelSync } : {}) } }
+function snapshot(session: StoredSession, freshness: 'current' | 'stale'): AiCloudAccountSnapshot { return { status: 'signedIn', email: session.email, balance: session.balance, currency: session.currency, balanceFreshness: freshness, gatewayBaseUrl: session.baseUrl, ...(session.catalogSource === undefined ? { catalogSource: 'cache' as const } : { catalogSource: session.catalogSource }), ...(session.credentialState === undefined ? {} : { credentialState: session.credentialState }), ...(session.lastCatalogSyncAt === undefined ? {} : { lastCatalogSyncAt: session.lastCatalogSyncAt }), ...(session.syncErrorCode === undefined ? {} : { syncErrorCode: session.syncErrorCode }), ...(session.groups ? { groups: session.groups } : {}), ...(session.rechargeUrl === undefined ? {} : { rechargeUrl: session.rechargeUrl }), lowBalance: session.lowBalanceThreshold !== undefined && session.balance <= session.lowBalanceThreshold, models: session.models, mediaModels: session.mediaModels ?? [], ...(session.mediaSync ? { mediaSync: session.mediaSync } : {}), ...(session.modelSync ? { modelSync: session.modelSync } : {}) } }
 function gatewayLabel(baseUrl: string): string { return baseUrl === DEFAULT_BASES[0] ? 'XYZ' : baseUrl.includes('hkcode.') ? 'HK' : 'CN' }
 function normalizePaymentType(value: string): string { const normalized = value.trim().toLowerCase(); if (normalized === 'wechat' || normalized === 'wechat_pay') return 'wxpay'; if (['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct'].includes(normalized)) return normalized; throw new Error('Unsupported payment type.') }
 function paymentOrderPayload(value: unknown): Record<string, unknown> {

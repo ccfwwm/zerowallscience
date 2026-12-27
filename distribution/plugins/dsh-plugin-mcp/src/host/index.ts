@@ -402,7 +402,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
     } as never)
     ctx.effect(() => ctx.tools.register(defineTool({
       name: 'cellgemma',
-      description: 'Cloud-only CellGemma. Never download weights or switch to local inference. For requested execution use start directly with request_id, job and confirm:true. Billing alerts need no reply. For price inquiries use quote only. Catalog is free. Reuse request_id on transport retry. Status downloads verified results. Control pauses, resumes, cancels or retries selected items for a new fee. Billing is read-only.',
+      description: 'Cloud-only CellGemma. Never download weights or switch to local inference. Catalog is free. For one job use start directly with request_id, job and confirm:true. For multi-item work use batch with the same request_id retry rule. Quote never starts work. Status resumes from the local checkpoint and downloads verified results. Control pauses, resumes, cancels or retries selected items for a new fee. Billing is read-only.',
       parameters: { action: { type: 'string', required: true }, arguments: { type: 'json' } },
       output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
       async execute(args, exec): Promise<Record<string, JsonValue>> {

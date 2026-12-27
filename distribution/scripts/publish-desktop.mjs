@@ -17,6 +17,8 @@ const dir = resolve('.artifacts/release')
 const read = async path => JSON.parse(await readFile(path, 'utf8'))
 const { version } = await read('apps/desktop/package.json')
 const { version: dsh } = await read('package.json')
+const releaseNotes = (await readFile('distribution/release-notes/' + version + '.txt', 'utf8')).trim()
+if (!releaseNotes) throw new Error('Missing Desktop release notes for ' + version)
 const stable = 'v' + version
 const trust = await read('apps/desktop/config/zerowall-resource-public-key.json')
 const targets = ['win-x64', 'linux-x64', 'mac-arm64', 'mac-x64']
@@ -47,7 +49,7 @@ async function upload(name, key, mutable = false) {
 }
 async function githubRelease(id, names, preview) {
   const notes = 'ZeroWall Science ' + version + (preview ? ' 候选版' : '') +
-    '。右侧栏「开始」页新增词元PPT和词元创意坊，可直接使用当前云账户。升级后自动同步可用模型分组。支持 Windows、Linux、macOS ARM64 和 Intel。'
+    '\n\n' + releaseNotes
   gh('create', id, '--target', env.GITHUB_SHA, '--draft', '--title', 'ZeroWall Science ' + id, '--notes', notes,
     ...(preview ? ['--prerelease'] : []))
   for (const name of names) gh('upload', id, file(name))
@@ -116,14 +118,14 @@ if (mode === 'candidate') {
   }
   const prefix = 'stable/releases/' + version + '/'
   const record = await stageStableRelease(file(installer('win-x64')), version, store, resolve('.artifacts/records'),
-    { privateKey, keyId: trust.keyId })
+    { privateKey, keyId: trust.keyId }, undefined, releaseNotes)
   await upload(installer('linux-x64'), prefix + installer('linux-x64'))
   const pointers = []
   for (const target of ['win-x64', 'linux-x64']) {
     const name = installer(target)
     const info = await read(file(target + '.json'))
     const envelope = signed({ ...info, schema: 2, platform: target, channel: 'stable', releaseDate: new Date().toISOString(),
-      releaseNotes: 'ZeroWall Science ' + version, installer: { url: store.base + '/' + prefix + name,
+      releaseNotes, installer: { url: store.base + '/' + prefix + name,
         mirror: 'https://github.com/' + repo + '/releases/download/' + stable + '/' + name,
         bytes: (await stat(file(name))).size, sha256: await digest(name), sha512: await digest(name, 'sha512', 'base64') } })
     verifyDesktopUpdateIndex(envelope, trust, target)

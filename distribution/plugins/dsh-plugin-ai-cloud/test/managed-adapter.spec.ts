@@ -27,3 +27,20 @@ it.each<StreamChunk>([
   const finish: StreamChunk = { type: 'finish', reason: { kind: 'max-tokens' } }
   expect(await collect([generated, finish])).toEqual([generated, finish])
 })
+
+it('stops a repeated line response before the model exhausts its token budget', async () => {
+  const chunks = await collect([
+    ...Array.from({ length: 40 }, (_, index) => ({ type: 'text-delta', index, text: 'ACTL6B\n' } as StreamChunk)),
+    { type: 'finish', reason: { kind: 'stop' } },
+  ])
+  expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'error', failure: { code: 'MODEL_REPETITION_LIMIT' } } })
+  expect(chunks.filter(chunk => chunk.type === 'text-delta')).toHaveLength(36)
+})
+
+it('does not stop varied long output', async () => {
+  const chunks = await collect([
+    ...Array.from({ length: 80 }, (_, index) => ({ type: 'text-delta', index, text: `GENE_${index}\n` } as StreamChunk)),
+    { type: 'finish', reason: { kind: 'stop' } },
+  ])
+  expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+})

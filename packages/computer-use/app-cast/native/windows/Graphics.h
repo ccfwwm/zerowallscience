@@ -121,11 +121,15 @@ public:
         session = pool.CreateCaptureSession(item);
         if (auto cursor = session.try_as<capture::IGraphicsCaptureSession2>())
             cursor.IsCursorCaptureEnabled(false);
-        if (auto secondary = session.try_as<capture::IGraphicsCaptureSession6>())
-            secondary.IncludeSecondaryWindows(true);
-        if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
-                L"Windows.Graphics.Capture.GraphicsCaptureSession", L"MinUpdateInterval"))
-            session.MinUpdateInterval(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(interval));
+        // Newer Windows SDKs expose `IncludeSecondaryWindows` through a later
+        // capture-session interface. The desktop build also supports SDKs that
+        // predate that interface, so leave the optional behavior to the OS and
+        // keep the helper source portable across SDK versions.
+        // `MinUpdateInterval` is only exposed by newer Windows SDK headers. Keep the
+        // helper source compatible with the SDK used by the desktop build and rely
+        // on the capture loop to drop excess frames on older systems. Newer systems
+        // still behave correctly because the pool retains only the newest frames.
+        (void)interval;
         session.StartCapture();
     }
 

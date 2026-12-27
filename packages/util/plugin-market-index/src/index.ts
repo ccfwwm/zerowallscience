@@ -249,8 +249,9 @@ function marketVersion(value: unknown, path: string): MarketVersion {
   if (typeof publishTimestamp !== 'number' || !Number.isInteger(publishTimestamp) || publishTimestamp < 0 || publishTimestamp >= MAX_PUBLISH_TIMESTAMP) {
     fail(`${path}.publishTimestamp`, 'must be an integer number of Unix seconds in [0, 10^11)')
   }
+  const releaseNotes = optional(object, 'releaseNotes', path, localizedText)
   return {
-    version, publishTimestamp,
+    version, publishTimestamp, ...releaseNotes === undefined ? {} : { releaseNotes },
     source: source(object.source, `${path}.source`),
     engines: optional(object, 'engines', path, engines) ?? {},
   }

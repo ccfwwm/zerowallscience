@@ -35,7 +35,7 @@ export {
   setProfileVersionExemption, validatePluginVersionExemption, type ProfileCompatibility,
 } from './profile-compatibility.ts'
 import { prepareProfilePatches } from './compatibility-preflight.ts'
-import { ProfileRuntimeResolution, type RuntimeResolution } from './profile.ts'
+import { ProfileRuntimeResolution, type Profile, type RuntimeResolution } from './profile.ts'
 import { ResolutionRestartRequired } from './profile-resolution/resolver.ts'
 export { prepareProfileEntries, prepareProfilePatches } from './compatibility-preflight.ts'
 export { readPluginMeta, resolvePluginResource } from './package-meta.ts'
@@ -101,6 +101,7 @@ export {
   type PluginPackagesConfig,
 } from './profile-resolution/service.ts'
 export { ResolutionRestartRequired } from './profile-resolution/resolver.ts'
+import { businessGenerationDependencies, readBusinessUpdateState } from './business-updates.ts'
 export {
   sealBusinessGeneration,
   verifyBusinessGeneration,
@@ -1206,10 +1207,11 @@ function rejectedOptions(ctx: Context): InactiveEntry[] {
  * An entry whose import failed reports the error importing it raises now; without
  * `importNow` nothing is imported and the entry reports a failed import without the import error.
  */
-async function inactiveEntries(ctx: Context, importNow = true): Promise<InactiveEntry[]> {
+async function inactiveEntries(ctx: Context, importNow = true, matches?: (entry: Entry) => boolean): Promise<InactiveEntry[]> {
   const failures: InactiveEntry[] = []
   const rejectionReasons: unknown[] = []
   for (const entry of ctx.loader.entries()) {
+    if (matches && !matches(entry)) continue
     try {
       if (entry.disabled) continue
     } catch (error) {
@@ -1246,9 +1248,44 @@ async function inactiveEntries(ctx: Context, importNow = true): Promise<Inactive
       failures.push({ ...identify(entry), outcome: { kind: 'failed', error: `fiber state ${String(state)}` } })
     }
   }
-  failures.push(...rejectedOptions(ctx))
+  if (!matches) failures.push(...rejectedOptions(ctx))
   if (rejectionReasons.length > 0) await observeLoaderRejectionCheckpoint(rejectionReasons)
   return failures
+}
+
+/**
+ * Audit only active business overrides. Required application entries were checked during boot.
+ * @param ctx - Settled Desktop Host.
+ * @param profile - Resolved layers and rejected bundles of this launch.
+ * @returns Completion when every enabled selected entry activated or the bundled baseline is in use.
+ * @throws StartupError with the generation, selected package and Loader failure.
+ */
+export async function auditBusinessStartup(ctx: Context, profile: Profile): Promise<void> {
+  const state = readBusinessUpdateState(profile.dir)
+  if (state?.active === undefined || !['activating', 'restored', 'restore-failed'].includes(state.phase)) return
+  const packages = Object.keys(businessGenerationDependencies(profile.dir))
+  if (!packages.length) return
+  const owners = new Map<string, string>()
+  for (const layer of profile.layers) {
+    if (!packages.includes(layer.packageName)) continue
+    for (const patch of layer.patches) {
+      for (const row of patch.insert ?? []) owners.set(row.id, layer.packageName)
+    }
+  }
+  const selected = (entry: Entry) => owners.has(entry.options.id)
+    || packages.some(name => entry.options.name === name || entry.options.name.startsWith(name + '/'))
+  const failures = await inactiveEntries(ctx, true, selected)
+  const rejected = profile.skippedBundles.filter(bundle => packages.includes(bundle.packageName))
+  if (!failures.length && !rejected.length) return
+  const message = [
+    `Business update ${state.active} (${state.phase}) failed for ${packages.join(', ')}`,
+    ...rejected.map(bundle => `${bundle.packageName}: ${bundle.reason}`),
+    ...failures.map(failure => inactiveDiagnostic(failure, false)),
+  ].join('\n')
+  throw new StartupError(message, failures.map(failure => ({
+    id: failure.id, module: failure.name, required: true,
+    fiberState: failure.entry?.fiber?.state, outcome: failure.outcome,
+  })))
 }
 
 /** Render one failed plugin's original error and activation phase. */

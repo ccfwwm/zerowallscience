@@ -7,11 +7,11 @@ export const INSTALL_PATH_EXAMPLE = '/Users/name/my-plugin'
 
 /** Simplified Chinese dictionary and key source of truth. */
 export const zh = {
-  featuresRepair: '恢复随应用提供的功能',
+  featuresRepair: '禁用失败更新并恢复随应用提供的功能',
   featuresRestart: '重启以应用功能更新',
   featuresRestored: '恢复了上一版本，请检查插件后重试',
   featuresUnavailable: '更新状态无法确认，请重试',
-  featuresBroken: '功能更新启动失败，请打开插件管理修复',
+  featuresBroken: '功能更新启动失败，失败版本已保留。请禁用失败更新并恢复随应用提供的功能',
   featuresRefreshAll: '一键刷新插件',
   featuresUpdateAll: '一键更新（{count}）',
   featuresBatchTitle: '更新 {count} 个功能插件',
@@ -335,11 +335,11 @@ export type PluginManagerLocaleKey = keyof typeof zh
 
 /** English dictionary checked against the Chinese key set. */
 export const en = {
-  featuresRepair: 'Restore bundled features',
+  featuresRepair: 'Disable the failed update and restore bundled features',
   featuresRestart: 'Restart to apply feature updates',
   featuresRestored: 'The previous version was restored. Review plugins before retrying.',
   featuresUnavailable: 'Update status is unavailable. Retry.',
-  featuresBroken: 'Feature recovery failed. Open Plugins to repair.',
+  featuresBroken: 'Feature activation failed. The failed generation was retained. Disable it and restore bundled features.',
   featuresRefreshAll: 'Refresh all plugins',
   featuresUpdateAll: 'Update all ({count})',
   featuresBatchTitle: 'Update {count} feature plugins',
@@ -660,11 +660,11 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
-  featuresRepair: '同梱の機能に戻す',
+  featuresRepair: '失敗した更新を無効にして同梱の機能に戻す',
   featuresRestart: '再起動して更新を適用',
   featuresRestored: '前のバージョンに復元しました。再試行前に確認してください。',
   featuresUnavailable: '更新状態を取得できません。再試行してください。',
-  featuresBroken: '復元に失敗しました。プラグインを確認してください。',
+  featuresBroken: '機能の起動に失敗しました。失敗した世代は保持されています。無効化して同梱機能を復元してください。',
   featuresRefreshAll: 'Refresh all plugins',
   featuresUpdateAll: 'Update all ({count})',
   featuresBatchTitle: 'Update {count} feature plugins',
@@ -985,11 +985,11 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
-  featuresRepair: 'Restaurar funciones incluidas',
+  featuresRepair: 'Desactivar la actualización fallida y restaurar las funciones incluidas',
   featuresRestart: 'Reiniciar para aplicar',
   featuresRestored: 'Se restauró la versión anterior.',
   featuresUnavailable: 'Estado no disponible. Inténtalo de nuevo.',
-  featuresBroken: 'La recuperación falló. Abre Complementos.',
+  featuresBroken: 'La activación falló. La generación fallida se conservó. Desactívala y restaura las funciones incluidas.',
   featuresRefreshAll: 'Refresh all plugins',
   featuresUpdateAll: 'Update all ({count})',
   featuresBatchTitle: 'Update {count} feature plugins',
@@ -1310,11 +1310,11 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
-  featuresRepair: 'Restaurer les fonctionnalités incluses',
+  featuresRepair: 'Désactiver la mise à jour défaillante et restaurer les fonctionnalités incluses',
   featuresRestart: 'Redémarrer pour appliquer',
   featuresRestored: 'La version précédente a été restaurée.',
   featuresUnavailable: 'État indisponible. Réessayez.',
-  featuresBroken: 'La restauration a échoué. Ouvrez les extensions.',
+  featuresBroken: 'L’activation a échoué. La génération défaillante a été conservée. Désactivez-la et restaurez les fonctionnalités incluses.',
   featuresRefreshAll: 'Refresh all plugins',
   featuresUpdateAll: 'Update all ({count})',
   featuresBatchTitle: 'Update {count} feature plugins',
@@ -1635,11 +1635,11 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
-  featuresRepair: 'Mitgelieferte Funktionen wiederherstellen',
+  featuresRepair: 'Fehlgeschlagenes Update deaktivieren und mitgelieferte Funktionen wiederherstellen',
   featuresRestart: 'Neustart zum Anwenden',
   featuresRestored: 'Die vorherige Version wurde wiederhergestellt.',
   featuresUnavailable: 'Update-Status nicht verfügbar. Erneut versuchen.',
-  featuresBroken: 'Wiederherstellung fehlgeschlagen. Plugins öffnen.',
+  featuresBroken: 'Die Aktivierung ist fehlgeschlagen. Die fehlerhafte Generation wurde beibehalten. Deaktivieren Sie sie und stellen Sie die mitgelieferten Funktionen wieder her.',
   featuresRefreshAll: 'Refresh all plugins',
   featuresUpdateAll: 'Update all ({count})',
   featuresBatchTitle: 'Update {count} feature plugins',
@@ -1960,11 +1960,11 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
-  featuresRepair: 'Восстановить встроенные функции',
+  featuresRepair: 'Отключить неудачное обновление и восстановить встроенные функции',
   featuresRestart: 'Перезапустить для обновления',
   featuresRestored: 'Восстановлена предыдущая версия.',
   featuresUnavailable: 'Статус недоступен. Повторите попытку.',
-  featuresBroken: 'Восстановление не удалось. Откройте плагины.',
+  featuresBroken: 'Активация не удалась. Неудачная генерация сохранена. Отключите ее и восстановите встроенные функции.',
   featuresRefreshAll: 'Refresh all plugins',
   featuresUpdateAll: 'Update all ({count})',
   featuresBatchTitle: 'Update {count} feature plugins',
@@ -2285,11 +2285,11 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
-  featuresRepair: 'Restaurar recursos incluídos',
+  featuresRepair: 'Desativar a atualização com falha e restaurar os recursos incluídos',
   featuresRestart: 'Reiniciar para aplicar',
   featuresRestored: 'A versão anterior foi restaurada.',
   featuresUnavailable: 'Status indisponível. Tente novamente.',
-  featuresBroken: 'A recuperação falhou. Abra os plugins.',
+  featuresBroken: 'A ativação falhou. A geração com falha foi mantida. Desative-a e restaure os recursos incluídos.',
   featuresRefreshAll: 'Refresh all plugins',
   featuresUpdateAll: 'Update all ({count})',
   featuresBatchTitle: 'Update {count} feature plugins',

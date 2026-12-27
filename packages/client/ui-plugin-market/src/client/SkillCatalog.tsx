@@ -29,7 +29,7 @@ function SkillRow({ row, busy, t, resolveText, select }: { row: Entry; busy: boo
   const choose = useCallback(() => { select(row) }, [select, row])
   return <li className={css.card} data-market-skill={row.id}>
     <span className={css.icon} aria-hidden="true"><PluginArtworkDefault size={36} /></span>
-    <div className={css.main}><span className={css.strong}>{resolveText(row.title)}</span><span className={css.description}>{resolveText(row.description)}</span><span className={css.meta}>{row.installedVersion && row.installedVersion !== row.version ? row.installedVersion + ' → ' : ''}{row.version}</span></div>
+    <div className={css.main}><span className={css.strong}>{resolveText(row.title)}</span><span className={css.description}>{resolveText(row.releaseNotes ?? row.description)}</span><span className={css.meta}>{row.installedVersion && row.installedVersion !== row.version ? row.installedVersion + ' → ' : ''}{row.version}</span></div>
     <Button variant={row.status === 'update' ? 'primary' : 'outline'} size="sm" disabled={busy || row.status === 'installed'} onClick={choose}>{t(row.status === 'installed' ? 'installed' : row.status === 'update' ? 'update' : 'install')}</Button>
   </li>
 }
@@ -73,10 +73,12 @@ export function SkillCatalogUpdates({ useSkills, t, read, install, update, resol
   const updateAll = useCallback(() => { void update() }, [update])
   const installOne = useCallback((item: Entry) => { void install([item]) }, [install])
   const updates = pendingSkillReleases(catalog)
-  if (checked && !catalog.available) return null
+  const retry = useCallback(() => { void read(true) }, [read])
+  if (checked && !catalog.available && !catalog.error) return null
   return <section className={css.section} aria-label={t('updates')} aria-busy={busy}>
     <div className={css.toolbar}><span className={css.strong}>{t('updates')}</span>{updates.length ? <Button size="sm" variant="primary" disabled={busy} onClick={updateAll}>{t('updateAll')}</Button> : checked ? <span className={css.muted}>{t('current')}</span> : null}</div>
     <Failure catalog={catalog} t={t} />
+    {catalog.error && <Button variant="outline" disabled={busy} onClick={retry}>{t('refresh')}</Button>}
     <ul className={css.cards}>{updates.map(row => (
       <SkillRow key={row.id} row={row} busy={busy} t={t} resolveText={resolveText} select={installOne} />
     ))}</ul>

@@ -5,8 +5,7 @@ import { parseArgs } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import type { PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
 import { formatFatalDiagnostic } from './fatal-diagnostic.ts'
-import { FiberState } from '@deepseek-ai/cordis'
-import { businessGenerationDependencies, loadLayeredEnv, readBusinessUpdateState, reportSkippedBundles } from '@deepseek-ai/dsh-app-boot'
+import { auditBusinessStartup, loadLayeredEnv, reportSkippedBundles } from '@deepseek-ai/dsh-app-boot'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { runProfile } from '@deepseek-ai/dsh/profile-boot'
 import type {} from '@deepseek-ai/dsh-client-connection'
@@ -177,13 +176,7 @@ async function main(): Promise<void> {
     authentication.signal.removeEventListener('abort', onAuthenticationEnd)
     authentication.dispose()
   }, 'desktop-host: authentication channel')
-  const businessUpdate = readBusinessUpdateState(projectDir)
-  if (businessUpdate !== undefined && ['activating', 'restored', 'restore-failed'].includes(businessUpdate.phase)) {
-    const packages = new Set(Object.keys(businessGenerationDependencies(projectDir)))
-    const rejected = profile.skippedBundles.filter(bundle => packages.has(bundle.packageName))
-    const failed = [...ctx.loader.entries()].filter(entry => !entry.disabled && entry.fiber?.state === FiberState.FAILED)
-    if (rejected.length > 0 || failed.length > 0) throw new Error('Business update startup did not activate the selected plugins')
-  }
+  await auditBusinessStartup(ctx, profile)
   installMarketSkills(ctx)
   installOperationDiagnostics(ctx, record => send({ type: 'plugin-operation', record }), 32, runId)
   control.updateTasks = installDesktopUpdateTaskControl(ctx)

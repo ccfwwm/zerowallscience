@@ -1,6 +1,6 @@
 # ZeroWall Science
 
-[![官方网站](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-zerowallscience.org-0b1633?style=flat-square)](https://zerowallscience.org/) [![版本下载](https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-GitHub%20Releases-2563eb?style=flat-square)](https://github.com/ccfwwm/zerowallscience/releases) [![桌面版本](https://img.shields.io/badge/%E6%A1%8C%E9%9D%A2%E7%89%88-9.2.9-7c3aed?style=flat-square)](https://github.com/ccfwwm/zerowallscience/releases)
+[![官方网站](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-zerowallscience.org-0b1633?style=flat-square)](https://zerowallscience.org/) [![版本下载](https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-GitHub%20Releases-2563eb?style=flat-square)](https://github.com/ccfwwm/zerowallscience/releases) [![桌面版本](https://img.shields.io/badge/%E6%A1%8C%E9%9D%A2%E7%89%88-9.3.0-7c3aed?style=flat-square)](https://github.com/ccfwwm/zerowallscience/releases)
 
 [English](README.md) | 中文
 
@@ -102,7 +102,7 @@ pnpm run build:check
 pnpm run start:desktop
 ```
 
-请从 [ZeroWall 开发指南](docs/developer/zerowall/README.zh.md)、[架构](docs/architecture.zh.md)、[桌面参考](apps/desktop/README.zh.md)和[开发说明](docs/development.zh.md)开始。当前代码库目标是 Desktop 9.2.9 和 DSH 0.3.0-rc.4。
+请从 [ZeroWall 开发指南](docs/developer/zerowall/README.zh.md)、[架构](docs/architecture.zh.md)、[桌面参考](apps/desktop/README.zh.md)和[开发说明](docs/development.zh.md)开始。当前代码库目标是 Desktop 9.3.0 和 DSH 0.3.0-rc.4。
 
 ## 仓库结构
 

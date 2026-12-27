@@ -1,6 +1,6 @@
 /** Public plugin management records shared with clients. */
 import type { Branded } from '@deepseek-ai/dsh-brand'
-import type { PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
+import type { LocalizedText, PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
 import type { PluginInventoryEntry } from '@deepseek-ai/dsh-host-plugin-inventory/types'
 export type { PluginEntryId } from '@deepseek-ai/dsh-host-plugin-inventory/types'
 import type { PluginEntryId } from '@deepseek-ai/dsh-host-plugin-inventory/types'
@@ -300,6 +300,8 @@ export interface PluginVersion {
   readonly version: string
   /** The registry's publication time, as an ISO 8601 string. */
   readonly publishedAt?: string
+  /** Plain text changes for this exact market release. */
+  readonly releaseNotes?: LocalizedText
   /** The dist-tags pointing at this version, such as `latest`. */
   readonly tags: readonly string[]
   /** Whether the version carries a semver prerelease suffix. */

@@ -1,6 +1,6 @@
 # ZeroWall Science
 
-[![Website](https://img.shields.io/badge/website-zerowallscience.org-0b1633?style=flat-square)](https://zerowallscience.org/) [![Downloads](https://img.shields.io/badge/downloads-GitHub%20Releases-2563eb?style=flat-square)](https://github.com/ccfwwm/zerowallscience/releases) [![Desktop](https://img.shields.io/badge/desktop-9.2.9-7c3aed?style=flat-square)](https://github.com/ccfwwm/zerowallscience/releases)
+[![Website](https://img.shields.io/badge/website-zerowallscience.org-0b1633?style=flat-square)](https://zerowallscience.org/) [![Downloads](https://img.shields.io/badge/downloads-GitHub%20Releases-2563eb?style=flat-square)](https://github.com/ccfwwm/zerowallscience/releases) [![Desktop](https://img.shields.io/badge/desktop-9.3.0-7c3aed?style=flat-square)](https://github.com/ccfwwm/zerowallscience/releases)
 
 English | [中文](README.zh.md)
 
@@ -102,7 +102,7 @@ pnpm run build:check
 pnpm run start:desktop
 ```
 
-Start with the [ZeroWall contributor guide](docs/developer/zerowall/README.md), [architecture](docs/architecture.md), [desktop reference](apps/desktop/README.md), and [development guide](docs/development.md). The current checkout targets Desktop 9.2.9 and DSH 0.3.0-rc.4.
+Start with the [ZeroWall contributor guide](docs/developer/zerowall/README.md), [architecture](docs/architecture.md), [desktop reference](apps/desktop/README.md), and [development guide](docs/development.md). The current checkout targets Desktop 9.3.0 and DSH 0.3.0-rc.4.
 
 ## Repository map
 

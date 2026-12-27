@@ -1,5 +1,6 @@
 /** Read `pnpm view` answers about a package's published versions. */
 import semver from 'semver'
+import type { LocalizedText } from '@deepseek-ai/dsh-package-manifest'
 
 /** The fields a version listing prints for the package: every version, its publication times, and its dist-tags. */
 export const VERSION_LIST_FIELDS = ['versions', 'time', 'dist-tags'] as const
@@ -20,6 +21,7 @@ export interface VersionFacts {
   /** The fields `evaluatePluginCompatibility` reads. */
   readonly manifest: { name: string; version: string; engines?: unknown; peerDependencies?: unknown }
   readonly bundle: boolean
+  readonly releaseNotes?: LocalizedText
   readonly deprecated?: string
 }
 
@@ -67,6 +69,11 @@ export function versionFacts(answer: unknown, name: string, version: string): Ve
   const fields = recordOf(answer) ?? {}
   const dsh = recordOf(fields.dsh)
   const deprecated = fields.deprecated
+  const notes = dsh?.releaseNotes
+  const translations = recordOf(notes)
+  const releaseNotes = typeof notes === 'string' ? notes
+    : typeof translations?.en === 'string' && Object.values(translations).every(value => typeof value === 'string')
+      ? translations as LocalizedText : undefined
   return {
     manifest: {
       name: typeof fields.name === 'string' ? fields.name : name,
@@ -75,6 +82,7 @@ export function versionFacts(answer: unknown, name: string, version: string): Ve
       ...Object.hasOwn(fields, 'peerDependencies') ? { peerDependencies: fields.peerDependencies } : {},
     },
     bundle: recordOf(dsh?.bundle) !== undefined,
+    ...releaseNotes === undefined ? {} : { releaseNotes },
     ...typeof deprecated === 'string' && deprecated !== '' ? { deprecated } : {},
   }
 }

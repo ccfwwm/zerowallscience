@@ -164,28 +164,32 @@ export function apply(ctx: ClientContext): void {
   }
   const current = async () => {
     const result = await accountResult(() => requireAccountRemote().current())
-    if (result.status === 'signedIn' && !started) start(result, result.balanceFreshness === 'stale')
+    if (result.status === 'signedIn' && !started) start(result)
     return result
   }
-  function start(result: AiCloudAccountSnapshot, refreshBalance: boolean, discovered = false) {
+  function start(result: AiCloudAccountSnapshot, discovered = false) {
     if (result.status !== 'signedIn') return result
     started = true
     const revision = surface.identityRevision
     void requireAccountRemote().hasSavedDefault().then(value => {
       if (revision === surface.identityRevision && value.ok) surface.update('explicit', value.value)
     })
-    if (refreshBalance) void current().catch(() => { if (revision === surface.identityRevision) surface.update('syncError', t('account.balanceFailed')) })
-    if (!discovered) void sync().catch(() => { /* Reported through the shared account surface. */ })
-    else void refreshModelCatalog().catch(() => { if (revision === surface.identityRevision) surface.update('syncError', t('account.syncFailed')) })
+    if (discovered) void refreshModelCatalog().catch(() => { if (revision === surface.identityRevision) surface.update('syncError', t('account.syncFailed')) })
     return result
   }
-  const authenticated = async (op: () => Promise<RemoteResult<AiCloudAccountSnapshot>>) => start(await accountResult(op, true), true)
+  const authenticated = async (op: () => Promise<RemoteResult<AiCloudAccountSnapshot>>) => {
+    const result = start(await accountResult(op, true))
+    // Login is an explicit remote action. Refresh the catalog once after it,
+    // while ordinary startup and account reads remain cache-only.
+    void sync().catch(() => { /* The cached authenticated state remains usable. */ })
+    return result
+  }
   const nodes = {
     list: async () => unwrapRemoteResult<AiCloudGateway[]>('zerowall.account.gateways', await requireAccountRemote().gateways()),
     probe: async () => unwrapRemoteResult<AiCloudGatewayProbe[]>('zerowall.account.probeGateways', await requireAccountRemote().probeGateways()),
     switch: async (url: string, model?: string, provider?: string) => {
       const next = await accountResult(() => requireAccountRemote().selectGateway(url, model, provider), true)
-      return start(next, false, true)
+      return start(next, true)
     },
   }
   const bootstrap = async () => {

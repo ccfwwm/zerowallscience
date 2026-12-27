@@ -18,3 +18,10 @@ it('orders newer semver versions newest first and ignores time and tags that are
   ])
   expect(() => newerVersions(null, '1.0.0')).toThrow('pnpm view answered no versions')
 })
+
+it('reads per-release registry notes without displaying malformed publisher data', () => {
+  const read = (releaseNotes: unknown) => versionFacts({ dsh: { bundle: {}, releaseNotes } }, 'example', '1.2.3')
+  expect(read({ en: 'Fix' }).releaseNotes).toEqual({ en: 'Fix' })
+  expect(read('Fix').releaseNotes).toBe('Fix')
+  expect(read({ en: 'Fix', zh: 1 }).releaseNotes).toBeUndefined()
+})

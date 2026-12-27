@@ -2020,6 +2020,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
           title={updatePkg === undefined ? state.update.packageName : packageText(updatePkg, resolveText).title}
           t={t}
           onRun={props.runUpdate}
+          onCancel={props.cancelUpdate}
           onClose={props.closeUpdate}
           onToggleOutput={props.toggleUpdateOutput}
           onApproveBuilds={props.approveUpdateBuildsAndRetry}

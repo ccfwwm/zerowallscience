@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-plugin-mcp",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "description": "ZeroWall Science mcp domain plugin.",
   "type": "module",
   "main": "./lib/index.js",
@@ -31,6 +31,10 @@
     "./locale/*.json": "./locale/*.json"
   },
   "dsh": {
+    "releaseNotes": {
+      "zh": "CellGemma 支持批量提交、按任务恢复和并行下载结果。网络中断后可继续查询任务。",
+      "en": "Submit CellGemma batches, resume interrupted jobs and download results in parallel."
+    },
     "bundle": {
       "patch": "dsh.bundle.patch.yml"
     },
@@ -142,7 +146,7 @@
     "react-dom": ">=19.3.1",
     "zod": "4.6.6",
     "@modelcontextprotocol/client": "2.2.0",
-    "@zerowall/dsh-plugin-ai-cloud": "0.2.1",
+    "@zerowall/dsh-plugin-ai-cloud": "0.2.3",
     "@zerowall/dsh-plugin-environment": "0.2.0",
     "@zerowall/dsh-plugin-python": "0.2.0"
   },

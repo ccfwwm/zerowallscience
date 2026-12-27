@@ -13,7 +13,7 @@ if (command === 'config') {
 } else if (command === 'view') {
   const name = spec.replace(/@[^@/]+$/u, '')
   console.log(JSON.stringify({ name, version: '2.0.0', versions: ['1.0.0', '2.0.0'],
-    'dist-tags': { latest: '2.0.0' }, time: { '2.0.0': '2026-11-20T00:00:00Z' }, dsh: { bundle: { patch: './cordis.patch.yml' } } }))
+    'dist-tags': { latest: '2.0.0' }, time: { '2.0.0': '2026-11-20T00:00:00Z' }, dsh: { releaseNotes: { zh: '修复更新后重启失败', en: 'Fix restart after an update' }, bundle: { patch: './cordis.patch.yml' } } }))
 } else if (command === 'add') {
   await appendFile(join(root, 'started.jsonl'), JSON.stringify({ spec }) + '\n')
   console.log('Waiting for the controlled download')

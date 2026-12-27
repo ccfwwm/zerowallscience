@@ -1,6 +1,7 @@
 /** Sign runtime code and verify that packaged macOS artifacts carry the company release identity. */
 
 import { spawn, spawnSync } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
 import { resolve } from 'node:path'
 import { resolveMacOSSigningEnvironment } from './desktop-release-environment.mjs'
 import { loadDesktopPackageEnvironment } from './desktop-package-environment.mjs'
@@ -117,7 +118,7 @@ function runCodeSign(args) {
 export async function signMacOSRuntimeCode(path, identifier, expected, entitlements) {
   const keychain = process.env.CSC_KEYCHAIN
   if (!keychain) throw new Error('desktop macOS signing: run through the package command to prepare the signing keychain')
-  await runAppleCommandAsync('/usr/bin/codesign', [
+  const args = [
     '--force',
     '--sign', expected.signingIdentity,
     '--keychain', keychain,
@@ -126,7 +127,16 @@ export async function signMacOSRuntimeCode(path, identifier, expected, entitleme
     '--options', 'runtime',
     ...(entitlements === undefined ? [] : ['--entitlements', entitlements]),
     path,
-  ], 'codesign')
+  ]
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await runAppleCommandAsync('/usr/bin/codesign', args, 'codesign')
+      return
+    } catch (error) {
+      if (attempt >= 3 || !(error instanceof Error) || !/timestamp service is not available/iu.test(error.message)) throw error
+      await delay(2000 * (attempt + 1))
+    }
+  }
 }
 
 /**

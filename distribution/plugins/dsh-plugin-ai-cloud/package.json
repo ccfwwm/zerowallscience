@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-plugin-ai-cloud",
-  "version": "0.2.1",
+  "version": "0.2.3",
   "description": "ZeroWall account, model discovery, managed chat and image cloud for DSH",
   "keywords": [
     "dsh-plugin",
@@ -79,6 +79,10 @@
     "plugin-detail.zh.md"
   ],
   "dsh": {
+    "releaseNotes": {
+      "zh": "登录后加密保存 API Key 和模型列表。日常启动使用本地缓存，手动同步或密钥失效时再更新。",
+      "en": "Store the API key securely and reuse the local model list. Refresh on sign-in, manual sync or an invalid key."
+    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     },

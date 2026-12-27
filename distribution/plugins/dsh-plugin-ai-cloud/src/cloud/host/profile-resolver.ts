@@ -9,8 +9,11 @@ import type { PiAiProviderProfile, ResolvedPiAiProviderProfile } from '@deepseek
 import { managedRetryPolicy } from './managed-adapter.js'
 import type { ManagedWireApi } from './session-compatibility.js'
 
-const DEFAULT_CONTEXT_WINDOW = 1_000_000
-const DEFAULT_MAX_TOKENS = 128_000
+// Unknown managed models use conservative limits. A provider declaration or
+// models.dev entry always wins, while an absent declaration can no longer
+// silently select the gateway's 131,072-token worker default.
+const DEFAULT_CONTEXT_WINDOW = 16_384
+const DEFAULT_MAX_TOKENS = 4_096
 const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 300_000
 const DEFAULT_MAX_REQUEST_IMAGE_BYTES = 20 * 1024 * 1024
 const DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET = 2048 * 2048

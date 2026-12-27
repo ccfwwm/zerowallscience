@@ -120,7 +120,6 @@ export function AiCloudAccountButton(props: Props) {
   const [resetCooldown, setResetCooldown] = useState(0)
   const authPending = useRef(false)
   const refreshPending = useRef(false)
-  const restoreAttempts = useRef(0)
   const cancelAutoRestore = useRef(() => {})
   const formEdited = useRef(false)
   const configRequest = useRef(0)
@@ -212,7 +211,7 @@ export function AiCloudAccountButton(props: Props) {
     if (failed !== undefined) setError(message(failed))
   }, [paymentType, props.checkoutInfo, props.listOrders, props.surface])
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (remote = false) => {
     if (authPending.current || refreshPending.current) return
     refreshPending.current = true
     setBusy(true)
@@ -220,14 +219,16 @@ export function AiCloudAccountButton(props: Props) {
     const identity = identityRevision.current
     const revision = props.surface?.identityRevision
     const current = () => identity === identityRevision.current && revision === props.surface?.identityRevision
-    const requestId = ++configRequest.current
-    void props.getPublicConfig().then(value => { if (requestId === configRequest.current) setConfig(value) }).catch(() => { if (requestId === configRequest.current) setConfig(undefined) })
-    void props.gateways().then(value => { if (requestId === configRequest.current) setGateways(value) }).catch(() => undefined)
+    const requestId = remote ? ++configRequest.current : configRequest.current
+    if (remote) {
+      void props.getPublicConfig().then(value => { if (requestId === configRequest.current) setConfig(value) }).catch(() => { if (requestId === configRequest.current) setConfig(undefined) })
+      void props.gateways().then(value => { if (requestId === configRequest.current) setGateways(value) }).catch(() => undefined)
+    }
     try {
       const nextAccount = await props.getAccount()
       if (!current()) return
       if (!props.managed) setAccount({ ...nextAccount })
-      if (nextAccount.status === 'signedIn') void loadBilling()
+      if (remote && nextAccount.status === 'signedIn') void loadBilling()
       return nextAccount
     } catch (reason) {
       if (current()) setError(message(reason))
@@ -265,35 +266,8 @@ export function AiCloudAccountButton(props: Props) {
     if (props.managed && account?.status === 'signedIn') setOpen(false)
   }, [account?.status, props.automaticPrompt])
 
-  useEffect(() => {
-    if (account?.status !== 'signedIn') return
-    const update = () => { if (document.visibilityState === 'visible') void refresh() }
-    const timer = window.setInterval(update, 60_000)
-    window.addEventListener('focus', update)
-    window.addEventListener('online', update)
-    return () => {
-      window.clearInterval(timer)
-      window.removeEventListener('focus', update)
-      window.removeEventListener('online', update)
-    }
-  }, [account?.status, refresh])
-
-  useEffect(() => {
-    if (account?.autoLoginRetryable !== true || restoreAttempts.current >= 3) return
-    let active = true
-    let started = false
-    const retry = () => {
-      if (!active || started || authPending.current || refreshPending.current) return
-      started = true
-      ++restoreAttempts.current
-      void refresh()
-    }
-    const timer = window.setTimeout(retry, [2_000, 8_000, 30_000][restoreAttempts.current])
-    window.addEventListener('online', retry)
-    const cancel = () => { active = false; window.clearTimeout(timer); window.removeEventListener('online', retry) }
-    cancelAutoRestore.current = () => { restoreAttempts.current = 3; cancel() }
-    return cancel
-  }, [account, refresh])
+  // Automatic online/focus retries are intentionally absent. Remote account
+  // work is user initiated through login, relogin, billing, or model sync.
 
   useEffect(() => {
     if (!open) return
@@ -562,7 +536,7 @@ export function AiCloudAccountButton(props: Props) {
     setTab(nextTab)
     if (signedIn && props.openSettings) props.openSettings()
     else setOpen(true)
-    void refresh()
+    void refresh(true)
   }
   const signedIn = account?.status === 'signedIn'
   const restoring = account === undefined && error === undefined

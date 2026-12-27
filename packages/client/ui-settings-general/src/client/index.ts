@@ -22,7 +22,7 @@ import { closeTopModal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 // Type-only: the settings slot declarations plus the ctx.configForms Context
 // merge. Cross-plugin collaboration goes through the service, never a value
 // import (client bundle purity gate).
-import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { UpdateGroup } from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: pulls ctx.locale into this program.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -135,8 +135,10 @@ export function apply(ctx: ClientContext): void {
     name: 'shell.overlay', id: 'desktop-update-prompt', locale: NS,
     inject: () => ({ openUpdate: () => { void desktopUpdate.open() },
       dismissUpdate: () => { void desktopUpdate.dismiss() },
-      prepareExtensions: () => { void ctx.updateCenter.prepareAll(['plugins', 'skills', 'runtime']) },
-      restartExtensions: () => { void (carrier?.features === undefined ? desktopUpdate.restart() : carrier.features.restart()) },
+      showUpdates: () => { ctx.emit('settings/open-section', 'updates') },
+      prepareExtensions: (groups: readonly UpdateGroup[]) => ctx.updateCenter.prepareAll(groups),
+      ...carrier?.features !== undefined ? { restartExtensions: carrier.features.restart.bind(carrier.features) }
+        : carrier?.updates !== undefined ? { restartExtensions: () => desktopUpdate.restart() } : {},
       hooks: { desktopUpdate: desktopUpdate.store, updateCenter: ctx.updateCenter.store } }),
   }, DesktopUpdatePrompt))
   const channelBridge = carrier?.protocolVersion === 1 ? carrier.updates?.channels : undefined

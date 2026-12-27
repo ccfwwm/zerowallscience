@@ -6,15 +6,17 @@ import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { once } from 'node:events'
 
-if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted') {
+const target = process.env.TARGET
+const macZip = process.platform === 'darwin' && (target === 'mac-arm64' || target === 'mac-x64')
+if (!macZip && (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted')) {
   throw new Error('Installer qualification requires an ephemeral GitHub-hosted runner')
 }
-const target = process.env.TARGET
 const release = resolve('.artifacts/release')
 const { version } = JSON.parse(await readFile('apps/desktop/package.json', 'utf8'))
 const base = join(release, 'zerowall-science-' + version + '-' + target)
 const root = await mkdtemp(join(process.env.RUNNER_TEMP, '科研 安装-'))
 const journal = join(root, 'evidence')
+if (macZip) console.log('Checking signed ZIP in ' + root)
 await mkdir(journal)
 const install = (file, args) => execFileSync(file, args, { cwd: root, windowsHide: true, timeout: 240_000, stdio: 'ignore' })
 let executable
@@ -45,10 +47,10 @@ await writeFile(join(profile, 'package.json'), JSON.stringify({
   zerowall: { defaultBundles: [...science.zerowall.defaultBundles, 'dsh-wechat', science.name] },
 }))
 await writeFile(join(profile, 'cordis.patch.yml'), '- id: "@ccfwwm/dsh-plugin-ai-cloud"\n  disabled: true\n')
-const env = { ...process.env, DSH_HOME: home, DSH_DESKTOP_UPDATE_JOURNAL_DIR: journal, ZEROWALL_VERIFY_DESKTOP: '1' }
+const env = { ...process.env, ...(macZip ? { HOME: root, CFFIXED_USER_HOME: root } : {}), DSH_HOME: home, DSH_DESKTOP_UPDATE_JOURNAL_DIR: journal, ZEROWALL_VERIFY_DESKTOP: '1' }
 delete env.NODE_OPTIONS
 delete env.ELECTRON_RUN_AS_NODE
-const child = spawn(executable, [], { cwd: root, env, stdio: 'ignore', windowsHide: true })
+const child = spawn(executable, macZip ? ['--user-data-dir=' + join(root, 'electron')] : [], { cwd: root, env, stdio: 'ignore', windowsHide: true })
 const closed = once(child, 'close')
 let error
 child.once('error', reason => { error = reason })

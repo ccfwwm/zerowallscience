@@ -441,15 +441,18 @@ describe('Host release change confirmation', () => {
   })
 })
 
-it('centers one dismissible invitation and leaves extension preparation in the background', () => {
+it('dismisses a revision, prepares only Skills and offers a separate restart for plugins', async () => {
   const updates = createSnapshotStore<UpdateCenterSnapshot>({ operation: 'idle', sources: [
     { id: 'skills', available: 1, revision: 'first@1.0.0', ready: false, busy: false, failed: false, checked: true },
   ] })
   const desktop = createSnapshotStore<DesktopUpdateView>({ failed: false, opening: false })
-  const prepareExtensions = vi.fn(), restartExtensions = vi.fn(), openUpdate = vi.fn(), dismissUpdate = vi.fn()
+  const prepareExtensions = vi.fn(async () => true)
+  const restartExtensions = vi.fn(async () => {})
+  const openUpdate = vi.fn()
+  const dismissUpdate = vi.fn()
   const translated: typeof t = (key, params) => Object.entries(params ?? {}).reduce((copy, [name, value]) => copy.replaceAll(`{${name}}`, String(value)), t(key))
   const props = { ...kit, t: translated, useUpdateCenter: bindSnapshotSelector(updates), useDesktopUpdate: bindSnapshotSelector(desktop),
-    prepareExtensions, restartExtensions, openUpdate, dismissUpdate }
+    prepareExtensions, restartExtensions, openUpdate, dismissUpdate, showUpdates: vi.fn() }
   const view = render(<DesktopUpdatePrompt {...props} />)
   const invitation = screen.getByRole('dialog', { name: '1 updates available' })
   fireEvent.click(within(invitation).getByText('Remind me later'))
@@ -459,9 +462,10 @@ it('centers one dismissible invitation and leaves extension preparation in the b
   act(() => { updates.set({ operation: 'idle', sources: [
     { id: 'skills', available: 1, revision: 'second@1.0.0', ready: false, busy: false, failed: false, checked: true },
   ] }) })
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update all' }))
-  expect(prepareExtensions).toHaveBeenCalledOnce()
+  await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' })) })
+  expect(prepareExtensions).toHaveBeenCalledWith(['skills'])
   expect(openUpdate).not.toHaveBeenCalled()
+  act(() => { updates.set({ operation: 'idle', sources: [] }) })
   expect(screen.queryByRole('dialog')).toBeNull()
   act(() => { updates.set({ operation: 'idle', sources: [
     { id: 'plugins', available: 0, ready: true, busy: false, failed: false, checked: true },
@@ -472,6 +476,36 @@ it('centers one dismissible invitation and leaves extension preparation in the b
 })
 
 
+
+it('lists release changes and keeps progress and failures visible for a selected group', async () => {
+  const flags = { available: 1, ready: false, busy: false, failed: false, checked: true }
+  const updates = createSnapshotStore<UpdateCenterSnapshot>({ operation: 'idle', sources: [
+    { ...flags, id: 'plugins', items: [{ id: 'cloud', title: 'Cloud', currentVersion: '0.2.2', targetVersion: '0.2.3',
+      source: '@example/cloud', publishedAt: '2026-12-27T00:00:00Z', releaseNotes: 'Reuse the cached key.' }] },
+    { ...flags, id: 'skills', items: [{ id: 'data', title: 'Data', targetVersion: '1.1.0' }] },
+  ] })
+  const desktop = createSnapshotStore<DesktopUpdateView>({ failed: false, opening: false })
+  const operation = Promise.withResolvers<boolean>()
+  const prepareExtensions = vi.fn(() => operation.promise)
+  const translated: typeof t = (key, params) => Object.entries(params ?? {}).reduce((copy, [name, value]) => copy.replaceAll(`{${name}}`, String(value)), t(key))
+  const showUpdates = vi.fn()
+  render(<DesktopUpdatePrompt {...kit} t={translated} useUpdateCenter={bindSnapshotSelector(updates)}
+    useDesktopUpdate={bindSnapshotSelector(desktop)} prepareExtensions={prepareExtensions}
+    openUpdate={vi.fn()} dismissUpdate={vi.fn()} showUpdates={showUpdates} />)
+  expect(screen.getByText('0.2.2 → 0.2.3')).toBeTruthy()
+  expect(screen.getByText('Reuse the cached key.')).toBeTruthy()
+  expect(screen.getByText('@example/cloud · 2026-12-27')).toBeTruthy()
+  expect(screen.getByText(en['updates.noNotes'])).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Update Feature plugins' }))
+  expect(prepareExtensions).toHaveBeenCalledWith(['plugins'])
+  expect(screen.getByRole('progressbar')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Update all' })).toHaveProperty('disabled', true)
+  await act(async () => { operation.resolve(false) })
+  expect(screen.getByRole('alert').textContent).toContain(en['updates.partialFailure'])
+  fireEvent.click(screen.getByRole('button', { name: 'Update center' }))
+  expect(showUpdates).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
 
 it('shows the channel row while locked, shows load errors, and waits for an explicit selection to settle', async () => {
   let state: { state?: DesktopChannelState; failed: boolean; pending?: 'stable' } = { failed: false }

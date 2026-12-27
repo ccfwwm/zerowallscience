@@ -6,11 +6,24 @@ import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 /** Independently delivered update groups, prepared before Desktop can restart the process. */
 export type UpdateGroup = 'plugins' | 'skills' | 'runtime' | 'desktop'
 
+/** One exact release, with publisher text displayed as plain text. */
+export interface UpdateItem {
+  readonly id: string
+  readonly title: string
+  readonly currentVersion?: string | undefined
+  readonly targetVersion: string
+  readonly releaseNotes?: string | undefined
+  readonly publishedAt?: string | undefined
+  readonly source?: string | undefined
+}
+
 /** One updater's current facts; failed checks retain their last available count. */
 export interface UpdateStatus {
   available: number
   /** Identity of the available releases when a count alone cannot distinguish them. */
   revision?: string
+  items?: readonly UpdateItem[]
+  problem?: string | undefined
   ready: boolean
   busy: boolean
   failed: boolean
@@ -75,9 +88,10 @@ export class UpdateCenter extends Service {
   }
 
   /** Check registered metadata sources; concurrent gestures join the same operation.
+   * @param groups - Check only the selected sources when supplied.
    * @returns Whether all supported metadata checks completed.
    */
-  checkAll(): Promise<boolean> { return this.run('checking') }
+  checkAll(groups?: readonly UpdateGroup[]): Promise<boolean> { return this.run('checking', groups) }
 
   /**
    * Prepare all known updates in plugin, skill, runtime, then Desktop order. A failed or removed source stops the sequence;
@@ -95,7 +109,8 @@ export class UpdateCenter extends Service {
 
   private run(operation: 'checking' | 'preparing', groups?: readonly UpdateGroup[]): Promise<boolean> {
     if (this.operation !== undefined) return this.operation
-    if (!this.live || this.store.getSnapshot().sources.some(source => source.busy)) return Promise.resolve(false)
+    if (!this.live || this.store.getSnapshot().sources.some(source =>
+      source.busy && (groups === undefined || groups.includes(source.id)))) return Promise.resolve(false)
     this.store.set({ ...this.store.getSnapshot(), operation, failure: undefined })
     const sources = this.sources
     const entries = (['plugins', 'skills', 'runtime', 'desktop'] as const).flatMap((id) => {

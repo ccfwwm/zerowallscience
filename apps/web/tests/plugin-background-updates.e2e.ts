@@ -15,6 +15,7 @@ it('offers a new workflow in the update prompt and installs it through the updat
   const name = 'new-workflow'
   const archive = Buffer.from('Archive bytes verified by the Host')
   const row = { id: name, version: '1.0.0', title: { en: 'New workflow', zh: '新增科研流程' }, description: { en: 'Example workflow' },
+    releaseNotes: { en: 'New workflow steps', zh: '新增分步检查和报告导出' },
     url: 'https://skill-release.test/workflow.zip', bytes: archive.length, sha256: createHash('sha256').update(archive).digest('hex'),
     names: [name], includeInUpdates: true }
   const upstream = globalThis.fetch
@@ -33,7 +34,7 @@ it('offers a new workflow in the update prompt and installs it through the updat
     const scaffold = await launchWebScaffold({ profile: { hmr: false, packages: [], bundles: ['@deepseek-ai/dsh-experimental-plugin-market-bundle'] },
       extraOverlayPath: [fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)), overlay] })
     try {
-      const unregister = scaffold.ctx.pluginMarket.registerSkillInstaller({ installed: async () => installed ? [name] : [],
+      const unregister = scaffold.ctx.pluginMarket.registerSkillInstaller({ installed: async () => installed ? [{ name }] : [],
         install: async (path, names) => {
           expect(names).toEqual([name])
           expect(await readFile(path)).toEqual(archive)
@@ -46,6 +47,7 @@ it('offers a new workflow in the update prompt and installs it through the updat
           const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'zh-CN' })
           await page.goto(scaffold.authenticatedUrl)
           const prompt = page.getByRole('dialog', { name: '有 1 项更新可用', exact: true })
+          await prompt.getByText('新增分步检查和报告导出', { exact: true }).waitFor()
           await prompt.getByText('稍后更新', { exact: true }).click({ timeout: 30_000 })
           expect(downloads).toBe(0)
           await openSettings(page, 'zh')
@@ -123,13 +125,15 @@ it('updates all plugins while navigation remains usable and requests restart onl
         const updateAll = invitation.getByRole('button', { name: '一键更新', exact: true })
         try { await updateAll.waitFor({ timeout: 60_000 }) }
         catch (error) {
+          console.log('Startup errors:', tripwire.pageErrors, tripwire.warnings)
           console.log('Startup page:', await page.locator('body').innerText())
           console.log('Startup commands:', await readFile(join(root, 'commands.jsonl'), 'utf8').catch(() => 'none'))
           throw error
         }
+        expect(await invitation.getByText('修复更新后重启失败', { exact: true }).count()).toBe(2)
         const bounds = await invitation.boundingBox()
         expect(Math.abs(bounds!.x + bounds!.width / 2 - 640)).toBeLessThan(4)
-        const promptEvidence = fileURLToPath(new URL('../../../.artifacts/release-9.1.10/', import.meta.url))
+        const promptEvidence = fileURLToPath(new URL('../../../.artifacts/ship-930/ui/', import.meta.url))
         await mkdir(promptEvidence, { recursive: true })
         for (const scheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme: scheme })
@@ -142,6 +146,9 @@ it('updates all plugins while navigation remains usable and requests restart onl
         await page.screenshot({ path: join(promptEvidence, 'centered-update-narrow.png') })
         await page.setViewportSize({ width: 1280, height: 900 })
         await updateAll.click()
+        const preparing = page.getByRole('dialog', { name: '正在准备更新…', exact: true })
+        await preparing.getByRole('progressbar').waitFor()
+        await preparing.getByRole('button', { name: '关闭', exact: true }).click()
         await page.getByRole('button', { name: 'v9.1.10 · 有更新', exact: true }).waitFor()
         await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
         const panel = page.locator('[data-plugin-panel]')
@@ -197,8 +204,8 @@ it('updates all plugins while navigation remains usable and requests restart onl
         }
         await expect.poll(() => page.evaluate(() =>
           (window as typeof window & { runtimePreparations: number }).runtimePreparations)).toBe(1)
-        await page.keyboard.press('Escape')
-        const restart = panel.getByRole('button', { name: '重启以应用功能更新', exact: true })
+        await prepared.waitFor({ state: 'hidden' })
+        const restart = settings.getByRole('button', { name: '重启以应用功能更新', exact: true })
         await restart.waitFor()
         // The first package can require restart while the second package's registry processes still run.
         try { await expect.poll(() => restart.isEnabled(), { timeout: 90_000 }).toBe(true) }
@@ -220,8 +227,9 @@ it('updates all plugins while navigation remains usable and requests restart onl
         await page.setViewportSize({ width: 390, height: 900 })
         const drawer = page.getByRole('dialog', { name: '导航', exact: true })
         if (await drawer.isVisible()) await page.keyboard.press('Escape')
-        await expect.poll(() => page.getByRole('dialog').count()).toBe(0)
-        expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+        await expect.poll(() => page.getByRole('dialog').count()).toBe(1)
+        expect(await settings.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+        await restart.scrollIntoViewIfNeeded()
         const restartBounds = await restart.boundingBox()
         expect(restartBounds!.x).toBeGreaterThanOrEqual(0)
         expect(restartBounds!.x + restartBounds!.width).toBeLessThanOrEqual(390)

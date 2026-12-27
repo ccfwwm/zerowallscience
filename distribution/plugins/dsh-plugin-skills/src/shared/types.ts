@@ -18,6 +18,8 @@ export interface ManagedSkill {
   path?: string
   license?: string
   requirements: string[]
+  /** Exact version from the effective instruction file, independent of its source revision. */
+  version?: string
   revision?: string
 }
 /** One curated instruction bundle and its optional local dependency capability. */

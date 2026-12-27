@@ -27,6 +27,8 @@ import { installPluginReference } from './plugin-reference.ts'
 // through the owning package's client-safe types subpath).
 import type {} from '@deepseek-ai/dsh-plugin-manager/types'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { packageText } from './presentation.ts'
+import { updateOutcomeText } from './versions.tsx'
 import { PluginUpdates, type BusinessStatus } from './PluginUpdates.tsx'
 import { PluginManagerPage } from './PluginManagerPage.tsx'
 import { createPluginHeaderRef } from './header-scroll.ts'
@@ -122,21 +124,38 @@ export function apply(ctx: ClientContext): void {
       const state = controller.getSnapshot()
       const business = businessStatus.getSnapshot()
       const eligible = state.packages.filter(pkg => pkg.update === 'registry')
+      const items = eligible.flatMap((pkg) => {
+        const check = state.versions[pkg.name]
+        if (check?.phase !== 'done' || check.list.status !== 'listed') return []
+        const target = updateCandidate(check.list)
+        if (target === undefined) return []
+        const { title } = packageText(pkg, face.resolveText)
+        return [{ id: pkg.name, title, currentVersion: check.list.installed, targetVersion: target.version,
+          releaseNotes: target.releaseNotes === undefined ? undefined : face.resolveText(target.releaseNotes),
+          publishedAt: target.publishedAt, source: pkg.name }]
+      })
+      const refused = eligible.filter((pkg) => {
+        const check = state.versions[pkg.name]
+        return check?.phase === 'done' && check.list.status === 'refused'
+      })
+      const failedUpdate = state.update?.phase === 'done' && (state.update.lost !== undefined
+        || state.update.result?.result.application === 'failed' || state.update.result?.result.application === 'cancelled')
       updateStatus.set({
-        available: eligible.filter((pkg) => { const check = state.versions[pkg.name]; return check?.phase === 'done' && updateCandidate(check.list) !== undefined }).length,
+        available: items.length, items, revision: items.map(item => item.id + '@' + item.targetVersion).sort().join(','),
+        problem: failedUpdate && state.update !== null ? updateOutcomeText(state.update, t)
+          : refused.length ? t('updatesFailed') + ' · ' + refused.map(pkg => pkg.name).join(', ') : undefined,
         ready: business.pending || state.restartRequired,
         busy: state.refreshStatus === 'refreshing' || state.updatePreparing || state.update?.phase === 'running'
           || eligible.some(pkg => state.versions[pkg.name]?.phase === 'checking'),
         failed: business.failed === true || state.status === 'error' || state.notice?.kind === 'refresh-failed'
-          || state.update?.lost !== undefined
-          || state.update?.result?.result.application === 'failed' || state.update?.result?.result.application === 'cancelled'
-          || eligible.some((pkg) => { const check = state.versions[pkg.name]; return check?.phase === 'done' && check.list.status === 'refused' }),
+          || failedUpdate || (refused.length > 0 && items.length === 0),
         checked: state.status === 'ready' && eligible.every(pkg => state.versions[pkg.name]?.phase === 'done'),
       })
     }
     publishUpdates()
     yield face.hooks.pluginManager.subscribe(publishUpdates)
     yield businessStatus.subscribe(publishUpdates)
+    yield ctx.locale.subscribe(publishUpdates)
     yield ctx.updateCenter.register('plugins', { status: updateStatus,
       check: () => controller.checkForUpdates(), prepare: () => controller.prepareUpdates() })
     let live = true

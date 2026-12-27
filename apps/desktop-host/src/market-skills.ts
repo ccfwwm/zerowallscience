@@ -13,7 +13,7 @@ export function installMarketSkills(ctx: Context): void {
     const skills = scope.get('zerowallSkills') as { request(input: SkillsRequest): Promise<SkillsResponse> }
     scope.effect(() => {
       const dispose = scope.pluginMarket.registerSkillInstaller({
-        installed: async () => (await skills.request({ action: 'list' })).entries?.filter(row => row.effective).map(row => row.name) ?? [],
+        installed: async () => (await skills.request({ action: 'list' })).entries?.filter(row => row.effective).map(row => ({ name: row.name, version: row.version })) ?? [],
         install: async (path, names) => {
           const entries = (await skills.request({ action: 'list' })).entries ?? []
           const before = new Map(entries.filter(row => row.effective).map(row => [row.name, row.enabled]))

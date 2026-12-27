@@ -11,10 +11,13 @@ async function fixture() {
   let failRead = false
   const content = Buffer.from(bytes)
   const names: string[] = []
-  const importer = { installed: async () => names, install: vi.fn(async (path: string, expected: readonly string[]) => {
-    expect(await readFile(path)).toEqual(content)
-    names.push(...expected)
-  }) }
+  const importer = {
+    installed: async () => names.map(name => ({ name })),
+    install: vi.fn(async (path: string, expected: readonly string[]) => {
+      expect(await readFile(path)).toEqual(content)
+      names.push(...expected)
+    }),
+  }
   const row = { id: 'example', version: '1.0.0', includeInUpdates: true, title: { en: 'Example', zh: '示例' }, description: { en: 'Description' },
     url: 'https://catalog.test/example.zip', bytes: content.length, sha256: createHash('sha256').update(content).digest('hex'), names: ['example'] }
   const fetcher = vi.fn(async (url: string | URL | Request) => {
@@ -40,6 +43,22 @@ it('uses the existing importer, records successful versions, and retains install
   expect(failed.entries[0]?.installedVersion).toBe('1.0.0')
   await remove()
   expect((await f.catalog.read(false)).available).toBe(false)
+})
+
+it('offers a newer release for a versioned built-in skill without requiring an online receipt', async () => {
+  const f = await fixture()
+  const installed = { name: 'example', version: '0.9.0' }
+  f.catalog.register({ ...f.importer, installed: async () => [installed] })
+  Object.assign(f.row, { releaseNotes: { en: 'Updated checks' }, publishedAt: '2026-12-27T01:00:00Z' })
+  expect((await f.catalog.read(true)).entries[0]).toMatchObject({
+    status: 'update', installedVersion: '0.9.0', releaseNotes: { en: 'Updated checks' }, publishedAt: '2026-12-27T01:00:00Z',
+  })
+  installed.version = '1.1.0'
+  expect((await f.catalog.read(false)).entries[0]?.status).toBe('installed')
+  installed.version = 'custom'
+  expect((await f.catalog.read(false)).entries[0]?.status).toBe('installed')
+  Object.assign(f.row, { publishedAt: 'invalid' })
+  expect((await f.catalog.read(true)).error?.code).toBe('catalog')
 })
 
 it('rejects changed selections and altered bytes before calling the importer', async () => {

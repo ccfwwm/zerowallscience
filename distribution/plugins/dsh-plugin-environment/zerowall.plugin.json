@@ -1,10 +1,10 @@
 {
   "name": "@zerowall/dsh-plugin-environment",
   "version": "0.2.0",
-  "applicationVersion": "9.2.0",
+  "applicationVersion": "9.3.0",
   "restartRequired": true,
   "desktop": {
-    "min": "9.2.0"
+    "min": "9.3.0"
   },
   "rollbackSupported": true,
   "remote": "./lib/typert.remote-client.js",

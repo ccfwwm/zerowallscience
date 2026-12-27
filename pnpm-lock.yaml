@@ -1336,7 +1336,7 @@ importers:
         specifier: 0.2.0
         version: link:../../distribution/plugins/dsh-imagecreate
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.2.1
+        specifier: 0.2.3
         version: link:../../distribution/plugins/dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-brand-ui':
         specifier: 0.2.0
@@ -1345,7 +1345,7 @@ importers:
         specifier: 0.2.0
         version: link:../../distribution/plugins/dsh-plugin-environment
       '@zerowall/dsh-plugin-mcp':
-        specifier: 0.2.0
+        specifier: 0.2.2
         version: link:../../distribution/plugins/dsh-plugin-mcp
       '@zerowall/dsh-plugin-mineru':
         specifier: 0.2.0
@@ -1354,7 +1354,7 @@ importers:
         specifier: 0.2.0
         version: link:../../distribution/plugins/dsh-plugin-python
       '@zerowall/dsh-plugin-skills':
-        specifier: 0.2.0
+        specifier: 0.2.1
         version: link:../../distribution/plugins/dsh-plugin-skills
       '@zerowall/dsh-pptcreate':
         specifier: 0.2.0
@@ -1789,7 +1789,7 @@ importers:
         specifier: ^1.29.0
         version: 1.31.0(supports-color@9.4.0)(zod@4.6.6)
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.2.1
+        specifier: 0.2.3
         version: link:../dsh-plugin-ai-cloud
       react-dom:
         specifier: '>=19.3.1'
@@ -1970,7 +1970,7 @@ importers:
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.2.1
+        specifier: 0.2.3
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
         specifier: 0.2.0
@@ -2293,7 +2293,7 @@ importers:
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.2.1
+        specifier: 0.2.3
         version: link:../dsh-plugin-ai-cloud
       lucide-react:
         specifier: ^0.468.0
@@ -2462,7 +2462,7 @@ importers:
         specifier: 2.2.0
         version: 2.2.0
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.2.1
+        specifier: 0.2.3
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
         specifier: 0.2.0
@@ -2646,7 +2646,7 @@ importers:
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.2.1
+        specifier: 0.2.3
         version: link:../dsh-plugin-ai-cloud
       jszip:
         specifier: 3.10.1
@@ -3096,7 +3096,7 @@ importers:
         specifier: 0.2.0
         version: link:../dsh-imagecreate
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.2.1
+        specifier: 0.2.3
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
         specifier: 0.2.0
@@ -3181,7 +3181,7 @@ importers:
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.2.1
+        specifier: 0.2.3
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
         specifier: 0.2.0
@@ -3311,7 +3311,7 @@ importers:
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.2.1
+        specifier: 0.2.3
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
         specifier: 0.2.0

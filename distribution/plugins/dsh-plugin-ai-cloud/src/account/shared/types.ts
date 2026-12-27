@@ -1,5 +1,7 @@
 export type AiCloudAccountStatus = 'signedOut' | 'signedIn' | 'authExpired'
 export type AiCloudBalanceFreshness = 'current' | 'stale'
+export type AiCloudCatalogSource = 'cache' | 'remote'
+export type AiCloudCredentialState = 'unknown' | 'cached' | 'missing' | 'invalid'
 export type ImageProtocol = 'openai' | 'gemini'
 export type ImageProtocolSource = 'group-type' | 'model-prefix' | 'openai-default'
 
@@ -151,6 +153,12 @@ export interface AiCloudAccountSnapshot {
   balance?: number
   currency?: string
   balanceFreshness: AiCloudBalanceFreshness
+  /** Whether this projection came from the encrypted local cache or a manual remote sync. */
+  catalogSource?: AiCloudCatalogSource
+  /** Last known state of the managed group credentials without exposing their values. */
+  credentialState?: AiCloudCredentialState
+  lastCatalogSyncAt?: string
+  syncErrorCode?: string
   rechargeUrl?: string
   lowBalance: boolean
   /** Gateway selected for this account session. Public endpoint metadata only. */

@@ -11,9 +11,11 @@ const root = resolve('.artifacts/release')
 const origin = 'https://zerowall.chengxunkeji.cn'
 const repository = 'ccfwwm/zerowallscience'
 const version = JSON.parse(await readFile('apps/desktop/package.json', 'utf8')).version
+const releaseNotes = (await readFile('distribution/release-notes/' + version + '.txt', 'utf8')).trim()
+if (!releaseNotes) throw new Error('Missing Desktop release notes for ' + version)
 const commit = process.env.GITHUB_SHA
 const expectedTag = 'v' + version
-if (version !== '9.2.9' || !/^[a-f0-9]{40}$/u.test(commit ?? '')) throw new Error('Expected a clean 9.2.9 GitHub build')
+if (version !== '9.3.0' || !/^[a-f0-9]{40}$/u.test(commit ?? '')) throw new Error('Expected a clean 9.3.0 GitHub build')
 
 const digest = async (path, algorithm = 'sha256', encoding = 'hex') => {
   const hash = createHash(algorithm)
@@ -70,6 +72,7 @@ for (const target of targets) {
     path: `${origin}/${prefix}/${installerName}`,
     sha512: await digest(installer, 'sha512', 'base64'),
     releaseDate,
+    releaseNotes,
   }
   const feedPath = file(target.feed)
   await writeFile(feedPath, dump(feed))

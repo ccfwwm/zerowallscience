@@ -310,3 +310,12 @@ describe('marketInstallTarget', () => {
       .toEqual({ spec: `git+https://gitlab.example/g/s/r.git#${COMMIT}&path:/packages/a` })
   })
 })
+
+it('retains localized release notes and rejects malformed translations', () => {
+  const read = (releaseNotes: unknown) => parseMarketIndex(
+    document({ plugins: [entry({ versions: [npmVersion({ releaseNotes })] })] }), INDEX_URL,
+  )
+  const text = { en: 'Faster startup', zh: '加快启动速度' }
+  expect(read(text).plugins[0]?.versions[0]?.releaseNotes).toEqual(text)
+  expect(() => read({ en: 123 })).toThrow(MarketIndexError)
+})

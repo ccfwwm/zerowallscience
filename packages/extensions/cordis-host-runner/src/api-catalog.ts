@@ -10565,7 +10565,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'MarketSkill',
-    declaration: 'export interface MarketSkill {\n    readonly id: string;\n    readonly version: string;\n    readonly title: Record<string, string>;\n    readonly description: Record<string, string>;\n    readonly url: string;\n    readonly bytes: number;\n    readonly sha256: string;\n    readonly names: string[];\n    readonly includeInUpdates?: boolean | undefined;\n}',
+    declaration: 'export interface MarketSkill {\n    readonly id: string;\n    readonly version: string;\n    readonly title: Record<string, string>;\n    readonly description: Record<string, string>;\n    readonly releaseNotes?: Record<string, string> | undefined;\n    readonly publishedAt?: string | undefined;\n    readonly url: string;\n    readonly bytes: number;\n    readonly sha256: string;\n    readonly names: string[];\n    readonly includeInUpdates?: boolean | undefined;\n}',
   },
   {
     name: 'MarketSkillCatalog',
@@ -10573,7 +10573,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'MarketSkillInstaller',
-    declaration: 'export interface MarketSkillInstaller {\n    installed(): Promise<readonly string[]>;\n    install(path: string, names: readonly string[]): Promise<void>;\n}',
+    declaration: 'export interface MarketSkillInstaller {\n    installed(): Promise<readonly {\n        name: string;\n        version?: string | undefined;\n    }[]>;\n    install(path: string, names: readonly string[]): Promise<void>;\n}',
   },
   {
     name: 'MarketSort',
@@ -10589,7 +10589,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'MarketVersion',
-    declaration: 'export interface MarketVersion {\n    readonly version: string;\n    readonly publishTimestamp: number;\n    readonly source: MarketSource;\n    readonly engines: MarketEngines;\n}',
+    declaration: 'export interface MarketVersion {\n    readonly version: string;\n    readonly publishTimestamp: number;\n    readonly releaseNotes?: LocalizedText;\n    readonly source: MarketSource;\n    readonly engines: MarketEngines;\n}',
   },
   {
     name: 'MatcherValue',
@@ -11233,7 +11233,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PluginVersion',
-    declaration: 'export interface PluginVersion {\n    readonly version: string;\n    readonly publishedAt?: string;\n    readonly tags: readonly string[];\n    readonly prerelease: boolean;\n    readonly deprecated?: string;\n    readonly bundle: boolean;\n    readonly incompatible?: IncompatiblePlugin;\n}',
+    declaration: 'export interface PluginVersion {\n    readonly version: string;\n    readonly publishedAt?: string;\n    readonly releaseNotes?: LocalizedText;\n    readonly tags: readonly string[];\n    readonly prerelease: boolean;\n    readonly deprecated?: string;\n    readonly bundle: boolean;\n    readonly incompatible?: IncompatiblePlugin;\n}',
   },
   {
     name: 'PluginVersionList',

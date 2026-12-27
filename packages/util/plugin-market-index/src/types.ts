@@ -70,6 +70,8 @@ export interface MarketVersion {
   readonly version: string
   /** Publish time of `version` in Unix seconds. */
   readonly publishTimestamp: number
+  /** Version-specific plain text provided by the publisher. */
+  readonly releaseNotes?: LocalizedText
   readonly source: MarketSource
   readonly engines: MarketEngines
 }

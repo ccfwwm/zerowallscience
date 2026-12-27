@@ -804,6 +804,7 @@ export class PluginManager extends TypertRemoteService {
             const compatibility = evaluatePluginCompatibility({ name, version: item.version, engines: item.engines }, exemptions)
             return { version: item.version, tags: [], prerelease: semver.prerelease(item.version) !== null, bundle: true,
               publishedAt: new Date(item.publishTimestamp * 1000).toISOString(),
+              ...item.releaseNotes === undefined ? {} : { releaseNotes: item.releaseNotes },
               ...compatibility === undefined || compatibility.exempted ? {} : { incompatible: incompatiblePlugin(compatibility) } }
           })
           return { status: 'listed', installed: target.installed, registry: this.registryFor(name, undefined) ?? null, attempts: [],
@@ -835,7 +836,9 @@ export class PluginManager extends TypertRemoteService {
         reason: messageOf(error),
         attempts: answer.attempts } }
       const version: PluginVersion = {
-        ...published, bundle: facts.bundle, ...facts.deprecated === undefined ? {} : { deprecated: facts.deprecated },
+        ...published, bundle: facts.bundle,
+        ...facts.releaseNotes === undefined ? {} : { releaseNotes: facts.releaseNotes },
+        ...facts.deprecated === undefined ? {} : { deprecated: facts.deprecated },
         ...compatibility === undefined || compatibility.exempted ? {} : { incompatible: incompatiblePlugin(compatibility) },
       }
       return { status: 'read' as const, version }

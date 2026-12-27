@@ -4,6 +4,9 @@ export interface MarketSkill {
   readonly version: string
   readonly title: Record<string, string>
   readonly description: Record<string, string>
+  /** Localized changes for this archive, when supplied by the catalog. */
+  readonly releaseNotes?: Record<string, string> | undefined
+  readonly publishedAt?: string | undefined
   readonly url: string
   readonly bytes: number
   readonly sha256: string
@@ -22,8 +25,8 @@ export interface MarketSkillCatalog {
 
 /** The application's skill manager owns imports and enablement. */
 export interface MarketSkillInstaller {
-  /** @returns Names currently supplied by the skill manager. */
-  installed(): Promise<readonly string[]>
+  /** @returns Effective names, including disabled skills, and any version declared by the file. */
+  installed(): Promise<readonly { name: string; version?: string | undefined }[]>
   /**
    * Import verified bytes through the existing skill manager and retain prior enablement.
    * @param path - Temporary verified ZIP file, valid until the promise settles.
