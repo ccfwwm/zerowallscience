@@ -104,7 +104,7 @@ function buildMacOS() {
   run('xcrun', [
     'swiftc', '-swift-version', '5', '-O', '-target', (arch === 'x64' ? 'x86_64' : 'arm64') + '-apple-macosx14.0',
     '-I', dirname(resolve(sdkRoot, sdk.header)), '-import-objc-header', resolve(root, 'macos/Bridge.h'),
-    ...sources.map(name => resolve(root, 'macos', name)), library, '-lc++', '-lbsm',
+    ...sources.map(name => resolve(root, 'macos', name)), prebuiltLibrary, '-lc++', '-lbsm',
     ...frameworks.flatMap(name => ['-framework', name]), '-o', output,
   ])
   // Ad-hoc signing lets a source build run; Desktop packaging re-signs the helper with the application's identity.
