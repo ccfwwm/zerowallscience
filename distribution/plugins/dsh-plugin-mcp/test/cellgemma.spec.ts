@@ -1,6 +1,6 @@
 import { expect, it, vi, afterEach } from 'vitest'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Client } from '@modelcontextprotocol/client'
@@ -38,6 +38,7 @@ it('reads only from the managed service and verifies files before returning the 
 })
 it('downloads per-gene summaries and plots on the first page and reports overrun independently of payment', async () => {
   const root = await mkdtemp(join(tmpdir(), 'zw-gene-'))
+  const resolvedRoot = await realpath(root)
   const id = 'c'.repeat(64)
   const access = { computeGrant: vi.fn(async () => 'd'.repeat(64)) }
   const files = ['EIF2S1-raw.json', 'EIF2S1-marker-summary.json', 'EIF2S1-stage-2.csv', 'EIF2S1-lfc-ranking.png']
@@ -55,11 +56,11 @@ it('downloads per-gene summaries and plots on the first page and reports overrun
     const pages = await Promise.all([status(), status()])
     for (const result of pages) {
       const localNames = ['EIF2S1-raw.json', 'EIF2S1-marker-summary.json', 'EIF2S1-expression-lfc.csv', 'EIF2S1-lfc-ranking.png']
-      expect(result.downloads).toEqual(localNames.map(name => join(root, 'downloads', id, name)))
+      expect(result.downloads).toEqual(localNames.map(name => join(resolvedRoot, 'downloads', id, name)))
       expect(result.alerts).toEqual(['ORDER_ALERT', 'ESTIMATE_EXCEEDED'])
       expect(result.billing).toEqual(page.billing)
     }
-    const csv = join(root, 'downloads', id, 'EIF2S1-expression-lfc.csv')
+    const csv = join(resolvedRoot, 'downloads', id, 'EIF2S1-expression-lfc.csv')
     expect(await readFile(csv, 'utf8')).toBe('EIF2S1-stage-2.csv')
     request.mockClear()
     await status()
