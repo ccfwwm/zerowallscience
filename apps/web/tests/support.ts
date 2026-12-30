@@ -279,6 +279,17 @@ export async function scrollIntoView(target: Locator): Promise<void> {
 }
 
 /**
+ * Detect a read of older Session events in a browser request.
+ * @param request - Request observed by Playwright.
+ * @returns whether the caller supplied the backwards pagination cursor.
+ */
+export function isOlderSessionEventsRequest(request: Request): boolean {
+  if (new URL(request.url()).pathname !== '/api/session/events') return false
+  const frame = request.postDataJSON() as { payload?: { args?: { request?: { beforeSeq?: number } } } } | null
+  return frame?.payload?.args?.request?.beforeSeq !== undefined
+}
+
+/**
  * Request one earlier page without scrolling the transcript to its automatic pagination threshold.
  * @param page - Page showing the English Chat history control.
  */
@@ -358,6 +369,23 @@ export function probeFreePort(): Promise<number> {
 }
 
 /**
+ * Wait until the frame and the Plugins workspace have observed the current viewport width: the frame
+ * mounts the sidebar drawer below 768px, and the Plugins workspace switches to its compact layout at
+ * the same boundary. `page.setViewportSize` resolves before both independent updates commit, so the
+ * previous layout's boxes can report zero width or hide controls that the settled layout shows.
+ * @param page - page showing the Plugins panel whose current viewport is settling.
+ * @returns after both responsive updates have committed.
+ */
+export async function settleResponsiveLayout(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const narrow = window.innerWidth < 768
+    const workspace = document.querySelector('[data-plugin-panel] [data-plugin-body] > [data-compact]')
+    return (document.querySelector('[data-sidebar-drawer]') !== null) === narrow
+      && (workspace !== null) === narrow
+  })
+}
+
+/**
  * Open collapsed mobile navigation before using a sidebar action.
  * @param page - browser page with the mounted sidebar.
  * @param locale - current UI language.
@@ -395,7 +423,7 @@ export async function connectFreshWorkspace(page: Page, root: string, name = 'wo
   mkdirSync(join(root, name), { recursive: true })
   await revealNavigationDrawer(page, 'en')
   await page.getByRole('button', { name: 'Add workspace', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Select Workspace Directory' })
+  const dialog = page.getByRole('dialog', { name: 'Select folder' })
   await dialog.waitFor({ timeout: 10_000 })
   await dialog.getByRole('button', { name: 'Edit path' }).click()
   const pathInput = dialog.getByRole('textbox', { name: 'Edit path' })
@@ -422,7 +450,7 @@ export async function connectFreshWorkspaceZh(page: Page, root: string, name = '
   mkdirSync(join(root, name), { recursive: true })
   await revealNavigationDrawer(page, 'zh')
   await page.getByRole('button', { name: '添加工作区', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '选择工作区目录' })
+  const dialog = page.getByRole('dialog', { name: '选择文件夹' })
   await dialog.waitFor({ timeout: 10_000 })
   await dialog.getByRole('button', { name: '编辑路径' }).click()
   const pathInput = dialog.getByRole('textbox', { name: '编辑路径' })

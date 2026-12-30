@@ -25,19 +25,21 @@ kind: "package-reference"
 
 运行 `pnpm --dir packages/computer-use/cua-macos run build:native`，在 `native/bin/darwin-<arch>` 下生成带签名的 `DSH Computer Use.app`，`current.json` 选择完整的内容摘要目录。默认使用临时签名；正式打包可传入 `--identity` 指定 Developer ID，并由发布流程完成公证。Host 运行应用内的 `--ensure-shared` 入口，经 LaunchServices 后台启动服务。最后一条连接完成清理后，服务退出。 helper 嵌套在另一个 `.app` 内时，启动器先把完整的已签名应用复制到 `~/Library/Application Support/DeepSeek Harness/Computer Use/<runtime-key>/`，再启动它。每个不可变目录都校验可执行文件哈希和应用签名，旧目录保留给仍在运行的安装版本使用，使两项 macOS 权限都归属于 helper。校验失败会中止启动；删除报错中指定的缓存目录后再重试。
 
-源码检出以 `--variant dev` 构建，应用包为 `DSH Computer Use Dev.app`，Bundle ID 为 `com.deepseek.harness.computer-use.dev`。开发版和正式版默认临时签名。临时签名的指定要求包含代码哈希，二进制变化后可能需要重新授权。
+要为源码仓库选择辅助程序，请在仓库根目录运行 `pnpm run build:native-cua`。该命令将选择记录写入 `native/.build/prepared/<arch>/selection.json`，与 `native/bin` 分开。开发构建使用 `com.deepseek.harness.computer-use.dev`，默认使用临时签名。`official` 构建使用 `com.deepseek.harness.computer-use`，需要 Developer ID 签名。参见[构建时签名设置](../README.zh.md#use-this-package)。
 
-源码 provider 的 `sourceSigning: { identity, keychain }` 选择已有证书及其钥匙串绝对路径。构建 CLI 使用 `--identity <证书名称或 SHA-1 指纹>` 和 `--keychain <绝对路径>`；正式打包也可省略 `--keychain`，使用用户搜索列表。构建不生成、解锁或移除签名身份；所选证书不可用时签名失败。
+底层构建 CLI 使用 `--identity <证书名称或 SHA-1 指纹>` 和 `--keychain <绝对路径>`；正式打包可省略 `--keychain`，使用用户搜索列表。构建不生成、解锁或移除签名身份；所选证书不可用时签名失败。
 
-仓库的[开发者签名 skill](../../../../.agents/skills/dsh-cua-macos-signing/SKILL.md)负责 Agent 操作流程：在 `~/.cua-macos-keys/` 生成独立身份，将指向它的配置写入 DSH home，并按需解锁或移除。私钥和密码由开发者单独维护，删除 DSH home 不会删除它们。同一用户的进程可以读取保存的密码并使用该身份签名。
+[开发者签名 skill](../../../../.agents/skills/dsh-cua-macos-signing/SKILL.md)可以在 `~/.cua-macos-keys/` 生成独立身份，为开发构建选择该身份，并按需解锁或移除。私钥和密码由开发者单独维护，删除 DSH home 不会删除它们。同一用户的进程可以读取保存的密码并使用该身份签名。
 
-使用相同证书的构建共用包含 Bundle ID 和证书的指定要求。首次授权仍需在系统设置中完成；签名要求相同不代替授权后重建、跨 worktree 的实际权限验证。
+临时签名依赖代码哈希，二进制变化后可能需要重新授权。使用相同证书的开发构建共用包含 Bundle ID 和证书的指定要求。首次授权仍需在系统设置中完成；签名要求相同不代替授权后重建、跨 worktree 的实际权限验证。
 
 证书签名包含签名时间。开发构建在 `sources/` 中记录每个未签名应用与证书指纹对应的目录，内容不变时复用该目录。临时签名使用独立记录。显式传入证书名称时会重新签名，因为续期可能改变名称对应的证书。
 
 `native/.build/prepared/<arch>` 和 `native/bin/darwin-<arch>` 中的各代应用不会自动清理。正式打包时使用全新的 `--output-directory`，或确认没有客户端使用后清理打包输出再构建，避免旧应用进入 tarball。安全签名时间戳可能让相同源码生成不同代应用。
 
-手动工作流 **Package CUA helper · macOS · arm64 + x64** 的[配置](../../../../.github/workflows/cua-helper-package-macos.yml)在 `dsh-mac-package-trial` 构建两种架构。手动启动时，在 **Use workflow from** 中选择可信的分支或 tag，再选择机器 `preset`。checkout 使用本次 Actions 运行记录的提交；由发布工作流调用时使用调用方本次运行的提交。手动运行始终构建新产物。发布复用使用 Node 原生 `fetch` 和工作流提供的 `GH_TOKEN` 查询 GitHub API。签名凭据沿用[macOS 打包配置](../../../../apps/desktop/packaging/README.zh.md#macos-actions)。打包无需 macOS 桌面登录或 Rosetta。在仓库根目录运行 `node --import tsx/esm scripts/cua-helper/package.ts --out <new-directory>` 可执行相同准备。完整应用签名、公证和贴票后才确定最终内容摘要，再从解包后的 `cua-helper.tgz` 验证架构、签名、票据、Gatekeeper 和文件完整性。打包不启动 helper。在已登录的桌面会话中单独运行 `python3 scripts/cua-helper/smoke.py <helper-executable>` 检查能力、helper 身份和退出清理；Apple Silicon 上执行 x64 版本需要 Rosetta。该检查不申请权限或观察应用。命令失败、超时或启动回复无法解析时，会输出捕获的 stdout 和 stderr；无效编码只在诊断文本中替换，协议解析仍严格校验。打包成功不代表运行验收通过。 helper 打包保留独立的[诊断记录](../../../../apps/desktop/packaging/README.zh.md#macos-release-signing)，包括桌面安装包开始构建前发生的失败。
+手动工作流 **Package CUA helper · macOS · arm64 + x64** 的[配置](../../../../.github/workflows/cua-helper-package-macos.yml)在 `dsh-mac-package-trial` 构建两种架构。手动启动时，在 **Use workflow from** 中选择可信的分支或 tag，再选择机器 `preset`。checkout 使用本次 Actions 运行记录的提交；由发布工作流调用时使用调用方本次运行的提交。手动运行始终构建新产物。发布复用使用 Node 原生 `fetch` 和工作流提供的 `GH_TOKEN` 查询 GitHub API。签名凭据沿用[macOS 打包配置](../../../../apps/desktop/packaging/README.zh.md#macos-actions)。打包无需 macOS 桌面登录或 Rosetta。在仓库根目录运行 `node --import tsx/esm scripts/cua-helper/package.ts --out <new-directory>` 可执行相同准备。完整应用签名、公证和贴票后才确定最终内容摘要，再从解包后的 `cua-helper.tgz` 验证架构、签名、票据、Gatekeeper 和文件完整性。打包不启动 helper。
+
+在已登录的 macOS 桌面会话中运行 `python3 scripts/cua-helper/smoke.py <helper-executable>`，检查随包分发的 helper。脚本从 `getCapabilities` 检查权限和锁屏状态，从 `permissionStatus` 核对平台和应用名称，并在断开连接后等待 helper 退出。未授权或锁屏状态未知都可以通过检查。脚本不申请权限，也不查看其他应用。在 Apple Silicon 上运行 x64 版 helper 需要 Rosetta。命令失败、超时或启动回复无法解析时，会输出捕获的 stdout 和 stderr；无效编码只在诊断文本中替换，协议解析仍严格校验。打包成功不代表运行验收通过。helper 打包保留独立的[诊断记录](../../../../apps/desktop/packaging/README.zh.md#macos-release-signing)，包括桌面安装包开始构建前发生的失败。
 
 工作流保留 `cua-helper.tgz` 和 `cua-helper.json`。清单记录原始构建的产品版本、commit、Team ID、两份应用摘要、源码摘要和构建摘要。[Release publish](../../../../.github/workflows/release-publish.yml)始终调用该工作流，再按返回的 run ID 和 artifact ID 下载所选产物，生成 provider 的 npm 包。准备步骤校验当前 helper 的源码摘要、选定的构建摘要、两种架构、应用目录、文件字节和执行权限。npm 发布在写入注册表前重新检查实际 provider tarball。无关 commit 或产品版本变化时，复用保留原始清单和已签名字节。普通 PR 发布检查不使用签名凭据。
 
@@ -62,6 +64,8 @@ AppKit 在主事件循环上运行。阻塞式 socket 接收与握手使用后�
 ## 请求协议
 
 每条连接通过握手字段 `recentActivityWindowMs` 或参数 `--recent-activity-window-ms` 设置窗口监视时长，默认 30000 毫秒，填 `"off"` 可关闭本连接的监视。其他连接仍可检测这条连接派发的操作。输入文本时，helper 订阅接收进程的焦点窗口变化。同一窗口连续收键时沿用同一个到期任务，监视时长从最近一次派发算起。应用不支持焦点通知时，只在首尾两次派发分别核对窗口。保持键的焦点查询在共享输入锁外执行。外部按键事件带有窗口编号时直接使用该编号。helper 核对窗口归属，不保留键码或文本。令牌按进程实例、窗口 ID 和连接区分。命中时 helper 消耗令牌，为持有令牌的连接保存一条提醒。Host 在请求模型前通过 `takeWindowActivity` 取走待投递提醒。连接关闭时清除剩余提醒。
+
+握手字段 `hello.config.simulateUserInput` 为可选布尔值，默认 `false`。关闭时 Host 省略该字段，以兼容旧版 helper。开启时需要支持该字段的 helper。该连接的操作会被其他监视目标窗口的连接识别为外部输入（`external-input`）。即使关闭窗口监视，这些操作也会重置其他连接的空闲时间。对于 `all` 和 `keyboard`，helper 分别保留最近一次输入的连接和时间，以及其他连接中最近一次输入的时间。检查时只排除当前连接自身的输入。断开连接不会缩短等待时间。
 
 窗口活动与输入准入分别处理。helper 通过 Quartz 查询键盘或整机输入距今的时间。握手中的 `inputGap.show`、`inputGap.activate` 和 `inputGap.useSystemInput` 分别指定 `quietForMs`、`maxWaitMs` 和 `events`（`keyboard` 或 `all`）。桌面队列等待超过该动作的准入期限时，在派发前返回 `DESKTOP_QUEUE_TIMEOUT`。复查延迟且无法确认截止时已满足空闲间隔时，派发前返回 `INPUT_GAP_TIMEOUT`。
 
@@ -104,13 +108,13 @@ AppKit 在主事件循环上运行。阻塞式 socket 接收与握手使用后�
 <a id="observation-and-input"></a>
 ## 观察与输入
 
-`getState` 可将 AX 遍历限定到应用所属窗口或嵌套 sheet 的 `windowId`。新的刷新或失败的刷新使同一应用/窗口范围的旧快照失效，其他窗口范围仍可使用。仅当窗口和 sheet 发现阶段未遇到不可读根节点或子对象，且应用所属 CG 窗口没有匹配 AX 界面时，getState 返回空 tree/elements、truncated 为 false 的新快照，仍可截图和坐标输入。窗口位于其他桌面时，getState 改为返回 `WINDOW_ON_OTHER_SPACE`。遍历后重新检查进程生命期、窗口归属、会话未锁定及辅助功能权限。窗口发现中的 APIDisabled 和通信错误仍会失败；不支持或缺失的可选 AX 属性可以产生空观察。不存在或属于其他应用的窗口不会返回空成功结果。遍历中 AX 元素失效与已定位的子项列表缺口共用缩进的 `[One child could not be read.]` 标记，并设置 `hasUnreadableElements: true`；可读的兄弟节点仍会返回。只有自身元数据和动作成功读出的节点才获得 ID；不可读的子项列表条目没有 ID。通过截图查看未知内容。`AXChildren -25200` 使用范围读取恢复有效兄弟节点，整次观察共用额外请求数和时间预算。缺口保留位置但没有元素 ID；无法确定位置时在父节点显示 `[Child list incomplete.]`。未遇到不可读节点或子项列表条目时，macOS 省略 `hasUnreadableElements`；`truncated` 独立表示遍历上限。发现、焦点查询和窗口选择期间的根节点 `invalidUIElement` 错误会被隔离。应用级观察将失效根节点标记为不可读；已匹配的健康窗口仍可读取。焦点查询遇到失效根节点时，`focusedWindowId` 为 null。请求窗口未匹配且根节点或 sheet 发现期间遇到 `invalidUIElement` 时，即使失效对象位于另一个父窗口下，读取仍会失败，因为嵌套 sheet 可以有独立窗口 ID。应用级准备失败时不发布快照。导致范围无法确定的失效元素及观察任一阶段的 AX `cannotComplete` 均返回 `AX_OBSERVATION_UNAVAILABLE`，消息保留失败的 AX 操作和原生错误码。权限、身份、取消和结果格式错误仍使读取失败。重新读状态或使用截图，不重复此前的输入。原生元素目标需要 `appHandle`、`snapshotId` 和字符串 `elementId`。`click` 和 `mouseMove` 可附带 `windowId`。它必须与元素所属窗口或 sheet 一致，对窗口级快照还必须与快照的窗口一致，否则在发送输入前返回 `STALE_SNAPSHOT`。坐标目标使用 `windowId`、`x`、`y`，可以附带来自该窗口或应用的快照。混用元素 ID 和坐标会返回 `INVALID_ARGUMENT`。Host 在发送请求前换算相对坐标，原生 JSONL 协议会拒绝 `relative` 字段。原生引用不跨 JSON 传递。刷新窗口列表会释放已关闭窗口的快照。进程身份、快照代次和窗口归属检查不会锁住桌面，用户或应用仍可同时改变状态。
+`getState` 可将 AX 遍历限定到应用所属窗口或嵌套 sheet 的 `windowId`。新的刷新或失败的刷新使同一应用/窗口范围的旧快照失效，其他窗口范围仍可使用。仅当窗口和 sheet 发现阶段未遇到不可读根节点或子对象，且应用所属 CG 窗口没有匹配 AX 界面时，getState 返回空 tree/elements、truncated 为 false 的新快照，仍可截图和坐标输入。窗口位于其他桌面时，getState 改为返回 `WINDOW_ON_OTHER_SPACE`。遍历后重新检查进程生命期、窗口归属、会话未锁定及辅助功能权限。窗口发现中的 APIDisabled 和通信错误仍会失败；不支持或缺失的可选 AX 属性可以产生空观察。不存在或属于其他应用的窗口不会返回空成功结果。遍历中 AX 元素失效与已定位的子项列表缺口共用缩进的 `[One child could not be read.]` 标记，并设置 `hasUnreadableElements: true`；可读的兄弟节点仍会返回。只有自身元数据和动作成功读出的节点才获得 ID；不可读的子项列表条目没有 ID。通过截图查看未知内容。`AXChildren -25200` 使用范围读取恢复有效兄弟节点，整次观察共用额外请求数和时间预算。缺口保留位置但没有元素 ID；无法确定位置时在父节点显示 `[Child list incomplete.]`。未遇到不可读节点或子项列表条目时，macOS 省略 `hasUnreadableElements`；`truncated` 独立表示遍历上限。发现、焦点查询和窗口选择期间的根节点 `invalidUIElement` 错误会被隔离。应用级观察将失效根节点标记为不可读；已匹配的健康窗口仍可读取。焦点查询遇到失效根节点时，`focusedWindowId` 为 null。请求窗口未匹配且根节点或 sheet 发现期间遇到 `invalidUIElement` 时，即使失效对象位于另一个父窗口下，读取仍会失败，因为嵌套 sheet 可以有独立窗口 ID。应用级准备失败时不发布快照。导致范围无法确定的失效元素及观察任一阶段的 AX `cannotComplete` 均返回 `AX_OBSERVATION_UNAVAILABLE`，消息保留失败的 AX 操作和原生错误码。权限、身份、取消和结果格式错误仍使读取失败。重新读状态或使用截图，不重复此前的输入。原生元素目标需要 `appHandle`、`snapshotId` 和字符串 `elementId`。`click` 和 `mouseMove` 可附带 `windowId`。它必须与元素所属窗口或 sheet 一致，对窗口级快照还必须与快照的窗口一致，否则在发送输入前返回 `STALE_SNAPSHOT`。坐标目标使用 `windowId`、`x`、`y`，可以附带来自该窗口或应用的快照。混用元素 ID 和坐标会返回 `INVALID_ARGUMENT`。Host 在发送请求前换算归一化坐标，原生 JSONL 协议会拒绝 `normalized` 字段。原生引用不跨 JSON 传递。刷新窗口列表会释放已关闭窗口的快照。进程身份、快照代次和窗口归属检查不会锁住桌面，用户或应用仍可同时改变状态。
 
 执行时查找目标会沿用读树的范围恢复逻辑。同一请求中的恢复读取共用次数和时间预算。Paste 使用配置的节点数上限，窗口和面板使用原生协议的节点数上限。查窗口时先匹配顶层窗口 ID，再查附属 sheet。只要能确认窗口 ID 和归属，其他子项不可读也能选中目标。Paste 需要搜完整个菜单，确认命令唯一。系统文件面板需要确认接收进程和窗口才能派发点击或新的键盘输入。查找不完整时，Paste 返回 UNSUPPORTED，窗口或 sheet 返回 WINDOW_UNAVAILABLE，面板接收方返回 PANEL_NOT_READY。这些错误说明本次未派发输入，并提示重新观察。
 
 窗口隐藏本身不会使 AX 快照失效。刷新清单时，只有同一窗口 ID 仍存在且观察到的尺寸未变，才能继续使用此前截图的像素坐标。观察到尺寸变化后需要重新截图；窗口销毁后不能继续操作。清单中省略窗口不会阻止按已知 ID 发起输入。窗口归属、尺寸和输入检查仍然生效，成功分派不代表应用已接收。
 
-窗口模式的 `toggleMouse` 向目标进程发送一次按下或松开。按下时使用当前指针位置，松开时允许指针移出。显式开启 `useSystemInput` 后，helper 通过 HID 发送系统按键事件。同一连接可以在同一窗口按住多个鼠标键，并通过原窗口按任意顺序松开。如果左、中、右键中有键由用户、其他连接或其他窗口按住，新的系统按下请求会返回 `INPUT_BUSY`。在该窗口调用系统 `mouseMove` 时，拖动事件使用仍按住的键中最先按下的一个。
+窗口模式的 `toggleMouse` 在选定的前台窗口内按下当前指针处的鼠标键。成功投递 `moveBy` 拖动后，显式松开和自动清理都使用按下时的窗口内坐标，窗口缩小后也不截断坐标。其他情况下，在当前指针位置松开，即使指针已移出窗口。显式开启 `useSystemInput` 后，helper 通过 HID 发送系统按键事件。同一连接可以在同一窗口按住多个鼠标键，并通过原窗口按任意顺序松开。如果左、中、右键中有键由用户、其他连接或其他窗口按住，新的系统按下请求会返回 `INPUT_BUSY`。在该窗口调用系统 `mouseMove` 时，拖动事件使用仍按住的键中最先按下的一个。
 
 点击在元素中心或给定坐标发送鼠标按下和抬起事件。执行默认 AX 动作用 `invoke`，执行指定动作用 `performAction`。点击、滚动和默认拖动核实窗口归属和边界后，向目标进程和窗口投递事件。事件优先使用 SkyLight，不可用时使用公开的 PID 定向 API；已发送的事件不通过另一 API 重发。坐标是整个窗口左上角起算的 macOS point，包含标题栏。`deltaLinesY` 为正时显示上方内容，为负时显示下方内容；`deltaLinesX` 为正时显示左侧内容，为负时显示右侧内容。每个轴接受 -10 到 10 的整数，至少一个轴非零。helper 直接发送按行计量的滚轮事件。点击和拖动支持左、右、中键及 command/control/option/shift/fn 修饰键，只有左键支持双击。拖动在一个窗口中完成一次按下、移动、抬起，调用方显式提供 durationMs（1..5000）和 steps（1..240）。移动延迟按小数精度分配到各段，按下和抬起的固定等待及调度延迟另计。显式传入 `useSystemInput: true` 的拖动通过 HID 投递，起点及每段移动都要命中目标前台窗口。手势共用事件号，每段携带位移。取消时在最后投递的位置松开鼠标键。
 
@@ -118,7 +122,7 @@ AppKit 在主事件循环上运行。阻塞式 socket 接收与握手使用后�
 
 截图和鼠标输入在精确窗口的 AX 边界查询前后读取 CG 边界，查询期间移动会返回 WINDOW_CHANGED。有效的 AX/CG 边界向外取整后必须一致；已知不一致会在移动、预备事件或按键发送前返回 WINDOW_CHANGED。helper 保留两个坐标来源，不用 AX 几何替换 CG 几何。缺失或无效的 AX 几何仍表示未知，AX 通信、权限和无效元素错误继续传递。无辅助功能权限的截图保留 CG/SCK 检查。声明的 AX 动作不经过鼠标预检，AX 动作失败也不改用鼠标输入。这些读取不会锁住窗口以阻止后续移动，几何检查不激活或抬起窗口。
 
-`typeText` 和 `pressKey` 面向所选进程当前获得焦点的控件，不指定窗口。`pressKey` 向目标 PID 依次发送修饰键和一个主键的按下事件，再逆序释放。操作中途取消也会逆序释放已按下的键。键盘事件直接发给目标进程，绕过全局 HID 队列。按键名由平台定义；KP_0 和 KP_Enter 等数字键盘名称保留物理键码。后台鼠标操作可能改变键盘焦点。文本逐个 Unicode 字符输入，不使用剪贴板。LF、CR 和 CRLF 发送一次 Return，制表符发送 Tab。应用保留缩进和焦点导航等正常编辑行为。`typeText` 的每次按下和抬起后等待配置的文本事件间隔；`pressKey` 使用自己的按下与释放节奏，分派完成不证明应用已消费全部事件。取消可能中断部分文本或手势，无法撤销已接收事件。很长的文本可能超过 Host 操作期限。继续输入前应核实应用状态。
+`typeText` 和 `pressKey` 面向所选进程当前获得焦点的控件，不指定窗口。`pressKey` 向目标 PID 依次发送修饰键和一个主键的按下事件，再逆序释放。操作中途取消也会逆序释放已按下的键。键盘事件直接发给目标进程，绕过全局 HID 队列。按键名由平台定义，使用美式键盘布局的键码；`Numpad0` 和 `NumpadEnter` 等数字键盘名称保留物理键码，`pressKey` 会为美式键盘布局中需要按 Shift 输入的符号加上 Shift。后台鼠标操作可能改变键盘焦点。文本逐个 Unicode 字符输入，不使用剪贴板。LF、CR 和 CRLF 发送一次 Return，制表符发送 Tab。应用保留缩进和焦点导航等正常编辑行为。`typeText` 的每次按下和抬起后等待配置的文本事件间隔；`pressKey` 使用自己的按下与释放节奏，分派完成不证明应用已消费全部事件。取消可能中断部分文本或手势，无法撤销已接收事件。很长的文本可能超过 Host 操作期限。继续输入前应核实应用状态。
 
 `HeldInputs` 在派发前记录请求所属的连接、应用、原进程身份、键码或按钮、释放事件和实际输入方式。重复按键只保留一条记录。显式 up 使用保存的目标和输入方式；进程退出或 PID 身份变化后跳过定向释放。`getHeldInputs` 只报告当前连接的记录，不读取用户物理按键状态。成功结束的程序用该快照生成提醒。程序失败、取消或销毁时，`releaseHeldInputs` 按派发顺序的反序统一释放键盘和鼠标记录。正常程序结束和回合结束不释放输入。`releaseHeldInputs` 返回已派发 up 的记录，用于确认后的清理提醒。连接关闭先等待原生操作停止，再兜底释放。完整击键、文本、点击和拖动保留操作内清理。
 
@@ -142,9 +146,9 @@ helper 只派发一次 `AXZoomWindow`。如果 `AXUIElementPerformAction` 返回
 
 `useSystemInput: true` 将 `pressKey`、`sendKeyEvent` 和支持的鼠标操作派发到系统输入队列。系统键盘按下检查前台应用；释放使用按下时保存的输入方式，即使目标失焦或退出也释放系统键。`click` 和 `drag` 复用已有鼠标配对释放逻辑，在手势外层按下并反序释放系统修饰键。系统模式拒绝再次按下已经持有的键，防止释放其他输入的按键。
 
-默认情况下，`mouseMove` 通过同一窗口内启用的控件或祖先声明的 `AXShowAlternateUI` 和 `AXShowDefaultUI` 展开或恢复界面。按坐标查找元素时，若辅助功能返回 `kAXErrorCannotComplete`，helper 在 AX 消息和请求时限内最多重试两次。查询命中元素的窗口编号返回 `kAXErrorIllegalArgument` 时，helper 改用该元素的 `AXTopLevelUIElement` 或 `AXWindow` 属性查找编号。出现以下任一情况时，在发送输入前返回 `HOVER_UNAVAILABLE`：辅助功能在该坐标取不到元素，例如坐标不在该应用任何窗口内，或位于其他桌面的窗口中；或找到了元素，但目标及其祖先均没有同时声明这两个动作的启用控件。对位于其他桌面的窗口，错误消息建议改用当前桌面的窗口或请用户切换桌面。Host 根据本会话的授权或免询问配置决定本次悬停的路径，再向 helper 传入 `useSystemInput`。
+默认情况下，`mouseMove` 通过同一窗口内启用的控件或祖先声明的 `AXShowAlternateUI` 和 `AXShowDefaultUI` 展开或恢复界面。按坐标查找元素时，若辅助功能返回 `kAXErrorCannotComplete`，helper 在 AX 消息和请求时限内最多重试两次。查询命中元素的窗口编号返回 `kAXErrorIllegalArgument` 时，helper 改用该元素的 `AXTopLevelUIElement` 或 `AXWindow` 属性查找编号。出现以下任一情况时，在发送输入前返回 `HOVER_UNAVAILABLE`：辅助功能在该坐标取不到元素，例如坐标不在该应用任何窗口内，或位于其他桌面的窗口中；或找到了元素，但目标及其祖先均没有同时声明这两个动作的启用控件。对位于其他桌面的窗口，错误消息建议改用当前桌面的窗口或请用户切换桌面。Host 根据本会话的授权或免询问配置决定本次悬停的路径，再向 helper 传入 `useSystemInput`。传入 `moveBy: true` 时，helper 写入 `mouseEventDeltaX` 和 `mouseEventDeltaY`，按下、拖动和松开事件使用同一个鼠标事件编号。默认只发给选中窗口，只有显式传入 `useSystemInput: true` 才使用系统输入。`prepare` 帧中没有目标坐标。
 
-开启后，系统指针路线会检查前台应用和坐标命中的窗口。目标属于后台应用时返回 `FOREGROUND_REQUIRED`。错误建议取决于窗口：窗口位于其他桌面时，建议改用当前桌面的窗口或请用户切换桌面；否则建议调用 `app.activate()`，应用已在前台时建议执行已声明的 `AXRaise`。窗口定向的 `toggleMouse` 给出相同建议，窗口已关闭时先返回 `WINDOW_UNAVAILABLE`。目标点被其他窗口接收时返回 `WINDOW_OBSCURED`，消息会指明遮挡来源：程序坞、位于应用窗口之上的窗口、其他应用的窗口，或所选应用的另一个窗口。消息还会用同一种命中测试测出所选窗口被遮挡的部分，以千分比相对坐标报告；激活无法露出目标点时，消息会给出适用于被拒绝输入的替代做法：`click`、`mouseMove` 和 `drag` 可改用窗口定向投递；`toggleMouse` 在两种路线下都在当前指针处按下，需先移动指针。返回值 `hoverRoute` 和 `systemPointerMoved` 说明走了哪条路线以及是否移动了可见光标。悬停不会按下鼠标，也不会在读取后还原光标。后续输入可能中断悬停。点击只在目标点发送按键事件，不先在窗口外点击。
+开启后，系统指针路线会检查前台应用和坐标命中的窗口。目标属于后台应用时返回 `FOREGROUND_REQUIRED`。错误建议取决于窗口：窗口位于其他桌面时，建议改用当前桌面的窗口或请用户切换桌面；否则建议调用 `app.activate()`，应用已在前台时建议执行已声明的 `AXRaise`。窗口定向的 `toggleMouse` 给出相同建议，窗口已关闭时先返回 `WINDOW_UNAVAILABLE`。目标点被其他窗口接收时返回 `WINDOW_OBSCURED`，消息会指明遮挡来源：程序坞、位于应用窗口之上的窗口、其他应用的窗口，或所选应用的另一个窗口。消息还会用同一种命中测试测出所选窗口被遮挡的部分，以千分比归一化坐标报告；激活无法露出目标点时，消息会给出适用于被拒绝输入的替代做法：`click`、`mouseMove` 和 `drag` 可改用窗口定向投递；`toggleMouse` 在两种路线下都在当前指针处按下，需先移动指针。返回值 `hoverRoute` 和 `systemPointerMoved` 说明走了哪条路线以及是否移动了可见光标。悬停不会按下鼠标，也不会在读取后还原光标。后续输入可能中断悬停。点击只在目标点发送按键事件，不先在窗口外点击。
 
 
 -----
@@ -184,7 +188,7 @@ Blender 键盘检查使用 `python3 packages/computer-use/cua-macos/native/tests
 
 隔离的 Electron/Chromium 检查使用 `python3 packages/computer-use/cua-macos/native/tests/electron_e2e.py --electron /absolute/path/to/Electron.app/Contents/MacOS/Electron`。省略 `--electron` 时使用桌面工作区已安装的运行时，检查不下载 Electron。渲染器禁用 Node 集成，启用上下文隔离和 Chromium 沙箱，使用独立 userData/sessionData/log 目录及本地 fixture 页面。渲染器的点击/输入事件通过主进程写出独立观察，测试动作仍通过原生 helper 执行。AX 轮询等待 Chromium 辅助功能启用后的真实控件。原生和 Electron 子进程组由测试持有，在删除临时文件前停止。可选产物包含仅有 fixture 的截图和私有请求记录。
 
-运行 `python3 packages/computer-use/cua-macos/native/tests/capabilities_e2e.py --helper /absolute/helper --artifacts /private/evidence`，通过隔离的 AppKit 接收方验证未运行应用的发现和启动、Unicode 选区、多行纯文本/HTML 粘贴、带修饰键的中键手势、W 和 D 同时按住时的事件顺序及数字键盘键码。需要已有辅助功能/屏幕录制权限，接收方实际状态与分派结果分开记录。添加 `--system-input-only` 可验证系统点击、快捷键、前台接收窗口观察到的独立按键状态，以及取消后的鼠标和修饰键释放。添加 `--keyboard-only` 可用后台窗口验证 W、D 同时按住两秒、单独释放 D 和收尾时释放 W。添加 `--click-only` 可在后台测试窗口中验证按住时长、AX 路由和取消、超时后的松开事件，不发送键盘或剪贴板输入。 使用 `--drag-only` 可验证后台目标在按下前被拒绝，以及前台拖动的事件顺序、按键状态和两轴位移。测试在第一次移动后取消，核对只在最后投递的位置释放一次。 使用 `--toggle-only` 可检查三种按键各自的按下和松开、指针移出后的松开，以及调用前后的光标位置。
+运行 `python3 packages/computer-use/cua-macos/native/tests/capabilities_e2e.py --helper /absolute/helper --artifacts /private/evidence`，通过隔离的 AppKit 接收方验证未运行应用的发现和启动、Unicode 选区、多行纯文本/HTML 粘贴、带修饰键的中键手势、W 和 D 同时按住时的事件顺序及数字键盘键码。需要已有辅助功能/屏幕录制权限，接收方实际状态与分派结果分开记录。添加 `--system-input-only` 可验证系统点击、快捷键、前台接收窗口观察到的独立按键状态，以及取消后的鼠标和修饰键释放。添加 `--keyboard-only` 可用后台窗口验证 W、D 同时按住两秒、单独释放 D 和收尾时释放 W。添加 `--click-only` 可在后台测试窗口中验证按住时长、AX 路由和取消、超时后的松开事件，不发送键盘或剪贴板输入。 使用 `--drag-only` 可验证后台目标在按下前被拒绝，以及前台拖动的事件顺序、按键状态和两轴位移。测试在第一次移动后取消，核对只在最后投递的位置释放一次。 使用 `--toggle-only` 可检查三种按键各自的按下和松开、指针移出后的松开，以及调用前后的光标位置。使用 `--motion-only` 检查按下左键前、按住期间和松开后收到的位移量。该检查会临时移动系统指针。
 
 运行 `python3 packages/computer-use/cua-macos/native/tests/paste_e2e.py --artifacts /private/evidence`，验证自有 AppKit 应用在后台接收 Paste 动作但不读取数据时返回 `PASTE_NOT_CONSUMED`，以及前台读取同一次粘贴后成功。测试要求 Mac 已解锁并已授予辅助功能权限，只激活自有的两个应用，并独立记录收到的动作和文本以核对 helper 回复。
 

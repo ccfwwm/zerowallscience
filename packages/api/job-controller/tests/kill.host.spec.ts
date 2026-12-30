@@ -2,7 +2,7 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createLiveSession, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { JobId, JobOutcome } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
@@ -42,7 +42,7 @@ async function registerAgent(ctx: Context, session: Session): Promise<Agent> {
     status: 'idle',
     ctx,
   } as Agent
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 
@@ -53,14 +53,14 @@ async function harness(): Promise<{
   controller: JobController
 }> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(LocalJobRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(LocalJobRegistry)
   ctx.jobs.attachController('kill-test')
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(JobController, {})
+  await ctx.use(TypertRegistry)
+  await ctx.use(JobController, {})
   const session = await createLiveSession(ctx, { id: SessionId('kill-harness-agent') })
   const agent = await registerAgent(ctx, session)
   return { ctx, session, agent, controller: ctx.jobController }

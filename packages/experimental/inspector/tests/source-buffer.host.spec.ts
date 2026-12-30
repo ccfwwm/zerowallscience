@@ -103,7 +103,7 @@ describe('Inspector source buffer', () => {
   it('retains every pruned Cordis snapshot whose collector uses the state budget', async (test) => {
     const root = new Context()
     test.onTestFinished(async () => { await root.fiber.dispose() })
-    for (let index = 0; index < 200; index++) await root.plugin({ name: `plugin-${String(index)}`, apply() {} })
+    for (let index = 0; index < 200; index++) await root.use({ name: `plugin-${String(index)}`, apply() {} })
     for (let maxFrameBytes = 8_192; maxFrameBytes < 8_448; maxFrameBytes++) {
       const collector = new CordisTreeCollector(root, { maxNodes: 1_000, maxBytes: maxStatePayloadBytes(maxFrameBytes) })
       const snapshot = collector.snapshot()
@@ -191,6 +191,25 @@ describe('Inspector source buffer', () => {
       })
     } finally {
       publisher.close()
+      channel.port1.close()
+      channel.port2.close()
+    }
+  })
+
+  it('discards Host observations and state published after the source closes', async () => {
+    const channel = new MessageChannel()
+    const messages: unknown[] = []
+    channel.port2.on('message', (message) => { messages.push(message) })
+    channel.port2.start()
+    const options = { topics: ['*'], maxQueuedRecords: 2, maxQueuedBytes: 32_768, maxRecordsPerFrame: 1, maxFrameBytes: 32_768 }
+    const publisher = new HostBridgePublisher(channel.port1, source, options)
+    try {
+      publisher.close()
+      publisher.publish('test/event', { ordinal: 1 })
+      publisher.setState(CORDIS_TREE_TOPIC, { ordinal: 2 })
+      await new Promise<void>((resolve) => { setImmediate(resolve) })
+      expect(messages).toEqual([])
+    } finally {
       channel.port1.close()
       channel.port2.close()
     }

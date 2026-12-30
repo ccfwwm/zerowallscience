@@ -25,8 +25,8 @@ export function createPrivacyOwnerReader(dispatch: (request: Request) => Promise
   }
   const owner = new Context()
   const access = (async (): Promise<RemoteAccessService> => {
-    await owner.plugin(TypertRegistry)
-    await owner.plugin(RemoteAccessService)
+    await owner.use(TypertRegistry)
+    await owner.use(RemoteAccessService)
     owner.remoteAccess.registerPolicy('share-viewer', createViewerAccessPolicy({
       share: shareId => shareId === share.shareId ? share : undefined,
       viewerAdmitted: () => true,
@@ -77,7 +77,7 @@ export function createPrivacyOwnerReader(dispatch: (request: Request) => Promise
   return {
     answer: (request, signal) => reader.answer('share-1', request, actor, signal),
     close: () => {
-      reader.close()
+      void reader.close()
       void readers.dispose()
       void owner.fiber.dispose()
     },

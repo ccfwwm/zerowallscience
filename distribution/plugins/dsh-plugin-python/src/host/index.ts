@@ -24,7 +24,7 @@ declare module '@deepseek-ai/cordis' { interface Context { zerowallPython: ZeroW
 export class ZeroWallPythonService extends Service {
   constructor(ctx: Context, private management: PythonManagement) { super(ctx, 'zerowallPython') }
   async resolve(): Promise<PythonRuntimePaths> { return this.management.ready() }
-  /** Await the same automatic preparation task used by Python settings and PPT reconstruction. */
+  /** Prepare Python and verify cached OCR models on the first OCR request. */
   async prepareOcr(): Promise<PythonRuntimePaths & { modelRoot: string }> { return this.management.readyOcr() }
   /** Prepare declared skill dependencies before execution; cancellation prevents starting Python. */
   async run(args: PythonArgs, exec: PythonExecution): Promise<PythonResult> {

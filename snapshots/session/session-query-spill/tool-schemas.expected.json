@@ -338,7 +338,7 @@
     },
     {
       "name": "session_event_search",
-      "description": "Search prior events in one authorized session; the current session excludes the step performing this call.",
+      "description": "Search titles, prompts, responses, thinking, and tool activity in one authorized session; the current session excludes the step performing this call.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -348,7 +348,22 @@
           },
           "query": {
             "type": "string",
-            "description": "Literal full-text query over the target session."
+            "description": "Full-text query over the target session. Every word must appear in the text, ignoring case; quote words to match them as one phrase."
+          },
+          "fields": {
+            "type": "array",
+            "description": "Fields to search: session titles, user prompts, assistant responses, assistant thinking, tool calls, or tool results. Omit for the default fields. A field this deployment does not index is skipped; asking only for unindexed fields is an error that lists the indexed ones.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "title",
+                "prompt",
+                "response",
+                "thinking",
+                "tool-call",
+                "tool-result"
+              ]
+            }
           },
           "seq_from": {
             "type": "integer",
@@ -365,25 +380,6 @@
           "time_to": {
             "type": "string",
             "description": "Inclusive timezone-qualified ISO 8601 event-time upper bound."
-          },
-          "event_types": {
-            "type": "array",
-            "description": "Event types to include.",
-            "items": {
-              "type": "string"
-            }
-          },
-          "surfaces": {
-            "type": "array",
-            "description": "Event surfaces to include.",
-            "items": {
-              "type": "string",
-              "enum": [
-                "current",
-                "shadowed",
-                "log-only"
-              ]
-            }
           }
         },
         "required": [
@@ -413,13 +409,13 @@
     },
     {
       "name": "session_search",
-      "description": "Search prior sessions in the caller workspace and return the strongest matching event from each session.",
+      "description": "Search titles, prompts, responses, thinking, and tool activity of prior sessions in the caller workspace and return one representative match per session.",
       "parameters": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string",
-            "description": "Literal full-text query over prior session history."
+            "description": "Full-text query over prior session history. Every word must appear in the text, ignoring case; quote words to match them as one phrase."
           },
           "session_ids": {
             "type": "array",
@@ -447,14 +443,18 @@
             "type": "boolean",
             "description": "Include sessions with no parent in the parent filter."
           },
-          "availability": {
+          "fields": {
             "type": "array",
-            "description": "Require at least one selected source availability.",
+            "description": "Fields to search: session titles, user prompts, assistant responses, assistant thinking, tool calls, or tool results. Omit for the default fields. A field this deployment does not index is skipped; asking only for unindexed fields is an error that lists the indexed ones.",
             "items": {
               "type": "string",
               "enum": [
-                "live",
-                "persisted"
+                "title",
+                "prompt",
+                "response",
+                "thinking",
+                "tool-call",
+                "tool-result"
               ]
             }
           },
@@ -473,25 +473,6 @@
           "event_time_to": {
             "type": "string",
             "description": "Inclusive timezone-qualified ISO 8601 event-time upper bound."
-          },
-          "event_types": {
-            "type": "array",
-            "description": "Event types to include.",
-            "items": {
-              "type": "string"
-            }
-          },
-          "event_surfaces": {
-            "type": "array",
-            "description": "Event surfaces to include.",
-            "items": {
-              "type": "string",
-              "enum": [
-                "current",
-                "shadowed",
-                "log-only"
-              ]
-            }
           }
         },
         "required": [
@@ -555,7 +536,7 @@
     },
     {
       "name": "subagent_fork",
-      "description": "Delegate a task to a subagent that inherits this conversation: a child agent seeded with all completed turns so far (it does not see the current in-flight turn). Use this when the subtask builds on this conversation's context — a follow-up analysis, a review, a continuation — without consuming this conversation's context for the work itself. You receive its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.",
+      "description": "Delegate a task to a subagent that inherits this conversation through the last completed step, including earlier tool results in this turn. Use it for follow-up analysis, review, or other work that needs this context. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -569,7 +550,7 @@
           },
           "prompt": {
             "type": "string",
-            "description": "The task for the subagent. It already sees this conversation's completed turns, so build on them freely and state only what is new."
+            "description": "The task for the subagent. Include any new instructions or context from the current step that it needs."
           }
         },
         "required": [
@@ -707,84 +688,6 @@
         },
         "required": [
           "queries"
-        ]
-      }
-    },
-    {
-      "name": "workflow",
-      "description": "Run a JavaScript workflow script that orchestrates subagents at scale. Use this for work that fans out across many independent pieces — an audit over many files, a migration, multi-angle research, adversarial verification of findings — where you write the orchestration as a script instead of delegating turn by turn.\n\nScript-body hooks:\n- `agent(prompt, opts?): Promise<any>` — run one subagent to completion. Without `opts.schema` it resolves to the child's final text; with `opts.schema` (an object-rooted JSON Schema using ONLY type/properties/required/additionalProperties/items/enum/const/oneOf) it resolves to the validated object. Resolves `null` when the child fails (filter with `.filter(Boolean)`). Other opts: `label` (display), `phase` (progress group), and independent `provider`/`model` LLM target overrides.\n- `pipeline(items, ...stages): Promise<any[]>` — run each item through the stages independently with NO barrier between stages (prefer this for multi-stage work). Each stage receives `(prev, item, index)`. A stage throw drops that ITEM to `null` and skips its remaining stages.\n- `parallel(thunks): Promise<any[]>` — run zero-argument functions concurrently and await ALL of them (a barrier; use only when a stage genuinely needs every prior result together). A throwing thunk resolves to `null`.\n- `phase(title)` — start a progress phase; `log(message)` — narrate progress; `args` — the tool call's `args` input, verbatim.\n\nMisused hooks (bad arguments, unknown options, unsupported schemas, tripped caps) end the whole script instead of producing `null`. The script has no filesystem, network, timer, or Node.js APIs; the agents do the work.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "script": {
-            "type": "string",
-            "description": "The plain JavaScript body, not TypeScript and without an `export const meta` statement; top-level await is allowed. End with `return <value>`; the JSON-serializable value is this tool's result."
-          },
-          "meta": {
-            "type": "object",
-            "description": "The workflow identity as plain JSON, not code.",
-            "additionalProperties": true,
-            "properties": {
-              "name": {
-                "type": "string",
-                "description": "Short kebab-case workflow name."
-              },
-              "description": {
-                "type": "string",
-                "description": "One-line description of what the workflow does."
-              },
-              "whenToUse": {
-                "type": "string",
-                "description": "Optional guidance on when this workflow applies."
-              },
-              "phases": {
-                "type": "array",
-                "description": "Optional phase declarations matched by phase() calls.",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "properties": {
-                    "title": {
-                      "type": "string",
-                      "description": "The phase title phase() calls match by exact string."
-                    },
-                    "detail": {
-                      "type": "string",
-                      "description": "Optional one-line description of the phase."
-                    },
-                    "provider": {
-                      "type": "string",
-                      "description": "Optional provider override this phase is expected to use."
-                    },
-                    "model": {
-                      "type": "string",
-                      "description": "Optional model override this phase is expected to use."
-                    }
-                  },
-                  "required": [
-                    "title"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "name",
-              "description"
-            ]
-          },
-          "args": {
-            "type": "object",
-            "description": "Optional JSON input exposed to the script as the `args` global (wrap a bare list as a field, e.g. {\"files\": [...]}).",
-            "additionalProperties": true
-          },
-          "run_in_background": {
-            "type": "boolean",
-            "description": "Run as a background job: return a job id immediately instead of waiting; the return value arrives with the completion notice."
-          }
-        },
-        "required": [
-          "script",
-          "meta"
         ]
       }
     },

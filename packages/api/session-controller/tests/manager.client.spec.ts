@@ -9,7 +9,7 @@ import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import { ok, type RemoteMock } from '@deepseek-ai/dsh-remote-mock'
+import { ok, streamHandle, type RemoteMock } from '@deepseek-ai/dsh-remote-mock'
 import {
   createClientTest, type ClientTestFixtures, webApp,
 } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-session-title/client'
 import { SessionManager } from '../src/client/sessions/manager.ts'
 import { ClientSessions } from '../src/client/sessions/service.ts'
 import type { SessionRemotes } from '../src/client/sessions/remotes.ts'
-import type { SessionProjectionHints } from '../src/types.ts'
+import type { SessionProjectionHints, SessionSearchFrame } from '../src/types.ts'
 import { entries, plainTurn } from './event-script.client.ts'
 import { FOLLOW, err, followScript, sessionWorld } from './remote/session.client.ts'
 
@@ -701,36 +701,19 @@ describe('list lifecycle', () => {
   })
 })
 
-describe('search', () => {
-  it('returns bounded Host results and forwards the caller signal', async ({ mock, remote }) => {
-    remote.session.search.mockResolvedValue(ok({
-      items: [{ sessionId: S1, snippet: 'matching excerpt' }],
-      hasMore: true,
-    }))
+describe('searchStream', () => {
+  it('returns the Host stream for the request and caller signal', ({ mock, remote }) => {
+    const frames = streamHandle((async function* (): AsyncGenerator<SessionSearchFrame> {
+      yield { type: 'matches', items: [{ sessionId: S1, field: 'response', snippet: 'matching excerpt', highlights: [{ start: 0, end: 8 }] }] }
+      yield { type: 'done', hasMore: true, available: true, complete: true }
+    })())
+    remote.session.searchStream.mockReturnValue(frames)
     const manager = makeManager(mock, remote)
     const signal = new AbortController().signal
+    const request = { query: 'exact phrase', archived: 'include' } as const
 
-    await expect(manager.search('exact phrase', signal)).resolves.toEqual({
-      ok: true,
-      value: {
-        items: [{ sessionId: S1, snippet: 'matching excerpt' }],
-        hasMore: true,
-      },
-    })
-    expect(remote.session.search).toHaveBeenCalledExactlyOnceWith({ query: 'exact phrase' }, signal)
-  })
-
-  it('preserves business errors and propagates a non-Remote throw', async ({ mock, remote }) => {
-    const manager = makeManager(mock, remote)
-    remote.session.search.mockResolvedValue(err(new RemoteError('gateway/internal', 'index unavailable', {})))
-    const signal = new AbortController().signal
-    await expect(manager.search('first', signal)).resolves.toMatchObject({
-      ok: false,
-      error: { code: 'gateway/internal', message: 'index unavailable' },
-    })
-
-    remote.session.search.mockRejectedValue(new Error('wire down'))
-    await expect(manager.search('second', signal)).rejects.toThrow('wire down')
+    expect(manager.searchStream(request, signal)).toBe(frames)
+    expect(remote.session.searchStream).toHaveBeenCalledExactlyOnceWith(request, signal)
   })
 })
 
@@ -861,7 +844,7 @@ describe('subagent catalogs', () => {
     })
     expect(remote.session.list).toHaveBeenCalledOnce()
     expect(remote.session.projections).not.toHaveBeenCalled()
-    expect(mock.log.requests('session/page')).toEqual([])
+    expect(mock.log.requests('session/events')).toEqual([])
   })
 
   it('keeps a catalog-discovered child address across identity resolution and status frames', async ({ mock, remote, start }) => {
@@ -913,7 +896,7 @@ describe('subagent catalogs', () => {
         turnWindow: { minMessages: 50, minTurns: 2 },
       },
     ])
-    expect(mock.log.requests('session/page')).toEqual([])
+    expect(mock.log.requests('session/events')).toEqual([])
     expect(remote.subagents.prompt.mock.calls.map(([request]) => request)).toEqual([
       {
         requestId: expect.any(String) as unknown as string,
@@ -923,7 +906,7 @@ describe('subagent catalogs', () => {
         clientTimeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
     ])
-    expect(mock.log.requests('session/page')).toEqual([])
+    expect(mock.log.requests('session/events')).toEqual([])
     expect(remote.session.prompt.mock.calls.map(([request]) => request)).toEqual([])
     const listCalls = remote.session.projections.mock.calls.map(([request]) => request).length
     manager.handleSessionStatus(S2, false)
@@ -1277,17 +1260,6 @@ describe('remaining branches', () => {
     expect(manager.getListSnapshot().items[0]).not.toHaveProperty('parentSessionId')
   })
 
-  it('forwards a side origin and records it on the fork placeholder', async ({ mock, remote }) => {
-    const manager = makeManager(mock, remote)
-    onTestFinished(() => manager.dispose())
-    remote.session.fork.mockResolvedValueOnce(ok({ sessionId: S2 }))
-
-    await expect(manager.fork({ sessionId: S1, origin: 'side' })).resolves.toEqual(ok({ sessionId: S2 }))
-
-    expect(remote.session.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: S1, origin: 'side' })
-    expect(manager.getListSnapshot().items[0]).toMatchObject({ sessionId: S2, origin: 'side', parentSessionId: S1, blank: true })
-  })
-
   it('reconciles a fork child published before workspace attachment fails', async ({ mock, remote }) => {
     remote.session.fork.mockResolvedValue(err(new RemoteError('session/workspace-attach-failed', 'forked but unattached', {
       sessionId: S2, workspaceId: 'w1',
@@ -1578,13 +1550,13 @@ describe('connected generation', () => {
     const openedSession = manager.get(S1)
     await openedSession.open()
     manager.get(S2) // instantiated but never opened
-    const historyCallsBefore = remote.session.page.mock.calls.length
+    const historyCallsBefore = remote.session.events.mock.calls.length
     manager.handleConnected()
     await vi.waitFor(() => {
       expect(remote.session.list).toHaveBeenCalledOnce()
     })
     expect(remote.session.follow).toHaveBeenCalledOnce()
-    expect(remote.session.page).toHaveBeenCalledTimes(historyCallsBefore)
+    expect(remote.session.events).toHaveBeenCalledTimes(historyCallsBefore)
   })
 
   it('retains the durable parent address and refreshes that parent across reconnect', async ({ mock, remote }) => {

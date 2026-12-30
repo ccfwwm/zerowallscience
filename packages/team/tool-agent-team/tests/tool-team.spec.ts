@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { type ToolCallId, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -79,18 +79,18 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0], enabl
   await mountWorkingDirectoryFixture(ctx)
   const storageRoot = mkdtempSync(join(tmpdir(), 'dsh-tool-team-'))
   roots.push(storageRoot)
-  await ctx.plugin(JsonlSessionPersistence, { root: storageRoot })
-  await ctx.plugin(TestSessionQuery)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(SubagentService)
-  await ctx.plugin(ToolSubagentControl)
-  await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
-  await ctx.plugin(SubagentFork, { providerName: 'fork' })
-  await ctx.plugin(TeamService)
-  const fiber = await ctx.plugin(toolTeam)
+  await ctx.use(JsonlSessionPersistence, { root: storageRoot })
+  await ctx.use(TestSessionQuery)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(SubagentService)
+  await ctx.use(ToolSubagentControl)
+  await ctx.use(SubagentSpawn, { providerName: 'spawn' })
+  await ctx.use(SubagentFork, { providerName: 'fork' })
+  await ctx.use(TeamService)
+  const fiber = await ctx.use(toolTeam)
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const lead = await ctx.agentLoop.create(brandString<SessionId>('tool-team-lead'), { provider: 'mock', model: 'mock' })
+  const lead = await createTestAgent(ctx, brandString<SessionId>('tool-team-lead'), { provider: 'mock', model: 'mock' })
   if (enabled) await ctx.agentTeams.setEnabled(lead, true)
   return { ctx, lead, fiber, adapter }
 }
@@ -317,11 +317,12 @@ describe('dsh-tool-team', () => {
     const { ctx, lead, adapter } = await setup([textResponse('parent answer'), textResponse('fork answer')])
     await runTurn(lead, 'Parent task')
     const seed = lead.session.snapshotEvents()
-    const handle = await ctx.agents.create({
-      sessionId: brandString<SessionId>('ordinary-team-fork'),
-      seed,
-      inheritedEventCount: SessionLogOffset(seed.length),
-      meta: { parentSession: lead.id, isSeeded: true },
+    const data = await ctx.sessionData.create(
+      brandString<SessionId>('ordinary-team-fork'),
+      { parentSession: lead.id, isSeeded: true },
+      { seed, inheritedEventCount: SessionLogOffset(seed.length), signal: SIGNAL },
+    )
+    const handle = await ctx.agents.createFromData(data, {
       agentOptions: { provider: 'mock', model: 'mock' },
       signal: SIGNAL,
     })
@@ -365,11 +366,12 @@ describe('dsh-tool-team', () => {
     await waitNoAgent(ctx, teammateId)
     await using persisted = await ctx.sessionPersistence.open(teammateId, 'read')
     const { events: seed } = await persisted.read()
-    const handle = await ctx.agents.create({
-      sessionId: brandString<SessionId>('fork-from-teammate'),
-      seed,
-      inheritedEventCount: SessionLogOffset(seed.length),
-      meta: { parentSession: teammateId, isSeeded: true },
+    const data = await ctx.sessionData.create(
+      brandString<SessionId>('fork-from-teammate'),
+      { parentSession: teammateId, isSeeded: true },
+      { seed, inheritedEventCount: SessionLogOffset(seed.length), signal: SIGNAL },
+    )
+    const handle = await ctx.agents.createFromData(data, {
       agentOptions: { provider: 'mock', model: 'mock' },
       signal: SIGNAL,
     })
@@ -717,7 +719,7 @@ describe('dsh-tool-team', () => {
     }
     expect(ctx.agents.get(childId)).toBe(child)
 
-    const replacement = await ctx.plugin(toolTeam)
+    const replacement = await ctx.use(toolTeam)
     for (const agent of [lead, child]) {
       const assembled = await assembly(ctx, agent)
       expect(teamTools(assembled)).toEqual(TEAM_TOOLS)
@@ -853,7 +855,7 @@ describe('dsh-tool-team', () => {
       async execute() { return [{ type: 'text', text: 'collision' }] },
     }))
 
-    const failure: unknown = await ctx.plugin(toolTeam).then(() => undefined, (error: unknown) => error)
+    const failure: unknown = await ctx.use(toolTeam).then(() => undefined, (error: unknown) => error)
     expect(failure).toBeInstanceOf(ToolCompositionError)
     expect(failure).toMatchObject({
       code: 'INVALID_TOOL_COMPOSITION',

@@ -10,7 +10,7 @@ import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
 import type { ZodType } from 'zod'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'todo-reminder': { kind: 'todo-reminder' } & ContextFormed
   }
@@ -54,7 +54,7 @@ export interface ReminderConfig {
 export interface Config {
   /**
    * Required deployment choice for whether several todos may be `in_progress` at once. True suits
-   * agents that run work concurrently — subagents, background commands, workflow fan-out — and the
+   * agents that run subagents or commands concurrently, and the
    * description then instructs the model to mark every actively worked task. False restores the
    * single-active discipline: the description asks for exactly one, and a call marking more is
    * rejected.

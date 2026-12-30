@@ -93,9 +93,12 @@ interface BenchOptions {
   promptError?: SessionSnapshot['promptError']
   /** Authoritative queue rows served to the machine overlay (empty = none). */
   queue?: InboxState['next-turn']
+  admitting?: InboxState['next-turn']
   nextStep?: InboxState['next-step']
   /** The hub's steer-all face (empty-draft accelerated Enter). */
   steerQueue?: () => void
+  /** Queue-resume handler injected into the composer bar. */
+  resumeQueue?: () => Promise<void>
   variant?: 'hero' | 'composer'
   occurrence?: 'main' | 'embedded'
   registerFileIntake?: ComposerFileIntake
@@ -139,11 +142,22 @@ function bench(over?: BenchOptions) {
     signal: AbortSignal,
   ) => Promise<SubmitOutcome>>(() => Promise.resolve({ kind: 'success' }))
   const lex = over?.lexicon
+  const queue = over?.queue ?? []
+  const userSteering = (over?.nextStep ?? []).filter(message => message.source.kind === 'user')
+  const userAdmitting = (over?.admitting ?? []).filter(message => message.source.kind === 'user')
   const session = createSnapshotStore<SessionSnapshot>(snapshotOf({
     running: over?.running ?? false,
     subagent: over?.subagent ?? null,
     removed: over?.disabled ?? false,
     promptError: over?.promptError ?? null,
+    inbox: {
+      queue,
+      admitting: userAdmitting,
+      steering: userSteering,
+      latestLocalChat: null,
+      steeringId: null,
+      hasUnsettled: queue.length > 0 || userAdmitting.length > 0 || userSteering.length > 0,
+    },
   }))
   type ShellDeps = ConstructorParameters<typeof SessionInputShell>[0]
   const shell = new SessionInputShell({
@@ -170,12 +184,13 @@ function bench(over?: BenchOptions) {
   if (over?.attachments !== undefined) shell.addAttachments(over.attachments.map(attachment => attachment.id))
   const stop = vi.fn()
   const retry = vi.fn()
+  const resumeQueue = over?.resumeQueue ?? vi.fn(() => Promise.resolve())
   const removeAttachment = vi.fn((id: DraftAttachmentId) => { shell.removeAttachment(id) })
   const menuLauncher = createSnapshotStore<string | null>(over?.commandMenuOpen === true ? 'command' : null)
   const busyEnter = createSnapshotStore<'queue' | 'steer'>(over?.busyEnter ?? 'queue')
   const stopShortcut = createSnapshotStore<readonly string[]>(['Esc', 'Esc'])
   const slotCalls: { key: string; owner: unknown }[] = []
-  const renderSlot = ((key: string, owner: object) => {
+  const renderSlot = ((key: string, owner: object, options?: { fallback?: React.ReactNode }) => {
     slotCalls.push({ key, owner })
     if (key === 'conversation.input.overlay') return over?.overlay ?? null
     if (key === 'conversation.input.left') return over?.leftItems ?? null
@@ -185,7 +200,7 @@ function bench(over?: BenchOptions) {
     if (key === 'conversation.input.permission') return over?.permissionEntry ?? null
     if (key === 'conversation.input.model') return over?.modelEntry ?? null
     if (key === 'conversation.input.activity') return over?.activityEntry?.(owner as InputActivityOwnerProps) ?? null
-    return null
+    return options?.fallback ?? null
   }) as never
   const props: InputBarProps = {
     usePanelInfo: selector => selector({ activePanelId: null }),
@@ -207,14 +222,20 @@ function bench(over?: BenchOptions) {
     useContextMenu: contextMenuHook(),
     ...responsiveHooks({ mobile: over?.mobile ?? false }), ...themeHooks(),
     useAccess: endpoint => !(over?.deniedEndpoints ?? []).includes(endpoint),
-    useProjection: ((key: string, selector: (v: unknown) => unknown = v => v) =>
-      selector(key === 'plan'
-        ? over?.plan
-        : key === 'goal' ? over?.goal
-          : key === 'conversationContinuation' ? over?.retryableFailure
-            : key === 'inbox' ? { 'next-turn': over?.queue ?? [], 'next-step': over?.nextStep ?? [] }
-              : key === 'imageLimits' ? over?.imageLimits
-                : key === 'contextPressure' ? over?.contextPressure : undefined)),
+    useProjection: (key: string, selector: (v: unknown) => unknown = v => v) => {
+      if (key === 'plan') return selector(over?.plan)
+      if (key === 'goal') return selector(over?.goal)
+      if (key === 'conversationContinuation') return selector(over?.retryableFailure)
+      if (key === 'inbox') return selector({
+        'next-turn': over?.queue ?? [], 'next-step': over?.nextStep ?? [],
+      })
+      if (key === 'admitting') return selector({
+        admitting: over?.admitting ?? [], settled: [],
+      })
+      if (key === 'imageLimits') return selector(over?.imageLimits)
+      if (key === 'contextPressure') return selector(over?.contextPressure)
+      return selector(undefined)
+    },
     useInput: bindSnapshotSelector(shell.state),
     inputActions: shell.actions,
     keyboard: shell,
@@ -230,6 +251,7 @@ function bench(over?: BenchOptions) {
     toggleCommandMenu: over?.toggleCommandMenu ?? vi.fn(),
     useBusyEnter: bindSnapshotSelector(busyEnter),
     retry,
+    resumeQueue,
     useStopShortcut: bindSnapshotSelector(stopShortcut),
     useNotices: bindSnapshotSelector(shell.notices),
     useLexicon: bindSnapshotSelector(shell.lexicon),
@@ -267,7 +289,9 @@ function bench(over?: BenchOptions) {
     ? over?.fileUploads?.[attachment.id]?.status !== 'ready'
     : over?.fileUploads?.[attachment.id] !== undefined && over.fileUploads[attachment.id]?.status !== 'ready')
   const plainMessageDraft = sendableDraft && !uploadsPending && !(over?.draft?.trimStart().startsWith('/') ?? false)
-  const primaryLabel = primaryStops
+  const primaryResumesQueue = over?.running !== true && steeringAvailable && !sendableDraft && !composerLocked
+    && (over?.queue?.length ?? 0) > 0 && !(over?.deniedEndpoints ?? []).includes('session/resumeQueue')
+  const labelWithoutResume = primaryStops
     ? '停止生成'
     : over?.retryableFailure !== undefined && !sendableDraft && over.running !== true && over.subagent === undefined && !composerLocked
       && !(over.nextStep ?? []).some(message => message.source.kind === 'user')
@@ -275,11 +299,12 @@ function bench(over?: BenchOptions) {
       : over?.running === true && steeringAvailable && !composerLocked && plainMessageDraft
         ? (over.busyEnter === 'steer' ? '插话发送' : '排队发送')
         : '发送消息'
+  const primaryLabel = primaryResumesQueue ? '继续发送队列' : labelWithoutResume
   const button = view.container.querySelector<HTMLButtonElement>(`button[aria-label="${primaryLabel}"]`)!
   const interruptButton = view.container.querySelector<HTMLButtonElement>('button[aria-label="停止生成"]')
   return {
     view, textarea, button, interruptButton, props, sink, shell, wiring: shell, session, stop, removeAttachment, slotCalls,
-    menuLauncher, busyEnter, stopShortcut, retry,
+    menuLauncher, busyEnter, stopShortcut, retry, resumeQueue,
     steerQueue: over?.steerQueue,
     get placeholder() { return placeholderOf(view.container) },
     get inputDisabled() { return textarea.getAttribute('aria-disabled') === 'true' },
@@ -305,9 +330,64 @@ it.each([
   { running: true }, { attachments: [{ kind: 'image' as const, id: 'image' as DraftAttachmentId, file: new File([], 'x.png'), previewUrl: 'blob:test' }] },
   { blocked: { reason: 'Select a model' } }, { subagent: CONTINUABLE_CHILD }, { deniedEndpoints: ['session/prompt'] },
   { nextStep: [row('new instruction')] },
+  { admitting: [row('admitting instruction')] },
 ])('keeps the continue action unavailable with %j', (options) => {
   const b = bench({ ...options, retryableFailure: 2 as SessionSeq })
   expect(b.view.queryByRole('button', { name: '继续生成' })).toBeNull()
+})
+
+it('switches the empty idle primary button to Resume queue while queued rows exist', async () => {
+  const pending = Promise.withResolvers<undefined>()
+  const resumeQueue = vi.fn(() => pending.promise)
+  const b = bench({ queue: [row('q1'), row('q2')], resumeQueue })
+  expect(b.button.disabled).toBe(false)
+  expect(b.button.getAttribute('aria-label')).toBe('继续发送队列')
+  fireEvent.click(b.button)
+  expect(resumeQueue).toHaveBeenCalledOnce()
+  expect(b.button.disabled).toBe(true)
+  expect(b.sink).not.toHaveBeenCalled()
+  pending.resolve(undefined)
+  await vi.waitFor(() => { expect(b.button.disabled).toBe(false) })
+  await act(async () => { b.shell.setDraft('A new instruction') })
+  const send = b.view.getByRole('button', { name: '发送消息' })
+  fireEvent.click(send)
+  await vi.waitFor(() => { expect(b.sink).toHaveBeenCalledOnce() })
+  expect(b.sink.mock.calls[0]?.[0]).toBe('A new instruction')
+  expect(resumeQueue).toHaveBeenCalledOnce()
+})
+
+it('shows a toast and re-enables the button when resuming the queue fails', async () => {
+  const deferred = Promise.withResolvers<undefined>()
+  const failing = bench({
+    queue: [row('q1')],
+    resumeQueue: vi.fn(() => deferred.promise),
+  })
+  fireEvent.click(failing.button)
+  expect(failing.button.disabled).toBe(true)
+  deferred.reject(new Error('offline'))
+  await vi.waitFor(() => {
+    expect(failing.view.getByText('继续发送失败，请重试')).toBeTruthy()
+    expect(failing.button.disabled).toBe(false)
+  })
+  failing.view.unmount()
+})
+
+it('keeps the primary button visible for queue resume when session/prompt is denied but session/resumeQueue is allowed', () => {
+  const b = bench({ queue: [row('q1')], deniedEndpoints: ['session/prompt'] })
+  expect(b.button.getAttribute('aria-label')).toBe('继续发送队列')
+  expect(b.button.disabled).toBe(false)
+})
+
+it.each([
+  { running: true },
+  { draft: 'typed' },
+  { attachments: [{ kind: 'image' as const, id: 'image' as DraftAttachmentId, file: new File([], 'x.png'), previewUrl: 'blob:test' }] },
+  { blocked: { reason: 'Select a model' } },
+  { subagent: { address: { mode: 'one-shot' as const, parentSessionId: 'parent' as SessionId, childSessionId: SID } } },
+  { deniedEndpoints: ['session/resumeQueue'] },
+])('keeps the queue-resume primary action unavailable with %j', (options) => {
+  const b = bench({ ...options, queue: [row('q1')] })
+  expect(b.view.queryByRole('button', { name: '继续发送队列' })).toBeNull()
 })
 
 function attachmentOwner(slotCalls: readonly { key: string; owner: unknown }[]): ComposerAttachmentsOwnerProps {

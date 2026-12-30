@@ -4,8 +4,9 @@ import type { ChildProcess } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
-import type { Context } from '@deepseek-ai/cordis'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { type Session, SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { isAgentLoopRequest, markAgentLoopRequest, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -115,7 +116,7 @@ async function fixture(options: { missing?: boolean; autoInstall?: boolean; inst
   }))
   const managedCredential = vi.fn(async (_provider: string, model: string) => `host-only-key-for-${model}-1234567890`)
   const services: Record<string, unknown> = {
-    tools: { schemas: vi.fn(() => []), execute: vi.fn() },
+    tools: { getAll: vi.fn(() => []), schemas: vi.fn(() => []), execute: vi.fn() },
     agentDefaultModel: { currentSelection: vi.fn(() => ({ provider: 'custom-anthropic', model: 'fallback' })) },
     sessionProjections: { register: vi.fn(), stateOf: vi.fn((session: { id: string }, key: string) => key === 'agentPreset'
       ? presets.get(session.id) ?? null : { pending: selected.get(session.id) }) },
@@ -143,6 +144,7 @@ async function fixture(options: { missing?: boolean; autoInstall?: boolean; inst
   const effects: Array<() => unknown> = []
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
   const context = {
+    tools: services.tools,
     sessionProjections: services.sessionProjections,
     get: (key: string) => services[key],
     on: (event: string, callback: (...args: unknown[]) => unknown) => { handlers.set(event, callback); return () => handlers.delete(event) },
@@ -155,13 +157,16 @@ async function fixture(options: { missing?: boolean; autoInstall?: boolean; inst
   // The runtime manager has its own filesystem/install contract tests. Inject
   // its process-free double here without launching pnpm or a real Claude CLI.
   Object.defineProperty(host, 'manager', { value: runtime })
+  const storage = new Context()
+  await storage.use(MemorySessionDataService)
+  cleanup.push(() => storage.fiber.dispose())
   const agent = async (id: string, preset = 'standard') => {
     const cwd = join(directory, 'projects', id)
     workspaces.set(id, cwd)
     selected.set(id, { provider: 'custom-anthropic', model: `model-${id}` })
     presets.set(id, preset)
     await mkdir(cwd, { recursive: true })
-    const session = Session.create(SessionId(id))
+    const session = await createDetachedSession(storage, { id: SessionId(id) })
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })
     vi.spyOn(session, 'requestHeader').mockImplementation(() => loggedHeaders.get(id) as never)
@@ -463,7 +468,7 @@ describe('Claude Code Host session boundary', () => {
     const f = await fixture(), agent = await f.agent('subagent-parent')
     const provider = f.registeredSubagentProviders.find(item => item.name === 'claude-code')
     expect(provider).toBeDefined()
-    expect(provider?.capabilities).toMatchObject({ agentOptions: true, outputSchema: false, depthLimit: false })
+    expect(provider?.capabilities).toMatchObject({ agentOptions: true, agentPreset: false, depthLimit: false })
     expect(provider?.inheritsParentContext).toBe(false)
     const signal = new AbortController().signal
     const run = await provider!.start!({

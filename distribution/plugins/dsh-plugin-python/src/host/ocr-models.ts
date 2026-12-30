@@ -27,7 +27,7 @@ export class OcrModels {
     if (config.mirror) this.mirrorUrl(config.mirror)
   }
 
-  /** Join startup preparation; failures stay visible until retry or the next launch. */
+  /** Share the first OCR request. Failures stay visible until a retry or restart. */
   prepare(): Promise<string> {
     if (this.controller.signal.aborted) return Promise.reject(new OcrModelError('OCR_CANCELLED', 'OCR preparation was cancelled.'))
     return this.pending ??= this.run()

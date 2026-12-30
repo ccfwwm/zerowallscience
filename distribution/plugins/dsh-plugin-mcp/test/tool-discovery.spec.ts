@@ -1,14 +1,9 @@
 import { Context } from '@deepseek-ai/cordis'
-import AgentRegistry from '@deepseek-ai/dsh-agent'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import LlmRuntime, { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import SessionStore from '@deepseek-ai/dsh-session-store'
-import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import SessionProjections from '@deepseek-ai/dsh-session-projection'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import Tools, { defineTool } from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 import { afterEach, expect, it } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../../packages/core/agent-loop/tests/mock-adapter.ts'
 import { installToolDiscovery } from '../src/host/tool-discovery.js'
@@ -20,9 +15,9 @@ afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.di
 async function fixture(config: ToolDiscoveryConfig = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  for (const plugin of [LlmRuntime, SessionStore, PersistedSessionDataService, SessionProjections, SystemPrompt, Tools, NativeExecutor, AgentRegistry]) await ctx.plugin(plugin).await()
-  await ctx.plugin(AgentLoop, {}).await()
-  const discovery = ctx.plugin({ inject: ['tools', 'systemPrompt', 'agents'], apply(scope: Context) { installToolDiscovery(scope, config) } })
+  await mountAgentLoopTestDependencies(ctx)
+  await ctx.use(AgentLoop, {})
+  const discovery = ctx.use({ inject: ['tools', 'systemPrompt', 'agents'], apply(scope: Context) { installToolDiscovery(scope, config) } })
   await discovery.await()
   for (const name of ['read', 'db_query', 'db_export', 'presentation_prepare']) {
     ctx.effect(() => ctx.tools.register(defineTool({
@@ -36,7 +31,7 @@ async function fixture(config: ToolDiscoveryConfig = {}) {
     toolCallResponse('query', 'db_query', {}), textResponse('DONE'),
   ])
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('discovery'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, SessionId('discovery'), { provider: 'mock', model: 'mock' })
   return { ctx, adapter, agent, discovery }
 }
 
@@ -51,11 +46,10 @@ it('loads only searched definitions in the next real Agent step and logs the sel
   ])
   const result = agent.session.snapshotEvents().find(event => event.type === 'tool/result' && event.data.message.toolCallId === 'query')
   expect(result).toMatchObject({ data: { message: { isError: false, content: [{ type: 'text', text: 'db_query:done' }] } } })
-  const other = await ctx.agentLoop.create(SessionId('other'), { provider: 'mock', model: 'mock' })
+  const other = await createTestAgent(ctx, SessionId('other'), { provider: 'mock', model: 'mock' })
   expect(await names(other)).toEqual(['read', 'tool_search'])
-  const restored = await ctx.agents.create({
-    sessionId: SessionId('restored'), seed: agent.session.snapshotEvents(), agentOptions: { provider: 'mock', model: 'mock' },
-  })
+  const data = await ctx.sessionData.create(SessionId('restored'), undefined, { seed: agent.session.snapshotEvents() })
+  const restored = await ctx.agents.createFromData(data, { agentOptions: { provider: 'mock', model: 'mock' } })
   expect(await names(restored.agent)).toEqual(['db_query', 'read', 'tool_search'])
 })
 

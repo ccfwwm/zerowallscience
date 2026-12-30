@@ -7,8 +7,9 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { downloadArtifact } from '@electron/get'
 import extractZip from 'extract-zip'
-import { readPrimaryRuntime } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
-import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+import { prepareHostNode } from './prepare-host-node.ts'
+import { isFocusPatchSupported, patchElectronDistribution } from '../packaging/electron-focus-patch/patch.ts'
+import { desktopTargetPlatform, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { packagingStep } from './packaging-step.mjs'
 import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
 import { prepareDesktopCli } from './prepare-cli.ts'
@@ -19,8 +20,8 @@ const RUNTIME_ROOT = BUILD_PATHS.runtime
 
 type DesktopTarget = ReturnType<typeof desktopTargetPlatform>
 
-/** Extract the target Electron distribution and return its embedded Node version. */
-async function prepareElectron({ platform, arch }: DesktopTarget): Promise<string> {
+/** Prepare the Electron shell separately from the Host runtime. */
+async function prepareElectron({ platform, arch }: DesktopTarget): Promise<void> {
   const require = createRequire(import.meta.url)
   const { version } = require('electron/package.json') as { version: string }
   const checksums = require('electron/checksums.json') as Record<string, string>
@@ -28,10 +29,16 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
     () => downloadArtifact({ version, platform, arch, artifactName: 'electron', checksums, cacheRoot: BUILD_PATHS.downloads }))
   rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
-  const executable = preparedElectronExecutable(BUILD_PATHS.electron, platform)
-  return execFileSync(executable, ['-p', 'process.versions.node'], {
-    encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-  }).trim()
+  if (isFocusPatchSupported(platform, arch)) {
+    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'patch:electron-focus',
+      async () => {
+        patchElectronDistribution(BUILD_PATHS.electron, platform, arch)
+        // Keep the patched development distribution launchable before final signing.
+        if (platform === 'darwin') {
+          execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', join(BUILD_PATHS.electron, 'Electron.app')], { stdio: 'pipe' })
+        }
+      })
+  }
 }
 
 function prepareCli({ platform, arch }: DesktopTarget): void {
@@ -56,24 +63,17 @@ async function main(): Promise<void> {
   mkdirSync(RUNTIME_ROOT, { recursive: true })
   const preparePrimary = () => packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:primary-runtime',
     () => preparePrimaryRuntime({ deferSmoke: values['defer-primary-runtime-smoke'] }))
-  let nodeVersion: string
   if (target.platform === 'win32') {
     const [electron, primary] = await Promise.allSettled([prepareElectron(target), preparePrimary()])
     if (electron.status === 'rejected') throw electron.reason
     if (primary.status === 'rejected') throw primary.reason
-    nodeVersion = electron.value
   } else {
-    nodeVersion = await prepareElectron(target)
+    await prepareElectron(target)
     await preparePrimary()
   }
-  const { pnpm } = await readPrimaryRuntime(join(RUNTIME_ROOT, 'primary-runtime'))
-  if (pnpm === undefined) throw new Error('desktop runtime: primary-runtime manifest has no pnpm version')
+  const versions = await prepareHostNode(join(RUNTIME_ROOT, 'primary-runtime'), target)
   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:cli', async () => { prepareCli(target) })
-  writeFileSync(join(RUNTIME_ROOT, 'versions.json'), `${JSON.stringify({
-    schemaVersion: 1,
-    node: nodeVersion,
-    pnpm,
-  }, undefined, 2)}\n`)
+  writeFileSync(join(RUNTIME_ROOT, 'versions.json'), `${JSON.stringify(versions, undefined, 2)}\n`)
 }
 
 await main()

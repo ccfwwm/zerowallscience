@@ -26,9 +26,9 @@ async function fixture(version: 'v1' | 'v2' = 'v2') {
   const ctx = new Context()
   ctx.baseUrl = pathToFileURL(dir).href + '/'
   onTestFinished(async () => { await ctx.fiber.dispose(); rmSync(dir, { recursive: true, force: true }) })
-  await ctx.plugin(Loader)
-  await ctx.plugin(Timer)
-  await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
+  await ctx.use(Loader)
+  await ctx.use(Timer)
+  await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
   const cache = new Map<string, ModuleJob>()
   const imports = new Map<string, Plugin>()
   const resolve = vi.fn((name: string) => ({ url: name }))
@@ -153,11 +153,11 @@ it('reactivates a source-replaced consumer after provider and consumer configura
   const { ctx, module, imports, reload } = await fixture()
   const mounted: string[] = []
   const provider = module('provider.mjs', { apply(ctx: Context, config: { revision: number }) {
-    ctx.provide('test.revision', config.revision)
+    ctx.provide('test:revision', config.revision)
   } })
-  const before = { inject: ['test.revision'], apply() {} }
-  const after = { inject: ['test.revision'], apply(ctx: Context, config: { value: string }) {
-    mounted.push(`${config.value}:${ctx.get('test.revision')}`)
+  const before = { inject: ['test:revision'], apply() {} }
+  const after = { inject: ['test:revision'], apply(ctx: Context, config: { value: string }) {
+    mounted.push(`${config.value}:${ctx.get('test:revision')}`)
   } }
   const consumer = module('consumer.mjs', before)
   const providerEntry = ctx.loader.resolve(await ctx.loader.create({ name: provider.url, config: { revision: 1 } }))
@@ -290,8 +290,8 @@ it('leaves disposed child instances to their replacing parent', async () => {
   const job = module('plugin.mjs', original)
   const entry = ctx.loader.resolve(await ctx.loader.create({ name: job.url, config: { value: 'entry' } }))
   await ctx.loader.await()
-  await entry.fiber!.ctx.plugin(original, { value: 'child' })
-  await ctx.plugin(original, { value: 'independent' })
+  await entry.fiber!.ctx.use(original, { value: 'child' })
+  await ctx.use(original, { value: 'independent' })
   imports.set(job.url, { apply(_ctx: Context, config: { value: string }) { seen.push(`new:${config.value}`) } })
   reload.stashed.add(job.url)
   await reload.partialReload()

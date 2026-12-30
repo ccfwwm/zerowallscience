@@ -14,7 +14,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
  */
 export async function agentFor(ctx: Context, id: string, options: { cwd?: string; subagent?: boolean } = {}): Promise<Agent> {
   const sessionId = brandString<SessionId>(id)
-  if (ctx.get('sessionData') === undefined) await ctx.plugin(MemorySessionDataService)
+  if (ctx.get('sessionData') === undefined) await ctx.use(MemorySessionDataService)
   const session = await createUnpublishedSession(ctx, {
     id: sessionId, seed: [], header: {
       version: SESSION_FORMAT_VERSION, id: sessionId, createdAt: 0, isSeeded: false,
@@ -24,7 +24,7 @@ export async function agentFor(ctx: Context, id: string, options: { cwd?: string
   })
   return {
     id: sessionId, options: {}, session, model: unsupportedModel(), inbox: unsupportedInbox(), status: 'idle', ctx,
-    send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
+    send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, wake: () => {}, cancel() {},
     runMaintenance: job => job(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }

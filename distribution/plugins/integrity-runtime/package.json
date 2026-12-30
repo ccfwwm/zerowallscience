@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/integrity-runtime",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "exports": {
     "./worker": "./hash-worker.mjs",
@@ -24,7 +24,7 @@
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": ">=0.3.0-rc.4"
+    "dsh": ">=0.4.1-alpha.1"
   },
   "license": "AGPL-3.0-only"
 }

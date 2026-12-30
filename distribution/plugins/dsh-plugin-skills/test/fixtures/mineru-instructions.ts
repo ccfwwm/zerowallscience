@@ -25,6 +25,6 @@ export async function apply(ctx: Context): Promise<void> {
     },
   }
   ctx.effect(() => ctx.skills.registerProvider(() => projected))
-  const management = ctx.plugin(SkillsManagement, { resources: fileURLToPath(new URL('./empty-skills', import.meta.url)) })
+  const management = ctx.use(SkillsManagement, { resources: fileURLToPath(new URL('./empty-skills', import.meta.url)) })
   await management
 }

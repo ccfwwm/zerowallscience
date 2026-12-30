@@ -1,4 +1,4 @@
-/** Install and use a local dependency with the packaged pnpm and Electron Node launcher. */
+/** Install and use a local dependency with the packaged pnpm and standalone tool Node launcher. */
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -13,9 +13,10 @@ import { delimiter, join } from 'node:path'
  * @returns {Promise<void>} Resolves after execution and removal of the private installation.
  */
 export async function checkPnpm(resourcesRuntime) {
-  assert.ok(process.versions.electron, 'Run the package-manager smoke with Electron Node mode')
+  assert.equal(process.versions.electron, undefined)
   assert.equal(existsSync(join(resourcesRuntime, 'pnpm')), false, 'Desktop must ship only primary-runtime pnpm')
   const primary = join(resourcesRuntime, 'primary-runtime')
+  const toolNode = join(primary, 'dependencies', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
   const pnpm = join(primary, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
   const versions = JSON.parse(readFileSync(join(resourcesRuntime, 'versions.json'), 'utf8'))
   const manifest = JSON.parse(readFileSync(join(primary, 'runtime.json'), 'utf8'))
@@ -35,18 +36,19 @@ export async function checkPnpm(resourcesRuntime) {
     writeFileSync(join(scratch, 'check.cjs'), `
 const assert = require('node:assert/strict')
 assert.equal(require('desktop-pnpm-smoke-dependency').answer, 42)
-assert.equal(process.execPath, ${JSON.stringify(process.execPath)})
-assert.equal(process.versions.electron, ${JSON.stringify(process.versions.electron)})
+assert.equal(process.execPath, ${JSON.stringify(toolNode)})
+assert.equal(process.versions.electron, undefined)
+assert.equal(process.env.ELECTRON_RUN_AS_NODE, undefined)
 assert.ok(process.execArgv.includes('--expose-internals'))
 assert.equal(typeof require('internal/modules/esm/loader').getOrInitializeCascadedLoader, 'function')
 console.log('desktop-node-script-ok')
 `)
     const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(?:systemroot|windir|comspec|LD_LIBRARY_PATH)$/iu.test(name)))
     const systemBin = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin'
-    const run = args => execFileSync(process.execPath, ['--expose-internals', pnpm, ...args], {
+    const run = args => execFileSync(toolNode, ['--expose-internals', pnpm, ...args], {
       cwd: scratch, encoding: 'utf8', timeout: 45_000, windowsHide: true,
       env: { ...environment, pnpm_config_verify_deps_before_run: 'false',
-        ELECTRON_RUN_AS_NODE: '1', DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+        DSH_DESKTOP_NODE_EXECUTABLE: toolNode,
         PATH: `${join(resourcesRuntime, 'bin')}${delimiter}${systemBin}`,
         HOME: scratch, USERPROFILE: scratch, TMP: scratch, TEMP: scratch, TMPDIR: scratch,
         XDG_CONFIG_HOME: scratch, XDG_CACHE_HOME: scratch, XDG_STATE_HOME: scratch,
@@ -65,5 +67,5 @@ console.log('desktop-node-script-ok')
 if (import.meta.main) {
   assert.ok(process.argv[2], 'Pass the packaged runtime directory')
   await checkPnpm(process.argv[2])
-  console.log('desktop pnpm: offline installation and Electron Node package script passed')
+  console.log('desktop pnpm: offline installation and standalone Node package script passed')
 }

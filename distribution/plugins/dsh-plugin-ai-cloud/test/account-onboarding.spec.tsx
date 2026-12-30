@@ -37,7 +37,13 @@ async function click(text: string) {
   await act(async () => button!.click())
 }
 beforeEach(() => {
-  localStorage.clear()
+  const stored = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => { stored.set(key, value) },
+    removeItem: (key: string) => { stored.delete(key) },
+    clear: () => stored.clear(),
+  })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   dialogDescriptor = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value(this: HTMLDialogElement) { this.open = true } })

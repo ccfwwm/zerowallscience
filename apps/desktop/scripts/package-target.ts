@@ -1,5 +1,6 @@
 /** Build one release target with matching Electron and dsh architecture. */
 
+import { pnpmInvocation } from '../../../scripts/pnpm-invocation.ts'
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
@@ -75,6 +76,13 @@ const TARGETS: Record<DesktopBuildTarget, DesktopPackageTarget> = {
     arch: 'x64',
     builderPlatform: '--mac',
     builderArch: '--x64',
+  },
+  'win-arm64': {
+    name: 'win-arm64',
+    platform: 'win32',
+    arch: 'arm64',
+    builderPlatform: '--win',
+    builderArch: '--arm64',
   },
   'win-x64': {
     name: 'win-x64',
@@ -156,7 +164,7 @@ function writeReleaseRecord(
     environment: update.environment,
     channel: update.channel,
     publicUrl: update.publicUrl,
-    // Upload reads this to tag the commit a production release was packaged from.
+    // Production publication verifies that the package came from a clean commit.
     ...packaged === undefined ? {} : { commit: packaged.commit, dirty: packaged.dirty },
   }, null, 2)}\n`)
   renameSync(temporaryPath, recordPath)
@@ -181,8 +189,8 @@ export function resolveDesktopPackageTarget(
   if (target.platform === 'linux' && (hostPlatform !== 'linux' || hostArch !== 'x64')) {
     throw new Error('desktop package: linux-x64 requires a Linux x64 build host')
   }
-  if (target.platform === 'win32' && (hostPlatform !== 'win32' || hostArch !== 'x64')) {
-    throw new Error('desktop package: win-x64 requires a Windows x64 build host')
+  if (target.platform === 'win32' && hostPlatform !== 'win32') {
+    throw new Error(`desktop package: ${name} requires a Windows build host`)
   }
   if (target.platform === 'darwin' && hostPlatform !== 'darwin') {
     throw new Error(`desktop package: ${name} requires a macOS build host`)
@@ -297,13 +305,10 @@ function runPnpm(
   cwd: string = APP_ROOT,
   run?: ReturnType<typeof createPackagingRun>,
 ): Promise<void> {
-  const pnpmEntry = process.env.npm_execpath
-  if (pnpmEntry === undefined || pnpmEntry === '') {
-    throw new Error('desktop package: invoke this script through a pnpm package command')
-  }
-  if (run !== undefined) return run.run(args.join(' '), process.execPath, [pnpmEntry, ...args], { cwd, env })
+  const invocation = pnpmInvocation(args)
+  if (run !== undefined) return run.run(args.join(' '), invocation.command, invocation.args, { cwd, env })
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(process.execPath, [pnpmEntry, ...args], {
+    const child = spawn(invocation.command, invocation.args, {
       cwd,
       env,
       stdio: 'inherit',
@@ -363,9 +368,10 @@ async function main(): Promise<void> {
   // argument; the environment variable below only carries it to the child processes that build.
   const buildVersion = await resolveRequestedBuildVersion(invocation, productVersion, environment)
   environment[DESKTOP_BUILD_VERSION_ENV] = buildVersion
+  const toolchainEnv = { ...environment, DSH_DESKTOP_TARGET_ARCH: target.arch }
   if (invocation.check) {
     validateDesktopPackageEnvironment(environment, target, validationOptions)
-    await requireDesktopToolchain(target.platform, environment)
+    await requireDesktopToolchain(target.platform, toolchainEnv)
     process.stdout.write(`desktop package: ${target.name} would build ${buildVersion}; local configuration and toolchain valid, signing and notarization were not attempted\n`)
     return
   }
@@ -386,7 +392,7 @@ async function main(): Promise<void> {
   let success = false
   try {
     await packagingStep(run.directory, 'configuration', async () => { validateDesktopPackageEnvironment(environment, target, validationOptions) }, secrets)
-    await packagingStep(run.directory, 'toolchain', () => requireDesktopToolchain(target.platform, environment), secrets)
+    await packagingStep(run.directory, 'toolchain', () => requireDesktopToolchain(target.platform, toolchainEnv), secrets)
     if (target.platform === 'darwin') {
       const settings = resolveMacOSPackageSettings(environment)
       recordPackagingEvent(run.directory, { type: 'macos-settings', packConcurrency: settings.packConcurrency, zipCompressionLevel: settings.zipCompressionLevel,
@@ -489,9 +495,13 @@ export async function packageTarget(
         { cwd: APP_ROOT, env: electronBuilderEnv, timeoutMs: 60_000 })
     })
   }
-  await execute(invocation.unsigned ? ['run', 'build', '--profile', 'local'] : ['run', 'build:official'], buildEnv, REPOSITORY_ROOT)
-  await execute(['run', 'zerowall:build'], buildEnv, REPOSITORY_ROOT)
-  if (target.platform === 'darwin' || target.platform === 'win32') await execute(['run', 'build:native', '--arch', target.arch], buildEnv)
+  await execute(invocation.unsigned ? ['run', 'build', '--profile', 'local'] : ['run', 'build:official'],
+    { ...buildEnv, DSH_SKIP_CUA_HELPER_BUILD: '1' }, REPOSITORY_ROOT)
+  const builds = [execute(['run', 'zerowall:build'], buildEnv, REPOSITORY_ROOT)]
+  if (target.platform === 'darwin' || target.platform === 'win32') builds.push(execute(['run', 'build:native', '--arch', target.arch], buildEnv))
+  for (const result of await Promise.allSettled(builds)) {
+    if (result.status === 'rejected') throw result.reason
+  }
   let preparationFailure: { error: unknown } | undefined
   const executePreparation = async (args: readonly string[], env: NodeJS.ProcessEnv, cwd?: string): Promise<void> => {
     if (preparationFailure !== undefined) throw preparationFailure.error
@@ -508,16 +518,17 @@ export async function packageTarget(
     }
     await packagingStep(run?.directory, 'windows:cua-helper', async () => {
       const provider = 'packages/computer-use/cua-windows'
-      clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native/bin', `win-${target.arch}`), 'dsh-cua-windows.exe')
+      // The package ships every helper under this directory, so a helper left for another CPU goes too.
+      clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native/bin'), 'dsh-cua-windows.exe')
       const script = `build:native:${target.arch}`
       await executePreparation(['--dir', provider, 'run', script], buildEnv, REPOSITORY_ROOT)
     })
     await packagingStep(run?.directory, 'windows:app-cast-helper', async () => {
       const provider = 'packages/computer-use/app-cast'
-      // The package ships every Windows helper under this directory, so a helper left for another CPU goes too.
       clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native/bin'), 'dsh-app-cast-helper.exe')
-      await executePreparation(['--dir', provider, 'run', 'build:native', '--arch', target.arch],
-        nativeBuildEnvironment(target.arch, buildEnv), REPOSITORY_ROOT)
+      await executePreparation(['--dir', provider, 'run', 'build:native', '--arch', target.arch,
+        '--output-directory', `../cua-windows/native/bin/win-${target.arch}`],
+      nativeBuildEnvironment(target.arch, buildEnv), REPOSITORY_ROOT)
     })
   }
   const pack = async (): Promise<void> => {

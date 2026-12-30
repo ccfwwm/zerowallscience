@@ -58,7 +58,7 @@ describe('environment settings client', () => {
       remote: remotes,
       get: vi.fn((name: string) => name === 'connection'
         ? { api: { llm: { models: vi.fn().mockResolvedValue({ result: { ok: true, value: { groups: [{ id: 'cloud', models: [{ id: 'claude-sonnet-5', name: 'Claude Sonnet 5', reasoning: { efforts: [{ id: 'high', name: '高' }] } }] }], failures: [] } } }) } } }
-        : remotes[name.replace('remote.', '') as keyof typeof remotes]),
+        : remotes[name.replace('remote:', '') as keyof typeof remotes]),
       configForms: { get: vi.fn(() => reviewerScope) },
       locale: { register: vi.fn(() => () => undefined), bind: vi.fn(() => t) },
       effect: vi.fn((mount: () => unknown) => mount()),
@@ -109,13 +109,13 @@ describe('environment settings client', () => {
     expect(screen.queryByText('生图模型')).toBeNull()
     expect(screen.getByText('自定义变量')).toBeTruthy()
     await waitFor(() => expect(screen.getByText('SCI_TOKEN')).toBeTruthy())
-    for (const service of ['remote.zerowallAccount', 'remote.zerowallMcp', 'remote.zerowallMineru', 'remote.zerowallPubmed']) expect(inject).not.toContain(service)
+    for (const service of ['remote:zerowallAccount', 'remote:zerowallMcp', 'remote:zerowallMineru', 'remote:zerowallPubmed']) expect(inject).not.toContain(service)
     if (!domainsAvailable) {
       const name = screen.getByPlaceholderText('变量名，例如 SCI_KEY') as HTMLInputElement
       fireEvent.change(name, { target: { value: 'UNSAVED_VARIABLE' } })
       expect(remotes.zerowallAccount.current).not.toHaveBeenCalled()
       expect(remotes.zerowallMcp.getSciMasterCredentialStatus).not.toHaveBeenCalled()
-      await act(async () => { deferredDomains.get('remote.zerowallMcp')!(ctx) })
+      await act(async () => { deferredDomains.get('remote:zerowallMcp')!(ctx) })
       await waitFor(() => expect(remotes.zerowallMcp.getSciMasterCredentialStatus).toHaveBeenCalled())
       expect(name.value).toBe('UNSAVED_VARIABLE')
       return

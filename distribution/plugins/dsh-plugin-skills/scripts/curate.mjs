@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { parse, stringify } from 'yaml'
+import { indexReleases } from './releases.mjs'
 
 const args = process.argv.slice(2)
 const manifestIndex = args.indexOf('--manifest')
@@ -23,7 +24,7 @@ const plugin = {
   'zerowall-aichem': 'dsh-plugin-mcp', 'zerowall-bio': 'dsh-plugin-mcp', 'zerowall-bio-tools': 'dsh-plugin-mcp', 'zerowall-ketcher': 'dsh-plugin-mcp', 'zerowall-scimaster': 'dsh-plugin-mcp',
   'zerowall-mcp-guide': 'dsh-plugin-mcp', 'zerowall-rmcp': 'dsh-plugin-mcp', 'zerowall-r-files': 'dsh-plugin-mcp', 'zerowall-r-packages': 'dsh-plugin-mcp', 'zerowall-rplatform': 'dsh-plugin-mcp',
   'zerowall-python-packages': 'dsh-plugin-python', 'local-env-setup': 'dsh-plugin-python', 'pubmed-literature': 'dsh-zotero', 'pyzotero': 'dsh-zotero', 'mineru-document-parser': 'dsh-plugin-mineru',
-  'zerowall-presentation': 'dsh-pptcreate', 'zerowall-spreadsheet': 'official-office', 'gpt-image-generator': 'dsh-imagecreate',
+  'zerowall-spreadsheet': 'official-office', 'gpt-image-generator': 'dsh-imagecreate',
 }
 const merged = {
   'publication-figures': 'figure-style', 'bioinfor-figure-export': 'figure-style', 'figure-composer': 'figure-style',
@@ -32,7 +33,8 @@ const merged = {
   'zerowall-colocalization': 'zerowall-mr', 'zerowall-omicverse-agent': 'zerowall-omicverse', 'zerowall-omicverse-bulk': 'zerowall-omicverse', 'zerowall-omicverse-multiomics': 'zerowall-omicverse', 'zerowall-omicverse-singlecell': 'zerowall-omicverse', 'zerowall-omicverse-spatial': 'zerowall-omicverse',
   'zerowall-paper-analysis': 'zerowall-image-dup', 'zerowall-paper-compare': 'zerowall-image-dup', 'zerowall-integrity-report': 'zerowall-image-dup', 'paper-download-pdf-cascade': 'pdf-cascade',
 }
-const excluded = new Set(['agent-infini','compute-env-setup','managing-pixi-environments','pixi-environment-builder','self-awareness','product-self-knowledge','customize','skill-creator','browser-use',
+const excluded = new Set(['zerowall-presentation','media-create','ppt-maker','presentation-maker',
+  'agent-infini','compute-env-setup','managing-pixi-environments','pixi-environment-builder','self-awareness','product-self-knowledge','customize','skill-creator','browser-use',
   'zerowall-research-evidence','zerowall-research-orchestrator','zerowall-science-agent-router','zerowall-science-canvas','zerowall-science-viewer','zerowall-scientific-engine-center','zerowall-science-workbench',
   'zerowall-brainglobe','zerowall-cells','zerowall-fiji','zerowall-fiji-bacterial-cfu','zerowall-fiji-colony-formation','zerowall-fiji-scratch-wound','zerowall-fiji-tube-formation','zerowall-fiji-western-blot','zerowall-flow','zerowall-he','zerowall-image-intensity','zerowall-image-mask','zerowall-molecule-docking','zerowall-molecule-viewer','zerowall-napari','zerowall-sanger','zerowall-sequence'])
 const remote = new Set(['zerowall-faerskit','zerowall-geo','zerowall-nhanes','zerowall-mr','zerowall-omicverse','zerowall-rbioagent','zerowall-rplotfigure','zerowall-tooluniverse','sc-tenifold-knockout'])
@@ -64,13 +66,14 @@ const sdkRequirements = {
   'singlecell-qc': ['scanpy[leiden]'], 'bulk-rnaseq': ['pydeseq2'],
 }
 const audit = []
-const catalog = []
+const previous = JSON.parse(await readFile(join(root, 'catalog.json'), 'utf8'))
+const catalog = previous.filter(row => row.topic === 'science-research')
 const sourceRecords = []
 const licenseRecords = []
 await mkdir(root, { recursive: true })
 await mkdir(join(root, 'skills'), { recursive: true })
 // Integrity execution code and report schemas are maintained in this package.
-const maintainedSkills = new Set(['zerowall-image-dup', 'research-integrity', 'zerowall-cellgemma'])
+const maintainedSkills = new Set(['zerowall-image-dup', 'research-integrity', 'zerowall-cellgemma', 'science-research'])
 for (const entry of await readdir(join(root, 'skills'))) {
   if (!maintainedSkills.has(entry)) await rm(join(root, 'skills', entry), { recursive: true, force: true })
 }
@@ -269,11 +272,11 @@ if (primekg) {
   const primekgQuery = join(root, dirname(primekg.path), 'scripts', 'query_primekg.py')
   try { await writeFile(primekgQuery, (await readFile(primekgQuery,'utf8')).replaceAll('PRIMEKG_DATA', 'PRIMEKG_DATA_PATH').replaceAll('PRIMEKG_DATA_PATH_PATH','PRIMEKG_DATA_PATH')) } catch (error) { if (!(error instanceof Error && 'code' in error && error.code !== 'ENOENT')) throw error }
 }
-for (const row of catalog) row.sha256 = createHash('sha256').update(await readFile(join(root, row.path))).digest('hex')
+await indexReleases(root, catalog, previous)
 await writeFile(join(root,'catalog.json'), JSON.stringify(catalog.sort((a,b)=>a.name.localeCompare(b.name)),null,2)+'\n')
 await writeFile(join(root,'audit.json'), JSON.stringify(audit.sort((a,b)=>`${a.source}/${a.legacyPath}`.localeCompare(`${b.source}/${b.legacyPath}`)),null,2)+'\n')
 const capabilityMap = { 'skill-integrity-report': ['python-docx==1.2.0', 'Pillow'] }
-for (const row of catalog) capabilityMap[row.capabilityId] = [...new Set([...(capabilityMap[row.capabilityId]??[]), ...row.requirements])]
+for (const row of catalog.filter(entry => entry.topic !== 'science-research')) capabilityMap[row.capabilityId] = [...new Set([...(capabilityMap[row.capabilityId]??[]), ...row.requirements])]
 await writeFile(join(root,'capabilities.json'), JSON.stringify(capabilityMap,null,2)+'\n')
 await writeFile(new URL('../../dsh-plugin-python/resources/runtime/skill-capabilities.json', import.meta.url), JSON.stringify(capabilityMap,null,2)+'\n')
 await writeFile(join(root, 'sources.json'), JSON.stringify(sourceRecords.map(({ root: _root, ...record }) => record), null, 2) + '\n')

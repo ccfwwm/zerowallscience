@@ -5,7 +5,7 @@ import { executeTool } from '../helpers/execute-tool.js'
  * through the Cordis Loader, so the production assembly path (row id
  * `zotero`, package-name resolution, config validation against the service's
  * static schema, dependency-driven activation, and patch-layer override) is
- * exercised end to end, not just the hand-built `ctx.plugin(...)` wiring.
+ * exercised end to end, not just the hand-built `ctx.use(...)` wiring.
  *
  * The scholarly component's row is the single authorization for the external
  * tools: the shipped patch leaves the row off, an explicit `disabled: false`
@@ -77,10 +77,10 @@ async function bootComposition(extraPatches: readonly PatchOptions[] = []): Prom
 
   context = new Context()
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   await mountSessionServices(context)
-  await context.plugin(NativeExecutor).await()
+  await context.use(NativeExecutor)
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],

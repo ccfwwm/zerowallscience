@@ -17,7 +17,12 @@
       "sha256": "dda239a18ec0bee7d50fd41cd33a4fdfaef84a85a9338f368d04c55292bd9365",
       "names": [
         "research-integrity"
-      ]
+      ],
+      "source": "zerowall-native",
+      "notes": {
+        "en": "Included with ZeroWall Science.",
+        "zh": "随 ZeroWall Science 预装"
+      }
     },
     {
       "id": "science-research",
@@ -74,6 +79,648 @@
         "science-uniprot-database",
         "science-uv",
         "science-workflow-skill-creator"
+      ],
+      "members": [
+        {
+          "name": "science-alphafold-database-fetch-and-analyze",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-alphafold-database-fetch-and-analyze"
+          },
+          "description": {
+            "en": "Retrieve and analyze AlphaFold predicted structures for a protein. Use when the user provides a specific UniProt Accession ID and wants structural confidence metrics (pLDDT), domain boundary analysis, or disorder assessment. Do not use if the user only has a protein name, gene name, or amino acid sequence — ask for a UniProt ID first."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "042f2031f32462b2cf807a4f6f0aef5a508d1d6a4dde5f9306121426f93ab46a",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-alphagenome-atlas-website-links",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-alphagenome-atlas-website-links"
+          },
+          "description": {
+            "en": "Constructs deep-links and URLs for the AlphaGenome Atlas website. Supports generating single-variant exploration links (1-based VCF-style coordinates), genomic locus views (1-based closed chr:start-end), candidate summary tables, and AlphaGenome reference vs. alternate predictions. Use when visualizing, exploring, charting, or linking genetic variants and genomic loci on the AlphaGenome Atlas, or when asked to inspect, view, or link predictions for a genomic variant. Don't use for computing raw AlphaGenome variant predictions directly without Atlas URLs (use alphagenome-single-variant-analysis or alphagenome-variant-impact-score)."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "6818f618e8e1f6d8317e038442876b07683efe197ca78b309209087b0016697d",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-alphagenome-single-variant-analysis",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-alphagenome-single-variant-analysis"
+          },
+          "description": {
+            "en": "Analyzes genetic variant effects on gene expression (RNA-seq), chromatin accessibility (DNASE), histone marks (ChIP), and transcription factors using the AlphaGenome API. Use when the user asks about non-coding variant effects, pathogenicity, clinical significance, disease associations, functional effects, gene expression changes, splicing disruption, or regulatory effects in promoters and enhancers. Also use for resolving biological terms to tissue/cell-type ontologies (UBERON/CL) or analyzing variants in chr:pos:ref>alt format."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "a20c0dac6346172b7d7ead8378b01de58d63c8453007cefdbf7bbb98d0b9c55e",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-alphagenome-variant-impact-score",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-alphagenome-variant-impact-score"
+          },
+          "description": {
+            "en": "Score, annotate, and analyze the functional impact of genetic variants using AlphaGenome Variant Impact (AVI) scores. Query variants in chr:pos:ref>alt format, annotate VCF/tabular callsets, perform saturation mutagenesis window scans (1-based closed chr:start-end), and extract GENCODE v46 GTF gene/exon/junction coordinates all via the AlphaGenome Atlas API."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "d93357187b5b7f305cb2bd0d832633c08dccdfcebce4d5a059ef0bbf7a57a377",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-chembl-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-chembl-database"
+          },
+          "description": {
+            "en": "Query the ChEMBL database for bioactive molecules, drug targets, bioactivity data, approved drugs, and chemical structures. Use when the user asks about compounds, targets, IC50/Ki values, drug mechanisms, or structure searches."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "0b11ac1f2fcd596d4ee2d5e0615adf2fbce4ad059e5008c65f0876ac5774ecca",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-clinical-trials-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-clinical-trials-database"
+          },
+          "description": {
+            "en": "Query ClinicalTrials.gov via APIv2. Use when you want to search for trials by condition, drug, location, status, or phase; retrieve trial details by NCT ID; check eligibility/inclusion criteria; count trials across conditions or time periods; identify a sponsor's trial portfolio; find recruiting trials for patient matching."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "64dacb2f5322a3f25b3b4fe0bafd69b04f088ef6d220fa702c1c6e3355569155",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-clinvar-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-clinvar-database"
+          },
+          "description": {
+            "en": "Use when needing clinical significance, pathogenicity classifications (e.g., Pathogenic, Benign, VUS), clinical evidence rationales, or finding \"hard positive\" benchmark controls for human genomic variants."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "7af5a2fda137d9946f41cd6fbcf0f0af72fe5df43599c42e2639a90dc3ab99f1",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-credentials",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-credentials"
+          },
+          "description": {
+            "en": "Check required science-service credentials without exposing values and guide local credential setup."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "b71a570f02d4e6a7e06345ef613ddbfb67ef3969f67ef1cfef430a7682b3e6ea",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-dbsnp-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-dbsnp-database"
+          },
+          "description": {
+            "en": "Use when you want to look up, map, and search for short genetic variants (SNPs, indels) in NCBI's dbSNP database. Resolves between rsIDs, genomic coordinates in VCF format, and HGVS strings. For an rsID, returns variant type, gene associations, clinical significance, allele frequencies, and genomic coordinates (GRCh38)."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "6f6804d9060a0e0a3871161e71bc29365791e7ae1f7f1b6784b8d45bda012e17",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-embl-ebi-ols",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-embl-ebi-ols"
+          },
+          "description": {
+            "en": "Query and search the EMBL-EBI Ontology Lookup Service (OLS) for biomedical ontology terms, definitions, and hierarchies across 250+ ontologies (e.g., GO, DOID, HP). Use when the user asks to search for terms, retrieve details, navigate hierarchies (parents, children, ancestors), look up properties and individuals, get autocomplete suggestions, or access ontology metadata and statistics."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "58323271984b673e65667e8da3da7c365cf42b7f972b5ad3f7003fd45659c9fa",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-encode-ccres-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-encode-ccres-database"
+          },
+          "description": {
+            "en": "Query the ENCODE Registry of cis-Regulatory Elements (cCREs) via the SCREEN GraphQL API, or make custom queries to the ENCODE Portal REST API for experiments and files (ChIP-seq peaks, etc.). Use when you want to query regulatory annotations or raw experimental data across human cell types."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "5e63bda4c543859aa65e037aa267ccf1779037d50c4d55463199c9fa262b8b81",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-ensembl-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-ensembl-database"
+          },
+          "description": {
+            "en": "Query the Ensembl database to resolve gene, transcript, and protein IDs, fetch genomic or protein sequences, retrieve gene structures (exons), and get variant consequence and effect predictions (VEP). Use this skill as a primary ID translator, genomic sequence database and variant effect prediction tool."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "310835cbd96c324b6fda79ac33e33acdd1714733450a392ec1dcacf13391a2eb",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-foldseek-structural-search",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-foldseek-structural-search"
+          },
+          "description": {
+            "en": "Performs 3D structural searches of proteins against various databases (PDB, AlphaFold, CATH, MGnify, etc.) using the Foldseek API. Use ONLY when the user provides a physical 3D coordinate file (.cif, .mmcif, or .pdb) and wants to find structurally similar proteins. Do NOT use if the user only provides a protein sequence, gene name, or UniProt ID."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "d64689c8e6702e5fb6a34e004fb031fec27671cc28bf5b9e8b2a59893c652127",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-gnomad-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-gnomad-database"
+          },
+          "description": {
+            "en": "Query the Genome Aggregation Database (gnomAD). Use when determining the rarity or allele frequency of specific genetic variants, retrieving gene constraint metrics (pLI, LOEUF) to assess loss-of-function intolerance, finding variants in a genomic region or gene, or querying structural variants. Don't use for analyzing individual patient genomes, tracking somatic mutations in cancer (use COSMIC), or requesting raw sequencing reads (use ENA)."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "4a18cc778a0b3def0aa4cba9b33ec39e5010351c956bd682c7fc24c60beafb71",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-gtex-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-gtex-database"
+          },
+          "description": {
+            "en": "Use when you want to retrieve quantitative RNA expression data and variant eQTL information from the GTEx (Genotype-Tissue Expression) Project across 54 non-diseased tissue sites."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "eaf46447cf51f8df0bf71a62bda5099389395928f23366f53a0a8efddaf6c541",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-human-protein-atlas-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-human-protein-atlas-database"
+          },
+          "description": {
+            "en": "Use when you want to retrieve semi-quantitative protein expression and spatial localisation data from the Human Protein Atlas (HPA)."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "f745d35a4c4439d2b0cfa5efd5e794e553f5dcd7719e4739ee538d11725b108c",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-interpro-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-interpro-database"
+          },
+          "description": {
+            "en": "Identify domains, families, and sites in proteins; find all proteins in a family or sharing a domain; explore species distribution for a domain; annotate genomes with protein families and GO terms. InterPro combines 14 databases (e.g., Pfam, CDD) into one searchable resource. InterPro-N significantly expands annotation and sequence coverage with deep learning. Includes domain architecture (IDA) search."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "2c5ca0eaa06f58c6c611c5d8547cb5cba8d06a32c0eedf21ea70356e46b9c95a",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-jaspar-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-jaspar-database"
+          },
+          "description": {
+            "en": "Query the JASPAR database for Transcription Factor (TF) binding profiles. Use when retrieving Position Frequency Matrices (PFMs) or Position Weight Matrices (PWMs) for specific TFs, resolving gene symbols to JASPAR Matrix IDs, or getting TF metadata. Supports multiple output formats (MEME, TRANSFAC, PFM, JASPAR, YAML)."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "d05d6f9f30785e7b97fa383585846b891d0df5ebc27938638248b1010066e266",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-literature-search-arxiv",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-literature-search-arxiv"
+          },
+          "description": {
+            "en": "Search for scientific papers, preprints, and publications on arXiv. Extract metadata, abstracts, and download full-text PDFs or HTML versions of papers. Use when the user asks to find research papers, literature, or specific arXiv IDs."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "60f3188ccfaf9e7a770c813f32fe99cebb9ad300e4be56443ad568fd5b96b055",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-literature-search-biorxiv",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-literature-search-biorxiv"
+          },
+          "description": {
+            "en": "Browse and filter life sciences, biology, and medical preprints from bioRxiv and medRxiv. Supports fetching paper metadata by DOI, and browsing by date range with category and keyword filters. Keyword filtering is local, so date ranges MUST be narrow (1-4 weeks) with a category to prevent timeouts."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "b5a39063a4897790a5ed34a02effbca9af0fe4665110145e4245efc2d98817a8",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-literature-search-europepmc",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-literature-search-europepmc"
+          },
+          "description": {
+            "en": "Search Europe PMC for scientific literature and download open-access full texts and PDFs. Retrieve full-text XML/plain text by PMCID, get citation lists and bibliography."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "ac76bd980d08dd3a23cb2608e0d00d6d5961d3472e68298e75d9b854c1d9d3e1",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-literature-search-openalex",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-literature-search-openalex"
+          },
+          "description": {
+            "en": "Query the OpenAlex scholarly database for research papers, authors, institutions, topics, sources, publishers, funders, geo-locations, and keywords. Use when searching academic papers, resolving DOIs, downloading open-access PDFs, finding an author's publications, aggregating bibliometric data (citation counts, h-index, impact factor), exploring the research taxonomies, or performing DOI lookups."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "0763728ef59a85de1829a51dd07715bffd001e8344ad51dc74585c675cee1968",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-ncbi-sequence-fetch",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-ncbi-sequence-fetch"
+          },
+          "description": {
+            "en": "Retrieve protein and nucleotide sequences from NCBI databases using E-utilities. Supports direct accession lookup, CDS translation, gene+organism search, locus lookup, PubMed-linked sequences, patent protein extraction, and organism+length fallback search. Use when you need to fetch biological sequences by accession, gene name, locus tag, PubMed ID, or patent number."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "0a781733deb0f56518fff30906dc254fa2b58072e80311980502039712358131",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-openfda-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-openfda-database"
+          },
+          "description": {
+            "en": "Query, search, and download data from the openFDA API for drugs, devices, foods, tobacco, cosmetics, animal and veterinary products, substances, and transparency data. Use for FDA adverse events, recalls, labeling, approvals, shortages, 510(k) clearances, NDC lookups, and any FDA safety or regulatory data query across all 28 API endpoints."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "3ba66e373873c66f18a7f2ad394bc1882cfb203f91c57f43122f039c9880cbe5",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-opentargets-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-opentargets-database"
+          },
+          "description": {
+            "en": "Query Open Targets Platform for target-disease associations, drug target discovery, tractability/safety data, genetics/omics evidence, known drugs, for therapeutic target identification."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "e71ce02b12c27110cd5de6865f84ebdbb714fca41606733b0b5108428e2a90d1",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-pdb-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-pdb-database"
+          },
+          "description": {
+            "en": "Use when you want to search for or download experimentally-determined 3D structures for biomolecules (proteins, nucleic acids, bound ligands). Supports searching by sequence similarity, structure similarity, chemical and other attributes. Also use to get metadata about biomolecular structure experiments."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "44d172629eeb735f9fb43a4966cf01d3a9149c9ded2354be64aabfce86a51725",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-predictingthepast",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-predictingthepast"
+          },
+          "description": {
+            "en": "Ancient text restoration, attribution, dating, contextualization, and embedding via Aeneas (Latin) / Ithaca (Ancient Greek). Use when asked to \"restore\", \"attribute\", \"date\", \"contextualize\", \"find parallels\", \"where was it written\", \"when was it written\", \"embed\", or \"analyze\" an ancient text, inscription, or epigraphic document, or when the user mentions \"Aeneas\", or \"Ithaca\"."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "b38731a2592f449b6209d4d8dc25539401b6ac8f8f8bfac692e497ab860ade39",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-protein-sequence-msa",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-protein-sequence-msa"
+          },
+          "description": {
+            "en": "Performs multiple sequence alignment of proteins with EBI Clustal Omega. Use when you need to align multiple sequences to assess similarity, domain conservation, or key residue conservation. Supports up to 4000 sequences and a maximum file size of 4 MB. Do not use to search for homologous proteins in a database (use MMseqs2, BLAST), align non-protein sequences (DNA, RNA), perform structural alignment (use Foldseek, PyMOL), or if you only have a single sequence."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "ad6f930ad3a572ed66357f8ffa6fd28a6b6d74ac85f1d94fbe47fee1824c249e",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-protein-sequence-similarity-search",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-protein-sequence-similarity-search"
+          },
+          "description": {
+            "en": "Searches for homologous protein sequences using MMseqs2 (fast, default) or BLAST (comprehensive, fallback). Trigger this whenever the user provides a protein sequence or FASTA file and asks to find homologues, sequence matches, or wants to infer protein function based on sequence similarity, but not when the user wants to infer protein function based on structural similarity."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "35adc1ddb7289d492eec4496c505a4e9c049ef1bc42d4482ccbc5e28c2203467",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-pubchem-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-pubchem-database"
+          },
+          "description": {
+            "en": "Query PubChem, search by name/CID/SMILES, retrieve properties, similarity/substructure searches, bioactivity, for cheminformatics. Use when a user asks about a specific chemical, drug, or molecule."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "70dc85f80e34dc01984449c55311c45474c05f52b7798b3dbf18dd77996d8d67",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-pubmed-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-pubmed-database"
+          },
+          "description": {
+            "en": "Search PubMed for scientific literature, including published clinical trials. Fetch abstracts and full text. Link published research to biological databases (gene, protein, nucleotide, PubChem) to discover associations between papers and specific compounds or genes. Verify medical spelling, match raw citations, and cache result sets for bulk processing. Interfaces NCBI E-utilities and PMC BioC APIs."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "7b0f6d9849eee876dc6240bb54abe44d3486d4011c559eca8eeab2fc3f223630",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-pymol",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-pymol"
+          },
+          "description": {
+            "en": "Visualize, analyze, and render protein and molecular structures using PyMOL. Use when the user wants to create images of protein structures, perform structural alignments or superposition, measure distances or contacts, highlight binding sites or active site residues, color by B-factor/pLDDT, or analyze protein-ligand interactions. Do not use for docking, molecular dynamics, or sequence-only analysis."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "276db61ed1c02de4bc39d3ed0540c39f81bddc567346238d90b92c26533c2ffd",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-quickgo-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-quickgo-database"
+          },
+          "description": {
+            "en": "Query the QuickGO and Evidence & Conclusion Ontology (ECO) REST API. Use this when you need to map genes to biological processes, molecular functions, or cellular components, find genes associated with a specific pathway/GO term, or explore the Gene Ontology hierarchy. Do not use for querying drug targets (use OpenTargets) or mechanistic signaling pathway diagrams (use KEGG)."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "78c7437d3ad024f875e0ff9598a7c44ddd7ea25308d8b11bd3abc3a163c344a6",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-reactome-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-reactome-database"
+          },
+          "description": {
+            "en": "Query the Reactome database (Analysis and Content Services). Use when the user asks about pathway analysis, gene list enrichment, retrieving results by token, finding unmapped or not-found identifiers, mapping identifiers, reaction participants (inputs, outputs), pathway hierarchy (including top-level pathways), diagram export, cross-reference mapping, or searching the knowledgebase."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "1b80da37c1e54faa83e8024ec5cb37debbb342bbc6efec2393c995d202382fa9",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-string-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-string-database"
+          },
+          "description": {
+            "en": "Query the STRING database for protein-protein interactions (PPIs), functional enrichment, and homology. Use when the user asks about interactions between specific proteins, interaction evidence, confidence scores, protein interaction partners, or pathway enrichments."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "5119c6d2401e4e01240c70a787726203dc530a33812fe617f9ddf5d99dc69c15",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-ucsc-conservation-and-tfbs",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-ucsc-conservation-and-tfbs"
+          },
+          "description": {
+            "en": "Fetch Evolutionary Conservation scores (phyloP, phastCons) and Transcription Factor Binding Sites (TFBS) from the UCSC Genome Browser. Use when analyzing whether genomic variants or regions are evolutionarily conserved, functionally important, or bounded by TF regulators across major projects (ENCODE, JASPAR, ReMap)."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "6464ae0011196b2ac6478d8bbcca2b5cede527a0e836a8d2bd986ac43eb84856",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-unibind-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-unibind-database"
+          },
+          "description": {
+            "en": "Queries the UniBind database for experimentally validated transcription factor (TF) binding sites. Use when retrieving direct TF-DNA interaction datasets, downloading binding site coordinates (BED/FASTA) for local analysis, or listing available datasets by species, cell line, or TF name. Don't use to query specific intervals, locations, genes, motif models or expression data."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "76a7d3d213db0f69d96a3e95c939376b21b0c4d4e15fca647d69f4cc818918f9",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-uniprot-database",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-uniprot-database"
+          },
+          "description": {
+            "en": "Access protein metadata, function, taxonomy, and sequences across UniProtKB, UniParc, and UniRef. Use when searching for proteins, mapping identifiers, or retrieving functional annotations and publications. Don't use for sequence alignment, protein folding, or sequence similarity search (use specialized skills for those tasks)."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "9f5d26d4ef8a22e9195ee4b7be7d460149e2c9c74ecbdcd6f92d6c70168a0508",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-uv",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-uv"
+          },
+          "description": {
+            "en": "Prepare and resolve the product-managed Python environment required by science skills."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "a2cb7aefe7ceed181d23662de1deca980b0fc80b3fce7fe7b7bccbcaaddb9acd",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        },
+        {
+          "name": "science-workflow-skill-creator",
+          "version": "1.0.0",
+          "title": {
+            "en": "science-workflow-skill-creator"
+          },
+          "description": {
+            "en": "Distills a completed user workflow or interaction into a reusable agent skill. Use when the user asks to turn their workflow, interaction, or multi-step process into a skill, or when they say \"make this a skill\", \"create a skill from what we just did\", \"package this workflow\" or similar. Do not use for creating skills from scratch without an existing workflow (use a generic skill-creator for that)."
+          },
+          "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
+          "instructionSha256": "8b78de502471328e5ec0f6b5c5b6f0d2003539553bb59c149d49df6fc9c9988b",
+          "notes": {
+            "en": "Included with ZeroWall Science.",
+            "zh": "随 ZeroWall Science 预装"
+          }
+        }
       ]
     },
     {
@@ -93,7 +740,13 @@
       "names": [
         "zerowall-cellgemma"
       ],
-      "includeInUpdates": true
+      "includeInUpdates": true,
+      "source": "zerowall-native",
+      "notes": {
+        "en": "Included with ZeroWall Science.",
+        "zh": "随 ZeroWall Science 预装"
+      },
+      "instructionSha256": "c5858625fb43f47cb6ef9db28223ab6e4d0ffc215c634abd2d9fa5aa354b7b68"
     }
   ]
 }

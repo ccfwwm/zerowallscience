@@ -16,17 +16,17 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const capabilities: SubagentCapabilities = {
-  agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false,
+  agentOptions: false, agentPreset: false, depthLimit: false,
 }
 
 async function setup(start: (request: SubagentStartRequest) => Promise<SubagentRun>) {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   const parent = await externalTestParent(ctx)
-  await ctx.plugin(TestSessionQuery)
+  await ctx.use(TestSessionQuery)
   ctx.subagents.registerProvider({ name: 'external', capabilities, inheritsParentContext: false, start })
   const controller = new AbortController()
   return {
@@ -51,7 +51,6 @@ function execution() {
 
 const completed: SubagentResult = {
   output: [{ type: 'text', text: 'Reviewed three files.' }],
-  structured: { files: 3 },
   stopReason: 'completed',
 }
 
@@ -303,7 +302,6 @@ describe('external subagent activations', () => {
       })
       const text = notice.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
       expect(text).toContain('Reviewed three files.')
-      expect(text).toContain('Structured result: {"files":3}')
       expect(text).toContain('External transport failed.')
       expect(text).not.toContain('follow-up')
     }
@@ -340,7 +338,6 @@ describe('external subagent activations', () => {
       const text = notice.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
       expect(text).toContain('finished')
       expect(text).toContain('Reviewed three files.')
-      expect(text).toContain('Structured result: {"files":3}')
       expect(text).not.toContain('failed before it finished')
       expect(text).not.toContain('SECRET_TOKEN')
       expect(text).not.toContain('/private/path')

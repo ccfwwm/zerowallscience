@@ -1,11 +1,11 @@
 /** One skill state instance is shared by Discover and the existing update center. */
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { MarketSkillCatalog } from '@deepseek-ai/dsh-plugin-market/types'
+import type { MarketSkillCatalog, SkillChange, SkillTarget } from '@deepseek-ai/dsh-plugin-market/types'
 
 /** Remote callbacks are bound by the browser plugin. */
 export interface SkillCatalogRemote {
   read(refresh: boolean): Promise<MarketSkillCatalog>
-  install(id: string, version: string): Promise<MarketSkillCatalog>
+  change(change: SkillChange): Promise<MarketSkillCatalog>
 }
 
 /** Shared observations for the skill catalog and update page. */
@@ -20,7 +20,8 @@ export interface SkillCatalogState {
 export interface SkillCatalogController {
   store: SnapshotStore<SkillCatalogState>
   read: (refresh?: boolean) => Promise<boolean>
-  install: (targets: readonly { id: string; version: string }[]) => Promise<boolean>
+  install: (targets: readonly SkillTarget[]) => Promise<boolean>
+  remove: (target: SkillTarget) => Promise<boolean>
   update: () => Promise<boolean>
   clearToast: () => void
   dispose: () => void
@@ -80,22 +81,22 @@ export function createSkillCatalogController(remote: SkillCatalogRemote): SkillC
     if (idle) cachedRead = refresh ? undefined : reading
     return reading
   }
-  const apply = (select: () => readonly { id: string; version: string }[]): Promise<boolean> => run('install', async () => {
-    const targets = select()
-    if (targets.length === 0) return true
-    for (const target of targets) {
-      if (!active()) return false
-      const catalog = await remote.install(target.id, target.version)
-      if (!active()) return false
-      store.set({ ...store.getSnapshot(), catalog, checked: true })
-      if (catalog.error !== undefined) return false
-    }
-    store.set({ ...store.getSnapshot(), toast: ++sequence })
-    return true
+  const apply = (select: () => SkillChange): Promise<boolean> => run('install', async () => {
+    const change = select()
+    if (change.action === 'install' && change.targets.length === 0) return true
+    const catalog = await remote.change(change)
+    if (!active()) return false
+    const ok = catalog.error === undefined
+    store.set({ ...store.getSnapshot(), catalog, checked: true, toast: ok ? ++sequence : null })
+    return ok
+  })
+  const install = (targets: readonly SkillTarget[]): SkillChange => ({
+    action: 'install', targets: targets.map(({ id, version }) => ({ id, version })),
   })
   return {
-    store, read, install: targets => apply(() => targets),
-    update: () => apply(() => pendingSkillReleases(store.getSnapshot().catalog)),
+    store, read, install: targets => apply(() => install(targets)),
+    remove: target => apply(() => ({ action: 'remove', target })),
+    update: () => apply(() => install(pendingSkillReleases(store.getSnapshot().catalog))),
     clearToast: () => { if (live) store.set({ ...store.getSnapshot(), toast: null }) },
     dispose: () => { live = false },
   }

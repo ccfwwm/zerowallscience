@@ -114,10 +114,10 @@ describe('ZeroWall MCP config boundary', () => {
   })
 
   it('normalizes stdio working directories and path arguments to absolute paths', () => {
-    const result = resolveStdioLaunch({ command: 'node', args: ['scripts/server.mjs', '@scope/server', '--flag'], cwd: 'workspace' }, 'C:/host')
-    expect(result.cwd).toMatch(/^[A-Za-z]:[\\/]host[\\/]workspace$/u)
+    const result = resolveStdioLaunch({ command: 'node', args: ['scripts/server.mjs', '@scope/server', '--flag'], cwd: 'workspace' }, join(tmpdir(), 'host'))
+    expect(result.cwd).toBe(join(tmpdir(), 'host', 'workspace'))
     expect(result.command).toBe('node')
-    expect(result.args[0]).toMatch(/^[A-Za-z]:[\\/]host[\\/]workspace[\\/]scripts[\\/]server\.mjs$/u)
+    expect(result.args[0]).toBe(join(tmpdir(), 'host', 'workspace', 'scripts', 'server.mjs'))
     expect(result.args.slice(1)).toEqual(['@scope/server', '--flag'])
   })
 

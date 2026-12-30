@@ -33,7 +33,7 @@ Host 提供的 bundle 标记 `installationProvided: true`，不受选择状态�
 <a id="use-this-package"></a>
 ## 使用本包
 
-基于 base 的 profile 提供管理服务。在 Web 中，侧边栏的**插件**页（[ui-plugin-manager](../../client/ui-plugin-manager/README.zh.md)）管理 profile 的组合包及其能唯一定位的行。Agent 预设条目保持只读。`plugin_manager` 工具提供相同操作，在标准、PTC 和 Creator 预设中启用。其他 Web 预设仍默认禁用。完整 SDK profile 在 profile 作用域为 native/PTC 模式启用此工具；没有 HMR 时，保存的变更返回 `restart-required` 和 `no-hmr`，在运行时重启后应用。每个工具操作都要求 `danger-full-access` 或本次调用的批准。在较低沙箱模式下，`ask` 会请求审批；`never`、拒绝、取消或审批渠道不可用时均不执行。批准不改变会话的权限模式。profile 变更跨会话持久化，已安装的 Host 代码在宿主进程内运行，不受工作区沙箱限制。依赖构建脚本仍需单独批准。
+基于 base 的 profile 提供管理服务。在 Web 中，侧边栏的**插件**页（[ui-plugin-manager](../../client/ui-plugin-manager/README.zh.md)）管理 profile 的组合包及其能唯一定位的行。Agent 预设条目保持只读。`plugin_manager` 工具提供相同操作，在智能体模式和传统模式中启用。其他 Web 预设仍默认禁用。完整 SDK profile 在 profile 作用域为原生工具调用和程序化工具调用启用此工具；没有 HMR 时，保存的变更返回 `restart-required` 和 `no-hmr`，在运行时重启后应用。每个工具操作都要求 `danger-full-access` 或本次调用的批准。在较低沙箱模式下，`ask` 会请求审批；`never`、拒绝、取消或审批渠道不可用时均不执行。批准不改变会话的权限模式。profile 变更跨会话持久化，已安装的 Host 代码在宿主进程内运行，不受工作区沙箱限制。依赖构建脚本仍需单独批准。
 
 除完整 SDK profile 外，未使用 Agent 预设的部署在 profile patch 中启用工具；安装/移除包要求 PATH 中有 pnpm，或显式配置 `pnpmCommand`，启动器提供的包管理器优先；使用预设的会话由其预设中的 `tool-plugin-manager` 条目控制。
 
@@ -49,6 +49,8 @@ Host 提供的 bundle 标记 `installationProvided: true`，不受选择状态�
 `listBundles` 保留默认隐藏的组合包，根据各包的展示声明和 Host 平台支持范围生成 `listedByDefault`。不支持的组合包默认不出现在主列表或“更多”中；profile 显式安装的依赖和已保存的选择仍可管理，显示平台原因并允许关闭。官方离线目录携带同一份包级平台声明，因此无需解析提供方代码或查询注册表，也能检查未安装的条目。这些检查不改变选择或激活状态。声明不是布尔值时返回元数据诊断，因为启动器不读取该声明。已选择但无法加载的组合包仍会出现在 `listBundles` 中，携带 `error`，且没有带 `entryId` 的行；`enabled` 表示保存的选择，不代表加载成功。插件页面将其标记为未运行，并允许取消选择。损坏的组合包无法启用。管理组合包的文件变得不可读后仍受保护。
 
 推荐 Skill 使用 `@deepseek-ai/dsh-plugin-manager/catalog` 导出的 `bundleCatalogEntry(bundle)` 生成英文目录条目，包含包名、标题、描述和当前的 `enabled` 值。缺少展示文案时，标题回退到包名，描述回退到清单中的描述。
+
+同一入口导出的 `listedInPlugins(bundle, desktop)` 是**插件**页列出哪些组合包的唯一规则；该页和引导用户去那里的推荐目录都使用它。它从不列出 `HIDDEN_BUNDLES`，只在桌面端列出 `DESKTOP_ONLY_BUNDLES`。其他组合包属于官方、已安装或带有 `error` 时列出；其中 `listedByDefault: false` 的，还必须已启用或已安装。对于 profile 没有选择、但有行正在运行的组合包，该页传入 `enabled: true`。
 
 `listBundles` 为各组合包及其声明的插件行提供可选的展示 `meta`，包括已禁用的组合包。Client 从这些值中选择语言。`listBundles` 与 `listPlugins` 保留每个展示 `meta`，直到一次管理操作结束（无论成功、失败还是取消）或发布新的运行时解析，因此在管理器之外编辑的包文件要到那时才会重读；元信息诊断在每次列出时都会重读。单独的 `description` 字段是该组合包原始的 `package.json.description`；元信息诊断不会阻止管理操作。`source` 以 `pnpm add` 接受的 spec 给出 profile 依赖：git 地址或 URL 按记录给出，但去掉 http(s) URL 的 user information（查询字符串保持原样）；`file:` 或 `link:` 路径按 profile 目录解析为绝对路径，`~` 展开为主目录；注册表版本范围、标签或别名接在包名的 `@` 之后，以别名安装的包的 spec 也是如此。安装提供的组合包没有该字段，即使 profile 也依赖它，因为实际加载的是安装中的副本。`plugin_manager` 工具的列表结果不包含 UI 展示元信息和更新资格。
 

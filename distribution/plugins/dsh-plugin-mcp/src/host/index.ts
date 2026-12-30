@@ -2080,7 +2080,7 @@ export class ZeroWallMcpService extends TypertRemoteService {
       // Cordis rebinds this.ctx to the service caller. A management request
       // uses a short-lived injected Fiber; registering under it would silently
       // dispose this connection and its tools when that request is cleaned up.
-      const fiber = this.connectionContext.plugin(McpClient, config)
+      const fiber = this.connectionContext.use(McpClient, config)
       replacement = fiber
       await fiber
       if (!current()) {
@@ -2639,5 +2639,5 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   if (!ctx.get('zerowallMcpConfigurationStore')) {
     ctx.provide('zerowallMcpConfigurationStore', new McpConfigurationStoreService(ctx, databasePath))
   }
-  await ctx.plugin(ZeroWallMcpService, config).await()
+  await ctx.use(ZeroWallMcpService, config)
 }

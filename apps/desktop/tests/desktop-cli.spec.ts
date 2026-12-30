@@ -16,6 +16,7 @@ const home = resolve('便携版 数据')
 beforeEach(() => {
   vi.stubEnv('DSH_HOME', home)
   vi.stubEnv('DSH_PRIMARY_RUNTIME', undefined)
+  vi.mocked(configureDesktopRuntime).mockReturnValue('tool-node')
   vi.mocked(configurePythonRuntime).mockResolvedValue(join(home, 'runtime'))
 })
 
@@ -33,11 +34,10 @@ it.each(['system-bin', undefined])('dispatches with bundled pnpm when PATH is %s
   expect(runCli).toHaveBeenCalledExactlyOnceWith({
     manageDesktopProfile: true,
     packageManager: {
-      command: process.execPath,
+      command: 'tool-node',
       args: ['--expose-internals', join(support, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')],
       env: {
-        ELECTRON_RUN_AS_NODE: '1',
-        DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+        DSH_DESKTOP_NODE_EXECUTABLE: 'tool-node',
         PATH: `${join(support, 'bin')}${delimiter}${path ?? ''}`,
       },
     },

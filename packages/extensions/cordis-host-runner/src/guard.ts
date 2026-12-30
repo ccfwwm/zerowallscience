@@ -1,19 +1,11 @@
 /**
- * The registration boundary between a sandboxed host half and the real runtime: ParameterSchemaSpec
- * normalization + validation with teaching errors, the marker-guarded `harness.defineTool` /
- * `harness.registerTool` pair, the `harness.handle` invoke-handler normalizer, the SANDBOX CONTEXT
- * FAÇADE a running plugin's `apply` receives in place of the real `ctx`, and the plugin-shape
- * helpers the run lifecycle narrows sandbox return values with. The façade is a whitelist of
- * lifecycle-safe verbs and declared services; framework internals and context-valued service
- * returns are denied.
- *
- * VM-realm schemas and canonical values are rebuilt as host objects, while rendered content and
- * presentation metadata are shape-checked before entering the registry. Common JSON-Schema spellings are normalized when they
- * have one meaning; invalid vocabulary fails during registration with a teaching error.
+ * Limits Host plugin access to allowed operations and declared services. Reject context-valued returns,
+ * rebuild VM values in the Host realm and validate schemas and presentation data before registration.
+ * @see [Trust stance](../README.md#trust-stance)
  * @module @deepseek-ai/dsh-cordis-host-runner/guard
  */
 
-import { Context } from '@deepseek-ai/cordis'
+import { Context, normalizeServiceName } from '@deepseek-ai/cordis'
 import type { Plugin } from '@deepseek-ai/cordis'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { assertSupportedJsonSchema, defineTool, projectToolSchema } from '@deepseek-ai/dsh-tools'
@@ -710,6 +702,8 @@ export function sandboxRegisterTool(ctx: Context, tool: unknown): () => void {
  */
 const CTX_VERBS = new Set(['effect', 'on', 'once', 'provide', 'timeout', 'interval', 'setTimeout', 'setInterval', 'throttle', 'debounce'])
 const TIMER_VERBS = new Set(['timeout', 'interval', 'setTimeout', 'setInterval', 'throttle', 'debounce'])
+/** Cordis namespace accessors (`ctx.std.foo` reads `std:foo`), gated like direct service reads. */
+const NAMESPACES = new Set(['std'])
 
 /**
  * The tool-registry façade: `register` (marker-guarded) plus READ-ONLY
@@ -782,7 +776,8 @@ function guardedService(service: object, name: string, reportFailure: (error: Er
  * name-keyed map on the fiber before `apply` runs (`{ bash: null, tools: null }`),
  * so the gate just reads that map's keys. A host half may reach only the services
  * it declared — that is what lets cordis park it when a declared provider
- * goes away.
+ * goes away. Cordis normalizes those keys (P19), so a lookup normalizes the
+ * requested name the same way before comparing.
  */
 function declaredInjects(ctx: Context): Set<string> {
   return new Set(Object.keys(ctx.fiber.inject))
@@ -807,15 +802,16 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
     }
     return rejectGuard(reportFailure,
       `sandbox ctx does not expose "${prop}". Available: ctx.tools.register / ctx.on / ctx.provide / `
-      + 'the timer helpers after injecting timer, and any service you declared in inject. '
-      + 'Framework internals (root, fiber, registry, extend, plugin, …) are withheld by design.',
+      + 'the timer helpers after injecting std:timer, and any service you declared in inject, '
+      + 'including std:<name> as ctx.std.<name>. '
+      + 'Framework internals (root, fiber, registry, extend, use/plugin, …) are withheld by design.',
     )
   }
   // `get` is optional lookup; property access requires a declaration. `tools`
   // is the façade's own API on either path.
   const readService = (name: string, requireDeclaration: boolean): unknown => {
     if (name === 'tools') return tools
-    if (requireDeclaration && !declared.has(name)) return denyRead(name)
+    if (requireDeclaration && !declared.has(normalizeServiceName(name))) return denyRead(name)
     const service = denyContext(ctx.get(name), name, reportFailure)
     if (service === null || (typeof service !== 'object' && typeof service !== 'function')) return service
     return guardedService(service, name, reportFailure)
@@ -828,16 +824,29 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
   // in separate programs where `Context` merges different service keys — so the
   // duplication is declared here instead of hidden behind a config exception.
   /* jscpd:ignore-start */
+  // `ctx.std.<name>` maps to the declared service `std:<name>` through the same read gate.
+  const namespaces = new Map([...NAMESPACES].map(ns => [ns, new Proxy(Object.freeze(Object.create(null)), {
+    get(_target, key) {
+      if (typeof key !== 'string' || key === 'then') return undefined
+      return readService(`${ns}:${key}`, true)
+    },
+    set(_target, key) {
+      return rejectGuard(reportFailure, `sandbox ctx is read-only; cannot assign "${ns}.${String(key)}"`)
+    },
+    has: (_target, key) => typeof key === 'string' && declared.has(normalizeServiceName(`${ns}:${key}`)),
+  }) as object]))
   return new Proxy({}, {
     get(_target, prop) {
       if (prop === 'tools') return tools
       if (prop === 'get') return get
       if (typeof prop !== 'string') return undefined
+      const namespace = namespaces.get(prop)
+      if (namespace !== undefined) return namespace
       // Lazy verb forwarder — reads `ctx[verb]` only when called. Timer mixins
       // additionally require the Service declaration before Cordis resolves them.
       if (CTX_VERBS.has(prop)) {
         return (...args: unknown[]): unknown => {
-          if (TIMER_VERBS.has(prop) && !declared.has('timer')) return denyRead('timer')
+          if (TIMER_VERBS.has(prop) && !declared.has('std:timer')) return denyRead('std:timer')
           const method = ctx[prop as keyof Context]
           return Reflect.apply(method as (...a: unknown[]) => unknown, ctx, args)
         }
@@ -853,7 +862,9 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
     // (whether or not currently live). Does not resolve/wrap — no throw.
     has: (_target, prop) => prop === 'tools' || prop === 'get'
       || (typeof prop === 'string'
-        && ((CTX_VERBS.has(prop) && (!TIMER_VERBS.has(prop) || declared.has('timer'))) || declared.has(prop))),
+        && (NAMESPACES.has(prop)
+          || (CTX_VERBS.has(prop) && (!TIMER_VERBS.has(prop) || declared.has('std:timer')))
+          || declared.has(normalizeServiceName(prop)))),
   }) as Context
   /* jscpd:ignore-end */
 }
@@ -863,7 +874,7 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
  * function, or an object with an `apply` function. (A bare function passes the
  * first arm, so the object arm never sees `Function.prototype.apply`.)
  * @param value - whatever the host half returned.
- * @returns whether the value can be started via `ctx.plugin`.
+ * @returns whether the value can be started via `ctx.use`.
  */
 export function isPlugin(value: unknown): value is Plugin {
   if (typeof value === 'function') return true

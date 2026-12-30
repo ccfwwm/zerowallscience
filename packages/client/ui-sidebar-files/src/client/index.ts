@@ -51,6 +51,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       owner: {
         /** Absolute directory path displayed by the file tree. */
         readonly absolutePath: string
+        /** Non-local execution host identifier; absent for the local filesystem. */
+        readonly hostId?: string
       }
     }
   }
@@ -77,7 +79,7 @@ const NS = 'sidebarFiles'
  * Required browser services: the tab registry, the keyed seat, the Remote
  * carrier and its namespace, and copy.
  */
-export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'remote', 'remote.workspaceFiles']
+export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'remote', 'remote:workspaceFiles']
 
 /**
  * Client plugin body: register the type, its shortcut, its dictionaries, the

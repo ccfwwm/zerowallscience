@@ -1,29 +1,8 @@
 /**
- * Node half of the client module system (`dsh.client` dual-face package): scans
- * the host Loader's entries for packages declaring `dsh.client`, composes the
- * `window.__DSH_BOOT__` entry graph (wire single source: {@link WebBootEntry}
- * in `./client/manifest.ts`) in module-graph order, serves one-or-more-plugin
- * combo scripts plus their source maps, package-local chunks, and the
- * content-revisioned `./assets/*` exports of active client packages,
- * contributes the registration facade, application preloads, bootstrap scripts,
- * and graph to the webserver's index injection table, and provides the
- * `clientModules` service (the HMR node half's registration/notification
- * face).
- *
- * Package reconciliation is incremental by Loader entry name.
- * Every cordis `internal/plugin` emission (fiber construction/disposal) marks
- * the fiber's entry name dirty; a microtask flush reconciles each dirty name
- * against the Loader entries indexed at the start of that flush. Synchronous
- * package resolution must not add or remove Loader entries during reconciliation.
- * The activation pass seeds the same pending names and flushes synchronously,
- * so initial activation and steady state share one implementation. Each
- * reconciliation reads the package manifest and the bundle metadata again,
- * so an entry that restarts after its package was reinstalled or moved
- * publishes them as they are now; an unchanged result publishes nothing and
- * does not read the bundle. The manifest package name identifies the browser
- * module; distinct active Loader sources for that package are a composition
- * error. Bundle rebuilds outside
- * an entry restart reach the graph through {@link ClientModuleRegistry.rebuilt}.
+ * Serves active client bundles and publishes their module graph. Reconcile dirty Loader names against a
+ * fixed entry snapshot. Synchronous package resolution must leave that snapshot valid. Rebuilds outside
+ * entry restarts arrive through {@link ClientModuleRegistry.rebuilt}.
+ * @see [Incremental composition](../README.md#incremental-composition)
  * @module @deepseek-ai/dsh-client-modules
  */
 
@@ -38,20 +17,22 @@ import { isDeepStrictEqual } from 'node:util'
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Entry } from '@deepseek-ai/cordis-plugin-loader'
-import type { IndexInjection } from '@deepseek-ai/dsh-host-webserver'
+import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import { PACKAGE_ASSET_SEGMENT, packageAssetMediaType } from './assets.ts'
+import { bootInjections, orderByModuleGraph } from './boot-graph.ts'
 import { CLIENT_CHUNK_FILE } from './chunks.ts'
-import { exactPackageSpecifier, parseClientIsolation, parseDshClient, stripClientSuffix } from './client/manifest.ts'
+import { exactPackageSpecifier, parseClientIsolation, parseDshClient } from './protocol.ts'
 import { SyncedConfigPublisher } from './config-sync.ts'
 import type {
   ClientIsolation, ClientIsolationFlags, WebBootBatch, WebBootBatchPhase, WebBootEntry, WebBootGraph, WebBootRelease,
-} from './client/manifest.ts'
+} from './protocol.ts'
 
-export { stripClientSuffix } from './client/manifest.ts'
+export { stripClientSuffix } from './protocol.ts'
+export { bootInjections, orderByModuleGraph } from './boot-graph.ts'
 export type {
   BootManifest, BootModuleRow, BootPluginRow, ClientIsolation, WebBootBatch, WebBootBatchPhase, WebBootEntry, WebBootGraph, WebBootRelease,
-} from './client/manifest.ts'
+} from './protocol.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -556,103 +537,11 @@ function graphRow(id: string, rev: string, fields: WebBootRowFields, isolation: 
   }
 }
 
-/**
- * Order composed rows so every requested dynamic package precedes its
- * consumers. An `external` specifier is either the package row it names
- * (`<pkg>/client` aliases the bare package) or a static-table name that adds no
- * graph edge.
- * @param entries - composed rows in scan order.
- * @returns the same rows reordered; scan order breaks every tie.
- * @throws {Error} when a row requests itself or when the module graph has a
- * cycle; the message lists the packages on it.
- */
-export function orderByModuleGraph(entries: readonly WebBootEntry[]): WebBootEntry[] {
-  const rowsById = new Map<string, WebBootEntry>()
-  for (const entry of entries) rowsById.set(entry.id, entry)
-  const ordered: WebBootEntry[] = []
-  const placed = new Set<string>()
-  const open: string[] = []
-  const visit = (entry: WebBootEntry): void => {
-    if (placed.has(entry.id)) return
-    const cycleStart = open.indexOf(entry.id)
-    if (cycleStart !== -1) {
-      throw new Error(
-        `client-modules: module graph cycle ${[...open.slice(cycleStart), entry.id].join(' -> ')} `
-        + '— a requested package row must precede its consumers, and factory-form CJS cannot deliver partial exports',
-      )
-    }
-    open.push(entry.id)
-    for (const name of entry.external ?? []) {
-      const dependency = rowsById.get(name) ?? rowsById.get(stripClientSuffix(name))
-      if (dependency === entry) {
-        throw new Error(
-          `client-modules: "${entry.id}" requests module "${name}" that it answers itself `
-          + '— a row must not declare its own package in dsh.client.external',
-        )
-      }
-      if (dependency !== undefined) visit(dependency)
-    }
-    open.pop()
-    placed.add(entry.id)
-    ordered.push(entry)
-  }
-  for (const entry of entries) visit(entry)
-  return ordered
-}
-
 /** Bootstrap package whose ordinary client bundle supplies the module-system implementation. */
 const CLIENT_MODULES_ID = '@deepseek-ai/dsh-client-modules'
 
 /** Dynamic bundles grouped into the parser bootstrap batch before the Vite shell. */
 const PARSER_PRELOAD_IDS = [CLIENT_MODULES_ID] as const
-
-/**
- * The boot protocol as index injection rows. The inline registration queue
- * precedes the application-batch preload and the blocking bootstrap batch. Its
- * `create()` method materializes the modules
- * bundle, delegates construction to that bundle, and leaves the same facade
- * in live-registration mode. The graph global follows before the shell reads
- * it.
- * @param graph - the composed entry graph.
- * @returns head rows in execution order: queue script, application preloads,
- * blocking bootstrap scripts, graph global.
- */
-export function bootInjections(graph: WebBootGraph): IndexInjection[] {
-  const bootstrapId = JSON.stringify(CLIENT_MODULES_ID)
-  const queue = `(()=>{
-const pendingQueue=[]
-window.__ModuleLoader__={
-  mode:"queue",
-  pendingQueue,
-  load(registration){pendingQueue.push(registration)},
-  create(options){
-    if(this.mode!=="queue")throw new Error("client-modules: window.__ModuleLoader__.create called after module-system boot")
-    const index=pendingQueue.findIndex(registration=>registration.id===${bootstrapId})
-    const registration=pendingQueue[index]
-    if(registration===undefined)throw new Error("client-modules: HTML did not preload ${CLIENT_MODULES_ID}/client.js")
-    pendingQueue.splice(index,1)
-    const exports=registration.factory(specifier=>{
-      throw new Error('client-modules: ${CLIENT_MODULES_ID}/client.js requested external "'+specifier+'" before the module system existed')
-    })
-    if(typeof exports!=="object"||exports===null||typeof exports.createClientModuleSystem!=="function"||typeof exports.apply!=="function"){
-      throw new Error("client-modules: ${CLIENT_MODULES_ID}/client.js did not export the bootstrap module face")
-    }
-    return exports.createClientModuleSystem(this,{id:registration.id,exports},options)
-  }
-}
-})()`
-  const bootstrap = graph.batches.filter(batch => batch.phase === 'bootstrap')
-  const application = graph.batches.filter(batch => batch.phase === 'application')
-  const rows: IndexInjection[] = [{ kind: 'script', placement: 'head', text: queue }]
-  for (const batch of application) {
-    rows.push({ kind: 'script-preload', src: batch.url })
-  }
-  for (const batch of bootstrap) {
-    rows.push({ kind: 'script-src', placement: 'head', src: batch.url })
-  }
-  rows.push({ kind: 'global', name: '__DSH_BOOT__', value: graph })
-  return rows
-}
 
 /**
  * The web plugin table service: incremental `dsh.client` scan + wire composition

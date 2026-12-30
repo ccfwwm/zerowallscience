@@ -165,11 +165,11 @@ describe('documented tool calls match the tool schemas', () => {
   beforeAll(async () => {
     ctx = new Context()
     await mountSessionServices(ctx)
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime, {})
-    await ctx.plugin(NativeExecutor).await()
-    await ctx.plugin(TestJobRegistry)
-    await ctx.plugin(ZoteroService, {
+    await ctx.use(SystemPrompt, {})
+    await ctx.use(ToolRuntime, {})
+    await ctx.use(NativeExecutor)
+    await ctx.use(TestJobRegistry)
+    await ctx.use(ZoteroService, {
       baseUrl: 'http://127.0.0.1:23119/api',
       // The write tools document real examples; the gate validates them
       // against the same schemas, so the flag has to be on here.

@@ -24,9 +24,9 @@ import type { ZoteroServiceLike } from '../../src/scholarly/zotero-link.js'
 export async function bootScholarlyContext(): Promise<Context> {
   const ctx = new Context()
   await mountSessionServices(ctx)
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeExecutor).await()
+  await ctx.use(SystemPrompt, {})
+  await ctx.use(ToolRuntime, {})
+  await ctx.use(NativeExecutor)
   return ctx
 }
 

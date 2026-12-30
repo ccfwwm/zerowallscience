@@ -15,8 +15,8 @@
 // second yml): temp persistenceRoot; host-level skill roots confined to the
 // temp workspace while project skill discovery remains real; agent-instructions
 // disabled (recorded fixtures must not embed this repo's AGENTS.md);
-// session-title-llm disabled (its fire-and-forget title call would race the
-// loop for the session's replay cursor); webserver pinned to port 0 with the
+// session-title-llm disabled by default to avoid competing for the replay
+// cursor with the main loop; webserver pinned to port 0 with the
 // built dist; ordinary keyless modes disable both direct adapters and fill the open
 // llm seam post-boot with installLlmReplay on the settled root ctx
 // (the plugin-row path discards the ReplayHandle; the direct install keeps
@@ -57,12 +57,13 @@ import {
   type NormalizeContext,
 } from '@deepseek-ai/dsh-session-snapshot'
 import type { Profile, ProfileContext } from '@deepseek-ai/dsh-app-boot'
-import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
+import { dshHomePath, dshPath } from '@deepseek-ai/dsh-home-paths'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type {
   LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, RetryPolicyConfig, StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import type { ReplayHandle, ReplayProviderConfig } from '@deepseek-ai/dsh-llm-replay'
+import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import {
   installLlmReplay,
   parseSessionLog,
@@ -121,13 +122,23 @@ export const WELCOME_NOTICE_VERSION = '2026-09-28.1'
 export const WELCOME_NOTICE_COPY = {
   zh: {
     title: '预览版说明',
-    body: 'DeepSeek Harness 目前的 0.2 版本仍处于预览阶段，还有许多地方需要持续改进和打磨，希望听取广大开发者和用户的反馈建议。现在，新的桌面端面向广泛用户，开发者相关的进阶功能可在配置中开启使用。预计 DeepSeek Harness 的产品功能以及插件 API 都会继续快速迭代、持续演化，并逐渐趋于稳定。\n\n我们期待与全球用户和开发者一起，在开源、可复用、可组合的基础设施之上，共同探索智能上限。欢迎大家用 DeepSeek Harness 将想法变成现实，与社区一起丰富插件生态。',
+    body: 'DeepSeek Harness 目前的版本仍处于预览阶段，还有许多地方需要持续改进和打磨，希望听取广大开发者和用户的反馈建议。现在，新的桌面端面向广泛用户，开发者相关的进阶功能可在配置中开启使用。预计 DeepSeek Harness 的产品功能以及插件 API 都会继续快速迭代、持续演化，并逐渐趋于稳定。\n\n我们期待与全球用户和开发者一起，在开源、可复用、可组合的基础设施之上，共同探索智能上限。欢迎大家用 DeepSeek Harness 将想法变成现实，与社区一起丰富插件生态。',
     continueLabel: '继续',
   },
 } as const
 
 /** Snapshot mode for the lane, from $DSH_SNAPSHOT (same vocabulary as the other snapshot suites). */
 export type WebSnapshotMode = 'replay' | 'record' | 'refresh'
+
+/**
+ * Read the directory new Sessions of a Workspace start in: the main directory of its default environment.
+ * @param scaffold - the launched Web scaffold.
+ * @param workspace - a Workspace of the scaffold's registry.
+ * @returns the physical absolute path.
+ */
+export function workspaceMainDirectory(scaffold: Pick<WebScaffold, 'ctx'>, workspace: Workspace): string {
+  return scaffold.ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
+}
 
 /**
  * Resolve and validate the lane's snapshot mode.
@@ -319,6 +330,8 @@ export interface LaunchOptions {
    * still overrides.
    */
   computerUse?: true
+  /** Keep the first-prompt title provider for plugin settings scenarios that issue no model calls. */
+  keepSessionTitle?: true
   /** Keep the shipped personalized recommendation rows, whose two card skills enter the model-visible skill catalog. */
   actionCards?: true
   /** Compare the replayed root Session; `read-only` also forbids refresh writes to a borrowed fixture. */
@@ -427,8 +440,6 @@ export interface LaunchOptions {
     /** Credential reference of both sections. */
     apiKeyEnv: string
   }
-  /** Node PTC execution mode for recordings whose programs use another syntax than the provider default. */
-  ptcExecutionMode?: 'per-call' | 'persistent-in-memory' | 'vm-script'
   /** Preset selection default and additional declarative definitions for this scenario. */
   agentPresets?: {
     default: string
@@ -626,13 +637,23 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
       ? []
       : [{ id: 'agent-default-model', config: { provider: 'deepseek-official', model: 'deepseek-v4-flash' } }],
     ...extraOverlayPatches,
-    { id: 'agent-preset-registry', config: { default: 'standard' } },
+    // Native-tool recordings use Legacy explicitly. Mode-selection cases supply their own roster defaults.
+    { id: 'agent-preset-registry', config: { default: 'standard', legacyEnabled: true } },
     { id: 'session-persistence-jsonl', config: { root: persistenceRoot } },
-    // Content search is enabled here although the shipped bundles default it
-    // off (`openAt: never`, pinned by apps/cli/tests/lazy-search-startup):
-    // the seeded-session scenarios navigate by content search, and these e2e
-    // runs are the assembled coverage for the opt-in search path.
-    { id: 'session-query-sqlite', config: { path: ':memory:', openAt: 'first-search' } },
+    // Seeded Sessions are written outside the Host, so the search index lists stored Sessions at the
+    // first query instead of at startup. Keep the usual refresh interval: zero starts another listing
+    // on every retry, so even a settled fixture keeps reporting partial coverage. The first query reads up to
+    // `buildSessions` of them in one slice within the wait; a scenario stores fewer, so every search
+    // answers from the complete index.
+    {
+      id: 'session-search-sqlite',
+      config: {
+        indexPath: join(harnessHome, 'cache', 'session-search', 'index.sqlite'),
+        warmup: false,
+        queryWaitMs: 60_000,
+        buildSessions: 64,
+      },
+    },
     // storage-json's yml root is anchored to the real $DSH_HOME; pin the row
     // to an absolute temp root (removed with the workspace at close) so tests
     // never write the user's harness home.
@@ -656,7 +677,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     // value into session.cwd — chdir below anchors all three to the temp
     // workspace, keeping the composition untouched.
     { id: 'agent-instructions', disabled: true },
-    { id: 'session-title-llm', disabled: true },
+    ...options.keepSessionTitle ? [] : [{ id: 'session-title-llm', disabled: true }],
     telemetryPatch,
     // Use an ephemeral port while preserving the shipped compression policy;
     // a patch replaces the row's complete config.
@@ -698,7 +719,6 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     // the `cua` or `cua_run_code` tools and a system-prompt section; pin it off
     // so shipped catalogs and goldens stay platform-independent.
     ...options.computerUse === true ? [] : [{ id: 'ui-cua', config: { enabled: false } }],
-    ...options.ptcExecutionMode === undefined ? [] : [{ id: 'ptc-runtime', config: { executionMode: options.ptcExecutionMode } }],
     // Ordinary scenarios exclude the card skills, so their requests omit two catalog entries that shipped Standard requests carry.
     ...['action-cards', 'client-ui-action-cards', 'creation-recommendations', 'client-ui-creation-recommendations',
       'plugin-recommendations', 'client-ui-plugin-recommendations'].map(id => ({ id, disabled: options.actionCards !== true })),
@@ -835,8 +855,9 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
       ctx.provide('appReady', { onReady: (listener) => { listener(); return () => {} } })
       ctx.provide('profileContext', profileContext)
     }
-    // This direct Loader harness supplies the same root-path capability as app-boot.
+    // This direct Loader harness supplies the same root-path capabilities as app-boot.
     ctx.provide('dshHomePath', dshHomePath)
+    ctx.provide('dshPath', dshPath)
     // A host with no command line still provides one: the web bundle's startup
     // row releases the rows waiting on it, and with no arguments each starts on
     // the values this scaffold composed above. An exit request can only come
@@ -852,10 +873,10 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     const resolution = await createRuntimeResolution({
       ...resolutionOptions, profile: { ...profile, layers: [...profile.layers, ...selectedLayers] },
     })
-    await ctx.plugin(PluginPackages, {
+    await ctx.use(PluginPackages, {
       resolution,
     })
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     await mountRootInclude(ctx, rootConfig, readProfilePatches('dsh', profileContext))
     await ctx.loader.await()
     await auditStartupEntries(ctx, 'web e2e scaffold')
@@ -1630,7 +1651,7 @@ async function persistSeedSession(
   try {
     // Same root as the booted tree with the plugin's own default compression,
     // so the host's directory-scan list() sees one consistent encoding.
-    await seeder.plugin(JsonlSessionPersistence, { root: scaffold.persistenceRoot })
+    await seeder.use(JsonlSessionPersistence, { root: scaffold.persistenceRoot })
     const handle = await seeder.sessionPersistence.create(meta)
     await handle.append(events)
     await handle.close()

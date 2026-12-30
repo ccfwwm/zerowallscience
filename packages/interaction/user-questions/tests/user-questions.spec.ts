@@ -20,7 +20,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 async function memoryFixtureContext(): Promise<Context> {
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   return fixtureCtx
 }
 
@@ -61,7 +61,7 @@ async function stubAgent(id: string, delegationDepth = 0, origin?: 'subagent'): 
 describe('UserQuestionService', () => {
   it('delegates ask requests to the registered provider', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const p = provider('yes')
     registerAnswerer(ctx, p)
     const questions = [{ id: 'confirm', question: 'Proceed?', options: [{ label: 'yes' }] }]
@@ -74,7 +74,7 @@ describe('UserQuestionService', () => {
 
   it('rejects ask requests when no provider is registered', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
 
     await expect(ctx.userQuestions.ask({ questions: [{ id: 'confirm', question: 'Proceed?' }] }))
       .rejects.toMatchObject({ name: 'UserQuestionError', code: 'NO_PROVIDER' })
@@ -82,7 +82,7 @@ describe('UserQuestionService', () => {
 
   it('registers providers with HMR-safe disposal', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const p = provider()
     const dispose = registerAnswerer(ctx, p)
 
@@ -95,7 +95,7 @@ describe('UserQuestionService', () => {
 
   it('delegates through composed answerers', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const delegated = vi.fn()
     ctx.on('user-questions/request', (_request, next) => {
       delegated()
@@ -112,7 +112,7 @@ describe('UserQuestionService', () => {
 
   it('fails before reaching the provider when the signal is already aborted', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const p = { ask: vi.fn(async () => ({ answers: [{ id: 'confirm', selected: ['too late'] }] })) }
     registerAnswerer(ctx, p)
     const controller = new AbortController()
@@ -125,7 +125,7 @@ describe('UserQuestionService', () => {
 
   it('normalizes an in-flight signal cancellation to ASK_ABORTED', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const pending = Promise.withResolvers<never>()
     registerAnswerer(ctx, { ask: () => pending.promise })
     const controller = new AbortController()
@@ -147,7 +147,7 @@ describe('UserQuestionService', () => {
 
   it('preserves a domain rejection when its provider also aborts the signal', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const controller = new AbortController()
     const cancelled = new UserQuestionError('the user cancelled ask_user_question', 'ASK_CANCELLED')
     registerAnswerer(ctx, {
@@ -165,7 +165,7 @@ describe('UserQuestionService', () => {
 
   it('restores a transported provider rejection to UserQuestionError', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const transported = Object.assign(new Error('the user cancelled ask_user_question'), {
       name: 'UserQuestionError',
       code: 'ASK_CANCELLED',
@@ -195,7 +195,7 @@ describe('UserQuestionService', () => {
     ['a non-Error rejection', { name: 'UserQuestionError', code: 'ASK_CANCELLED' }, 'the user-questions answerer failed before the user answered'],
   ])('classifies %s from the provider as PROVIDER_ERROR', async (_label, rejection, message) => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     registerAnswerer(ctx, { ask: vi.fn().mockRejectedValue(rejection) })
 
     const failure = await ctx.userQuestions.ask({
@@ -207,7 +207,7 @@ describe('UserQuestionService', () => {
 
   it('rejects empty question batches before reaching the provider', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
     registerAnswerer(ctx, p)
 
@@ -218,10 +218,10 @@ describe('UserQuestionService', () => {
 
   it('rejects a live subagent before reaching the provider', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(UserQuestionService)
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
     registerAnswerer(ctx, p)
     const root = await stubAgent('root', 0)
@@ -242,10 +242,10 @@ describe('UserQuestionService', () => {
 
   it('reaches the provider for a lineage-bearing session resumed as a runtime root', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(UserQuestionService)
     const p = provider('yes')
     registerAnswerer(ctx, p)
     const agent = await stubAgent('resumed-root', 1)
@@ -261,7 +261,7 @@ describe('UserQuestionService', () => {
 
   it('rejects a supplied agent when no live registry can attest it', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
     registerAnswerer(ctx, p)
 
@@ -274,10 +274,10 @@ describe('UserQuestionService', () => {
 
   it('rejects a stale agent object that reuses a live id', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(UserQuestionService)
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
     registerAnswerer(ctx, p)
     const live = await stubAgent('same-id')
@@ -292,7 +292,7 @@ describe('UserQuestionService', () => {
 
   it('restores a transported UserQuestionError to the public error class', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const transported = Object.assign(new Error('the user cancelled ask_user_question'), {
       name: 'UserQuestionError',
       code: 'ASK_CANCELLED',
@@ -311,7 +311,7 @@ describe('UserQuestionService', () => {
 
   it('preserves a coded provider rejection outside the UserQuestionError taxonomy', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const failure = new HarnessError('provider failed', 'PROVIDER_OFFLINE')
     registerAnswerer(ctx, { ask: () => Promise.reject(failure) })
 
@@ -322,7 +322,7 @@ describe('UserQuestionService', () => {
 
   it('rejects an intent whose approve label names none of its own options', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
     registerAnswerer(ctx, p)
     const question = { id: 'plan-review', question: 'Approve?', detail: '# Plan' }
@@ -343,7 +343,7 @@ describe('UserQuestionService', () => {
 
   it('rejects a plan-review intent on a question carrying no plan to review', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
     registerAnswerer(ctx, p)
 
@@ -362,7 +362,7 @@ describe('UserQuestionService', () => {
 
   it('passes an intent through once its approve label names an offered option', async () => {
     const ctx = new Context()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const p = provider('Approve')
     registerAnswerer(ctx, p)
     const intent = { kind: 'plan-review', approve: 'Approve' } as const
@@ -423,10 +423,10 @@ async function liveAgent(id: string, ctx?: Context): Promise<LiveAgent> {
 
 async function timedContext(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(UserQuestionService)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(UserQuestionService)
   return ctx
 }
 
@@ -559,14 +559,26 @@ describe('askTimed', () => {
       const ctx = await timedContext()
       const agent = await liveAgent('timed-unclaimed')
       ctx.agents.enter(agent)
+      const events: Array<{ type: 'paused' | 'resumed'; id: string; cancelled?: boolean }> = []
+      ctx.on('agent/paused', ({ agent: subject, id }) => {
+        if (subject === agent) events.push({ type: 'paused', id })
+      }, { global: true })
+      ctx.on('agent/resumed', ({ agent: subject, id, cancelled }) => {
+        if (subject === agent) events.push({ type: 'resumed', id, ...(cancelled === undefined ? {} : { cancelled }) })
+      }, { global: true })
       let settled = false
       const result = ctx.userQuestions.askTimed({ agent, questions: timedQuestions }, timedCallId, 5_000)
         .finally(() => { settled = true })
 
       await vi.advanceTimersByTimeAsync(4_999)
       expect(settled).toBe(false)
+      expect(events).toEqual([{ type: 'paused', id: events[0]!.id }])
       await vi.advanceTimersByTimeAsync(1)
       await expect(result).resolves.toEqual({ pending: true, callId: timedCallId })
+      expect(events).toEqual([
+        { type: 'paused', id: events[0]!.id },
+        { type: 'resumed', id: events[0]!.id },
+      ])
       await ctx.fiber.dispose()
     } finally {
       vi.useRealTimers()
@@ -579,6 +591,13 @@ describe('askTimed', () => {
       const ctx = await timedContext()
       const agent = await liveAgent('timed-aborted-hold')
       ctx.agents.enter(agent)
+      const events: Array<{ type: 'paused' | 'resumed'; id: string; cancelled?: boolean }> = []
+      ctx.on('agent/paused', ({ agent: subject, id }) => {
+        if (subject === agent) events.push({ type: 'paused', id })
+      }, { global: true })
+      ctx.on('agent/resumed', ({ agent: subject, id, cancelled }) => {
+        if (subject === agent) events.push({ type: 'resumed', id, ...(cancelled === undefined ? {} : { cancelled }) })
+      }, { global: true })
       const controller = new AbortController()
       const result = ctx.userQuestions.askTimed(
         { agent, questions: timedQuestions, signal: controller.signal }, timedCallId, 5_000,
@@ -586,9 +605,14 @@ describe('askTimed', () => {
       const rejection = expect(result).rejects.toMatchObject({ code: 'ASK_ABORTED' })
 
       await vi.advanceTimersByTimeAsync(1_000)
+      expect(events).toEqual([{ type: 'paused', id: events[0]!.id }])
       controller.abort()
 
       await rejection
+      expect(events).toEqual([
+        { type: 'paused', id: events[0]!.id },
+        { type: 'resumed', id: events[0]!.id, cancelled: true },
+      ])
       await ctx.fiber.dispose()
     } finally {
       vi.useRealTimers()
@@ -874,7 +898,7 @@ describe('late replies', () => {
     ctx.provide('agents', {
       get: (id: SessionId) => id === agent.id ? agent : undefined,
     } as never)
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     askInLog(agent, timedCallId)
     continueInLog(agent, timedCallId)
 
@@ -988,7 +1012,7 @@ describe('fixed approval presentation', () => {
   it.each([true, false])('preserves fixed choices with persistent actions offered=%s', async (persistent) => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const selected = persistent ? 'Always deny' : 'Task'
     const p = provider(selected)
     registerAnswerer(ctx, p)
@@ -1008,7 +1032,7 @@ describe('fixed approval presentation', () => {
   ])('rejects %s approval actions before display', async (kind, message) => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const p = provider()
     registerAnswerer(ctx, p)
     const item = structuredClone(question)
@@ -1132,5 +1156,61 @@ describe('blocking question timeout', () => {
     expect(ctx.userQuestions.holdTimeout(agent, id)).toBe(false)
     expect((await watch(agent).next()).done).toBe(true)
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('emits paired agent/paused and agent/resumed across answers, timeouts, and aborts', async () => {
+    const ctx = await setup()
+    const agent = await liveAgent('pause-events')
+    ctx.agents.enter(agent)
+    const events: Array<{ type: 'paused' | 'resumed'; id: string; cancelled?: boolean }> = []
+    ctx.on('agent/paused', ({ agent: subject, id }) => {
+      if (subject === agent) events.push({ type: 'paused', id })
+    }, { global: true })
+    ctx.on('agent/resumed', ({ agent: subject, id, cancelled }) => {
+      if (subject === agent) events.push({ type: 'resumed', id, ...(cancelled === undefined ? {} : { cancelled }) })
+    }, { global: true })
+
+    // Normal answer emits paired paused and resumed events without cancelled.
+    const plain = Promise.withResolvers<AskUserQuestionAnswer>()
+    const disposePlain = ctx.on('user-questions/request', () => plain.promise)
+    const plainAsk = ctx.userQuestions.ask({ agent, questions: timedQuestions })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ type: 'paused' })
+    plain.resolve({ answers: [{ id: 'scope', selected: ['Tool only'] }] })
+    await expect(plainAsk).resolves.toEqual({ answers: [{ id: 'scope', selected: ['Tool only'] }] })
+    expect(events[1]).toEqual({ type: 'resumed', id: events[0]!.id })
+    disposePlain()
+
+    // Blocking timeout resumes without cancelled so the turn can continue.
+    events.length = 0
+    const hung = Promise.withResolvers<AskUserQuestionAnswer>()
+    ctx.on('user-questions/request', () => hung.promise)
+    const timed = ctx.userQuestions.ask({ agent, questions, timeoutMs: 1_000 })
+    const rejection = expect(timed).rejects.toMatchObject({ code: 'ASK_TIMED_OUT' })
+    expect(events).toEqual([{ type: 'paused', id: events[0]!.id }])
+    vi.advanceTimersByTime(1_000)
+    await rejection
+    expect(events).toEqual([
+      { type: 'paused', id: events[0]!.id },
+      { type: 'resumed', id: events[0]!.id },
+    ])
+
+    // A listener that aborts synchronously during agent/paused aborts immediately and marks resumed cancelled.
+    events.length = 0
+    const syncAbort = new AbortController()
+    const disposeSyncAbort = ctx.on('agent/paused', ({ agent: subject }) => {
+      if (subject === agent) syncAbort.abort()
+    }, { global: true })
+    await expect(ctx.userQuestions.ask({ agent, questions, signal: syncAbort.signal })).rejects.toMatchObject({ code: 'ASK_ABORTED' })
+    disposeSyncAbort()
+    expect(events).toEqual([
+      { type: 'paused', id: events[0]!.id },
+      { type: 'resumed', id: events[0]!.id, cancelled: true },
+    ])
+
+    // Validation failures (BAD_TIMEOUT) do not emit pause events.
+    events.length = 0
+    await expect(ctx.userQuestions.ask({ agent, questions, timeoutMs: 0 })).rejects.toMatchObject({ code: 'BAD_TIMEOUT' })
+    expect(events).toEqual([])
   })
 })

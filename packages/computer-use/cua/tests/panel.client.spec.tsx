@@ -5,7 +5,7 @@ import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-tes
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { CuaApplicationId, CuaApplicationState, CuaSystemPermissionState } from '../src/access-types.ts'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ComputerUseControl, ComputerUseSettings } from '../src/client/ComputerUseSettings.tsx'
+import { ComputerUseControl, ComputerUsePreview, ComputerUseSettings } from '../src/client/ComputerUseSettings.tsx'
 import { PermissionPanel, PermissionSetup, PermissionToast, type PermissionPanelProps } from '../src/client/PermissionPanel.tsx'
 import type { PermissionView } from '../src/client/controller.ts'
 import { en, zh } from '../src/client/locales.ts'
@@ -549,7 +549,10 @@ it('retains a known query failure throughout management and refresh', () => {
   expect(f.state.getSnapshot().changing).toBe(true)
 })
 
-it.each([en, zh])('shows the intro caution above the PTC recommendation and outside the system permissions section', (dictionary) => {
+it.each([
+  [en, 'Agent Mode'],
+  [zh, '智能体模式'],
+] as const)('shows the intro caution above the recommendation and outside the system permissions section', (dictionary, mode) => {
   const f = fixture()
   f.publish({ ...observe(value) })
   render(<PermissionPanel {...f.props} t={makeTranslate(dictionary)} />)
@@ -558,13 +561,14 @@ it.each([en, zh])('shows the intro caution above the PTC recommendation and outs
   expect(caution.tagName).toBe('STRONG')
   const introParagraph = caution.closest('p')!
   expect(introParagraph.textContent).toBe(dictionary.intro.replace('{caution}', dictionary.introCaution))
-  const ptc = screen.getByText(dictionary.ptcRecommendation)
+  const recommendation = screen.getByText(dictionary.agentModeRecommendation)
+  expect(recommendation.textContent).toContain(mode)
   const heading = screen.getByRole('heading', { name: dictionary.title })
   const requirements = screen.getByRole('region', { name: dictionary.title })
   expect(within(requirements).queryByText(dictionary.introCaution)).toBeNull()
-  expect(within(requirements).queryByText(dictionary.ptcRecommendation)).toBeNull()
-  expect(introParagraph.compareDocumentPosition(ptc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(ptc.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(within(requirements).queryByText(dictionary.agentModeRecommendation)).toBeNull()
+  expect(introParagraph.compareDocumentPosition(recommendation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(recommendation.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
 it('lets a Windows user allow system input requests without macOS permission controls', async () => {
@@ -621,10 +625,10 @@ it.each([true, false, null] as const)('omits system permissions on Windows and p
   const intro = screen.getByText(en.introCaution)
   const instructions = screen.getByText(en.windowsInstructions)
   const privileges = screen.getByText(en.standardPrivileges)
-  const ptc = screen.getByText(en.ptcRecommendation)
+  const recommendation = screen.getByText(en.agentModeRecommendation)
   expect(intro.compareDocumentPosition(instructions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(instructions.compareDocumentPosition(privileges) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(privileges.compareDocumentPosition(ptc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(privileges.compareDocumentPosition(recommendation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   if (sessionLocked === true) {
     const note = screen.getByText(en.windowsLockedTitle).closest('[role="note"]')!
     expect(within(note as HTMLElement).getByText(en.windowsLockedBody)).toBeTruthy()
@@ -700,18 +704,38 @@ it.each([[true, true], [false, true], [false, false], [null, true]] as const)('o
   } else expect(onDismiss).toHaveBeenCalledOnce()
 })
 
-it('shows the built-in description and the localized preview, and hides permissions when the switch is off', () => {
+it('supplies the localized feature image to the shared preview independently of activation', () => {
+  const renderFactorySlot = vi.fn((_name: string, _input: unknown) => null)
+  const view = render(<ComputerUsePreview t={makeTranslate(en)} chinese={() => false} renderFactorySlot={renderFactorySlot} />)
+  expect(renderFactorySlot.mock.lastCall?.[0]).toBe('plugins.detail.preview')
+  expect(renderFactorySlot.mock.lastCall?.[1]).toMatchObject({ title: en.computerUse, image: { alt: en.computerUseDescription } })
+  expect(renderFactorySlot.mock.lastCall?.[1]).toHaveProperty('image.src', expect.stringContaining('preview.svg'))
+  view.rerender(<ComputerUsePreview t={makeTranslate(zh)} chinese={() => true} renderFactorySlot={renderFactorySlot} />)
+  expect(renderFactorySlot.mock.lastCall?.[0]).toBe('plugins.detail.preview')
+  expect(renderFactorySlot.mock.lastCall?.[1]).toMatchObject({ title: zh.computerUse, image: { alt: zh.computerUseDescription } })
+  expect(renderFactorySlot.mock.lastCall?.[1]).toHaveProperty('image.src', expect.stringContaining('preview.zh.svg'))
+})
+
+it('shows the built-in description and hides permissions when the switch is off', () => {
   const f = fixture()
-  const view = render(<ComputerUseSettings {...f.props} view="summary" chinese={() => false} />)
+  const view = render(<ComputerUseSettings {...f.props} view="summary" />)
   expect(screen.getByText(en.computerUseDescription)).toBeTruthy()
-  view.rerender(<ComputerUseSettings {...f.props} view="page" chinese={() => false} />)
+  view.rerender(<ComputerUseSettings {...f.props} view="page" />)
   expect(document.querySelector('[data-cua-settings]')).toBeTruthy()
-  const preview = screen.getByRole('img', { name: en.computerUseDescription })
-  expect(preview.getAttribute('src')).toContain('preview.svg')
   act(() => { f.input.set({ ...f.input.getSnapshot(), value: { ...f.input.getSnapshot().value, enabled: false } }) })
-  view.rerender(<ComputerUseSettings {...f.props} view="page" chinese={() => true} />)
-  expect(preview.getAttribute('src')).toContain('preview.zh.svg')
   expect(document.querySelector('[data-cua-settings]')).toBeNull()
+})
+
+it('uses the standard detail button with the current profile state while keeping the sidebar switch separate', () => {
+  const f = fixture()
+  const renderFactorySlot = vi.fn(() => null)
+  render(<ComputerUseControl {...f.props} view="detail" renderFactorySlot={renderFactorySlot} setEnabled={vi.fn()} openDetails={vi.fn()} />)
+  expect(screen.queryByRole('switch')).toBeNull()
+  expect(renderFactorySlot).toHaveBeenCalledWith('plugins.detail.toggle', expect.objectContaining({
+    label: en.enableComputerUse, checked: true, primary: true, busy: false, disabled: false,
+  }))
+  act(() => { f.publish({ changing: true }) })
+  expect(renderFactorySlot).toHaveBeenLastCalledWith('plugins.detail.toggle', expect.objectContaining({ busy: true, disabled: true }))
 })
 
 it('shows setup only after a saved activation and reports rejected profile writes', async () => {
@@ -724,20 +748,26 @@ it('shows setup only after a saved activation and reports rejected profile write
   const initial = () => { f.input.set({ ...f.input.getSnapshot(), value: { ...f.input.getSnapshot().value, enabled: false } }) }
   initial()
   f.publish(observe(value))
-  render(<ComputerUseControl {...f.props} setEnabled={setEnabled} openDetails={openDetails} />)
+  render(<ComputerUseControl {...f.props} view="sidebar" renderFactorySlot={vi.fn()} setEnabled={setEnabled} openDetails={openDetails} />)
   const toggle = screen.getByRole('switch', { name: en.enableComputerUse })
   for (const error of [false, new Error('offline'), 'denied']) {
     if (error === false) setEnabled.mockResolvedValueOnce(false)
     else setEnabled.mockRejectedValueOnce(error)
     fireEvent.click(toggle)
-    const message = error === false ? en.inputNotSaved : String(error).replace('Error: ', '')
-    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(message) })
+    const toast = await screen.findByRole('alert')
+    expect(toast.textContent).toBe(en.failedEnable)
+    expect(toast.parentElement).toBe(document.body)
     expect(toggle.getAttribute('aria-checked')).toBe('false')
   }
   for (const button of [en.later, en.openSetup]) {
     fireEvent.click(toggle)
     fireEvent.click(await screen.findByRole('button', { name: button }))
     expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    setEnabled.mockRejectedValueOnce(new Error('Failed to fetch'))
+    fireEvent.click(toggle)
+    expect((await screen.findByRole('alert')).textContent).toBe(en.failedDisable)
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(toggle)
     await waitFor(() => { expect(toggle.getAttribute('aria-checked')).toBe('false') })
   }

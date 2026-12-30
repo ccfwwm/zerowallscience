@@ -83,10 +83,10 @@ function snapshotWith(
   nodes: ToolResultNode[],
   subCalls: readonly ToolCallBlock[],
   runningCalls: StartedToolCall[] = [],
-): ChatSnapshot {
+) {
   const nestedNodes = nodes.map(node => ({ ...node, subCalls }))
   const nestedRunningCalls = runningCalls.map(call => ({ ...call, subCalls }))
-  return toolChatSnapshot(nestedNodes, nestedRunningCalls)
+  return { snapshot: toolChatSnapshot(nestedNodes, nestedRunningCalls), running: runningCalls.length > 0 }
 }
 
 /** Test-owned AppFrame role: declares and renders the Chat view list. */
@@ -109,15 +109,15 @@ const ROOT_CHILDREN = {
 /**
  * Same real-stack bench as the toolview-slot spec: renderer, Chat target, and
  * Tool registrations; fakes only at service boundaries.
- * @param snapshot - Chat snapshot the conversation binding serves.
+ * @param fixture - Chat target and Session activity supplied by the test.
  * @param transcriptView - saved work-details mode; omitted, Chat uses its Web default.
  */
-async function bench(snapshot: ChatSnapshot, transcriptView?: TranscriptViewMode) {
+async function bench(fixture: { snapshot: ChatSnapshot; running: boolean }, transcriptView?: TranscriptViewMode) {
   const runtime = await SlotTestRuntime.create()
   runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   runtimes.push(runtime)
   const ctx = runtime.ctx
-  const chat = createSnapshotStore(snapshot)
+  const chat = createSnapshotStore(fixture.snapshot)
   const conversation = createSnapshotStore(EMPTY_CONVERSATION_SNAPSHOT)
   const events = new ConversationEventRegistry(ctx)
   const views = new ConversationViewRegistry(ctx)
@@ -143,7 +143,7 @@ async function bench(snapshot: ChatSnapshot, transcriptView?: TranscriptViewMode
   await runtime.sessions.add({
     id: SID,
     summary: { title: 'S', displayTitle: 'S', cwd: '/w' },
-    snapshot: { running: snapshot.legacy.runningCalls.length > 0 },
+    snapshot: { running: fixture.running },
   })
   await runtime.sessions.retainFor(runtime.ctx, SID, { source: 'mainView', facets: { conversation: true } }).ready
   const layout = { openDetails: vi.fn(), closeDetails: vi.fn() }
@@ -275,7 +275,7 @@ describe('program sub-calls through the real chat machinery', () => {
       .toBe('Source code')
   })
 
-  it('heads an Auto-denied program call with the denial and no program description', async () => {
+  it('keeps the description of a program call Auto mode rejected and gives the reason under its source row', async () => {
     const parent = 'call-64'
     const denied: ToolResultNode = {
       ...codeResult(10, parent), isError: true, content: [],
@@ -283,12 +283,25 @@ describe('program sub-calls through the real chat machinery', () => {
     }
     const b = await bench(snapshotWith([denied], []))
     const view = mountApp(b.runtime)
-    const header = view.container.querySelector('[data-program-call] [data-disclosure-row]')!
-    expect(header.textContent).toBe('Tool callRejected by Auto review')
+    const header = view.container.querySelector('[data-program-call][data-state="error"] [data-disclosure-row]')!
+    expect(header.textContent).toBe('List the notes directoryFailed')
     fireEvent.click(header)
-    expect(view.container.querySelector('[data-variant="code"] [data-disclosure-row]')?.textContent)
-      .toBe('Source codeRejected by Auto review')
-    expect(view.queryByText('List the notes directory')).toBeNull()
+    const source = view.container.querySelector('[data-variant="code"] [data-disclosure-row]')!
+    expect(source.textContent).toBe('Source codeList the notes directory')
+    fireEvent.click(source)
+    expect(view.getByText('Tool was not executed. Reason: not authorized')).toBeTruthy()
+  })
+
+  it('shows a program call Auto mode allowed but did not run as stopped', async () => {
+    const parent = 'call-64'
+    const stopped: ToolResultNode = {
+      ...codeResult(10, parent), isError: true, content: [],
+      error: { name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_STOPPED', reason: 'Call 1: not authorized' },
+    }
+    const b = await bench(snapshotWith([stopped], []))
+    const view = mountApp(b.runtime)
+    const header = view.container.querySelector('[data-program-call][data-state="stopped"] [data-disclosure-row]')!
+    expect(header.textContent).toBe('List the notes directoryStopped')
   })
 
   it('lists the first sub-calls of a long program above an omission row', async () => {

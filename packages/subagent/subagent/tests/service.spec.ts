@@ -6,7 +6,7 @@ import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { AgentModel, modelSelectionProjectionDefinition, type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { MemorySessionDataService, createUnpublishedSession, mountAgentLoopTestDependencies, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createUnpublishedSession, mountAgentLoopTestDependencies, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -34,11 +34,11 @@ function fakeParent(id = 'parent-1'): Agent {
 }
 
 const ALL_CAPS: SubagentCapabilities = {
-  agentOptions: true, agentPreset: true, outputSchema: true,
+  agentOptions: true, agentPreset: true,
   depthLimit: true,
 }
 const NO_CAPS: SubagentCapabilities = {
-  agentOptions: false, agentPreset: false, outputSchema: false,
+  agentOptions: false, agentPreset: false,
   depthLimit: false,
 }
 
@@ -82,14 +82,14 @@ async function service(withAgents = true): Promise<{ ctx: Context; subagents: Su
   const ctx = new Context()
   if (withAgents) {
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(AgentLoop, {})
   } else {
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
 
   }
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   const subagents = ctx.subagents
   contexts.set(subagents, ctx)
   onTestFinished(() => ctx.fiber.dispose())
@@ -181,11 +181,11 @@ describe('SubagentRuntime', () => {
 
   it('releases its catalog projection binding with the service fiber', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
 
     await mountWorkingDirectoryFixture(ctx)
-    const fiber = await ctx.plugin(SubagentRuntime)
+    const fiber = await ctx.use(SubagentRuntime)
     const parent = await createUnpublishedSession(ctx, { id: brandString<SessionId>('catalog-parent') })
     parent.append('subagent/catalog', {
       version: 0,
@@ -293,7 +293,7 @@ describe('SubagentRuntime', () => {
 
   it('keeps a local child selection unchanged when its runtime has no LLM service', async () => {
     const { ctx, subagents } = await service(false)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(AgentRegistry)
     const projection = await ctx.sessionProjections.register(modelSelectionProjectionDefinition)
     const unused = (): never => { throw new Error('selection fixture does not drive the Agent') }
     const idleAgent = async (id: string): Promise<Agent> => {
@@ -304,13 +304,14 @@ describe('SubagentRuntime', () => {
         model: new AgentModel(() => projection.stateOf(session), session, options),
         inbox: unsupportedInbox(),
         cancel() {}, whenIdle: async () => {}, runMaintenance: unused,
+        wake: () => {},
         send: unused, followup: unused, steer: unused, inject: unused,
       }
     }
     const root = await idleAgent('no-llm-root')
     const child = await idleAgent('no-llm-child')
-    await ctx.agents.register(root)
-    await ctx.agents.register(child)
+    await registerTestAgent(ctx, root)
+    await registerTestAgent(ctx, child)
     bindSubagentActivation(ctx, child, root)
     try {
       expect(ctx.get('llm')).toBeUndefined()
@@ -340,7 +341,6 @@ describe('SubagentRuntime', () => {
 
   it.each([
     ['agentOptions', { agentOptions: { model: 'child-model' } }],
-    ['outputSchema', { outputSchema: { type: 'object', properties: {} } }],
     ['depthLimit', { maxDepth: 1 }],
   ] as const)('rejects unsupported %s before provider startup', async (_capability, override) => {
     const { subagents } = await service()
@@ -368,14 +368,12 @@ describe('SubagentRuntime', () => {
     expect(ctx.agents.get(brandString<SessionId>('reserved-child'))).toBeUndefined()
   })
 
-  it('validates depth and schema semantics before provider startup', async () => {
+  it('validates depth before provider startup', async () => {
     const { subagents } = await service()
     const provider = new StubProvider('strong')
     subagents.registerProvider(provider)
     await expect(start(subagents, 'strong', baseRequest({ maxDepth: -1 })))
       .rejects.toThrow('non-negative safe integer')
-    await expect(start(subagents, 'strong', baseRequest({ outputSchema: { type: 'string' } as never })))
-      .rejects.toThrow()
     expect(provider.startCount).toBe(0)
     expect(() => { assertSubagentMaxDepth(undefined) }).not.toThrow()
   })
@@ -598,6 +596,8 @@ describe('subagent descriptors', () => {
     expect(foldSubagentDescriptor([event(current), event(historical)])).toEqual(current)
     expect(foldSubagentDescriptor([event({ ...historical, toolFilter: { deny: ['bash'] } })]))
       .toMatchObject({ toolFilter: { deny: ['bash'] } })
+    const restricted = { ...historical, toolFilter: { allow: [], deny: ['bash'] } }
+    expect(foldSubagentDescriptor([event(restricted)])).toStrictEqual(restricted)
     expect(foldSubagentDescriptor([event({ ...current, version: SUBAGENT_DESCRIPTOR_VERSION + 1 }), event(historical)]))
       .toBeUndefined()
   })
@@ -688,6 +688,27 @@ describe('subagent descriptors', () => {
       label: 'l',
       toolFilter: { except: ['bash'] },
     }, 'toolFilter has unknown field "except"'],
+    ['unknown filter field before invalid list items', {
+      version: SUBAGENT_DESCRIPTOR_VERSION,
+      mode: 'continuable',
+      provider: 'spawn',
+      label: 'child',
+      toolFilter: { allow: [2], extra: true },
+    }, 'toolFilter has unknown field "extra"'],
+    ['unknown payload field before an unknown filter field', {
+      version: SUBAGENT_DESCRIPTOR_VERSION,
+      mode: 'continuable',
+      provider: 'spawn',
+      label: 'child',
+      extra: true,
+      toolFilter: { except: true },
+    }, 'payload has unknown field "extra"'],
+    ['missing label before an unknown filter field', {
+      version: SUBAGENT_DESCRIPTOR_VERSION,
+      mode: 'continuable',
+      provider: 'spawn',
+      toolFilter: { except: true },
+    }, 'label must be a string'],
     ['empty tool filter', {
       version: SUBAGENT_DESCRIPTOR_VERSION,
       mode: 'continuable',
@@ -710,7 +731,9 @@ describe('subagent descriptors', () => {
       toolFilter: { deny: [7] },
     }, 'toolFilter.deny must be an array of strings'],
   ])('rejects a malformed persisted descriptor: %s', (_case, data, detail) => {
-    expect(() => foldSubagentDescriptor([event(data)])).toThrow(detail)
+    expect(() => foldSubagentDescriptor([event(data)])).toThrow(expect.objectContaining({
+      code: 'NOT_RESUMABLE', message: `persisted subagent descriptor ${detail}`,
+    }))
   })
 })
 

@@ -19,7 +19,7 @@ const GOOD_BUNDLE = `window.__ModuleLoader__.load({ id: '@zerowall/dsh-zotero', 
   require('react')
   require('react/jsx-runtime')
   require('@deepseek-ai/dsh-client-store')
-  require('@deepseek-ai/dsh-client-ui-primitives')
+  require('@deepseek-ai/dsh-client-ui-primitives/client')
   return { apply() {}, inject: ['locale'] }
 } });`
 

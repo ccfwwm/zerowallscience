@@ -4,7 +4,7 @@
 
 Web 插件表：[dsh-client-modules](../../packages/client/modules) 中 client 模块系统的 Node 半，以 `ctx.clientModules`（`ClientModuleRegistry`）形式提供。它扫描宿主 Loader 的 entry，找出声明了 `dsh.client` 的包，组合出 `window.__DSH_BOOT__` entry 图，在 `/plugins` 下提供带版本的单资源或多资源 combo 脚本，并以启动协议行回应每次 index 注入收集——这是同一个服务的四个面。它是 Web GUI 栈的一项可选能力，不属于 agent loop（智能体循环）主干，并且是 [dsh-host-webserver](../../packages/host/webserver) 的消费方：[web-server.md](web-server.zh.md) 所述的载体提供本服务注册的前缀路由与其回应的 `webserver/index-inject` 事件。同一个包的浏览器半（`ctx.modules`，即拉取并物化这些 bundle 的 lazy CJS 模块表）属于内核机件，记录在[包 README](../../packages/client/modules/README.zh.md)中，不在本页。
 
-源码：[`packages/client/modules/src/client/manifest.ts`](../../packages/client/modules/src/client/manifest.ts)
+源码：[`packages/client/modules/src/protocol.ts`](../../packages/client/modules/src/protocol.ts)
 
 ## wire
 
@@ -222,23 +222,4 @@ onGraphChanged(listener: () => void): () => void
 Types: [Principal](typert.zh.md)
 
 Source: [`packages/client/modules/src/index.ts`](../../packages/client/modules/src/index.ts)
-
-<a id="ctxconfig--syncedconfigservice"></a>
-
-### `ctx.config` — `SyncedConfigService`
-
-Read-only access to other packages' synced Config; a plugin receives its own through `apply`.
-
-```ts cordis-catalog
-/**
- * The synced Config object of a package's current plugin activation, as that activation's `apply` received it. Each
- * activation receives a new object, so the result changes when the plugin is replaced. The caller states the
- * package's shared Config type.
- * @param packageName - package name of the graph row.
- * @returns the object, or undefined while no activation of the package is running.
- */
-resolveConfigByPackage<C>(packageName: string): SyncedConfig<C> | undefined
-```
-
-Source: [`packages/client/config/src/types.ts`](../../packages/client/config/src/types.ts)
 <!-- END GENERATED cordis-surface -->

@@ -10,7 +10,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e17ca93ed41d9c077dda2895b3f31754b492e6a0cbc20cd5b35ea87676a03ee2"
+    "sha256": "e17ca93ed41d9c077dda2895b3f31754b492e6a0cbc20cd5b35ea87676a03ee2",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "academic-paper-reviewer",
@@ -23,7 +32,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "d19f70c98a7f6f154054fe834c15e71ffa868b11ca9a6bf185f317941bac9fb5"
+    "sha256": "d19f70c98a7f6f154054fe834c15e71ffa868b11ca9a6bf185f317941bac9fb5",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "academic-pipeline",
@@ -36,7 +54,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "750e1636722d47200f80de2dc54f1654f645007f600ba70ef53c1c3bf3a91344"
+    "sha256": "750e1636722d47200f80de2dc54f1654f645007f600ba70ef53c1c3bf3a91344",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "adaptyv",
@@ -49,7 +76,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "8430e64d272ffb445670b894d7853da2cb6fcb59760bdaa79f509a2060c07fa0"
+    "sha256": "8430e64d272ffb445670b894d7853da2cb6fcb59760bdaa79f509a2060c07fa0",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "aeon",
@@ -64,7 +100,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "1cbcf0c19e0b2b0783580aac5b2c2b4e035538d5e7fc0b03aa095bddf70e19ee"
+    "sha256": "1cbcf0c19e0b2b0783580aac5b2c2b4e035538d5e7fc0b03aa095bddf70e19ee",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "alphafold2",
@@ -77,7 +122,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "dd0e84a05e8848bfd6a3c26317eed819c1354b75dafa4d66742f4a01bf5d9408"
+    "sha256": "dd0e84a05e8848bfd6a3c26317eed819c1354b75dafa4d66742f4a01bf5d9408",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "analysis-workflow",
@@ -101,7 +155,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "8ec47ce1855c7032e8eeab9859a700fb814307e000352a4f48f2a604b0c13407"
+    "sha256": "8ec47ce1855c7032e8eeab9859a700fb814307e000352a4f48f2a604b0c13407",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "analytical-method-validation",
@@ -114,7 +177,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "1864abfc9aed396c83b8f58dc8515f7d312a5595db24bc429cd7ae6b8afa069e"
+    "sha256": "1864abfc9aed396c83b8f58dc8515f7d312a5595db24bc429cd7ae6b8afa069e",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "anndata",
@@ -129,7 +201,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "aaac7fb21190169a672a8f3bf93dfdf226a8b0070668297c0bec9768f4267079"
+    "sha256": "aaac7fb21190169a672a8f3bf93dfdf226a8b0070668297c0bec9768f4267079",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "arboreto",
@@ -144,7 +225,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "b0168d7b2327acbeb942dc662bb06b6e4dfb85f1507c4190730adaa7150b0d97"
+    "sha256": "b0168d7b2327acbeb942dc662bb06b6e4dfb85f1507c4190730adaa7150b0d97",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "astropy",
@@ -159,7 +249,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "f3f28d3a3525c5f149bfb1d31d0c9345082ef30460b998075b623c9978a1b811"
+    "sha256": "f3f28d3a3525c5f149bfb1d31d0c9345082ef30460b998075b623c9978a1b811",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bear-counter",
@@ -172,7 +271,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "b31303f5d73342727b1445d932c15dc619f8d16d88e7b88c47aaf74450fdc3e3"
+    "sha256": "b31303f5d73342727b1445d932c15dc619f8d16d88e7b88c47aaf74450fdc3e3",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bear-map",
@@ -185,7 +293,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "8d0a07d05b41d9457dd044d696a1ca0429e0ba0b29c342865b302017eabfb33c"
+    "sha256": "8d0a07d05b41d9457dd044d696a1ca0429e0ba0b29c342865b302017eabfb33c",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bear-onboard",
@@ -198,7 +315,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "dfa33cf3ba9f2f83663363dac573caebdc8c4df652563f24feb69ddc4c8a4f3c"
+    "sha256": "dfa33cf3ba9f2f83663363dac573caebdc8c4df652563f24feb69ddc4c8a4f3c",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bear-propose",
@@ -211,7 +337,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "6a2cf91556b65d0d69701f2acc0b8b8e44faa6ba8c48961fb09a7f8c33fe7580"
+    "sha256": "6a2cf91556b65d0d69701f2acc0b8b8e44faa6ba8c48961fb09a7f8c33fe7580",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bear-review",
@@ -224,7 +359,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "5501a38b0e0b906877d967cf51b245f0f6006c012373ef9452e24b06bfbf65c6"
+    "sha256": "5501a38b0e0b906877d967cf51b245f0f6006c012373ef9452e24b06bfbf65c6",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bear-scoop",
@@ -237,7 +381,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "658cbf5d325af059b725eb58448761e4ff9235bf45fc214b113d2ab132df2510"
+    "sha256": "658cbf5d325af059b725eb58448761e4ff9235bf45fc214b113d2ab132df2510",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bear-support",
@@ -250,7 +403,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "cefd1eda48cb06486898a2eac06899cccabac07adfc438dd96beb851d82b31b1"
+    "sha256": "cefd1eda48cb06486898a2eac06899cccabac07adfc438dd96beb851d82b31b1",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bear-trace",
@@ -263,7 +425,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "9953bf05b53690b949fc8f282eb9b7306d329cc5a6d74f08cfb6f9ef6248a3a0"
+    "sha256": "9953bf05b53690b949fc8f282eb9b7306d329cc5a6d74f08cfb6f9ef6248a3a0",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "benchling-integration",
@@ -276,7 +447,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "ccd4138363ce2434efbc306462c96ba30b73e5e3bdf6a6dfab148857e0a80f8e"
+    "sha256": "ccd4138363ce2434efbc306462c96ba30b73e5e3bdf6a6dfab148857e0a80f8e",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bibliometric-analysis",
@@ -289,7 +469,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "18bfaf31b1b3f663aeea114725f3778f8b290a11ca10c7569c4e6b492cd84cbd"
+    "sha256": "18bfaf31b1b3f663aeea114725f3778f8b290a11ca10c7569c4e6b492cd84cbd",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bids",
@@ -302,7 +491,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "20709a1e4ae82238b9759c0ebd52d93940cce50f2262debb81a107801f2678e7"
+    "sha256": "20709a1e4ae82238b9759c0ebd52d93940cce50f2262debb81a107801f2678e7",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bio-plausibility",
@@ -315,7 +513,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "eb19e9061bc2157f6f225bc85e295ac1b5888ffae3df88736ead66887a482e35"
+    "sha256": "eb19e9061bc2157f6f225bc85e295ac1b5888ffae3df88736ead66887a482e35",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bioinfor-literature-search-digest",
@@ -328,7 +535,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "00af58841b9e7adf734419e192791b60f08827acecb5d327bdb32c345f6993c1"
+    "sha256": "00af58841b9e7adf734419e192791b60f08827acecb5d327bdb32c345f6993c1",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bioinfor-public-data-access",
@@ -341,7 +557,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "311b8e5f1afd2efe6f7a65300bcba6a4ed857470c47b2428eba5bc41d2bd0896"
+    "sha256": "311b8e5f1afd2efe6f7a65300bcba6a4ed857470c47b2428eba5bc41d2bd0896",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "biopython",
@@ -356,7 +581,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "2f007f54d20fa4f6e2ef1bd500193a62bd6d3aeed264402698a9db2e9e176b0f"
+    "sha256": "2f007f54d20fa4f6e2ef1bd500193a62bd6d3aeed264402698a9db2e9e176b0f",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bioservices",
@@ -371,7 +605,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "86f1653791d1d7e6098374efbecf70ec2bfe641f73a2d0fbac4bf06b15bada1e"
+    "sha256": "86f1653791d1d7e6098374efbecf70ec2bfe641f73a2d0fbac4bf06b15bada1e",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "boltz",
@@ -384,7 +627,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "d3325e74a5f0bae10718cc2e0422bbc0fbc6313dffe76f7694e6a070773d2db3"
+    "sha256": "d3325e74a5f0bae10718cc2e0422bbc0fbc6313dffe76f7694e6a070773d2db3",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "boltz2-nim",
@@ -403,6 +655,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -416,7 +677,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "165fe39b9d2d7c6a7e534cedb06e1a28841be1d8e2395eaba0dcd04f60dc97c6"
+    "sha256": "165fe39b9d2d7c6a7e534cedb06e1a28841be1d8e2395eaba0dcd04f60dc97c6",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "bulk-rnaseq",
@@ -431,7 +701,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "5d5dc9e45b1f3ab5784470bdfa66a7d4bd528314d3b9f041f36607e0a9568f69"
+    "sha256": "5d5dc9e45b1f3ab5784470bdfa66a7d4bd528314d3b9f041f36607e0a9568f69",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "cellxgene-census",
@@ -446,7 +725,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "f4c303af8a53f2b1c219e0c7f2570743994c163f26672a31d5b1c2bce8d8fb6a"
+    "sha256": "f4c303af8a53f2b1c219e0c7f2570743994c163f26672a31d5b1c2bce8d8fb6a",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "chai1",
@@ -459,7 +747,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "c4b5f6874915b0d518e247289dd280d70f3b14ed6bfc0059786dc3a171783262"
+    "sha256": "c4b5f6874915b0d518e247289dd280d70f3b14ed6bfc0059786dc3a171783262",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "cirq",
@@ -474,7 +771,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "ee8d745f2791287f3f24cd4d2a67274f50c64aede003d2bdab70ebde576c2843"
+    "sha256": "ee8d745f2791287f3f24cd4d2a67274f50c64aede003d2bdab70ebde576c2843",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "citation-receipts",
@@ -495,7 +801,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "3a5e85d1e2bc9a8b24f6ef65b88cc426974d4bee3494fea40bb866f0bbd9a50b"
+    "sha256": "3a5e85d1e2bc9a8b24f6ef65b88cc426974d4bee3494fea40bb866f0bbd9a50b",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "citation-reviewer",
@@ -519,7 +834,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "1bf9ecfbd1506dfac388f143e52bf262c2e90716f62e180144559ff2df136373"
+    "sha256": "1bf9ecfbd1506dfac388f143e52bf262c2e90716f62e180144559ff2df136373",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "clinical-decision-support",
@@ -532,7 +856,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "9d3c602f4477f280e115ef61d41b87ad403f51cdf19f9a9f728cc2281f074c63"
+    "sha256": "9d3c602f4477f280e115ef61d41b87ad403f51cdf19f9a9f728cc2281f074c63",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "clinical-reports",
@@ -545,7 +878,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "bb25410026de0c9ba27935757c8bf4901013fe039fe619b286a8a9f224e5ce77"
+    "sha256": "bb25410026de0c9ba27935757c8bf4901013fe039fe619b286a8a9f224e5ce77",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "cobrapy",
@@ -560,7 +902,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "79ddbf94a156ba807d8e42f53f8b819d8913b3b56cc6c2e3cee99f85ee6aec1e"
+    "sha256": "79ddbf94a156ba807d8e42f53f8b819d8913b3b56cc6c2e3cee99f85ee6aec1e",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "code-organization",
@@ -573,7 +924,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "d75440d8f3fb6152b3b538b957ef3860165ee583743e290f1fe05cc34aa0deb7"
+    "sha256": "d75440d8f3fb6152b3b538b957ef3860165ee583743e290f1fe05cc34aa0deb7",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "codonfm-embed",
@@ -592,6 +952,15 @@
       "docker": false,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -611,6 +980,15 @@
       "docker": false,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -630,6 +1008,15 @@
       "docker": false,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -649,6 +1036,15 @@
       "docker": true,
       "network": true,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -668,6 +1064,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -687,6 +1092,15 @@
       "docker": true,
       "network": true,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -706,6 +1120,15 @@
       "docker": false,
       "network": false,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -725,6 +1148,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -744,6 +1176,15 @@
       "docker": true,
       "network": false,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -763,6 +1204,15 @@
       "docker": false,
       "network": true,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -782,6 +1232,15 @@
       "docker": false,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -801,6 +1260,15 @@
       "docker": false,
       "network": true,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -820,6 +1288,15 @@
       "docker": false,
       "network": true,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -835,7 +1312,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "5f758e6aaf57ca6b530a59c8bd5046c4fe3b9d45278e0b5f9f9765f4e9c90309"
+    "sha256": "5f758e6aaf57ca6b530a59c8bd5046c4fe3b9d45278e0b5f9f9765f4e9c90309",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "datamol",
@@ -850,7 +1336,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "35ac41a36ce5285635c39301f91d619fc8af6043fee4ab8180050128c97c7f50"
+    "sha256": "35ac41a36ce5285635c39301f91d619fc8af6043fee4ab8180050128c97c7f50",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "deep-research",
@@ -863,7 +1358,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "7198ea017c4bf025240c753168afb3ccbcbffe6299c9e9872472987c40ad3bbf"
+    "sha256": "7198ea017c4bf025240c753168afb3ccbcbffe6299c9e9872472987c40ad3bbf",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "deepchem",
@@ -878,7 +1382,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "1889fcb75669bd59aa29ca33f7c480cc45d084e04f6c2ff0e9e6a9ddb77bc7d1"
+    "sha256": "1889fcb75669bd59aa29ca33f7c480cc45d084e04f6c2ff0e9e6a9ddb77bc7d1",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "deepspot-m",
@@ -891,7 +1404,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "bd05a78b84ea6156f02ec742e706b7a9e3f63b02e59d96feb7c118979117d2d9"
+    "sha256": "bd05a78b84ea6156f02ec742e706b7a9e3f63b02e59d96feb7c118979117d2d9",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "deeptools",
@@ -906,7 +1428,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "ba7c73025bbd7d8a4524984e6be3e7b00a74a9a09fc52608eb69dc9f7c696ce4"
+    "sha256": "ba7c73025bbd7d8a4524984e6be3e7b00a74a9a09fc52608eb69dc9f7c696ce4",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "depmap",
@@ -919,7 +1450,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "9e2f5898dd034074e412fca719f6d9f5a3f08615ae3bff2d229ff2fd27d45cb7"
+    "sha256": "9e2f5898dd034074e412fca719f6d9f5a3f08615ae3bff2d229ff2fd27d45cb7",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "diffdock",
@@ -932,7 +1472,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "fe566250bcc8763c20787b666119f6e9bac8fb23cee0c25bd894b41634960661"
+    "sha256": "fe566250bcc8763c20787b666119f6e9bac8fb23cee0c25bd894b41634960661",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "diffdock-nim",
@@ -951,6 +1500,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -964,7 +1522,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "2db151c2b368cc5f602bb67c279e985aa0b9812e96ab3aaa2ea8c09d07880286"
+    "sha256": "2db151c2b368cc5f602bb67c279e985aa0b9812e96ab3aaa2ea8c09d07880286",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "domain-check",
@@ -977,7 +1544,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "f34413a8df2e2d8150eb8b88505166349ce6c1a41a0b3d769dd796c157efcfba"
+    "sha256": "f34413a8df2e2d8150eb8b88505166349ce6c1a41a0b3d769dd796c157efcfba",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "drug-discovery-pipeline",
@@ -996,6 +1572,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1009,7 +1594,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e992f5f68faa61a3d5c0c15b9f3c8f1bc99a2b81af07f1fdbc5f2878132c153b"
+    "sha256": "e992f5f68faa61a3d5c0c15b9f3c8f1bc99a2b81af07f1fdbc5f2878132c153b",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "esmfold2",
@@ -1022,7 +1616,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "5116f13193e6c350dfd25242ad3da1744509954efe1fa95de83a1cb942b30c9d"
+    "sha256": "5116f13193e6c350dfd25242ad3da1744509954efe1fa95de83a1cb942b30c9d",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "etetoolkit",
@@ -1037,7 +1640,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "2295bb86b5a3af2c6cc1344945f33f32675000793b63ad920fdd0c9cde36c2d1"
+    "sha256": "2295bb86b5a3af2c6cc1344945f33f32675000793b63ad920fdd0c9cde36c2d1",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "evo2",
@@ -1050,7 +1662,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "7f17eb6fbc757a820f2f2b7d904dbc11cee51f0eacc2ccf0a3fc412fa8419003"
+    "sha256": "7f17eb6fbc757a820f2f2b7d904dbc11cee51f0eacc2ccf0a3fc412fa8419003",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "evo2-nim",
@@ -1069,6 +1690,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1093,7 +1723,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "25376aa22b4b747ce73781611971c70294886fa6ed38c81a0a0d4f7e0c65c164"
+    "sha256": "25376aa22b4b747ce73781611971c70294886fa6ed38c81a0a0d4f7e0c65c164",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "exploratory-data-analysis",
@@ -1117,7 +1756,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "cf9274701170a12ddac0408e18919a187b969d3a116af6e34065f4ebec562fb5"
+    "sha256": "cf9274701170a12ddac0408e18919a187b969d3a116af6e34065f4ebec562fb5",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "fair-esm2",
@@ -1132,7 +1780,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "5aadbaec586005e5e42516b540cc9c3e96184226bdcd2f592e59967f3476b344"
+    "sha256": "5aadbaec586005e5e42516b540cc9c3e96184226bdcd2f592e59967f3476b344",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "figure-provenance",
@@ -1145,7 +1802,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "0e185cfd909458b0f3a95930f4f69b26ae91615b199ad89ccbb1ce7490d90d4a"
+    "sha256": "0e185cfd909458b0f3a95930f4f69b26ae91615b199ad89ccbb1ce7490d90d4a",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "figure-style",
@@ -1169,7 +1835,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "9ba47fc5aec21532c61440e58cf8ab05519d45af7c9e85da9b24ab0ea2af7b2e"
+    "sha256": "9ba47fc5aec21532c61440e58cf8ab05519d45af7c9e85da9b24ab0ea2af7b2e",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "flowio",
@@ -1184,7 +1859,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "c3368b5ec47b0eb5b6d5c1e58f411695e0aa7d0313e09abca3790c8cbb0bdfc3"
+    "sha256": "c3368b5ec47b0eb5b6d5c1e58f411695e0aa7d0313e09abca3790c8cbb0bdfc3",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "fluidsim",
@@ -1199,7 +1883,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "2e5a4832813128d4c08ca65b0e25595e2469b062e0c2a4dc86f8e65151bc9aa2"
+    "sha256": "2e5a4832813128d4c08ca65b0e25595e2469b062e0c2a4dc86f8e65151bc9aa2",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "geniml",
@@ -1212,7 +1905,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "18f24bcc4df13ad1653c6adb2fc0fa0e9090ca4fbbbdc2c70a01b030c1e2d0d0"
+    "sha256": "18f24bcc4df13ad1653c6adb2fc0fa0e9090ca4fbbbdc2c70a01b030c1e2d0d0",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "genmol-nim",
@@ -1231,6 +1933,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1244,7 +1955,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "d095aaf1c820e4b99d47a5b26d39c09d217ccabdc00aa910637976ddac32ff3e"
+    "sha256": "d095aaf1c820e4b99d47a5b26d39c09d217ccabdc00aa910637976ddac32ff3e",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "genomic-intelligence",
@@ -1257,7 +1977,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "29ec445e99f643d32512b39a832001880a76faf64a947c4cbcfb9313f67766d9"
+    "sha256": "29ec445e99f643d32512b39a832001880a76faf64a947c4cbcfb9313f67766d9",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "genomics-workflow-acceleration",
@@ -1276,6 +2005,15 @@
       "docker": true,
       "network": false,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1289,7 +2027,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e2676dfc45d61953a39a25996a5052601e18cc045e9c8e44cada35487a7479cc"
+    "sha256": "e2676dfc45d61953a39a25996a5052601e18cc045e9c8e44cada35487a7479cc",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "geopandas",
@@ -1304,7 +2051,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "bdfe0e0100e8ae3decaaaa6116838f000bc331608779851673937c5205b30f67"
+    "sha256": "bdfe0e0100e8ae3decaaaa6116838f000bc331608779851673937c5205b30f67",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "gget",
@@ -1319,7 +2075,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "0d443287252e96b95a02fad57f9830c112fcbfaecd2e4f357b0ed06d782a4a02"
+    "sha256": "0d443287252e96b95a02fad57f9830c112fcbfaecd2e4f357b0ed06d782a4a02",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "ginkgo-cloud-lab",
@@ -1332,7 +2097,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "b854a37c727b44ac34f6a18d7574dc0271ebec878a2d6285a88f8ea4a1ec45e0"
+    "sha256": "b854a37c727b44ac34f6a18d7574dc0271ebec878a2d6285a88f8ea4a1ec45e0",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "glycoengineering",
@@ -1345,7 +2119,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "063df62935aca285e688d655c2b9ddc61289b5b2298e6e0e056f31c41b5fa3ad"
+    "sha256": "063df62935aca285e688d655c2b9ddc61289b5b2298e6e0e056f31c41b5fa3ad",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "gtars",
@@ -1358,7 +2141,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "6956f8a5d6cf00491ad3aa821d251165f52ca0e7c8a15b08c9259d567ff2746f"
+    "sha256": "6956f8a5d6cf00491ad3aa821d251165f52ca0e7c8a15b08c9259d567ff2746f",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "histolab",
@@ -1373,7 +2165,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "7d5575eba5f25b19391c5ca0d77320d60281362319abc3f2aacd11c5c9e12d8b"
+    "sha256": "7d5575eba5f25b19391c5ca0d77320d60281362319abc3f2aacd11c5c9e12d8b",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "hugging-science",
@@ -1386,7 +2187,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "2f67c0bef877ef039dadd53caac9b32f965a36ca2d7f0a9093fd25c044ef2eab"
+    "sha256": "2f67c0bef877ef039dadd53caac9b32f965a36ca2d7f0a9093fd25c044ef2eab",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "hypogenic",
@@ -1399,7 +2209,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "c66b2f3890004278afe4c99b25d5d67bb85476c48be687c4950c86f4a5973d8e"
+    "sha256": "c66b2f3890004278afe4c99b25d5d67bb85476c48be687c4950c86f4a5973d8e",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "hypothesis-generation",
@@ -1412,7 +2231,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "eb935e3512185e5f6be0956d5b4ec1dd3a48f475b71c846567cc44e5f756d771"
+    "sha256": "eb935e3512185e5f6be0956d5b4ec1dd3a48f475b71c846567cc44e5f756d771",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "image-base64-render",
@@ -1425,7 +2253,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "750c35a1a863e97d0419421fb841c4c3cb9f3e21c071c25a4ec800a7a8ae33ce"
+    "sha256": "750c35a1a863e97d0419421fb841c4c3cb9f3e21c071c25a4ec800a7a8ae33ce",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "imaging-data-commons",
@@ -1438,7 +2275,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "fb0b7574c82be87af9f63478ef32ebcb6b66278f828b6fac5909b8cb862ae616"
+    "sha256": "fb0b7574c82be87af9f63478ef32ebcb6b66278f828b6fac5909b8cb862ae616",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "indication-dossier",
@@ -1451,7 +2297,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "b594c7e6e8135ac958c67c0507eef473225790d6d7582da2c05f8fe72e1465c4"
+    "sha256": "b594c7e6e8135ac958c67c0507eef473225790d6d7582da2c05f8fe72e1465c4",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "iso-standards-readiness",
@@ -1464,7 +2319,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "30d69250383ab41f1f7d63cbcad7c361adc6f620588a099429c5495d8f6f76d0"
+    "sha256": "30d69250383ab41f1f7d63cbcad7c361adc6f620588a099429c5495d8f6f76d0",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "kermt-add-cmim-pretrain",
@@ -1483,6 +2347,15 @@
       "docker": true,
       "network": false,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1502,6 +2375,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1521,6 +2403,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1540,6 +2431,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1559,6 +2459,15 @@
       "docker": true,
       "network": false,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1578,6 +2487,15 @@
       "docker": true,
       "network": false,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1597,6 +2515,15 @@
       "docker": true,
       "network": false,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1616,6 +2543,15 @@
       "docker": true,
       "network": false,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1629,7 +2565,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "5a8de9df79eb0401f5c11427fa359ab4d99f6d2d821df64f71f638ebab73dbad"
+    "sha256": "5a8de9df79eb0401f5c11427fa359ab4d99f6d2d821df64f71f638ebab73dbad",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "lamindb",
@@ -1644,7 +2589,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e1f19a5f54060d70446dd266614f1640d022818ba91b11c6c5e0aaab0ddd1bea"
+    "sha256": "e1f19a5f54060d70446dd266614f1640d022818ba91b11c6c5e0aaab0ddd1bea",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "large-file",
@@ -1657,7 +2611,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "079d1bbdd78ee2f28208bf22cd3bb9df529370a73344e11be08e5824f6838542"
+    "sha256": "079d1bbdd78ee2f28208bf22cd3bb9df529370a73344e11be08e5824f6838542",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "latchbio-integration",
@@ -1670,7 +2633,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "3f7ca03743e0b812a1c18b842d61ebbe74dac868e619cb5fa073d885f770e3cd"
+    "sha256": "3f7ca03743e0b812a1c18b842d61ebbe74dac868e619cb5fa073d885f770e3cd",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "latex-posters",
@@ -1683,7 +2655,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "b1fb48c7b617cbffe2f82ce32e3ef2ad35e93c95110287edf0a3d6ab3df5bbf7"
+    "sha256": "b1fb48c7b617cbffe2f82ce32e3ef2ad35e93c95110287edf0a3d6ab3df5bbf7",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "ligandmpnn",
@@ -1696,7 +2677,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "42c2a88666c56395675c2c7ee6e0d169a3b113fc25519b267ed8edfe3ce95b83"
+    "sha256": "42c2a88666c56395675c2c7ee6e0d169a3b113fc25519b267ed8edfe3ce95b83",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "liteparse",
@@ -1711,7 +2701,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "9b591dc9808a47d6e2bb228367f9abb71891d3cf847ed2222d8e5cc84b445cbe"
+    "sha256": "9b591dc9808a47d6e2bb228367f9abb71891d3cf847ed2222d8e5cc84b445cbe",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "literature-review",
@@ -1735,7 +2734,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "131633756204bea7f992dfae04f1bc964cf5a5a1adeb5c8c0cb86082ac79d054"
+    "sha256": "131633756204bea7f992dfae04f1bc964cf5a5a1adeb5c8c0cb86082ac79d054",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "managed-model-endpoints",
@@ -1748,7 +2756,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "baa55ccb02b5009048415ba3cf33ce1fd2c5ae11adc52eca10d57f4b74a0c1e4"
+    "sha256": "baa55ccb02b5009048415ba3cf33ce1fd2c5ae11adc52eca10d57f4b74a0c1e4",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "markdown-mermaid-writing",
@@ -1761,7 +2778,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "0b49e2ebf271ceaf419855d40d6ded7e95cb6481decdfbfb3212d104034a1625"
+    "sha256": "0b49e2ebf271ceaf419855d40d6ded7e95cb6481decdfbfb3212d104034a1625",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "markitdown",
@@ -1776,7 +2802,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "93b471669c67c69333ba5b26cc9e2024d079e3a047caf49bee544177e19bd2ce"
+    "sha256": "93b471669c67c69333ba5b26cc9e2024d079e3a047caf49bee544177e19bd2ce",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "matchms",
@@ -1791,7 +2826,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "f07c0e5e65ab6351f2acafb5c52949b37f8b77857b3513b1c716dda6879b6ae8"
+    "sha256": "f07c0e5e65ab6351f2acafb5c52949b37f8b77857b3513b1c716dda6879b6ae8",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "matlab",
@@ -1804,7 +2848,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "7848d95499ae85d82ed4e5cfe4a7eb4a13004b542f835e0c423d3274de6c205f"
+    "sha256": "7848d95499ae85d82ed4e5cfe4a7eb4a13004b542f835e0c423d3274de6c205f",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "matplotlib",
@@ -1819,7 +2872,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "2e89755719e045ba67bd558e9a9622de144b271de86da5cd507cbaf7a370975e"
+    "sha256": "2e89755719e045ba67bd558e9a9622de144b271de86da5cd507cbaf7a370975e",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "medchem",
@@ -1834,7 +2896,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "0a8955ffa2b8126ef8fc8cd50de611661868aef341fa1f8f0cde04fe63d78730"
+    "sha256": "0a8955ffa2b8126ef8fc8cd50de611661868aef341fa1f8f0cde04fe63d78730",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "molecular-dynamics",
@@ -1847,7 +2918,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "0ccda4c2831a6ac99bc31d9239313588525843c2217feb3d369ee79832c7bf6a"
+    "sha256": "0ccda4c2831a6ac99bc31d9239313588525843c2217feb3d369ee79832c7bf6a",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "molfeat",
@@ -1862,7 +2942,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "fd90110b35cf4210f0f71b7e96bcf76682259d5cc5a1c048d4d2db3caf7e62ad"
+    "sha256": "fd90110b35cf4210f0f71b7e96bcf76682259d5cc5a1c048d4d2db3caf7e62ad",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "molmim-nim",
@@ -1881,6 +2970,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1900,6 +2998,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1919,6 +3026,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -1932,7 +3048,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "4c686e6a2a5d35dac358d0b7a3516e66b97f060c2cca216e2d71f6c5e586ef52"
+    "sha256": "4c686e6a2a5d35dac358d0b7a3516e66b97f060c2cca216e2d71f6c5e586ef52",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-citation",
@@ -1945,7 +3070,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "257dd626b0fe6c66228522e38a8ffb1645847b504d2f5172b2b97ca3f61fdcd1"
+    "sha256": "257dd626b0fe6c66228522e38a8ffb1645847b504d2f5172b2b97ca3f61fdcd1",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-data",
@@ -1958,7 +3092,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "fb44aa2956cc45692cb9f58c90e9ad6bb24862ffe5e697c4a5660d58e4b27be0"
+    "sha256": "fb44aa2956cc45692cb9f58c90e9ad6bb24862ffe5e697c4a5660d58e4b27be0",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-downloader",
@@ -1971,7 +3114,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "22432a59e4467ccdc0d45ea9e04da62ecc984f21762ab7e0e6dbac2dbe6e1b45"
+    "sha256": "22432a59e4467ccdc0d45ea9e04da62ecc984f21762ab7e0e6dbac2dbe6e1b45",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-experiment-log",
@@ -1984,7 +3136,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "38b6306c57b4354189c6b4ed17cc74dcacf5afd5410edafc1490885c6fd1cd72"
+    "sha256": "38b6306c57b4354189c6b4ed17cc74dcacf5afd5410edafc1490885c6fd1cd72",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-figure",
@@ -1997,7 +3158,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "c229932e85bd38985c2208097b4cfe4be32cc8da0bc6c4980b2edd70c4ebd40d"
+    "sha256": "c229932e85bd38985c2208097b4cfe4be32cc8da0bc6c4980b2edd70c4ebd40d",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-image2ppt",
@@ -2010,7 +3180,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "820073c0d53b224070b228b80902b47aa870a152c74de7ef20fd98e03f649cd4"
+    "sha256": "820073c0d53b224070b228b80902b47aa870a152c74de7ef20fd98e03f649cd4",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-literature-pipeline",
@@ -2023,7 +3202,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "b074b363ab1fe192e587550c1841dfac27fa72418d135ff13dcfb16ab55bae83"
+    "sha256": "b074b363ab1fe192e587550c1841dfac27fa72418d135ff13dcfb16ab55bae83",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-paper-card",
@@ -2036,7 +3224,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "b7c719d52b540007432dd9f8c60d104dbf375d8a76ea7ee75e42ef00b666da50"
+    "sha256": "b7c719d52b540007432dd9f8c60d104dbf375d8a76ea7ee75e42ef00b666da50",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-paper-to-patent",
@@ -2049,7 +3246,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "ec3930526502090627bd5ba0493e316be0a779f80306f461c401efdfb46050ee"
+    "sha256": "ec3930526502090627bd5ba0493e316be0a779f80306f461c401efdfb46050ee",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-paper-trans",
@@ -2062,7 +3268,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "c0f307d4c36d34ec6e147b3b05260bc489a738b6c9b8667131514641679d9496"
+    "sha256": "c0f307d4c36d34ec6e147b3b05260bc489a738b6c9b8667131514641679d9496",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-paper-xray",
@@ -2075,7 +3290,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "29ba169a9a73136644a904a4ac14bcb6d3398ee8d67fb28f3d0dbfb01ea17135"
+    "sha256": "29ba169a9a73136644a904a4ac14bcb6d3398ee8d67fb28f3d0dbfb01ea17135",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-paper2ppt",
@@ -2088,7 +3312,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "f7d66b6cfee8afd2f1cf0f8c1df83972bd941545e30882812cc7b084ead3099d"
+    "sha256": "f7d66b6cfee8afd2f1cf0f8c1df83972bd941545e30882812cc7b084ead3099d",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-paper2word",
@@ -2101,7 +3334,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "add128c59097a5590214e9f185c1614a9f82f90fd1f6f9556d26a8c6ff782491"
+    "sha256": "add128c59097a5590214e9f185c1614a9f82f90fd1f6f9556d26a8c6ff782491",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-polishing",
@@ -2114,7 +3356,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "878281b9ecafba0c8eeb40bc69a7fcedd162c2cee7955ed71c9d8726ffe5b724"
+    "sha256": "878281b9ecafba0c8eeb40bc69a7fcedd162c2cee7955ed71c9d8726ffe5b724",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-reader",
@@ -2127,7 +3378,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "3e6e3a742918cffbcc5dcf4bae4d8749c0a70cbea5e021d1e1af55bc95c41103"
+    "sha256": "3e6e3a742918cffbcc5dcf4bae4d8749c0a70cbea5e021d1e1af55bc95c41103",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-ref-verifier",
@@ -2140,7 +3400,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "5ec879cc751f4d7e5a5a2bf77d49622e5c0b8c4f337bb0d66e4233bd0dc435f9"
+    "sha256": "5ec879cc751f4d7e5a5a2bf77d49622e5c0b8c4f337bb0d66e4233bd0dc435f9",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-response",
@@ -2153,7 +3422,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "6cfb788aab5d6dff5b76643d8d34f174de7055bd5a6259676943218999daa047"
+    "sha256": "6cfb788aab5d6dff5b76643d8d34f174de7055bd5a6259676943218999daa047",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-reviewer",
@@ -2166,7 +3444,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "859a6a6927dda02b96de89c0c152ed37a2d70e801831c313890f131e7e6057fa"
+    "sha256": "859a6a6927dda02b96de89c0c152ed37a2d70e801831c313890f131e7e6057fa",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-social-science",
@@ -2179,7 +3466,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "47470ec0f4343be3de6539de3e9da39e56751d3452c1591f7abf70b2b261434d"
+    "sha256": "47470ec0f4343be3de6539de3e9da39e56751d3452c1591f7abf70b2b261434d",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-statistics",
@@ -2192,7 +3488,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "655ed80cd8e4a5fab87b71522ee3dd4a1cf738aa22cd16ee240fb735afbddd9c"
+    "sha256": "655ed80cd8e4a5fab87b71522ee3dd4a1cf738aa22cd16ee240fb735afbddd9c",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nature-writing",
@@ -2205,7 +3510,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "b5b383f6c64b77a13e877fa178bebf0b2ff71f3f3474df2939ff86e50c9ff17b"
+    "sha256": "b5b383f6c64b77a13e877fa178bebf0b2ff71f3f3474df2939ff86e50c9ff17b",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "ncats-arax",
@@ -2218,7 +3532,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "c70034980f78f73bffae015ab723eab9865e691f3388c54c9bdc88a34fcb2bb0"
+    "sha256": "c70034980f78f73bffae015ab723eab9865e691f3388c54c9bdc88a34fcb2bb0",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "networkx",
@@ -2233,7 +3556,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "61e110e72ead34021dbc5c70adde95451099924989b5d6fdf83aeef53f1bbe88"
+    "sha256": "61e110e72ead34021dbc5c70adde95451099924989b5d6fdf83aeef53f1bbe88",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "neurokit2",
@@ -2248,7 +3580,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "59a7cf819929cbcb7f78f34d0169be2a680c0013d27caf0702038e629ea7c25f"
+    "sha256": "59a7cf819929cbcb7f78f34d0169be2a680c0013d27caf0702038e629ea7c25f",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "neuropixels-analysis",
@@ -2261,7 +3602,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "65b4c4f8cdf39d5866cdf072311e3c3baca380b0a61ba65f3b284936525c9cc5"
+    "sha256": "65b4c4f8cdf39d5866cdf072311e3c3baca380b0a61ba65f3b284936525c9cc5",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nextflow",
@@ -2274,7 +3624,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e80edeae501aa7f1840d06031d9fe6d6647b736502c0eacdc096fa5d950f3138"
+    "sha256": "e80edeae501aa7f1840d06031d9fe6d6647b736502c0eacdc096fa5d950f3138",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "nvmolkit-usage",
@@ -2293,6 +3652,15 @@
       "docker": true,
       "network": true,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -2306,7 +3674,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "885900b4851a8c9ced2935f97f9bae477daada6e27898df7057386b674ce5888"
+    "sha256": "885900b4851a8c9ced2935f97f9bae477daada6e27898df7057386b674ce5888",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "onekgpd",
@@ -2319,7 +3696,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e58d35980188cfc30def43431e6ae4c9976e4cb888b9ae219a6930252e73ade5"
+    "sha256": "e58d35980188cfc30def43431e6ae4c9976e4cb888b9ae219a6930252e73ade5",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "ontology-term-resolution",
@@ -2332,7 +3718,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "167c15b2e033dd81ea4dc5140dcca59fb5ae7459de20b3694a80effa2db2d0c1"
+    "sha256": "167c15b2e033dd81ea4dc5140dcca59fb5ae7459de20b3694a80effa2db2d0c1",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "open-notebook",
@@ -2345,7 +3740,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "c4d3930f7af53da3fa377f9538393b110f7d2328259280de5105e5445295cc5e"
+    "sha256": "c4d3930f7af53da3fa377f9538393b110f7d2328259280de5105e5445295cc5e",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "openfold2-nim",
@@ -2364,6 +3768,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -2377,7 +3790,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "a1ff1b44e3fd39835f01f30363c62e553f53697cdaa7cd501f1f769f7dc2bf70"
+    "sha256": "a1ff1b44e3fd39835f01f30363c62e553f53697cdaa7cd501f1f769f7dc2bf70",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "openfold3-nim",
@@ -2396,6 +3818,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -2411,7 +3842,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "68cc77b90cdec576c0e4b0b83b340ff5055d35cb0bb889ffbb8498be47e4d389"
+    "sha256": "68cc77b90cdec576c0e4b0b83b340ff5055d35cb0bb889ffbb8498be47e4d389",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "opentrons-integration",
@@ -2424,7 +3864,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "7a6b5c19fdd6644b7a81eac9976e41b41cc388585b48ccc5526734d07d9e3bb2"
+    "sha256": "7a6b5c19fdd6644b7a81eac9976e41b41cc388585b48ccc5526734d07d9e3bb2",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "optimize-for-gpu",
@@ -2437,7 +3886,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "9ac184e078d67860864cf7920f6d6215bfefff7e06899b90215abcfbb569d96a"
+    "sha256": "9ac184e078d67860864cf7920f6d6215bfefff7e06899b90215abcfbb569d96a",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pacsomatic",
@@ -2450,7 +3908,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "9f8d149d58ed7051fbec200417993664d44c176cbe474c7ba4d22d1d0824d6f2"
+    "sha256": "9f8d149d58ed7051fbec200417993664d44c176cbe474c7ba4d22d1d0824d6f2",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "paper-download",
@@ -2471,7 +3938,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "9985ce34028e8d0470c3933aec7dad569fa62c7b7b112b2ab7c989ab95a8b387"
+    "sha256": "9985ce34028e8d0470c3933aec7dad569fa62c7b7b112b2ab7c989ab95a8b387",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "paper-narrative",
@@ -2484,7 +3960,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "151a6d283443ad78a4dce265617d2eae5e36ab4231d4eeba6b3b914625f8ca9e"
+    "sha256": "151a6d283443ad78a4dce265617d2eae5e36ab4231d4eeba6b3b914625f8ca9e",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "paper-to-report",
@@ -2497,7 +3982,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "10f03ca4539b90c4248ba75c1d27b35cf5862435dbe9b84a022b2845d4ffb0b3"
+    "sha256": "10f03ca4539b90c4248ba75c1d27b35cf5862435dbe9b84a022b2845d4ffb0b3",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "paper-writer",
@@ -2518,7 +4012,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "71c5ccf7b8b58cd0646e14cdd47a0e24bdd96d6c695bf195754c16e1ac8db986"
+    "sha256": "71c5ccf7b8b58cd0646e14cdd47a0e24bdd96d6c695bf195754c16e1ac8db986",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "parabricks",
@@ -2537,6 +4040,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -2552,7 +4064,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "8fbf0c9fc0bcb6b93ff098bed42b60f0c4c67eb34329ebb7901bad47afcd2763"
+    "sha256": "8fbf0c9fc0bcb6b93ff098bed42b60f0c4c67eb34329ebb7901bad47afcd2763",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pathogen-variant-surveillance",
@@ -2565,7 +4086,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "9a468c6bd8e66c557d019095f98ec06b574a89fa0de58e7c1f9e082e522f4102"
+    "sha256": "9a468c6bd8e66c557d019095f98ec06b574a89fa0de58e7c1f9e082e522f4102",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pathway-enrichment",
@@ -2578,7 +4108,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "0012f3253337d95ed558e4295762e94caf9bbf7a0cfb6284716c8982a838c752"
+    "sha256": "0012f3253337d95ed558e4295762e94caf9bbf7a0cfb6284716c8982a838c752",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pdf-cascade",
@@ -2599,7 +4138,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "4c133e191de659cc684a11239d87fa238dad6ac562b26ef52e5742bef5826985"
+    "sha256": "4c133e191de659cc684a11239d87fa238dad6ac562b26ef52e5742bef5826985",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pdf-explore",
@@ -2612,7 +4160,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "fa962761d264af2adf98d77b9372647e9bfe072728ad41e02283c4b01bd83e09"
+    "sha256": "fa962761d264af2adf98d77b9372647e9bfe072728ad41e02283c4b01bd83e09",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "peer-review",
@@ -2636,7 +4193,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "ab8c10f399f882f32ad492d05e12b4fb081d144b92e8b1613b7544d4f6e47aaa"
+    "sha256": "ab8c10f399f882f32ad492d05e12b4fb081d144b92e8b1613b7544d4f6e47aaa",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pennylane",
@@ -2651,7 +4217,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e9d59429a6000925ac2f1ce2a13e7bae87ba30a2eacf2837d1f220cce30a84e2"
+    "sha256": "e9d59429a6000925ac2f1ce2a13e7bae87ba30a2eacf2837d1f220cce30a84e2",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "phylogenetics",
@@ -2664,7 +4239,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "b81e12ebcb923058fbb9dfbc9201dfb64664fbea18c2c56229ec4ca471886ed8"
+    "sha256": "b81e12ebcb923058fbb9dfbc9201dfb64664fbea18c2c56229ec4ca471886ed8",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pkpd-modeling",
@@ -2677,7 +4261,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "611218ed43974dc4b67e2666dfba7de5cee4d263ea50d350cd100c4d2762f2c5"
+    "sha256": "611218ed43974dc4b67e2666dfba7de5cee4d263ea50d350cd100c4d2762f2c5",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "polars",
@@ -2692,7 +4285,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "3bd981b4aa7f83f4b7c0813556217ea59f30135b29ae4d64cfcc11774a3222c6"
+    "sha256": "3bd981b4aa7f83f4b7c0813556217ea59f30135b29ae4d64cfcc11774a3222c6",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "polars-bio",
@@ -2707,7 +4309,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "444aaebd523d00c9bb84f343bb08f1bd141fa485920b7e036dddf1f247993321"
+    "sha256": "444aaebd523d00c9bb84f343bb08f1bd141fa485920b7e036dddf1f247993321",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "primekg",
@@ -2720,7 +4331,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "48fb388b78c14e26e7c594ff1c0c81247a1d0615e606546a6e8b9c9caab6f295"
+    "sha256": "48fb388b78c14e26e7c594ff1c0c81247a1d0615e606546a6e8b9c9caab6f295",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "probe-compute-environment",
@@ -2733,7 +4353,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "c3c9478d6f7a5b9a30c8dffbb8fd39cf9492c254c649e452b1360e6d2e4e73af"
+    "sha256": "c3c9478d6f7a5b9a30c8dffbb8fd39cf9492c254c649e452b1360e6d2e4e73af",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "project-scaffold",
@@ -2746,7 +4375,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "d1fa7d010a68b52ec4dd764f871ab9d4c257469147a9fef868f14bfba1b26ade"
+    "sha256": "d1fa7d010a68b52ec4dd764f871ab9d4c257469147a9fef868f14bfba1b26ade",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "protein-binder-design",
@@ -2765,6 +4403,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -2778,7 +4425,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "ca0b6c87831ba8ad6b32e16502def2f809baf261170f00fe6f0f1386312d092f"
+    "sha256": "ca0b6c87831ba8ad6b32e16502def2f809baf261170f00fe6f0f1386312d092f",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "proteinmpnn-nim",
@@ -2797,6 +4453,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -2810,7 +4475,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "17cc39755d1ee474b714a30bfe7fa2e845d9e8ead16ce2d00a46b4078187c717"
+    "sha256": "17cc39755d1ee474b714a30bfe7fa2e845d9e8ead16ce2d00a46b4078187c717",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pufferlib",
@@ -2823,7 +4497,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e6855f2fb76f7fa1a2f73a57745dcc09fe543456162c0e9708f7bfc9a15fed29"
+    "sha256": "e6855f2fb76f7fa1a2f73a57745dcc09fe543456162c0e9708f7bfc9a15fed29",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pydeseq2",
@@ -2838,7 +4521,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "059973760adb799aa451ab3899f339c0cb77fecd640a607612720123e2539a0d"
+    "sha256": "059973760adb799aa451ab3899f339c0cb77fecd640a607612720123e2539a0d",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pydicom",
@@ -2853,7 +4545,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "f2d386b348e0d00fd9910706fc804a5c81380bcba4acd0526c5a470aeb23f525"
+    "sha256": "f2d386b348e0d00fd9910706fc804a5c81380bcba4acd0526c5a470aeb23f525",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pyhealth",
@@ -2868,7 +4569,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "5a10c9f0a7f3f7af460179a1f8e9188123da65ed4706b8be5f8cdad8c197ebd3"
+    "sha256": "5a10c9f0a7f3f7af460179a1f8e9188123da65ed4706b8be5f8cdad8c197ebd3",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pylabrobot",
@@ -2881,7 +4591,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "4fadc1f009bb713f8ca6109dbad620f72d9748bfd7b843b40d3356f4364a0976"
+    "sha256": "4fadc1f009bb713f8ca6109dbad620f72d9748bfd7b843b40d3356f4364a0976",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pymatgen",
@@ -2896,7 +4615,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "261ca27b2cf51444337bb9f46253781484f444306c321138d458d5f638203c57"
+    "sha256": "261ca27b2cf51444337bb9f46253781484f444306c321138d458d5f638203c57",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pymc",
@@ -2911,7 +4639,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "d348ad0e42d7e69a0d7813416c3730b8f8ac2f700536e7290b18ca454c80c578"
+    "sha256": "d348ad0e42d7e69a0d7813416c3730b8f8ac2f700536e7290b18ca454c80c578",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pymoo",
@@ -2926,7 +4663,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "dbbcfd4d6041b13e8087b5c85ad91069bf4e813921a4ffc3d6a1fc979b29ae45"
+    "sha256": "dbbcfd4d6041b13e8087b5c85ad91069bf4e813921a4ffc3d6a1fc979b29ae45",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pyopenms",
@@ -2941,7 +4687,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "f38d858d16015e9c8d2419dfa94e45a11c0648fead29859870894260e8372102"
+    "sha256": "f38d858d16015e9c8d2419dfa94e45a11c0648fead29859870894260e8372102",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pysam",
@@ -2956,7 +4711,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "683db7982b4d7c58a2bf5de18c9083ca5086b5b444c2253f8eea8f7313e3f925"
+    "sha256": "683db7982b4d7c58a2bf5de18c9083ca5086b5b444c2253f8eea8f7313e3f925",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pytdc",
@@ -2969,7 +4733,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "655a0fdaa0f5c9a500ea840862295723953884e3974bc57099850c6980a2d5b5"
+    "sha256": "655a0fdaa0f5c9a500ea840862295723953884e3974bc57099850c6980a2d5b5",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "pytorch-lightning",
@@ -2984,7 +4757,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "6808ebcfe12e57c41292329156c6c95c5c4421fb1c12c605844d551cfebc107a"
+    "sha256": "6808ebcfe12e57c41292329156c6c95c5c4421fb1c12c605844d551cfebc107a",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "qiskit",
@@ -2999,7 +4781,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "1ff01eb68725fb02e91f9c52b3969de63e3179f3272d6ab06b22fc339107757c"
+    "sha256": "1ff01eb68725fb02e91f9c52b3969de63e3179f3272d6ab06b22fc339107757c",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "qutip",
@@ -3014,7 +4805,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "9945ee49830c46f1a3b1063f7790bcc7a8757c6e45b5e04458e3644140dded7a"
+    "sha256": "9945ee49830c46f1a3b1063f7790bcc7a8757c6e45b5e04458e3644140dded7a",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "rdkit",
@@ -3029,7 +4829,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "78d82090014f3b9c63b640c23ad1524229379e10c0cb701b6976f9f1d4c83d3f"
+    "sha256": "78d82090014f3b9c63b640c23ad1524229379e10c0cb701b6976f9f1d4c83d3f",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "reasoning-trace",
@@ -3042,7 +4851,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "4b3f38b4d2e133d7e5692919c3f26b15d7bc22fc93505169d682dab27cc1ba45"
+    "sha256": "4b3f38b4d2e133d7e5692919c3f26b15d7bc22fc93505169d682dab27cc1ba45",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "registry-doctor",
@@ -3063,7 +4881,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "3c1e051ce377191405fa81dc9fd9da22e0a6d27089871a048f0329d24b3402d4"
+    "sha256": "3c1e051ce377191405fa81dc9fd9da22e0a6d27089871a048f0329d24b3402d4",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "relsa-severity-assessment",
@@ -3076,7 +4903,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "f9bd2c184272c411ea68d2b066ec875d87f5d85a5bb9cd94fe4714cabeab971b"
+    "sha256": "f9bd2c184272c411ea68d2b066ec875d87f5d85a5bb9cd94fe4714cabeab971b",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "remote-compute-modal",
@@ -3089,7 +4925,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "a74b44a534da61d3be1d19aaf8981f3588b8a403937234894ce0eda5de00e774"
+    "sha256": "a74b44a534da61d3be1d19aaf8981f3588b8a403937234894ce0eda5de00e774",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "remote-compute-ssh",
@@ -3102,7 +4947,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "6ee39b6d7d0934bdd6ac143e2e031740fb1834969541fb77f00a58492d2f7d11"
+    "sha256": "6ee39b6d7d0934bdd6ac143e2e031740fb1834969541fb77f00a58492d2f7d11",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "reproducible-research",
@@ -3126,7 +4980,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "29c7863193bb640492764f1a31cbe2da7bf0b41ec5d95f43c45ec8c501087eb9"
+    "sha256": "29c7863193bb640492764f1a31cbe2da7bf0b41ec5d95f43c45ec8c501087eb9",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "research-grants",
@@ -3139,7 +5002,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "039a444516e005d38238204000f292bd5ae8fd13b850bd398880387b3eadb46b"
+    "sha256": "039a444516e005d38238204000f292bd5ae8fd13b850bd398880387b3eadb46b",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "research-integrity",
@@ -3152,7 +5024,16 @@
     "requirements": [],
     "source": "zerowall-native",
     "sourceHash": "native",
-    "sha256": "f271a9039a83c15067a3c6c350163bd9b23446fa958264b82f0f6e533bcc917b"
+    "sha256": "f271a9039a83c15067a3c6c350163bd9b23446fa958264b82f0f6e533bcc917b",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "researchwrite",
@@ -3165,7 +5046,16 @@
     "requirements": [],
     "source": "nature",
     "sourceHash": "79fbf1453dd68d1242648819b26665969b00498672f8f1617a50346af764cce2",
-    "sha256": "bf5b1a481b3f9348be7950ff3288da3de4154dcf993aa2749584b0eb8bf0af8e"
+    "sha256": "bf5b1a481b3f9348be7950ff3288da3de4154dcf993aa2749584b0eb8bf0af8e",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "rfd4-proteina-annotated-cif",
@@ -3184,6 +5074,15 @@
       "docker": false,
       "network": false,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -3203,6 +5102,15 @@
       "docker": true,
       "network": true,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -3222,6 +5130,15 @@
       "docker": false,
       "network": false,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -3241,6 +5158,15 @@
       "docker": true,
       "network": false,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -3260,6 +5186,15 @@
       "docker": true,
       "network": false,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -3279,6 +5214,15 @@
       "docker": true,
       "network": true,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -3298,6 +5242,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -3317,6 +5270,15 @@
       "docker": false,
       "network": false,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -3336,6 +5298,15 @@
       "docker": true,
       "network": true,
       "credentials": false
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -3355,6 +5326,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -3374,6 +5354,15 @@
       "docker": true,
       "network": true,
       "credentials": true
+    },
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
     }
   },
   {
@@ -3387,7 +5376,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "7d48aa1ed065b2c3f29b486fef6330f99d5f9f9c856c8d0eb53587409a6f2a7c"
+    "sha256": "7d48aa1ed065b2c3f29b486fef6330f99d5f9f9c856c8d0eb53587409a6f2a7c",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "sc-tenifold-knockout",
@@ -3400,7 +5398,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "48b05f04f66ee18809e2fce662079737ba537be0925dd84cc7aa8bf5c6b38e21"
+    "sha256": "48b05f04f66ee18809e2fce662079737ba537be0925dd84cc7aa8bf5c6b38e21",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "sc-upstream",
@@ -3413,7 +5420,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "9b289054a7607fa338ac576296b4d909c4b42ee2cbff36011a3f707068f4d241"
+    "sha256": "9b289054a7607fa338ac576296b4d909c4b42ee2cbff36011a3f707068f4d241",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "scanpy",
@@ -3428,7 +5444,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "bfe52bcb4a5c510ab7dee8c55411ad37f2c16c649ee16725f1486836e77f3909"
+    "sha256": "bfe52bcb4a5c510ab7dee8c55411ad37f2c16c649ee16725f1486836e77f3909",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "scgpt",
@@ -3441,7 +5466,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "652f8fcd8454fdd56253e1bce566adc6a6bcb6570dfac892154c6e31f70d919d"
+    "sha256": "652f8fcd8454fdd56253e1bce566adc6a6bcb6570dfac892154c6e31f70d919d",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "scholar-evaluation",
@@ -3454,7 +5488,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "99d08b75a986e51a5aa09ebd555f10c9ad1a998c30f774d2debf54162d7da981"
+    "sha256": "99d08b75a986e51a5aa09ebd555f10c9ad1a998c30f774d2debf54162d7da981",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "scientific-brainstorming",
@@ -3467,7 +5510,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "f78afe17358e5308d8ddfc5fbaf39d5b7b7d458e5ac8ea66eefaceab31b06f50"
+    "sha256": "f78afe17358e5308d8ddfc5fbaf39d5b7b7d458e5ac8ea66eefaceab31b06f50",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "scientific-critical-thinking",
@@ -3491,7 +5543,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "c89aecdf8b1eaf04edefc0d1c15e7992b9a6c7533799ecce0c831ff8fbead4b5"
+    "sha256": "c89aecdf8b1eaf04edefc0d1c15e7992b9a6c7533799ecce0c831ff8fbead4b5",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "scikit-bio",
@@ -3506,7 +5567,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "3c4d9171d9581ef1dba5f7943b6b48d7f4ea65f756cddf8c6c8aa8f024c333e1"
+    "sha256": "3c4d9171d9581ef1dba5f7943b6b48d7f4ea65f756cddf8c6c8aa8f024c333e1",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "scikit-learn",
@@ -3521,7 +5591,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "dfb7357e8bd4f0334befdcd4f667f4fc8389cc181f0099127f44a5e0a261198f"
+    "sha256": "dfb7357e8bd4f0334befdcd4f667f4fc8389cc181f0099127f44a5e0a261198f",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "scikit-survival",
@@ -3536,7 +5615,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "0d5599000967b9085f762ecaa57ac233cc168bfd5b4e517387e7bf1506c1f530"
+    "sha256": "0d5599000967b9085f762ecaa57ac233cc168bfd5b4e517387e7bf1506c1f530",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "scvelo",
@@ -3551,7 +5639,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "a5450f5063a401f2da24026988ce620853e45ade5fa5704af9c02e4bf68178a0"
+    "sha256": "a5450f5063a401f2da24026988ce620853e45ade5fa5704af9c02e4bf68178a0",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "scvi-tools",
@@ -3566,7 +5663,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "dc26467f592b060d487f4cbeac7ad96d944f462d0579dd759c70d2c13fd7c7ea"
+    "sha256": "dc26467f592b060d487f4cbeac7ad96d944f462d0579dd759c70d2c13fd7c7ea",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "seaborn",
@@ -3581,7 +5687,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "b16d6b0041ae25ab4b3204b7ab7daec314a5b2edc8b12e5ece10be0e8f22f345"
+    "sha256": "b16d6b0041ae25ab4b3204b7ab7daec314a5b2edc8b12e5ece10be0e8f22f345",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "shap",
@@ -3596,7 +5711,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "f3195713b09c629cfdee15717b20702c8979855e02255cfafbdbaee533ecbbd3"
+    "sha256": "f3195713b09c629cfdee15717b20702c8979855e02255cfafbdbaee533ecbbd3",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "simpy",
@@ -3611,7 +5735,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "dc7f2907f2362720c378658e90e5db69ae7ceece51a832add57d15d35d8934a4"
+    "sha256": "dc7f2907f2362720c378658e90e5db69ae7ceece51a832add57d15d35d8934a4",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "singlecell-milor",
@@ -3624,7 +5757,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e0277b0bbfd5adee84c6f3a9f8f48f6a5812c8163e9ef67f52224f2949b837ac"
+    "sha256": "e0277b0bbfd5adee84c6f3a9f8f48f6a5812c8163e9ef67f52224f2949b837ac",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "singlecell-qc",
@@ -3639,7 +5781,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "308c19328ff7add30701fc9b7223769a9db745d807c0be034b01d3eb9deee9ce"
+    "sha256": "308c19328ff7add30701fc9b7223769a9db745d807c0be034b01d3eb9deee9ce",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "solublempnn",
@@ -3652,7 +5803,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "2ff52e7cccc030032b5d73f7422a0cf8f87588762ce969ce5e68e9d733e7ec2d"
+    "sha256": "2ff52e7cccc030032b5d73f7422a0cf8f87588762ce969ce5e68e9d733e7ec2d",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "sota-auditor",
@@ -3673,7 +5833,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "c9c949f3e788ed8c14dabb50c7ba020e7adcd03d263c73efb8cf3b25e95051ef"
+    "sha256": "c9c949f3e788ed8c14dabb50c7ba020e7adcd03d263c73efb8cf3b25e95051ef",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "sota-writer",
@@ -3694,7 +5863,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e6ad779f7ebe0badb3b2ceb7310162eea8dd51e2070c1c3eae657194e73ee422"
+    "sha256": "e6ad779f7ebe0badb3b2ceb7310162eea8dd51e2070c1c3eae657194e73ee422",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "sr-screener",
@@ -3707,7 +5885,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "712c7effff3da30dc036e65c6690420a19213e329dc71275986a4e31f210e957"
+    "sha256": "712c7effff3da30dc036e65c6690420a19213e329dc71275986a4e31f210e957",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "stable-baselines3",
@@ -3722,7 +5909,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "c8055070e712ecabe26f96e080aea758a162548894b3658961ab43bacd917630"
+    "sha256": "c8055070e712ecabe26f96e080aea758a162548894b3658961ab43bacd917630",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "statistical-analysis",
@@ -3746,7 +5942,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "3832ea2e11147924f69398d2684405ddb7603be3c9c2f317b5bf880f9c64f8fe"
+    "sha256": "3832ea2e11147924f69398d2684405ddb7603be3c9c2f317b5bf880f9c64f8fe",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "statistical-power",
@@ -3770,7 +5975,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "aa67450f3b17bb2ba79f7b6518c294f77d24d399ebe3feeeac5df67b3a68bd0e"
+    "sha256": "aa67450f3b17bb2ba79f7b6518c294f77d24d399ebe3feeeac5df67b3a68bd0e",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "stats-integrity",
@@ -3783,7 +5997,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "6182756b074bf781f69e5b8ce5ce10269b9b5d1ea004e275d000cadfd7a7d06d"
+    "sha256": "6182756b074bf781f69e5b8ce5ce10269b9b5d1ea004e275d000cadfd7a7d06d",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "statsmodels",
@@ -3798,7 +6021,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "47289ee8e05771f8a601fd6902ee966c572a74dd38491e4f56bfc2c156ffe465"
+    "sha256": "47289ee8e05771f8a601fd6902ee966c572a74dd38491e4f56bfc2c156ffe465",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "sympy",
@@ -3813,7 +6045,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "8696b2a61731f695262fa13101cde1c85578f771dc61a377d33ab584c9dc1839"
+    "sha256": "8696b2a61731f695262fa13101cde1c85578f771dc61a377d33ab584c9dc1839",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "tamarind",
@@ -3826,7 +6067,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "bdda97706b38c6eba986a5cfbf91146ebe371316077c0f9673e4e8162fcf8bf1"
+    "sha256": "bdda97706b38c6eba986a5cfbf91146ebe371316077c0f9673e4e8162fcf8bf1",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "tiledbvcf",
@@ -3839,7 +6089,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "cacbeda80bd8ef6038c4ca414cb10879ada4a31b5e3f425f4d7f35f27c89646a"
+    "sha256": "cacbeda80bd8ef6038c4ca414cb10879ada4a31b5e3f425f4d7f35f27c89646a",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "timesfm-forecasting",
@@ -3852,7 +6111,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "34279e318492cff9bebc5be5d4b2dd4cf566d1f46cd906cbf1565207b233007d"
+    "sha256": "34279e318492cff9bebc5be5d4b2dd4cf566d1f46cd906cbf1565207b233007d",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "torch-geometric",
@@ -3867,7 +6135,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "0ec02d3d8109debe0cfe93cec4b8123f4e7d3483cc71c2dd578360825bdb7dad"
+    "sha256": "0ec02d3d8109debe0cfe93cec4b8123f4e7d3483cc71c2dd578360825bdb7dad",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "torchdrug",
@@ -3880,7 +6157,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "aa354aee64cf6eb0a9ba8d0e218b055c2e38cc2c4c6feac9b964542d236f331c"
+    "sha256": "aa354aee64cf6eb0a9ba8d0e218b055c2e38cc2c4c6feac9b964542d236f331c",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "traceability-review",
@@ -3893,7 +6179,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "ccfe7c721b5e3424c2fb49d8c143bb39d5a05c40907b67c25e167de84ff39723"
+    "sha256": "ccfe7c721b5e3424c2fb49d8c143bb39d5a05c40907b67c25e167de84ff39723",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "transformers",
@@ -3908,7 +6203,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "6906573e2690a9343b053de9621334ece707fda7a80c85db17eea4a45d6acd1f"
+    "sha256": "6906573e2690a9343b053de9621334ece707fda7a80c85db17eea4a45d6acd1f",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "treatment-plans",
@@ -3921,7 +6225,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "19e5df671d118436d694ae5d787b3fb32b38ec71c8b185e1ccf9431e9336b002"
+    "sha256": "19e5df671d118436d694ae5d787b3fb32b38ec71c8b185e1ccf9431e9336b002",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "umap-learn",
@@ -3936,7 +6249,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "97a495ecc2986942412f4675b6d6d52ff1f42167975ddd0302336ae7f960e1d6"
+    "sha256": "97a495ecc2986942412f4675b6d6d52ff1f42167975ddd0302336ae7f960e1d6",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "uncertainty-and-units",
@@ -3960,7 +6282,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "8e7e01437354a27d1cbc60b4566355cae57465086e33202fd8d8a938957b671a"
+    "sha256": "8e7e01437354a27d1cbc60b4566355cae57465086e33202fd8d8a938957b671a",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "usfiscaldata",
@@ -3973,7 +6304,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e2b92e1d620e761cf38c088f2ebe6bc21c72c1fdcdd6554a3b5003105f470b58"
+    "sha256": "e2b92e1d620e761cf38c088f2ebe6bc21c72c1fdcdd6554a3b5003105f470b58",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "using-model-endpoint",
@@ -3986,7 +6326,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "d9f4f2c29faabb165223599b79cf07a6976a3d522af1ea0e958c0ed5d4578d52"
+    "sha256": "d9f4f2c29faabb165223599b79cf07a6976a3d522af1ea0e958c0ed5d4578d52",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "vaex",
@@ -4001,7 +6350,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "2b9f56761751c19fd07f2f13b7f608cc3e22b7b5135df192a6c1e8329ecbdf16"
+    "sha256": "2b9f56761751c19fd07f2f13b7f608cc3e22b7b5135df192a6c1e8329ecbdf16",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "venue-templates",
@@ -4014,7 +6372,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "7a7a1f9f0c2e845144e3f27c015558cd28a65bf9c41be9daab85ca03a1412df5"
+    "sha256": "7a7a1f9f0c2e845144e3f27c015558cd28a65bf9c41be9daab85ca03a1412df5",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "zarr-python",
@@ -4029,7 +6396,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "a950bbe8848fb28db32ce4ff331f9643cdb7dd4ee32040b4bfc82d0c82b7d68d"
+    "sha256": "a950bbe8848fb28db32ce4ff331f9643cdb7dd4ee32040b4bfc82d0c82b7d68d",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "zerowall-cellgemma",
@@ -4042,7 +6418,16 @@
     "requirements": [],
     "source": "zerowall-native",
     "sourceHash": "native",
-    "sha256": "c5858625fb43f47cb6ef9db28223ab6e4d0ffc215c634abd2d9fa5aa354b7b68"
+    "sha256": "c5858625fb43f47cb6ef9db28223ab6e4d0ffc215c634abd2d9fa5aa354b7b68",
+    "version": "2.0.1",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "zerowall-faerskit",
@@ -4056,7 +6441,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "a566716b3065ad068089d29024ce52b65989b01912721645c7d50bf7898e7e46"
+    "sha256": "a566716b3065ad068089d29024ce52b65989b01912721645c7d50bf7898e7e46",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "zerowall-geo",
@@ -4069,7 +6463,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "86c7038968b8b2952037d54aa906501ec94f9758f431a6c685eefe066f0e217f"
+    "sha256": "86c7038968b8b2952037d54aa906501ec94f9758f431a6c685eefe066f0e217f",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "zerowall-image-dup",
@@ -4097,7 +6500,16 @@
     ],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "fdb16d99b76f16218c4c7c59b5604c36a3b74e8672ebc9cd32f3813301b6b30c"
+    "sha256": "fdb16d99b76f16218c4c7c59b5604c36a3b74e8672ebc9cd32f3813301b6b30c",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "zerowall-mr",
@@ -4110,7 +6522,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "21feb1e1415bf1e8d8608701047094bdf5b6e2b1abd0631d721be555e929abf6"
+    "sha256": "21feb1e1415bf1e8d8608701047094bdf5b6e2b1abd0631d721be555e929abf6",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "zerowall-nhanes",
@@ -4123,7 +6544,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "75a73135feec85fa077f196c68ac5f63379ba7660dd98863339d9d0c0465c423"
+    "sha256": "75a73135feec85fa077f196c68ac5f63379ba7660dd98863339d9d0c0465c423",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "zerowall-omicverse",
@@ -4136,7 +6566,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e672457bb77e84d80cdcf35f2d4ef1ce242d1f3e299b0e6b7cc655a2c1bc4961"
+    "sha256": "e672457bb77e84d80cdcf35f2d4ef1ce242d1f3e299b0e6b7cc655a2c1bc4961",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "zerowall-rbioagent",
@@ -4149,7 +6588,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "2c76caaa538297da6689407d3755438fb93ea7f6eadfb82199aaeb0d4f289643"
+    "sha256": "2c76caaa538297da6689407d3755438fb93ea7f6eadfb82199aaeb0d4f289643",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "zerowall-rplotfigure",
@@ -4162,7 +6610,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "e20932bc053097eb21165e6c83675d8f583e504dc9b56710a1fab93217db8193"
+    "sha256": "e20932bc053097eb21165e6c83675d8f583e504dc9b56710a1fab93217db8193",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "zerowall-tooluniverse",
@@ -4175,7 +6632,16 @@
     "requirements": [],
     "source": "zerowall-legacy",
     "sourceHash": "33fe1c03ffcf16c200e8dd2a18c72cdfdf8e2ec5c95d80c3b53ac3d749d1c812",
-    "sha256": "d28c8792e6403cfb3a495eec72ea90cb1ab515d3e7406d5ff7a5e6220ef30da4"
+    "sha256": "d28c8792e6403cfb3a495eec72ea90cb1ab515d3e7406d5ff7a5e6220ef30da4",
+    "version": "0.1.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-alphafold-database-fetch-and-analyze",
@@ -4189,7 +6655,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "042f2031f32462b2cf807a4f6f0aef5a508d1d6a4dde5f9306121426f93ab46a"
+    "sha256": "042f2031f32462b2cf807a4f6f0aef5a508d1d6a4dde5f9306121426f93ab46a",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-alphagenome-atlas-website-links",
@@ -4207,7 +6682,16 @@
       "python-dotenv"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "6818f618e8e1f6d8317e038442876b07683efe197ca78b309209087b0016697d"
+    "sha256": "6818f618e8e1f6d8317e038442876b07683efe197ca78b309209087b0016697d",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-alphagenome-single-variant-analysis",
@@ -4230,7 +6714,16 @@
       "seaborn"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "a20c0dac6346172b7d7ead8378b01de58d63c8453007cefdbf7bbb98d0b9c55e"
+    "sha256": "a20c0dac6346172b7d7ead8378b01de58d63c8453007cefdbf7bbb98d0b9c55e",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-alphagenome-variant-impact-score",
@@ -4253,7 +6746,16 @@
       "tabulate"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "d93357187b5b7f305cb2bd0d832633c08dccdfcebce4d5a059ef0bbf7a57a377"
+    "sha256": "d93357187b5b7f305cb2bd0d832633c08dccdfcebce4d5a059ef0bbf7a57a377",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-chembl-database",
@@ -4267,7 +6769,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "0b11ac1f2fcd596d4ee2d5e0615adf2fbce4ad059e5008c65f0876ac5774ecca"
+    "sha256": "0b11ac1f2fcd596d4ee2d5e0615adf2fbce4ad059e5008c65f0876ac5774ecca",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-clinical-trials-database",
@@ -4281,7 +6792,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "64dacb2f5322a3f25b3b4fe0bafd69b04f088ef6d220fa702c1c6e3355569155"
+    "sha256": "64dacb2f5322a3f25b3b4fe0bafd69b04f088ef6d220fa702c1c6e3355569155",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-clinvar-database",
@@ -4296,7 +6816,16 @@
       "python-dotenv"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "7af5a2fda137d9946f41cd6fbcf0f0af72fe5df43599c42e2639a90dc3ab99f1"
+    "sha256": "7af5a2fda137d9946f41cd6fbcf0f0af72fe5df43599c42e2639a90dc3ab99f1",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-credentials",
@@ -4308,7 +6837,16 @@
     "capabilityId": "base",
     "requirements": [],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "b71a570f02d4e6a7e06345ef613ddbfb67ef3969f67ef1cfef430a7682b3e6ea"
+    "sha256": "b71a570f02d4e6a7e06345ef613ddbfb67ef3969f67ef1cfef430a7682b3e6ea",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-dbsnp-database",
@@ -4323,7 +6861,16 @@
       "python-dotenv"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "6f6804d9060a0e0a3871161e71bc29365791e7ae1f7f1b6784b8d45bda012e17"
+    "sha256": "6f6804d9060a0e0a3871161e71bc29365791e7ae1f7f1b6784b8d45bda012e17",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-embl-ebi-ols",
@@ -4337,7 +6884,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "58323271984b673e65667e8da3da7c365cf42b7f972b5ad3f7003fd45659c9fa"
+    "sha256": "58323271984b673e65667e8da3da7c365cf42b7f972b5ad3f7003fd45659c9fa",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-encode-ccres-database",
@@ -4351,7 +6907,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "5e63bda4c543859aa65e037aa267ccf1779037d50c4d55463199c9fa262b8b81"
+    "sha256": "5e63bda4c543859aa65e037aa267ccf1779037d50c4d55463199c9fa262b8b81",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-ensembl-database",
@@ -4365,7 +6930,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "310835cbd96c324b6fda79ac33e33acdd1714733450a392ec1dcacf13391a2eb"
+    "sha256": "310835cbd96c324b6fda79ac33e33acdd1714733450a392ec1dcacf13391a2eb",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-foldseek-structural-search",
@@ -4379,7 +6953,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "d64689c8e6702e5fb6a34e004fb031fec27671cc28bf5b9e8b2a59893c652127"
+    "sha256": "d64689c8e6702e5fb6a34e004fb031fec27671cc28bf5b9e8b2a59893c652127",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-gnomad-database",
@@ -4393,7 +6976,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "4a18cc778a0b3def0aa4cba9b33ec39e5010351c956bd682c7fc24c60beafb71"
+    "sha256": "4a18cc778a0b3def0aa4cba9b33ec39e5010351c956bd682c7fc24c60beafb71",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-gtex-database",
@@ -4407,7 +6999,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "eaf46447cf51f8df0bf71a62bda5099389395928f23366f53a0a8efddaf6c541"
+    "sha256": "eaf46447cf51f8df0bf71a62bda5099389395928f23366f53a0a8efddaf6c541",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-human-protein-atlas-database",
@@ -4421,7 +7022,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "f745d35a4c4439d2b0cfa5efd5e794e553f5dcd7719e4739ee538d11725b108c"
+    "sha256": "f745d35a4c4439d2b0cfa5efd5e794e553f5dcd7719e4739ee538d11725b108c",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-interpro-database",
@@ -4435,7 +7045,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "2c5ca0eaa06f58c6c611c5d8547cb5cba8d06a32c0eedf21ea70356e46b9c95a"
+    "sha256": "2c5ca0eaa06f58c6c611c5d8547cb5cba8d06a32c0eedf21ea70356e46b9c95a",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-jaspar-database",
@@ -4449,7 +7068,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "d05d6f9f30785e7b97fa383585846b891d0df5ebc27938638248b1010066e266"
+    "sha256": "d05d6f9f30785e7b97fa383585846b891d0df5ebc27938638248b1010066e266",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-literature-search-arxiv",
@@ -4463,7 +7091,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "60f3188ccfaf9e7a770c813f32fe99cebb9ad300e4be56443ad568fd5b96b055"
+    "sha256": "60f3188ccfaf9e7a770c813f32fe99cebb9ad300e4be56443ad568fd5b96b055",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-literature-search-biorxiv",
@@ -4477,7 +7114,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "b5a39063a4897790a5ed34a02effbca9af0fe4665110145e4245efc2d98817a8"
+    "sha256": "b5a39063a4897790a5ed34a02effbca9af0fe4665110145e4245efc2d98817a8",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-literature-search-europepmc",
@@ -4491,7 +7137,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "ac76bd980d08dd3a23cb2608e0d00d6d5961d3472e68298e75d9b854c1d9d3e1"
+    "sha256": "ac76bd980d08dd3a23cb2608e0d00d6d5961d3472e68298e75d9b854c1d9d3e1",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-literature-search-openalex",
@@ -4506,7 +7161,16 @@
       "python-dotenv"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "0763728ef59a85de1829a51dd07715bffd001e8344ad51dc74585c675cee1968"
+    "sha256": "0763728ef59a85de1829a51dd07715bffd001e8344ad51dc74585c675cee1968",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-ncbi-sequence-fetch",
@@ -4521,7 +7185,16 @@
       "python-dotenv"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "0a781733deb0f56518fff30906dc254fa2b58072e80311980502039712358131"
+    "sha256": "0a781733deb0f56518fff30906dc254fa2b58072e80311980502039712358131",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-openfda-database",
@@ -4536,7 +7209,16 @@
       "python-dotenv"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "3ba66e373873c66f18a7f2ad394bc1882cfb203f91c57f43122f039c9880cbe5"
+    "sha256": "3ba66e373873c66f18a7f2ad394bc1882cfb203f91c57f43122f039c9880cbe5",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-opentargets-database",
@@ -4550,7 +7232,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "e71ce02b12c27110cd5de6865f84ebdbb714fca41606733b0b5108428e2a90d1"
+    "sha256": "e71ce02b12c27110cd5de6865f84ebdbb714fca41606733b0b5108428e2a90d1",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-pdb-database",
@@ -4564,7 +7255,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "44d172629eeb735f9fb43a4966cf01d3a9149c9ded2354be64aabfce86a51725"
+    "sha256": "44d172629eeb735f9fb43a4966cf01d3a9149c9ded2354be64aabfce86a51725",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-predictingthepast",
@@ -4579,7 +7279,16 @@
       "predictingthepast"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "b38731a2592f449b6209d4d8dc25539401b6ac8f8f8bfac692e497ab860ade39"
+    "sha256": "b38731a2592f449b6209d4d8dc25539401b6ac8f8f8bfac692e497ab860ade39",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-protein-sequence-msa",
@@ -4594,7 +7303,16 @@
       "python-dotenv"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "ad6f930ad3a572ed66357f8ffa6fd28a6b6d74ac85f1d94fbe47fee1824c249e"
+    "sha256": "ad6f930ad3a572ed66357f8ffa6fd28a6b6d74ac85f1d94fbe47fee1824c249e",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-protein-sequence-similarity-search",
@@ -4609,7 +7327,16 @@
       "python-dotenv"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "35adc1ddb7289d492eec4496c505a4e9c049ef1bc42d4482ccbc5e28c2203467"
+    "sha256": "35adc1ddb7289d492eec4496c505a4e9c049ef1bc42d4482ccbc5e28c2203467",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-pubchem-database",
@@ -4623,7 +7350,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "70dc85f80e34dc01984449c55311c45474c05f52b7798b3dbf18dd77996d8d67"
+    "sha256": "70dc85f80e34dc01984449c55311c45474c05f52b7798b3dbf18dd77996d8d67",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-pubmed-database",
@@ -4638,7 +7374,16 @@
       "python-dotenv"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "7b0f6d9849eee876dc6240bb54abe44d3486d4011c559eca8eeab2fc3f223630"
+    "sha256": "7b0f6d9849eee876dc6240bb54abe44d3486d4011c559eca8eeab2fc3f223630",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-pymol",
@@ -4652,7 +7397,16 @@
       "pymol-open-source-whl==3.2.0.3"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "276db61ed1c02de4bc39d3ed0540c39f81bddc567346238d90b92c26533c2ffd"
+    "sha256": "276db61ed1c02de4bc39d3ed0540c39f81bddc567346238d90b92c26533c2ffd",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-quickgo-database",
@@ -4666,7 +7420,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "78c7437d3ad024f875e0ff9598a7c44ddd7ea25308d8b11bd3abc3a163c344a6"
+    "sha256": "78c7437d3ad024f875e0ff9598a7c44ddd7ea25308d8b11bd3abc3a163c344a6",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-reactome-database",
@@ -4680,7 +7443,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "1b80da37c1e54faa83e8024ec5cb37debbb342bbc6efec2393c995d202382fa9"
+    "sha256": "1b80da37c1e54faa83e8024ec5cb37debbb342bbc6efec2393c995d202382fa9",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-string-database",
@@ -4694,7 +7466,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "5119c6d2401e4e01240c70a787726203dc530a33812fe617f9ddf5d99dc69c15"
+    "sha256": "5119c6d2401e4e01240c70a787726203dc530a33812fe617f9ddf5d99dc69c15",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-ucsc-conservation-and-tfbs",
@@ -4708,7 +7489,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "6464ae0011196b2ac6478d8bbcca2b5cede527a0e836a8d2bd986ac43eb84856"
+    "sha256": "6464ae0011196b2ac6478d8bbcca2b5cede527a0e836a8d2bd986ac43eb84856",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-unibind-database",
@@ -4722,7 +7512,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "76a7d3d213db0f69d96a3e95c939376b21b0c4d4e15fca647d69f4cc818918f9"
+    "sha256": "76a7d3d213db0f69d96a3e95c939376b21b0c4d4e15fca647d69f4cc818918f9",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-uniprot-database",
@@ -4736,7 +7535,16 @@
       "polite-http"
     ],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "9f5d26d4ef8a22e9195ee4b7be7d460149e2c9c74ecbdcd6f92d6c70168a0508"
+    "sha256": "9f5d26d4ef8a22e9195ee4b7be7d460149e2c9c74ecbdcd6f92d6c70168a0508",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-uv",
@@ -4748,7 +7556,16 @@
     "capabilityId": "base",
     "requirements": [],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "a2cb7aefe7ceed181d23662de1deca980b0fc80b3fce7fe7b7bccbcaaddb9acd"
+    "sha256": "a2cb7aefe7ceed181d23662de1deca980b0fc80b3fce7fe7b7bccbcaaddb9acd",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   },
   {
     "name": "science-workflow-skill-creator",
@@ -4760,6 +7577,15 @@
     "capabilityId": "base",
     "requirements": [],
     "source": "https://codeload.github.com/google-deepmind/science-skills/zip/370f8f33e5bb27dffe8289ea9bdec436686613ce",
-    "sha256": "8b78de502471328e5ec0f6b5c5b6f0d2003539553bb59c149d49df6fc9c9988b"
+    "sha256": "8b78de502471328e5ec0f6b5c5b6f0d2003539553bb59c149d49df6fc9c9988b",
+    "version": "1.0.0",
+    "notes": {
+      "en": "Included with ZeroWall Science.",
+      "zh": "随 ZeroWall Science 预装"
+    },
+    "invocation": {
+      "modelInvocable": true,
+      "userInvocable": true
+    }
   }
 ]

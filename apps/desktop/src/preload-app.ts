@@ -8,7 +8,7 @@ import { DESKTOP_IPC, SCHEME, type DshDesktopProductApi, type DesktopUpdatePrese
 import { PLATFORM_IPC } from './platform-ipc.ts'
 import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.ts'
 import { syncNativeTheme } from './preload-theme.ts'
-import { syncWindowsAppearance } from './preload-windows.ts'
+import { installWorkspaceCaption } from './preload-caption.ts'
 import { installMandatoryUpdateOverlay } from './preload-mandatory-overlay.ts'
 import { createDesktopBrowserBridge } from './preload-browser.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
@@ -87,7 +87,7 @@ function createProductApi(): DshDesktopProductApi {
       },
       status: () => ipcRenderer.invoke(DESKTOP_IPC.updatesStatus) as Promise<DesktopUpdatePresentation>,
       open: () => ipcRenderer.invoke(DESKTOP_IPC.updatesOpen) as Promise<void>,
-      hostRuntimeCheck: () => ipcRenderer.invoke(DESKTOP_IPC.hostRuntimeCheck) as Promise<void>,
+      hostRuntimeCheck: (component?: string) => ipcRenderer.invoke(DESKTOP_IPC.hostRuntimeCheck, component) as Promise<void>,
       hostRuntimeStage: () => ipcRenderer.invoke(DESKTOP_IPC.hostRuntimeStage) as Promise<void>,
       hostRuntimeRestart: () => ipcRenderer.invoke(DESKTOP_IPC.featuresRestart) as Promise<void>,
       subscribe(listener) {
@@ -116,7 +116,7 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     if (previous === null) body.removeAttribute('tabindex')
     else body.setAttribute('tabindex', previous)
   })
-  syncWindowsAppearance()
+  installWorkspaceCaption()
   if (process.platform === 'win32') installMandatoryUpdateOverlay()
   contextBridge.exposeInMainWorld('__DSH_DIRECTORY_PICKER__', {
     pick: () => ipcRenderer.invoke(DESKTOP_IPC.directoryPick) as Promise<string | null>,

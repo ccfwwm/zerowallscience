@@ -25,7 +25,7 @@ const REMOTE_ACCESS_PACKAGE = '@deepseek-ai/dsh-api-remote-access'
 
 /**
  * Rows whose generated Remote contributions exist only in built `lib/`. The
- * tier drops them: `remote.<ns>` proxies stand in for the namespaces and
+ * tier drops them: `remote:<ns>` proxies stand in for the namespaces and
  * allow-all access Hooks stand in for remote-access.
  */
 const GENERATED_REMOTE_PACKAGES: readonly string[] = [REMOTES_PACKAGE, REMOTE_ACCESS_PACKAGE]
@@ -130,7 +130,7 @@ function messageOf(error: unknown): string {
 }
 
 function connectionOf(ctx: Context): ConnectionHandle {
-  const connection = ctx.get('connection') as ConnectionHandle | undefined
+  const connection = ctx.get('connection')
   if (connection === undefined) {
     throw new Error('client-test-runtime: the roster provides no `connection` service')
   }
@@ -199,7 +199,7 @@ export class TestClient {
    * later reloads. A caller-provided Connection row remains unchanged and owns
    * its readiness behavior. The `@deepseek-ai/dsh-api-remotes` row is
    * dropped from the roster: its generated Remote clients exist only in built
-   * `lib/`, and the `remote.<ns>` services the roster injects (plus the
+   * `lib/`, and the `remote:<ns>` services the roster injects (plus the
    * namespaces the mock has rules for at this point) are provided as
    * contract-free proxies over the same Connection instead. The
    * `@deepseek-ai/dsh-api-remote-access` row, which mounts its own generated
@@ -255,10 +255,10 @@ export class TestClient {
       mountPoint = resolveMountPoint(options.mount)
       release = sharedJsdomShims.acquire()
       const system = createInProcessModules(graphFromRoster(roster.rows), modules)
-      ctx.plugin(remoteProxiesPlugin(remoteNamespacesOf(modules, mock), mock) as Plugin)
+      ctx.use(remoteProxiesPlugin(remoteNamespacesOf(modules, mock), mock) as Plugin)
       // The dropped remote-access row's Hooks: every action is allowed on every resource unless the spec fixes the answers.
       if (generated.includes(REMOTE_ACCESS_PACKAGE)) {
-        ctx.plugin(options.access === undefined ? allowAllAccessPlugin : staticAccessPlugin(options.access))
+        ctx.use(options.access === undefined ? allowAllAccessPlugin : staticAccessPlugin(options.access))
       }
       await bootClient({ ctx, modules: system, manifest: system.manifest })
       if (options.allowInactiveEntries !== true) {

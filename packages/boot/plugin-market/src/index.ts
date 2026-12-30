@@ -23,7 +23,7 @@ import { RepositoryCache } from './repository-cache.ts'
 import { parseIndexInWorker } from './parse-thread.ts'
 import { MarketSearch } from './search.ts'
 import { SkillCatalog } from './skill-catalog.ts'
-import type { MarketSkillCatalog, MarketSkillInstaller } from './skill-catalog-types.ts'
+import type { MarketSkillCatalog, MarketSkillInstaller, SkillChange } from './skill-catalog-types.ts'
 // Type-only: `settings.update`, the Loader's `loader/volatile-update` event, and the `connection` Fetch routes.
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
@@ -220,6 +220,17 @@ export default class PluginMarket extends TypertRemoteService {
   async installSkill(id: string, version: string): Promise<MarketSkillCatalog> {
     if (!id || !version) throw new Error('A skill id and exact version are required')
     return this.skills?.install(id, version) ?? { available: false, fetchedAt: '', entries: [],
+      error: { code: 'unavailable', diagnostic: 'Skill discovery is not configured.' } }
+  }
+
+  /**
+   * Apply confirmed releases together or withdraw one installed market copy.
+   * @param change - Explicit release selections to apply.
+   * @returns The resulting inventory and any failed operation.
+   */
+  @Remote
+  async changeSkills(change: SkillChange): Promise<MarketSkillCatalog> {
+    return this.skills?.change(change) ?? { available: false, fetchedAt: '', entries: [],
       error: { code: 'unavailable', diagnostic: 'Skill discovery is not configured.' } }
   }
 

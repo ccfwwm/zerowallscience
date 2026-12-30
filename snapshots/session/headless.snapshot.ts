@@ -1,7 +1,7 @@
 /** Recorded-session replay through the shipped headless `dsh` profile. */
 
 import { startHttpMcpFixture } from '../../packages/mcp/mcp-client/tests/http-fixture.ts'
-import { chmod, cp, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, cp, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -823,12 +823,12 @@ function verifyTeamTaskInbox(logs: readonly SessionLog[]): void {
     .toEqual([{ type: 'text', text: '{"timedOut":true}' }])
 }
 
-/** Preserve successful native, program, direct-child, and workflow execution in one flow. */
+/** Check native and programmatic tools plus two sequential child activations. */
 function verifyAdvancedToolchain(logs: readonly SessionLog[]): void {
   expect(logs).toHaveLength(3)
   const events = parseSessionLog(logs[0]!.content)
   const calls = events.flatMap(event => event.type === 'tool/call' ? [event.data.name] : [])
-  expect(calls).toEqual(['cordis_inspect', 'run_code', 'subagent', 'workflow', 'cordis_inspect'])
+  expect(calls).toEqual(['cordis_inspect', 'run_code', 'subagent', 'subagent', 'cordis_inspect'])
   const results = events.flatMap(event => event.type === 'tool/result' ? [event.data.message] : [])
   expect(results).toHaveLength(5)
   expect(results.every(result => result.isError === false)).toBe(true)
@@ -845,18 +845,20 @@ function verifyAdvancedToolchain(logs: readonly SessionLog[]): void {
       sender: event.data.source.senderSessionId,
       text: event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n'),
     }] : [])
-  expect(completions).toHaveLength(1)
-  expect(completions[0]?.sender).toBe(logs[1]!.header.id)
-  expect(completions[0]?.text).toContain('DIRECT_CHILD_OK')
-  expect(textOf(3)).toContain('WORKFLOW_CHILD_OK')
+  expect(completions).toEqual([
+    { sender: logs[1]!.header.id, text: expect.stringContaining('DIRECT_CHILD_OK') },
+    { sender: logs[2]!.header.id, text: expect.stringContaining('SECOND_CHILD_OK') },
+  ])
+  expect(textOf(3)).toBe('started subagent agent-2')
   expect(finalTextFromSession(logs[1]!.content)).toBe('DIRECT_CHILD_OK')
-  expect(finalTextFromSession(logs[2]!.content)).toBe('WORKFLOW_CHILD_OK')
+  expect(finalTextFromSession(logs[2]!.content)).toBe('SECOND_CHILD_OK')
   const headers = events.flatMap(event => event.type === 'request/header' ? [event.data.header] : [])
   expect(headers).toHaveLength(3)
   expect(headers[1]!.tools?.map(tool => tool.name)).toEqual(['run_code'])
   for (const header of [headers[0]!, headers[2]!]) {
     const names = header.tools?.map(tool => tool.name) ?? []
-    expect(names).toEqual(expect.arrayContaining(['cordis_inspect', 'subagent', 'workflow']))
+    expect(names).toEqual(expect.arrayContaining(['cordis_inspect', 'subagent']))
+    expect(names).not.toContain('workflow')
     expect(names).not.toContain('run_code')
   }
 }
@@ -943,7 +945,7 @@ function verifyNoMcpServers(log: string, ptc: boolean): void {
   for (const prompt of prompts) {
     expect(prompt).not.toMatch(/\bMCP\b|mcp__/)
     expect(prompt).not.toMatch(/list_mcp_resources|list_mcp_resource_templates|read_mcp_resource/)
-    if (ptc) expect(prompt).toContain('declare const tools:')
+    if (ptc) expect(prompt).toContain('tools.bash: (args:')
   }
 }
 
@@ -1496,6 +1498,8 @@ describe('headless recorded-session snapshots', () => {
       const compositionPatch = join(composition.dir, replaying ? 'cordis.snapshot.yml' : 'cordis.yml')
       const patchSources = [
         join(baseComposition.dir, 'cordis.yml'),
+        // Recordings use native calls unless their composition selects a different registry.
+        join(repoRoot, 'apps/cli/config/examples/native.patch.yml'),
         ...composition === baseComposition && !replaying ? [] : [compositionPatch],
         ...model === undefined ? [] : [join(baseComposition.dir, 'model.cordis.yml')],
         ...existsSync(join(scenario.dir, 'runtime.cordis.yml')) ? [join(scenario.dir, 'runtime.cordis.yml')] : [],
@@ -1748,6 +1752,12 @@ describe('headless recorded-session snapshots', () => {
               await verifyWorktree(actualLogs[0]!.content, await realpath(cwd))
             }
             if (scenario.name === 'worktree-commit') verifyWorktreeCommit(await realpath(cwd))
+            if (process.platform !== 'win32' && (scenario.name === 'fs-write' || scenario.name === 'apply-patch-update')) {
+              const created = scenario.name === 'fs-write' ? 'notes.txt' : 'src/c.ts'
+              const reference = join(spillRoot, 'mode-reference')
+              await writeFile(reference, '', { flag: 'wx', mode: 0o644 })
+              expect((await stat(join(cwd, created))).mode & 0o777).toBe((await stat(reference)).mode & 0o777)
+            }
             finalWorkspace = await captureWorkspaceSnapshot(cwd, {
               ignoredRootEntries: ignoredWorkspaceEntries,
             })
@@ -1783,11 +1793,16 @@ describe('headless recorded-session snapshots', () => {
 
       expect(result.stdout).toBe(`${finalTextFromSession(fixtures[0] as string)}\n`)
       expect(result.stderr).toBe(expectedStderr)
-      expect(actualLogs, `${scenario.name}: persisted session count`).toHaveLength(fixtures.length)
+      if (scenario.manifest.sessionFormat?.coverage.includes('retired-tools')) {
+        // Removed tools can no longer create the child Sessions in their recordings.
+        expect(actualLogs.length).toBeLessThanOrEqual(fixtures.length)
+      } else {
+        expect(actualLogs, `${scenario.name}: persisted session count`).toHaveLength(fixtures.length)
+      }
       const writerFiles = (await readdir(scenario.dir)).filter(name => /^writer(?:\.[1-9]\d*)?\.expected\.jsonl$/u.test(name)).sort()
       if (mode === 'replay') {
         expect(writerFiles, 'native writer oracle inventory').toEqual(scenario.manifest.sessionFormat === undefined
-          ? [] : fixtures.map((_, index) => writerSnapshotName(index)).sort())
+          ? [] : actualLogs.map((_, index) => writerSnapshotName(index)).sort())
       }
       let expected = retainedToolInput === undefined ? fixtures : await fixtureSessions(scenario)
       if (retainedToolInput !== undefined) {
@@ -1795,7 +1810,7 @@ describe('headless recorded-session snapshots', () => {
       }
       if (scenario.manifest.sessionFormat !== undefined) {
         if (mode === 'refresh') await writeSessionFixtures(scenario, actualLogs, fixtures, actualContext)
-        expected = await Promise.all(fixtures.map((_, index) => readFile(join(scenario.dir, writerSnapshotName(index)), 'utf8')))
+        expected = await Promise.all(actualLogs.map((_, index) => readFile(join(scenario.dir, writerSnapshotName(index)), 'utf8')))
         for (const [index, content] of expected.entries()) {
           expect(sessionHeaderVersion(content, writerSnapshotName(index))).toBeLessThanOrEqual(SESSION_FORMAT_VERSION)
         }

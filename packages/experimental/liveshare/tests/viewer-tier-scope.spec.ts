@@ -73,6 +73,7 @@ async function standInAgent(id: SessionId, cwd: string): Promise<Omit<Agent, 'ct
     status: 'idle',
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject: () => {},
     cancel: () => {},
@@ -100,7 +101,6 @@ async function install(
     cwd: root,
     resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: root, sessionId: shared.session.id }),
     fs: ctx.fs,
-    tools: ctx.tools,
     describe: describeTool,
     confinedExecution: confined,
     ...(tier === 'write' ? { write: { mayWrite: () => true } } : {}),
@@ -116,17 +116,17 @@ beforeEach(async () => {
 
   ctx = new Context()
   provideWorkingDirectoryFixture(ctx, root)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  await ctx.plugin(ToolFs)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(LocalFileSystem, { cwd: root })
+  await ctx.use(ToolFs)
 
   const key = await standInAgent(brandString<SessionId>(session), root)
   let minted: Scope | undefined
-  await ctx.plugin(Object.assign(
+  await ctx.use(Object.assign(
     (inner: Context) => { minted = createScope(inner, key) },
     { inject: ['tools', 'fs', 'systemPrompt'] },
   ))
@@ -163,8 +163,7 @@ const text = (result: { readonly content: readonly { readonly type: string; read
 describe('viewer tier scope', () => {
   it('drives the shared Session at the view tier, and refuses a read outside the granted workspace', async () => {
     access = await install('view', await ctx.fs.resolve(root))
-    expect(access.readConfined).toBe(true)
-    expect(access.writeConfined).toBe(false)
+    expect(access.tier).toBe('view')
 
     // Inside the grant the turn reads, which is what "drives the loop" means for this tier.
     const inside = await call('read', { file_path: join(root, 'inside.txt') })
@@ -193,7 +192,7 @@ describe('viewer tier scope', () => {
 
   it('writes only inside the granted workspace at the write tier', async () => {
     access = await install('write', await ctx.fs.resolve(root))
-    expect(access.writeConfined).toBe(true)
+    expect(access.tier).toBe('write')
 
     const inside = await call('write', { file_path: join(root, 'inside.txt'), content: 'viewer\n' })
     expect(inside.isError).toBe(false)

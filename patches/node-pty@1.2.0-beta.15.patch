@@ -23,8 +23,8 @@ index af2d24c39deb60e77ad16e6b864f37a7ef58881c..2ece2590445dc1ecce167b8ba4710c31
 +    else {
 +        helperPath = native.dir + '/spawn-helper';
 +        helperPath = path.resolve(__dirname, helperPath);
-+        helperPath = helperPath.replace('app.asar', 'app.asar.unpacked');
-+        helperPath = helperPath.replace('node_modules.asar', 'node_modules.asar.unpacked');
++        helperPath = helperPath.replace('/app.asar/', '/app.asar.unpacked/');
++        helperPath = helperPath.replace('/node_modules.asar/', '/node_modules.asar.unpacked/');
 +    }
 +}
  var DEFAULT_FILE = 'sh';

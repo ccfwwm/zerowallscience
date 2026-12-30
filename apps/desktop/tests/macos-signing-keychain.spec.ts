@@ -47,7 +47,8 @@ describe('temporary macOS signing identity', () => {
     expect(run.mock.calls.at(-1)?.[1]).toEqual(['delete-keychain', keychain])
     expect(existsSync(dirname(keychain))).toBe(false)
     expect(action).toHaveBeenCalledTimes(stage === 'build' ? 1 : 0)
-  })
+    if (stage === '--force') expect(run.mock.calls.filter(([, args]) => args[0] === '--force')).toHaveLength(5)
+  }, 12_000)
 
   it('allocates distinct keychains for overlapping invocations', async () => {
     const paths: string[] = []

@@ -16,7 +16,7 @@ describe('isOwnConfigFiber', () => {
     expect(isOwnConfigFiber(own, own)).toBe(true)
   })
 
-  it('accepts the prototype-linked face ctx.plugin() hands out', () => {
+  it('accepts the prototype-linked face ctx.use() hands out', () => {
     const face = Object.create(own)
     expect(isOwnConfigFiber(face, own)).toBe(true)
   })

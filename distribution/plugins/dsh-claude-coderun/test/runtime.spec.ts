@@ -595,7 +595,7 @@ describe('Claude Code private runtime manager', () => {
       run,
     })
 
-    await expect(manager.installOrUpdate()).rejects.toThrow(/resolves outside/u)
+    await expect(manager.installOrUpdate()).rejects.toThrow(/must not be a symbolic link/u)
     expect(await manager.status()).toEqual({ installed: false })
   })
 
@@ -604,6 +604,7 @@ describe('Claude Code private runtime manager', () => {
     const dataDir = await makeDataDirectory()
     const runtimeDir = join(dataDir, 'runtime')
     const outsideVersions = join(dataDir, 'outside-versions')
+    await mkdir(runtimeDir)
     await mkdir(outsideVersions)
     await symlink(outsideVersions, join(runtimeDir, 'versions'))
     const manager = createClaudeRuntimeManager({

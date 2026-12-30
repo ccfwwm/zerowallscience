@@ -135,7 +135,7 @@
   margin: 2px;
 }
 
-.body:has([data-code-preview]) {
+.body:has([data-code-viewer]) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -148,27 +148,6 @@
 .wrap {
   white-space: pre-wrap;
   word-break: break-word;
-}
-
-/* Plain text keeps the shared document inset while edge-to-edge renderers can
-   fill the scroller themselves. */
-.textDocument {
-  box-sizing: border-box;
-  min-width: 100%;
-  min-height: 100%;
-  padding: 8px;
-}
-
-/* One page of lines; pages abut so the file reads as one. */
-.page {
-  margin: 0;
-  font: var(--dsw-font-markdown-code-block);
-  white-space: inherit;
-}
-
-/* The files tree row's 10px side inset, so a line's text sits where a row's does. */
-.line {
-  padding: 0 10px;
 }
 
 /* A navigated line's mark: a band in the scrollport over the line, so renderer

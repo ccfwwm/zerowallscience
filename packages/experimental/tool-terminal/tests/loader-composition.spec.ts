@@ -1,7 +1,7 @@
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { createDetachedSession, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -43,7 +43,7 @@ class PassthroughSandbox extends SandboxProvider {
 }
 
 async function agent(ctx: Context): Promise<Agent> {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const id = brandString<SessionId>('pty-loader-agent')
   const session = await createDetachedSession(ctx, { id })
   const value: Agent = {
@@ -52,11 +52,11 @@ async function agent(ctx: Context): Promise<Agent> {
     status: 'idle',
     ctx: scope.ctx,
     send: () => {},
-    followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
+    followup: () => {}, steer: () => {}, inject: () => {}, wake: () => {}, cancel() {},
     runMaintenance: job => job(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(value)
+  await registerTestAgent(ctx, value)
   return value
 }
 
@@ -100,7 +100,7 @@ suite('terminal real Loader composition through cordis.yml', () => {
 
     provideWorkingDirectoryFixture(context)
     context.baseUrl = pathToFileURL(root).href + '/'
-    await context.plugin(Loader)
+    await context.use(Loader)
     context.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
       ['@deepseek-ai/dsh-agent', AgentRegistry],

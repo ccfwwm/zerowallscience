@@ -32,7 +32,7 @@ const homeListing: DirectoryListing = {
 /** Raw registry bench: observes contributed definitions without needing a render pass. */
 async function bench() {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry).await()
   ctx.provide('locale', new LocaleRuntime(ctx))
   const listDirectory = vi.fn(async (): Promise<DirectoryListing> => homeListing)
   const createDirectory = vi.fn(async (path: string, name: string) => `${path}/${name}`)
@@ -79,7 +79,7 @@ describe('directory-picker-browse client half', () => {
 
   it('registers its Factory definition with no hole declared and no backend mounted, and leaves with its fiber', async () => {
     const b = await bench()
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    const fiber = b.ctx.use({ inject: [...inject], apply })
     await fiber.await()
     expect(b.slots.snapshot(FACTORY)).toMatchObject([{ type: 'factory', name: 'directory.browser.web', scope: 'root', children: [] }])
     expect(b.slots.snapshot(DIALOG_FACTORY)).toMatchObject([{ type: 'factory', name: 'directory.browser.dialog', scope: 'root', children: [] }])
@@ -92,9 +92,9 @@ describe('directory-picker-browse client half', () => {
 
   it('fails loudly instead of deduplicating a duplicate package row', async () => {
     const b = await bench()
-    const first = b.ctx.plugin({ inject: [...inject], apply })
+    const first = b.ctx.use({ inject: [...inject], apply })
     await first.await()
-    const duplicate = b.ctx.plugin({ inject: [...inject], apply })
+    const duplicate = b.ctx.use({ inject: [...inject], apply })
     // The dictionary namespace is the first contribution a second row collides with.
     await expect(duplicate.await()).rejects.toThrow(/already has/)
     expect(b.slots.snapshot(FACTORY)).toHaveLength(1)
@@ -111,7 +111,7 @@ describe('directory-picker-browse client half', () => {
     // cordis re-raises the apply throw as a late rejection (installFailLoud's contract).
     process.on('unhandledRejection', onUnhandled)
     try {
-      const fiber = b.ctx.plugin({ inject: [...inject], apply })
+      const fiber = b.ctx.use({ inject: [...inject], apply })
       await expect(fiber.await()).rejects.toThrow(/already has locale/)
       expect(b.slots.snapshot(FACTORY)).toEqual([])
       // The dictionary registration lands as one call and leaves nothing
@@ -131,7 +131,7 @@ describe('directory-picker-browse client half', () => {
     const injected = (await readInjected(runtime)) as () => { t: (key: string) => string }
     const { t } = injected()
     // zh is the shipped default locale.
-    expect(t('browser.title')).toBe('选择工作区目录')
+    expect(t('browser.title')).toBe('选择文件夹')
     expect(t('browser.newFolder')).toBe('新建文件夹')
     expect(t('browser.showHidden')).toBe('显示隐藏文件')
   })
@@ -193,7 +193,7 @@ describe('directory-picker-browse client half', () => {
     await runtime.root.declare({}, () => null)
     runtime.renderRoot()
     const injected = runtime.factoryOf('directory.browser.dialog').inject as () => { t: (key: string) => string }
-    expect(injected().t('browser.title')).toBe('选择工作区目录')
+    expect(injected().t('browser.title')).toBe('选择文件夹')
   })
 
   it('serves an owner with its own listing source, without offering folder creation it did not supply', async () => {
@@ -213,11 +213,33 @@ describe('directory-picker-browse client half', () => {
     const openButton = screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' })
     await waitFor(() => { expect(openButton.disabled).toBe(false) })
     expect(listDirectory).toHaveBeenCalled()
+    // Without a title of the owner's, the dialog is named and headed by its own.
+    expect(screen.getByRole('dialog', { name: 'browser.title' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'browser.title' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'browser.newFolder' })).toBeNull()
     fireEvent.click(openButton)
     expect(onOpen).toHaveBeenCalledWith(HOME)
     fireEvent.click(screen.getByRole('button', { name: 'browser.cancel' }))
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('names and heads the dialog with the title of an owner whose source its own title does not describe', async () => {
+    render(
+      <DirectoryBrowserDialog
+        open
+        busy={false}
+        title="Select a folder on another machine"
+        listDirectory={vi.fn(async (): Promise<DirectoryListing> => homeListing)}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        t={echoT}
+      />,
+    )
+    expect(screen.getByRole('dialog', { name: 'Select a folder on another machine' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Select a folder on another machine' })).toBeTruthy()
+    expect(screen.queryByText('browser.title')).toBeNull()
+    // The rest of the dialog keeps this package's copy.
+    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' }).disabled).toBe(false) })
   })
 
   it('offers folder creation to a generic owner that supplies the create call', async () => {

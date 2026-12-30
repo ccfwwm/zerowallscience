@@ -8,7 +8,7 @@ English | [中文](npm-distribution.zh.md)
 
 ## Summary
 
-ZeroWall Desktop defaults to the six upstream npm plugins and the ZeroWall business plugins. Own packages use `@zerowall` and npm’s `latest` tag. Own plugins declare minimum DSH and peer versions. Desktop pins exact package versions in its lockfile. The build uses DSH `0.2.3-alpha.1`, Cordis `4.1.0` and pnpm `11.28.5`.
+ZeroWall Desktop defaults to upstream npm plugins and the ZeroWall business plugins. Own packages use `@zerowall` and npm’s `latest` tag. Own plugins declare minimum DSH and peer versions. Desktop pins exact package versions in its lockfile.
 
 Installation-provided Desktop business packages update through Settings → Updates; exact npm versions are prepared in a sealed user generation and activated on restart. See [software updates](desktop-updates.md) for the allowlist, shared runtime and recovery behavior.
 
@@ -26,13 +26,15 @@ The [Science manifest](../../../distribution/science/package.json) owns default 
 
 | Owner | Packages |
 |---|---|
-| Upstream npm | `dsh-free-search`, `dsh-better-sidebar`, `dsh-wechat`, `dsh-ssh-ops`, `@michengai/dsh-archive-manager` |
-| ZeroWall business | Zotero with Harvest, PPT, video, image, Claude, AI Cloud and Brand UI |
+| Upstream npm | `dsh-free-search`, `dsh-better-sidebar`, `dsh-ssh-ops`, `@michengai/dsh-archive-manager` |
+| ZeroWall business | Zotero with Harvest, image generation and editing, Claude, AI Cloud and Brand UI |
 | Shared services | Environment, MCP, Python, research storage and resource integrity |
 
-Third-party packages keep upstream implementations and native configuration. File Review, Dream Skin, Open File Viewer and Office Tools are excluded. PPT uses the official Office conversion service and its installed LibreOffice kit.
+Third-party packages keep upstream implementations and native configuration. File Review, Dream Skin, Open File Viewer and Office Tools are excluded. Office previews still use the official conversion service and its LibreOffice kit.
 
-Desktop applies the [Better Sidebar patch](../../../patches/dsh-better-sidebar@0.36.0.patch) for file drops, automatic numbering of duplicate uploads, and Host route compatibility. Sidebar HTTP and WebSocket routes require the owner identity authenticated by WebServer.
+Desktop ships `dsh-free-search` 1.7.9 with its original MITNC-1.0 license. Keep the package LICENSE file and its redistribution terms with every copy.
+
+Desktop applies the [Better Sidebar patch](../../../patches/dsh-better-sidebar@0.37.0.patch) for composer file references and Host route compatibility. Sidebar HTTP and WebSocket routes require the owner identity authenticated by WebServer.
 
 ## Build and inspect archives
 

@@ -11,11 +11,8 @@ import {
 import { resolveManagedProfiles } from './profile-resolver.js'
 import type { AccountSecretStore, AiCloudAccountSnapshot, AiCloudManagedModel } from '../../account/host/index.js'
 import { DshSecretStore } from '../../secrets/host/index.js'
-import { MediaJobLedger } from './media-jobs.js'
 import { createHash } from 'node:crypto'
-import type { ZeroWallMediaJobs } from '../shared/media.js'
 import { AiCloudMediaService } from './media.js'
-import { mediaAbortable } from './media-abort.js'
 import type { ManagedWireApi } from './session-compatibility.js'
 import { ManagedPiAiAdapter, managedRetryPolicy } from './managed-adapter.js'
 import { claudeReasoning } from './claude-reasoning.js'
@@ -68,7 +65,6 @@ declare module '@deepseek-ai/cordis' {
     zerowallCloudDefaults: AiCloudLlmController
     zerowallAiCloudCredentialResolver: ManagedCredentialResolver
     zerowallMedia: ZeroWallMedia
-    zerowallMediaJobs: ZeroWallMediaJobs
   }
 }
 
@@ -77,6 +73,11 @@ export interface AiCloudLlmControllerOptions {
   createAdapter?: (options: PiAiAdapterOptions) => LlmAdapter
   /** Prompt-cache TTL used by managed Claude routes. */
   promptCacheTtl?: PromptCacheTtl
+}
+
+function accountKey(snapshot: AiCloudAccountSnapshot): string | undefined {
+  return snapshot.status === 'signedIn'
+    ? createHash('sha256').update(JSON.stringify([snapshot.email?.toLowerCase(), snapshot.gatewayBaseUrl])).digest('hex') : undefined
 }
 
 export class AiCloudLlmController {
@@ -89,8 +90,8 @@ export class AiCloudLlmController {
   // its per-group credentials. Refresh lazily on the first request and share
   // the in-flight operation across concurrent model/tool calls. The cooldown
   // prevents a broken gateway from turning every request into a catalog storm.
-  private readonly credentialRefreshes = new Map<string, Promise<void>>()
-  private readonly credentialRefreshAt = new Map<string, number>()
+  private credentialRefresh: Promise<void> | undefined
+  private credentialRefreshAt = 0
   constructor(private readonly ctx: Context, options: AiCloudLlmControllerOptions = {}) {
     ctx.llm.registerConfigurableProviders([{ provider: 'zerowall-ai-cloud', displayName: 'ZeroWall AI 云平台', settingsNs: 'zerowall-ai-cloud', settingsPath: [] }])
     ctx.on('agent/created', ({ agent, source }) => {
@@ -106,22 +107,8 @@ export class AiCloudLlmController {
     this.adapter = (options.createAdapter ?? ((adapterOptions) => new ManagedPiAiAdapter(adapterOptions)))({
       profiles: () => this.profiles,
       resolveApiKey: async (provider) => {
-        const groupId = groupIdOf(provider)
-        const secretName = `${KEY_PREFIX}${groupId}`
-        let key = await this.secrets.get(secretName)
-        if (key === undefined || key.trim().length === 0) {
-          try {
-            await this.refreshManagedCredentials(groupId)
-          } catch {
-            // Keep the public failure stable and credential-safe. The account
-            // service may fail because the session expired or the gateway is
-            // temporarily unavailable; neither case should expose its raw
-            // response (which could contain account metadata).
-            this.ctx.logger.warn(`ZeroWall AI Cloud credential refresh failed for managed route "${provider}".`)
-          }
-          key = await this.secrets.get(secretName)
-        }
-        if (key === undefined || key.trim().length === 0) {
+        const key = await this.routeCredential(provider)
+        if (!key) {
           throw new LlmError(`ZeroWall AI Cloud has no credential for managed route "${provider}". Sign in again or refresh the account model list.`, 'MISSING_CREDENTIAL')
         }
         return key.trim()
@@ -151,14 +138,14 @@ export class AiCloudLlmController {
         if (!provider.startsWith(ROUTE_PREFIX)) return undefined
         const profile = this.profiles.get(provider)
         if (profile === undefined) return undefined
-        const groupId = groupIdOf(provider)
         let apiKey: string | undefined
         try {
-          const value = await this.secrets.get(`${KEY_PREFIX}${groupId}`)
-          if (typeof value === 'string' && value.trim().length > 0) apiKey = value.trim()
+          apiKey = await this.routeCredential(provider)
         } catch {
-          // Keep route metadata available when the broker is temporarily unavailable.
+          // Route metadata remains useful while the secret store is unavailable.
         }
+        const current = this.profiles.get(provider)
+        if (!current || current.baseURL !== profile.baseURL || current.api !== profile.api) return undefined
         return {
           provider,
           model,
@@ -173,29 +160,40 @@ export class AiCloudLlmController {
     // the provider-agnostic resolver (and so lazy account refresh remains in
     // the account boundary).
     this.ctx.provide('zerowallAiCloudCredentialResolver', {
-      resolve: async (provider: string, _model: string): Promise<string | undefined> => {
-        if (!provider.startsWith(ROUTE_PREFIX)) return undefined
-        const groupId = groupIdOf(provider)
-        const secretName = `${KEY_PREFIX}${groupId}`
-        let key = await this.secrets.get(secretName)
-        if (key === undefined || key.trim().length === 0) {
-          try {
-            await this.refreshManagedCredentials(groupId)
-          } catch {
-            this.ctx.logger.warn(`ZeroWall AI Cloud credential refresh failed for managed route "${provider}".`)
-          }
-          key = await this.secrets.get(secretName)
-        }
-        return typeof key === 'string' && key.trim().length > 0 ? key.trim() : undefined
-      },
+      resolve: (provider: string, _model: string) => this.routeCredential(provider),
     } as never)
   }
 
-  private async refreshManagedCredentials(groupId: string): Promise<void> {
+  private accountOwner?: string
+  private accountGeneration = 0
+
+  private async routeCredential(provider: string): Promise<string | undefined> {
+    const profile = this.profiles.get(provider)
+    if (!profile || !provider.startsWith(ROUTE_PREFIX)) return undefined
+    const generation = this.accountGeneration
+    const active = () => {
+      const current = this.profiles.get(provider)
+      return generation === this.accountGeneration && current !== undefined
+        && current.api === profile.api && current.baseURL === profile.baseURL
+    }
+    const name = KEY_PREFIX + groupIdOf(provider)
+    let key = (await this.secrets.get(name))?.trim()
+    if (!key && active()) {
+      try {
+        await this.refreshManagedCredentials()
+      } catch {
+        this.ctx.logger.warn('ZeroWall AI Cloud credential refresh failed.')
+      }
+      if (!active()) return undefined
+      key = (await this.secrets.get(name))?.trim()
+    }
+    return active() && key ? key : undefined
+  }
+
+  private async refreshManagedCredentials(): Promise<void> {
     const now = Date.now()
-    if (now - (this.credentialRefreshAt.get(groupId) ?? 0) < 5_000) return
-    const pending = this.credentialRefreshes.get(groupId)
-    if (pending !== undefined) return pending
+    if (this.credentialRefresh !== undefined) return this.credentialRefresh
+    if (now - this.credentialRefreshAt < 5_000) return
 
     let account: AccountModelRefreshService | undefined
     try {
@@ -207,10 +205,12 @@ export class AiCloudLlmController {
     }
     if (account === undefined || typeof account.discoverModels !== 'function') return
 
-    const refresh = account.discoverModels()
-      .then(() => { this.credentialRefreshAt.set(groupId, Date.now()) })
-      .finally(() => { this.credentialRefreshes.delete(groupId) })
-    this.credentialRefreshes.set(groupId, refresh)
+    const refresh = account.discoverModels().then(() => {}).finally(() => {
+      if (this.credentialRefresh !== refresh) return
+      this.credentialRefreshAt = Date.now()
+      this.credentialRefresh = undefined
+    })
+    this.credentialRefresh = refresh
     await refresh
   }
 
@@ -220,6 +220,14 @@ export class AiCloudLlmController {
    * @returns fulfillment after route registration and any default settings write.
    */
   async update(snapshot: AiCloudAccountSnapshot, discovered = true): Promise<void> {
+    const owner = accountKey(snapshot)
+    if (owner !== this.accountOwner) {
+      this.accountGeneration++
+      this.accountOwner = owner
+      this.credentialRefresh = undefined
+      this.credentialRefreshAt = 0
+      this.profiles = new Map()
+    }
     const chatModels = snapshot.models.filter(model => model.capability !== 'image-generation' && model.capability !== 'media')
     const next = snapshot.status === 'signedIn' ? managedProfiles(chatModels, this.promptCacheTtl) : new Map<string, ResolvedPiAiProviderProfile>()
     this.profiles = next
@@ -322,44 +330,27 @@ export function apply(ctx: Context, config: Config): void {
   const secrets = new DshSecretStore(ctx.credentials)
   const controller = new AiCloudLlmController(ctx, { secrets, promptCacheTtl: config.promptCacheTtl })
   ctx.provide('zerowallCloudDefaults', controller)
-  let mediaIdentityKnown = false, mediaOwner: string | undefined
+  let accountIdentityKnown = false, accountOwner: string | undefined
   const rememberAccount = (snapshot: AiCloudAccountSnapshot) => {
-    mediaIdentityKnown = true
-    mediaOwner = snapshot.status === 'signedIn' && snapshot.email && snapshot.gatewayBaseUrl
-      ? createHash('sha256').update(snapshot.email.toLowerCase() + '\0' + snapshot.gatewayBaseUrl).digest('hex') : undefined
-    return snapshot
+    accountIdentityKnown = true
+    accountOwner = accountKey(snapshot)
   }
-  let mediaJobs: MediaJobLedger | undefined
   ctx.on('zerowall/account-updated', (snapshot, discovered) => {
-    const previousOwner = mediaOwner
+    const previousOwner = accountOwner
     rememberAccount(snapshot)
-    if (previousOwner !== mediaOwner) mediaJobs?.suspend()
-    if (mediaOwner) void mediaJobs?.resumePending().catch(() => {})
-    if (discovered !== true && previousOwner === mediaOwner && mediaOwner) return
+    if (discovered !== true && previousOwner === accountOwner && accountOwner) return
     return controller.update(snapshot, discovered === true)
   })
   const account = ctx.get('zerowallAccount') as { cached(): Promise<AiCloudAccountSnapshot> }
   const initialAccount = account.cached().then((snapshot) => {
     // A login, logout or gateway publication is newer than this bootstrap
     // request. Its late response must not restore an earlier owner or routes.
-    if (mediaIdentityKnown) return
+    if (accountIdentityKnown) return
     rememberAccount(snapshot)
     return controller.update(snapshot, false)
   })
   const media = new AiCloudMediaService(ctx.get('zerowallAccount')!, secrets)
   ctx.provide('zerowallMedia', media)
-  mediaJobs = new MediaJobLedger(media, async () => {
-    // Ownership comes from authenticated account publications, including logout
-    // and gateway changes. Stopping local IO must not wait for /auth/me or model
-    // discovery on every journal read/write. Provider query/download still check
-    // the current account and original credential before remote access.
-    if (!mediaIdentityKnown) await mediaAbortable(initialAccount, AbortSignal.timeout(30_000))
-    if (!mediaOwner) throw new Error('MEDIA_SIGN_IN_REQUIRED')
-    return mediaOwner
-  })
-  ctx.provide('zerowallMediaJobs', mediaJobs)
-  ctx.effect(() => () => mediaJobs?.dispose())
-  void initialAccount.then(() => mediaJobs?.resumePending()).catch(() => {})
   void initialAccount
     .catch((error: unknown) => {
       ctx.logger.warn('ZeroWall AI Cloud model routes could not be restored.')
@@ -368,7 +359,7 @@ export function apply(ctx: Context, config: Config): void {
 }
 
 function managedProfiles(models: readonly AiCloudManagedModel[], promptCacheTtl: PromptCacheTtl): Map<string, ResolvedPiAiProviderProfile> {
-  const grouped = new Map<string, { groupName: string; baseURL: string; models: Map<string, AiCloudManagedModel> }>()
+  const grouped = new Map<string, { api: ManagedWireApi; groupName: string; baseURL: string; models: Map<string, AiCloudManagedModel> }>()
   for (const model of models) {
     const groupId = groupIdOf(model.providerId)
     if (model.groupId !== groupId) throw new Error(`Managed route "${model.providerId}" does not match group "${model.groupId}".`)
@@ -379,10 +370,10 @@ function managedProfiles(models: readonly AiCloudManagedModel[], promptCacheTtl:
     // metadata and older persisted snapshots before registering the route.
     const baseURL = trustedBaseUrl(model.baseUrl, api)
     const current = grouped.get(model.providerId)
-    if (current !== undefined && (current.baseURL !== baseURL || current.groupName !== model.groupName)) {
+    if (current !== undefined && (current.api !== api || current.baseURL !== baseURL || current.groupName !== model.groupName)) {
       throw new Error(`Managed route "${model.providerId}" has inconsistent metadata.`)
     }
-    const entry = current ?? { groupName: model.groupName, baseURL, models: new Map() }
+    const entry = current ?? { api, groupName: model.groupName, baseURL, models: new Map() }
     if (model.modelId.trim().length === 0) throw new Error(`Managed route "${model.providerId}" contains an empty model id.`)
     entry.models.set(model.modelId, model)
     grouped.set(model.providerId, entry)
@@ -393,7 +384,7 @@ function managedProfiles(models: readonly AiCloudManagedModel[], promptCacheTtl:
     // Managed routes expose one gateway protocol per provider. Model-level
     // metadata is retained for catalog display, while the provider-level
     // value is required to construct the corresponding pi-ai transport.
-    const api = managedApi(provider, [...entry.models.keys()][0] ?? '')
+    const api = entry.api
     providers[provider] = {
       displayName: `ZeroWall AI Cloud - ${entry.groupName}`,
       api,
@@ -497,6 +488,5 @@ function trustedBaseUrl(raw: string, api: ManagedWireApi): string {
 export default { name, inject, apply }
 
 
-export { mediaTarget } from './media-jobs.js'
 
 export { publicReferenceURL, normalizeMediaReferences } from './media-reference.js'

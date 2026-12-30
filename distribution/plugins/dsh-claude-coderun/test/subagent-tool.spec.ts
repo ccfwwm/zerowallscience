@@ -16,10 +16,10 @@ async function fixture(enabled: boolean | null = true) {
   const ctx = new Context()
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
-  if (enabled !== null) await ctx.plugin(SubagentModelSelection, { enabled, allowedModels: [{ provider: 'anthropic-route', model: 'configured-claude' }] })
-  await ctx.plugin(AgentLoop, {})
+  if (enabled !== null) await ctx.use(SubagentModelSelection, { enabled, allowedModels: [{ provider: 'anthropic-route', model: 'configured-claude' }] })
+  await ctx.use(AgentLoop, {})
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   const requests: ResolvedSubagentStartRequest[] = []
   let counter = 0
   ctx.subagents.registerProvider({ name: 'claude-code', capabilities: { ...NO_START_CAPABILITIES, agentOptions: true }, inheritsParentContext: false,
@@ -29,7 +29,7 @@ async function fixture(enabled: boolean | null = true) {
     },
   })
   const resolveCallConfig = vi.spyOn(ctx.llm, 'resolveCallConfig').mockResolvedValue({} as never)
-  const mounting = await ctx.plugin({ name: 'claude-subagent-tools-test', apply: mountClaudeSubagentTools })
+  const mounting = await ctx.use({ name: 'claude-subagent-tools-test', apply: mountClaudeSubagentTools })
   const parent = (await ctx.agents.create({ sessionId: SessionId('openai-parent'), agentOptions: { provider: 'openai-route', model: 'selected-gpt', reasoningEffort: ReasoningEffortId('high') },
     // Standard's own selection-aware tool must coexist in this same Agent scope.
     setup: async (scope, agent) => {

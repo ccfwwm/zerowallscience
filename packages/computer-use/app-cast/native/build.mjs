@@ -20,7 +20,7 @@ if (arch !== 'arm64' && arch !== 'x64') throw new Error('app-cast: --arch must b
 const root = dirname(fileURLToPath(import.meta.url))
 const sdkRoot = dirname(fileURLToPath(import.meta.resolve('@deepseek-ai/libreoffice-kit/frame-forwarding/sdk')))
 const sdk = JSON.parse(readFileSync(resolve(sdkRoot, 'sdk.json'), 'utf8'))
-const prebuiltLibrary = resolve(sdkRoot, sdk.staticLibraries[process.platform + '-' + arch])
+const library = resolve(sdkRoot, sdk.staticLibraries[process.platform + '-' + arch])
 
 /** Run a build command, preserving compiler diagnostics and rejecting signal exits. */
 function run(command, commandArgs, cwd = root) {
@@ -29,7 +29,8 @@ function run(command, commandArgs, cwd = root) {
   if (result.status !== 0) throw new Error('app-cast: ' + command + ' failed (' + (result.signal ?? result.status) + ')')
 }
 
-if (!existsSync(prebuiltLibrary)) throw new Error('app-cast: SDK static library is missing: ' + prebuiltLibrary)
+const compileSdk = process.platform === 'win32' && (arch === 'arm64' || sdk.sources?.every(source => existsSync(resolve(sdkRoot, source))))
+if (!compileSdk && !existsSync(library)) throw new Error('app-cast: SDK static library is missing: ' + library)
 const target = process.platform + '-' + arch
 const bin = values['output-directory'] ?? resolve(root, 'bin', target)
 mkdirSync(bin, { recursive: true })
@@ -43,55 +44,16 @@ function record(output) {
 /** Compile the Windows helper with MSVC and return its path. */
 function buildWindows() {
   if (process.env.VSCMD_ARG_TGT_ARCH !== arch) throw new Error('app-cast: run in the MSVC developer environment for ' + arch)
-  // The object file stays out of the output directory, which packaging copies whole.
+  // The ARM64 prebuild references STL symbols absent from VS 2022. Compile its SDK sources with the helper.
+  const inputs = compileSdk ? sdk.sources.map(source => resolve(sdkRoot, source)) : [library]
   const scratch = mkdtempSync(resolve(tmpdir(), 'dsh-app-cast-'))
   const output = resolve(bin, 'dsh-app-cast-helper.exe')
-  const extraObjects = [...(process.env.DSH_APP_CAST_EXTRA_OBJECTS?.split(';').filter(Boolean) ?? [])]
-  const libraryManager = process.env.DSH_APP_CAST_LIB_EXE ?? 'lib'
-  let library = prebuiltLibrary
-  // The published SDK archive can be built with a newer MSVC STL than the host
-  // toolchain. Rebuild its two platform-neutral objects locally when sources
-  // are present, which keeps the helper link compatible with the installed CRT.
-  const sdkSources = ['producer', 'transport'].map(name => resolve(sdkRoot, 'src', `${name}.cc`))
-  if (process.platform === 'win32' && sdkSources.every(existsSync)) {
-    const sdkObjects = sdkSources.map(source => resolve(scratch, source.slice(source.lastIndexOf('\\') + 1).replace(/\.cc$/u, '.obj')))
-    for (let index = 0; index < sdkSources.length; index += 1) {
-      run('cl', [
-        '/nologo', '/std:c++17', '/O2', '/EHsc', '/MD', '/D_WIN32_WINNT=0x0602',
-        '/I' + resolve(sdkRoot, 'include'), '/I' + resolve(sdkRoot, 'src'),
-        '/c', sdkSources[index], '/Fo' + sdkObjects[index],
-      ])
-    }
-    const rebuiltLibrary = resolve(scratch, 'dsh_frame_forwarding_sdk.lib')
-    run(libraryManager, ['/nologo', '/OUT:' + rebuiltLibrary, ...sdkObjects])
-    library = rebuiltLibrary
-  }
-  const libDirectory = process.env.DSH_APP_CAST_MSVC_LIB_DIR
-    ?? (process.env.VCToolsInstallDir === undefined ? undefined : resolve(process.env.VCToolsInstallDir, 'lib', 'x64'))
-  if (libDirectory !== undefined) {
-    const runtimeLibrary = resolve(libDirectory, 'libcpmt.lib')
-    if (existsSync(runtimeLibrary)) {
-      const listed = spawnSync(libraryManager, ['/list', runtimeLibrary], { encoding: 'utf8' })
-      const members = listed.status === 0
-        ? listed.stdout.split(/\r?\n/u).map(line => line.trim())
-        : []
-      const member = members.find(line => /vector_algorithms\.obj$/iu.test(line))
-        ?? members.find(line => /parallel_algorithms\.obj$/iu.test(line))
-      if (member !== undefined) {
-        const extracted = resolve(scratch, member.slice(member.lastIndexOf('\\') + 1))
-        const result = spawnSync(libraryManager, [`/extract:${member}`, runtimeLibrary], { cwd: scratch, stdio: 'inherit' })
-        if (result.status !== 0 || !existsSync(extracted)) throw new Error('app-cast: failed to extract the MSVC STL algorithm compatibility object')
-        extraObjects.push(extracted)
-      }
-    }
-  }
   run('cl', [
     '/nologo', '/std:c++20', '/EHsc', '/MD', '/O2', '/utf-8', '/D_WIN32_WINNT=0x0A00',
     '/I' + dirname(resolve(sdkRoot, sdk.header)), resolve(root, 'windows/Main.cpp'),
-    '/Fo' + resolve(scratch, 'Main.obj'), '/Fe' + output, library,
-    ...extraObjects,
+    '/Fe' + output, ...inputs,
     '/link', 'windowsapp.lib', 'd3d11.lib', 'd3dcompiler.lib', 'dxgi.lib', 'user32.lib', 'advapi32.lib', 'bcrypt.lib',
-  ])
+  ], scratch)
   rmSync(scratch, { recursive: true, force: true })
   return output
 }
@@ -104,7 +66,7 @@ function buildMacOS() {
   run('xcrun', [
     'swiftc', '-swift-version', '5', '-O', '-target', (arch === 'x64' ? 'x86_64' : 'arm64') + '-apple-macosx14.0',
     '-I', dirname(resolve(sdkRoot, sdk.header)), '-import-objc-header', resolve(root, 'macos/Bridge.h'),
-    ...sources.map(name => resolve(root, 'macos', name)), prebuiltLibrary, '-lc++', '-lbsm',
+    ...sources.map(name => resolve(root, 'macos', name)), library, '-lc++', '-lbsm',
     ...frameworks.flatMap(name => ['-framework', name]), '-o', output,
   ])
   // Ad-hoc signing lets a source build run; Desktop packaging re-signs the helper with the application's identity.

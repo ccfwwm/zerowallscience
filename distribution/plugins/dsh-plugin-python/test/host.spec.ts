@@ -40,12 +40,12 @@ it('registers Python output and releases all tools when disabled', async () => {
   vi.spyOn(UvRuntime.prototype, 'prepare').mockResolvedValue(paths)
   const ctx = new Context()
   try {
-    await ctx.plugin(PersistedSessionDataService).await()
-    await ctx.plugin(SessionProjectionRegistry).await()
-    await ctx.plugin(SystemPrompt).await()
-    await ctx.plugin(ToolRuntime).await()
-    await ctx.plugin(NativeToolExecutor).await()
-    const fiber = ctx.plugin(Python, { environmentRoot: root, assetsRoot: root })
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolExecutor)
+    const fiber = ctx.use(Python, { environmentRoot: root, assetsRoot: root })
     await fiber
     const environmentTool = ctx.tools.get('python_environment')
     expect(environmentTool).toBeDefined()

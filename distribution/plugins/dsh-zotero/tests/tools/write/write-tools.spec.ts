@@ -73,8 +73,8 @@ async function bootLane(config: Options, withQuestions = true): Promise<HostLane
     compose: async (ctx) => {
       // The approval gate fails closed without a composed service, so the
       // write-path lanes carry this one-shot approver.
-      await ctx.plugin(StubApproval)
-      if (withQuestions) await ctx.plugin(ScriptedQuestions)
+      await ctx.use(StubApproval)
+      if (withQuestions) await ctx.use(ScriptedQuestions)
     },
   })
   openLanes.push(lane)

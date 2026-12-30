@@ -1,13 +1,7 @@
 /**
- * The `node:vm` sandbox a dynamic package's HOST half evaluates in: a fresh realm whose globals
- * are a tagged write-through console, the `harness` registration helpers, the encoding primitives
- * a bare vm context lacks, and callable traps over the Node APIs the sandbox deliberately
- * withholds. Traps steer filesystem, network, process, and timer work to `ctx.fs`, `ctx.web`,
- * `ctx.bash`, and Cordis timers. This keeps cooperative packages inspectable and disposable but
- * is not containment: host-realm helper functions remain an escape route.
- *
- * The browser half never reaches this module — it is evaluated by the client-side runner in a
- * closure, with its own facade.
+ * Evaluates trusted Host plugins in fresh VM contexts. API traps guide cooperative code toward managed
+ * services. Host-realm helpers make this unsuitable for isolating untrusted code.
+ * @see [Trust stance](../README.md#trust-stance)
  * @module @deepseek-ai/dsh-cordis-host-runner/sandbox
  */
 
@@ -54,7 +48,7 @@ function patchDualRealmInstanceof(sandbox: object): void {
 }
 
 const TIMER_REDIRECT
-  = 'Node timers are unavailable. Use the cordis timer service instead: declare inject: [\'timer\'] on your plugin '
+  = 'Node timers are unavailable. Use the cordis timer service instead: declare inject: [\'std:timer\'] on your plugin '
     + 'and call ctx.timeout / ctx.interval after querying Host Service.listService for the exact overloads. '
     + 'Those calls are fiber effects, cleaned up automatically when stopped.'
 

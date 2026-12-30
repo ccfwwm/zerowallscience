@@ -1,6 +1,6 @@
 /** Migration preserves released bytes, account choices, and recovery copies across interrupted starts. */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, realpath, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,7 +11,7 @@ import { DesktopSecretVault } from '../src/secret-vault.ts'
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'zerowall-v9-migration-')); roots.push(root)
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'zerowall-v9-migration-')); roots.push(root)
   const source = join(root, 'old'), target = join(root, 'new'), key = randomBytes(32)
   const encryption = {
     encrypt: (value: string) => {

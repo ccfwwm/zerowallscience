@@ -15,8 +15,11 @@ internal static class Win32
     internal const int SM_CXVIRTUALSCREEN = 78;
     internal const int SM_CYVIRTUALSCREEN = 79;
 
+    internal const uint GA_ROOT = 2;
     internal const int GCL_STYLE = -26;
     internal const uint CS_DBLCLKS = 0x0008;
+    internal const uint MONITOR_DEFAULTTONEAREST = 2;
+    internal const int MDT_EFFECTIVE_DPI = 0;
 
     internal const uint CWP_SKIPINVISIBLE = 0x0001;
     internal const uint CWP_SKIPDISABLED = 0x0002;
@@ -24,6 +27,17 @@ internal static class Win32
 
     internal const uint WM_MOUSEMOVE = 0x0200;
 
+    internal const uint MOUSEEVENTF_MOVE = 0x0001;
+    internal const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+    internal const uint MOUSEEVENTF_LEFTUP = 0x0004;
+    internal const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
+    internal const uint MOUSEEVENTF_RIGHTUP = 0x0010;
+    internal const uint MOUSEEVENTF_MIDDLEDOWN = 0x0020;
+    internal const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
+    internal const uint MOUSEEVENTF_WHEEL = 0x0800;
+    internal const uint MOUSEEVENTF_HWHEEL = 0x1000;
+    internal const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
+    internal const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
     internal const uint MK_LBUTTON = 0x0001;
     internal const uint MK_RBUTTON = 0x0002;
     internal const uint MK_SHIFT = 0x0004;
@@ -36,12 +50,27 @@ internal static class Win32
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetCursorPos(out Point point);
     internal delegate bool WindowVisitor(nint window, nint parameter);
 
-    [StructLayout(LayoutKind.Sequential)] internal struct Point { internal int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] internal struct Point
+    {
+        internal int X, Y;
+
+        internal Point AtDpi(uint from, uint to) => new()
+        {
+            X = (int)Math.Round((double)X * to / from),
+            Y = (int)Math.Round((double)Y * to / from),
+        };
+    }
     [StructLayout(LayoutKind.Sequential)] internal struct Rect
     {
         internal int Left, Top, Right, Bottom;
         internal int Width => Right - Left;
         internal int Height => Bottom - Top;
+
+        internal Point FromCenter(int dx, int dy) => new()
+        {
+            X = (int)Math.Max(Left, Math.Min(Right - 1L, Left + Width / 2L + dx)),
+            Y = (int)Math.Max(Top, Math.Min(Bottom - 1L, Top + Height / 2L + dy)),
+        };
     }
     [StructLayout(LayoutKind.Sequential)] internal struct GuiThreadInfo
     {
@@ -83,6 +112,13 @@ internal static class Win32
     [DllImport("dwmapi.dll")] internal static extern int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
     [DllImport("user32.dll")] internal static extern uint GetDpiForWindow(nint window);
     [DllImport("user32.dll")] internal static extern nint SetThreadDpiAwarenessContext(nint context);
+    [DllImport("user32.dll")] internal static extern nint MonitorFromWindow(nint window, uint flags);
+    [DllImport("shcore.dll")] internal static extern int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
+
+    // The display DPI of the window's monitor regardless of the window's DPI awareness, or 0 when unavailable.
+    internal static uint MonitorDpi(nint window) =>
+        GetDpiForMonitor(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, out var dpi, out _) == 0
+            ? dpi : 0;
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool ShowWindowAsync(nint window, int command);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
@@ -99,7 +135,10 @@ internal static class Win32
     [DllImport("user32.dll")] internal static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] internal static extern nint WindowFromPoint(Point point);
     [DllImport("user32.dll")] internal static extern nint ChildWindowFromPointEx(nint parent, Point point, uint flags);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetClientRect(nint window, out Rect rectangle);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool ClientToScreen(nint window, ref Point point);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool ScreenToClient(nint window, ref Point point);
+
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool IsChild(nint parent, nint window);
     [DllImport("user32.dll")] internal static extern uint GetDoubleClickTime();
     [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] internal static extern nuint GetClassLongPtr(nint window, int index);

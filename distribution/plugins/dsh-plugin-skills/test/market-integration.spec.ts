@@ -68,3 +68,73 @@ it('imports through the existing manager, retains disabled skills, and survives 
   expect(JSON.parse(await readFile(join(receipts, 'skills.json'), 'utf8'))).toEqual({ workflow: '1.0.1' })
   expect(ctx.get('zerowallOnlineCatalog')).toBeUndefined()
 })
+
+it('updates only arXiv from the shipped suite, protects edits and keeps workspace overrides and the other 39 releases', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'arxiv-skill-update-'))
+  let ctx: Awaited<ReturnType<typeof boot>> | undefined
+  onTestFinished(async () => {
+    try { await ctx?.fiber.dispose() } finally {
+      vi.unstubAllGlobals()
+      await rm(home, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
+    }
+  })
+  const resources = join(import.meta.dirname, '../resources')
+  const index = join(import.meta.dirname, '../../../../market/catalog')
+  const catalog = JSON.parse(await readFile(join(index, 'skills.json'), 'utf8'))
+  const suite = catalog.skills.find((row: { id: string }) => row.id === 'science-research')
+  const archive = await readFile(join(index, suite.id, suite.version + '.zip'))
+  const name = 'science-literature-search-arxiv'
+  const release = suite.members.find((row: { name: string }) => row.name === name)
+  release.version = '1.0.1'
+  let downloads = 0
+  const fetcher: typeof fetch = async input => {
+    if (input === 'https://catalog.test/skills.json') return Response.json(catalog)
+    if (input === suite.url) { downloads++; return new Response(archive) }
+    throw new Error('Unexpected URL')
+  }
+  vi.stubGlobal('fetch', fetcher)
+  const receipts = join(home, 'zerowall-online-catalog')
+  const config = join(home, 'cordis.yml')
+  await writeFile(config, [
+    '- name: cordis:registry',
+    '- name: cordis:skills', '  config: ' + JSON.stringify({ home, resources }),
+    '- name: cordis:manager',
+    '- name: cordis:market', '  config: ' + JSON.stringify({ detailCacheDir: join(home, 'cache'), skillIndexUrl: 'https://catalog.test/skills.json', skillReceiptDir: receipts }),
+  ].join('\n') + '\n')
+  ctx = await boot('test', config, [], scope => {
+    Object.assign(scope.loader.builtins, { registry: SkillRegistry, skills: SkillsManagement, manager: Manager, market: PluginMarket })
+  })
+  installMarketSkills(ctx)
+  const service = ctx.zerowallSkills
+  const cwd = join(home, 'workspace')
+  await service.request({ action: 'set-enabled', name, enabled: false })
+  await service.request({ action: 'set-enabled', name, enabled: true, scope: 'workspace', cwd })
+  await service.request({ action: 'set-enabled', name: 'science-uv', enabled: false })
+  const others = async () => (await service.request({ action: 'list' })).entries!.filter(row => row.topic === 'science-research' && row.name !== name)
+  const before = await others()
+  expect(before).toHaveLength(39)
+  const listing = await ctx.pluginMarket.readSkills(true)
+  expect(listing.entries.filter(row => row.status === 'update').map(row => row.id)).toEqual([name])
+  const result = await ctx.pluginMarket.installSkill(name, release.version)
+  expect(result.error).toBeUndefined()
+  expect(downloads).toBe(1)
+  expect(await others()).toEqual(before)
+  const installed = (await service.request({ action: 'list' })).entries!.find(row => row.name === name && row.effective)!
+  expect(installed).toMatchObject({ version: '1.0.1', enabled: false, removable: true })
+  expect((await service.request({ action: 'list', cwd })).entries).toContainEqual(expect.objectContaining({ name, enabled: true, effective: true }))
+  const path = installed.path!
+  expect(await readFile(join(path, '../../runtime.md'), 'utf8')).toContain('Managed science runtime')
+  await expect(readFile(join(path, '../../science-uv/SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(JSON.parse(await readFile(join(receipts, 'skills.json'), 'utf8'))).toEqual({ [name]: '1.0.1' })
+  const changed = join(path, '../custom.txt')
+  await writeFile(changed, 'user changes')
+  release.version = '1.0.2'
+  expect((await ctx.pluginMarket.installSkill(name, release.version)).error).toBeDefined()
+  expect(await readFile(changed, 'utf8')).toBe('user changes')
+  expect((await ctx.pluginMarket.changeSkills({ action: 'remove', target: { id: name, version: '1.0.1' } })).error).toBeDefined()
+  await rm(changed)
+  const removed = await ctx.pluginMarket.changeSkills({ action: 'remove', target: { id: name, version: '1.0.1' } })
+  expect(removed.entries.find(row => row.id === name)).toMatchObject({ installedVersion: '1.0.0', status: 'update', removable: false })
+  expect((await service.request({ action: 'list' })).entries).toContainEqual(expect.objectContaining({ name, effective: true, enabled: false, bundled: true }))
+  expect(await others()).toEqual(before)
+})

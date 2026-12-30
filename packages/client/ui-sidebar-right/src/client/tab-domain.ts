@@ -1,20 +1,7 @@
 /**
- * The Tab domain: what a tab record carries that the layout does not.
- *
- * One `TabOccurrence` per open record, keyed by (session, tab id): where the
- * tab was navigated to, an abort signal spanning the record's life, and the
- * actions the tab may take on itself. Holding a record also pins its address in
- * the resource model, so switching tabs unmounts a body without dropping its
- * content.
- *
- * `sync` reconciles occurrences against one session's layout after every
- * commit: a record that appeared is pinned, one that vanished (closed, or its
- * open undone) is aborted and dropped. A record restored by undo is a new
- * occurrence and is fetched again if the resource model already let it go. The
- * controller syncs each session from that session's adopted store on every
- * commit, on screen or not, so a record closed from another session's seat is
- * aborted on that commit. The slot framework binds the navigation sources for
- * each record's `useTabInfo` reader.
+ * Pins resources for the lifetime of a layout record, even off screen. Removing a record aborts its
+ * occurrence. Undoing removal creates a new occurrence that may need to fetch again.
+ * @see [The Tab domain](../../README.md#the-tab-domain)
  */
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
@@ -22,7 +9,6 @@ import type { LayoutState, PaneId, TabId, TabRecord } from '@deepseek-ai/dsh-cli
 import { findTabPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SidebarRightNavigationParams } from './contract/params.ts'
 import type { SidebarRightTabActions, SidebarRightTabCommands, SidebarRightTabNavigation, SidebarRightTabPlacement } from './contract/slots.ts'
 import type { SidebarRightOpenResourceOptions, SidebarRightOpenTabOptions, SidebarRightPlacement } from './service.ts'
 
@@ -131,9 +117,9 @@ export class TabDomain {
    * the body's first render already carries the opener's `params`.
    * @param sessionId - the session opened into.
    * @param tabId - the tab the open settled on.
-   * @param target - the address and the opener's params.
+   * @param target - the address, opener's params and effective opening mode.
    */
-  navigate(sessionId: SessionId, tabId: TabId, target: { address: string; params: SidebarRightNavigationParams }): void {
+  navigate(sessionId: SessionId, tabId: TabId, target: Omit<SidebarRightTabNavigation, 'revision'>): void {
     const existing = this.session(sessionId).get(tabId)
     if (existing === undefined) {
       this.hold(sessionId, tabId, { ...target, revision: 1 })
@@ -173,6 +159,7 @@ export class TabDomain {
       ...placement.paneId === undefined ? {} : { paneId: placement.paneId },
       ...placement.preferNewPane === undefined ? {} : { preferNewPane: placement.preferNewPane },
       ...placement.revealIfOpened === undefined ? {} : { revealIfOpened: placement.revealIfOpened },
+      ...placement.openMode === undefined ? {} : { openMode: placement.openMode },
     })
     const held: Held = {
       id: randomUUID() as SidebarRightOccurrenceId,

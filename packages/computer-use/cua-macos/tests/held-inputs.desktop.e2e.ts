@@ -65,7 +65,7 @@ it.skipIf(process.platform !== 'darwin' || helperPath === undefined).each(['comp
       const initial = await observe()
       const pad = initial.pad
       const programs = [
-        `var app = await cua.getApp(${JSON.stringify(String(initial.pid))}); await app.activate(); var win = await app.getWindow(${JSON.stringify(initial.windowId)}); await win.getAccessibilityTree(); var bounds = (await app.getWindows()).find(w => w.windowId === win.windowId).bounds; await win.mouseMove([Math.round(${pad[0] + 80} / bounds.width * 999), Math.round(${pad[1] + 70} / bounds.height * 999)], { relative: true, useSystemInput: true }); await app.sendKeyEvent('a', 'down')`,
+        `var app = await cua.getApp(${JSON.stringify(String(initial.pid))}); await app.activate(); var win = await app.getWindow(${JSON.stringify(initial.windowId)}); await win.getAccessibilityTree(); var bounds = (await app.getWindows()).find(w => w.windowId === win.windowId).bounds; await win.mouseMove([Math.round(${pad[0] + 80} / bounds.width * 999), Math.round(${pad[1] + 70} / bounds.height * 999)], { normalized: true, useSystemInput: true }); await app.sendKeyEvent('a', 'down')`,
         `await win.toggleMouse('left', 'down', { useSystemInput: true }); await app.sendKeyEvent('w', 'down'); ${ending === 'tool-stop' ? 'await new Promise(() => {})' : ''}`,
       ]
       const thinking: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -89,14 +89,14 @@ it.skipIf(process.platform !== 'darwin' || helperPath === undefined).each(['comp
         }
       }
       await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-      await ctx.plugin(Subprocess)
-      await ctx.plugin(Sandbox)
-      await ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
-      await ctx.plugin(NodeRuntime)
-      await ctx.plugin(ComputerUse)
-      await ctx.plugin(UserQuestions)
+      await ctx.use(Subprocess)
+      await ctx.use(Sandbox)
+      await ctx.use(SandboxPolicy, { mode: 'danger-full-access' })
+      await ctx.use(NodeRuntime)
+      await ctx.use(ComputerUse)
+      await ctx.use(UserQuestions)
       ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
-      await ctx.plugin(Provider, { helperPath, blockSystemInput: false, requireSystemInputApproval: false })
+      await ctx.use(Provider, { helperPath, blockSystemInput: false, requireSystemInputApproval: false })
       const permissions = await ctx.cuaAccess.systemStatus()
       if (permissions.platform !== 'darwin') throw new Error('Expected macOS permission metadata')
       const sourcePid = permissions.helper.pid

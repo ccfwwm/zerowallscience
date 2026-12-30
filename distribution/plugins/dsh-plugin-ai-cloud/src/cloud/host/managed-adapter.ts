@@ -7,7 +7,7 @@ const defaults = resolveRetryPolicy(undefined, 'ZeroWall AI Cloud retry policy')
 export const managedRetryPolicy = {
   mode: 'normal',
   maxRetries: 5,
-  retryableCodes: [...(defaults.mode === 'normal' ? defaults.retryableCodes : []), 'STREAM_CLOSED', 'PI_AI_ERROR'],
+  retryableCodes: [...(defaults.mode === 'normal' ? defaults.retryableCodes : []), 'STREAM_CLOSED'],
 } satisfies NonNullable<PiAiProviderProfile['retryPolicy']>
 
 function normalizeFailure(failure: LlmFailure): LlmFailure {
@@ -26,11 +26,12 @@ function normalizeFailure(failure: LlmFailure): LlmFailure {
   try {
     const body = JSON.parse(failure.message.slice(start))
     const error = body?.error ?? body
-    if (error?.type === 'upstream_error') return { ...failure, code: 'SERVER' }
-    if (failure.code === 'PI_AI_ERROR') {
-      if (['authentication_error', 'invalid_api_key', 'permission_error'].includes(error?.type ?? error?.code)) return { ...failure, code: 'AUTH' }
-      if (['invalid_request_error', 'model_not_found', 'unsupported_parameter', 'content_policy_violation'].includes(error?.type ?? error?.code)) return { ...failure, code: 'INVALID_REQUEST' }
-    }
+    const types = [error?.type, error?.code]
+    if (types.some(type => ['insufficient_quota', 'billing_hard_limit_reached', 'insufficient_balance'].includes(type))) return { ...failure, code: 'QUOTA' }
+    if (types.some(type => ['authentication_error', 'invalid_api_key', 'permission_error'].includes(type))) return { ...failure, code: 'AUTH' }
+    if (types.some(type => ['rate_limit_error', 'rate_limit_exceeded', 'RESOURCE_EXHAUSTED'].includes(type))) return { ...failure, code: 'RATE_LIMIT' }
+    if (types.some(type => ['upstream_error', 'overloaded_error', 'server_error'].includes(type))) return { ...failure, code: 'SERVER' }
+    if (types.some(type => ['invalid_request_error', 'model_not_found', 'unsupported_parameter', 'content_policy_violation'].includes(type))) return { ...failure, code: 'INVALID_REQUEST' }
   } catch { /* Unrecognized responses retain their original classification. */ }
   return failure
 }

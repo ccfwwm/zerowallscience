@@ -11,6 +11,7 @@ import type { ImportPreview } from '../shared/types.js'
 const MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
 const MAX_EXPANDED_BYTES = 256 * 1024 * 1024
 const MAX_FILES = 10_000
+interface Selection { names: readonly string[]; selected: ReadonlySet<string> }
 
 /** Parsed metadata and original content from one local instruction file. */
 export interface ParsedInstruction { name: string; description: string; content: string; metadata: Record<string, unknown>; invocation: SkillInvocationPolicy }
@@ -52,19 +53,29 @@ export function safeArchivePath(name: string): string {
  * Expand a bounded ZIP without permitting absolute members or traversal.
  * @param bytes - complete downloaded or local archive.
  * @param destination - owned empty staging directory.
- * @returns completion after every member is written.
+ * @param selection - Keep shared resources and only the selected suite directories.
+ * @returns completion after every selected member is written.
  */
-export async function extractArchive(bytes: Uint8Array, destination: string): Promise<void> {
+export async function extractArchive(bytes: Uint8Array, destination: string, selection?: Selection): Promise<void> {
   if (bytes.byteLength > MAX_DOWNLOAD_BYTES) throw new Error('Skill archive exceeds 64 MiB.')
   let count = 0
   let expanded = 0
+  const names = new Set(selection?.names)
+  const seen = new Set<string>()
   const files = unzipSync(bytes, { filter(file) {
-    safeArchivePath(file.name)
+    const path = safeArchivePath(file.name)
     count += 1
     expanded += file.originalSize
     if (count > MAX_FILES || expanded > MAX_EXPANDED_BYTES) throw new Error('Skill archive exceeds the extraction budget.')
-    return true
+    if (!selection || names.size === 1) return true
+    const prefix = path.split('/')[0]!
+    if (path.endsWith('/SKILL.md')) {
+      if (!names.has(prefix) || path !== prefix + '/SKILL.md' || seen.has(prefix)) throw new Error('Unexpected suite member.')
+      seen.add(prefix)
+    }
+    return !names.has(prefix) || selection.selected.has(prefix)
   } })
+  if (selection && names.size > 1 && seen.size !== names.size) throw new Error('Incomplete suite archive.')
   for (const [name, content] of Object.entries(files)) {
     const target = resolve(destination, safeArchivePath(name))
     if (name.endsWith('/')) await mkdir(target, { recursive: true })
@@ -119,9 +130,10 @@ export interface PreparedImport { preview: ImportPreview; directory: string; roo
  * @param source - local path or HTTPS GitHub repository/tree URL.
  * @param staging - application-owned staging root.
  * @param existing - names in the current effective catalog.
+ * @param selection - Restrict a market ZIP to the selected suite members.
  * @returns inert staged files and the preview required to install them.
  */
-export async function prepareImport(source: string, staging: string, existing: ReadonlySet<string>): Promise<PreparedImport> {
+export async function prepareImport(source: string, staging: string, existing: ReadonlySet<string>, selection?: Selection): Promise<PreparedImport> {
   const id = randomUUID()
   const directory = join(staging, id)
   const root = join(directory, 'files')
@@ -149,7 +161,7 @@ export async function prepareImport(source: string, staging: string, existing: R
       const info = await lstat(local)
       if (info.isSymbolicLink()) throw new Error('Select a real folder or file, not a symbolic link.')
       if (info.isDirectory()) await copyLocal(local, root)
-      else if (/\.zip$/iu.test(local)) await extractArchive(await readFile(local), root)
+      else if (/\.zip$/iu.test(local)) await extractArchive(await readFile(local), root, selection)
       else if (/\.md$/iu.test(local)) await cp(local, join(root, 'SKILL.md'))
       else throw new Error('Select a folder, Markdown file or ZIP archive.')
     }
@@ -183,4 +195,49 @@ export async function publishImport(prepared: PreparedImport, destination: strin
   await mkdir(destination, { recursive: true })
   await rename(prepared.directory, target)
   return join(target, relative(prepared.directory, prepared.root))
+}
+
+/**
+ * Compare a managed skill's complete directory with the installed resource fingerprint.
+ * @param root - Directory containing SKILL.md and its resources.
+ * @returns A digest over sorted relative paths and file digests.
+ */
+export async function skillHash(root: string): Promise<string> {
+  const files: [string, string][] = []
+  let bytes = 0
+  async function collect(path: string): Promise<void> {
+    const info = await lstat(path)
+    if (info.isDirectory()) {
+      for (const item of await readdir(path)) await collect(join(path, item))
+      return
+    }
+    if (!info.isFile()) throw new Error('The skill contains a link or a special file. Review it in Skills.')
+    bytes += info.size
+    if (files.length >= MAX_FILES || bytes > MAX_EXPANDED_BYTES) throw new Error('The skill exceeds the import budget.')
+    files.push([relative(root, path).replaceAll('\\', '/'), createHash('sha256').update(await readFile(path)).digest('hex')])
+  }
+  await collect(root)
+  files.sort(([a], [b]) => a < b ? -1 : Number(a > b))
+  return createHash('sha256').update(JSON.stringify(files)).digest('hex')
+}
+
+/**
+ * Preview the changed region without sending entire large instruction files over the wire.
+ * @param before - Current instructions.
+ * @param after - Staged instructions.
+ * @returns The first changed lines on each side and whether any changes were omitted.
+ */
+export function instructionDiff(before: string, after: string): { before: string; after: string; truncated: boolean } {
+  const left = before.split(/\r?\n/u)
+  const right = after.split(/\r?\n/u)
+  let start = 0
+  while (start < left.length && left[start] === right[start]) start++
+  while (left.length > start && right.length > start && left.at(-1) === right.at(-1)) {
+    left.pop()
+    right.pop()
+  }
+  const oldText = left.slice(start).join('\n')
+  const newText = right.slice(start).join('\n')
+  const limit = 2048
+  return { before: oldText.slice(0, limit), after: newText.slice(0, limit), truncated: oldText.length > limit || newText.length > limit }
 }

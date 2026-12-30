@@ -40,7 +40,7 @@ const mcpServer = (overrides: Partial<McpServerProjectionInput> = {}): McpServer
 describe('Claude Code resource projections', () => {
   it('honors the same management policy as standard DSH discovery and loading', async () => {
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
+    await ctx.use(SkillRegistry)
     ctx.skills.register({ name: 'enabled-skill', description: 'Enabled workflow', source: 'runtime', content: 'Use the resolved interpreter.' })
     ctx.skills.register({ name: 'disabled-skill', description: 'Disabled workflow', source: 'runtime', content: 'Must not project.' })
     ctx.skills.registerEnablementPolicy(() => candidate => candidate.name !== 'disabled-skill')

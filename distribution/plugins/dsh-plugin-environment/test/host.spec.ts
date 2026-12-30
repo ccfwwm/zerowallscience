@@ -1,6 +1,7 @@
 import SessionProjectionRegistry from '../../../../packages/session/session-projection/src/index.ts'
 import { Service, Context } from '@deepseek-ai/cordis'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService, createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { type Session, SessionId } from '@deepseek-ai/dsh-session'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SecretBrokerClient } from '@zerowall/dsh-plugin-ai-cloud/secrets'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -17,7 +18,8 @@ afterEach(async () => { await Promise.all(fixtureContexts.splice(0).map(ctx => c
 async function fixture() {
   const projectionContext = new Context()
   fixtureContexts.push(projectionContext)
-  await projectionContext.plugin(SessionProjectionRegistry).await()
+  await projectionContext.use(MemorySessionDataService)
+  await projectionContext.use(SessionProjectionRegistry)
   const vault = new Map<string, string>()
   const replace = vi.fn().mockResolvedValue(undefined)
   const service = Object.create(ZeroWallEnvironmentService.prototype) as ZeroWallEnvironmentService
@@ -31,13 +33,13 @@ async function fixture() {
     hostCtx: { settings: { replace }, sessionProjections: projectionContext.sessionProjections },
   })
   await service[Service.init]()
-  return { service, vault, replace }
+  return { service, vault, replace, projectionContext }
 }
 
 describe('environment configuration', () => {
   it('keeps the 500k prompt budget independent of a large default output cap while respecting model capacity', () => {
     expect(contextPressureThreshold(500_000, 1_000_000, 256_000)).toBe(450_000)
-    expect(contextPressureThreshold(500_000, 128_000, 16_000)).toBe(112_000)
+    expect(contextPressureThreshold(500_000, 128_000, 16_000)).toBe(96_000)
     expect(contextPressureThreshold(500_000, 128_000, 120_000)).toBeLessThan(0)
   })
   it('normalizes valid variable names and rejects unsafe names', () => {
@@ -57,9 +59,9 @@ describe('environment configuration', () => {
     await expect(service.setContextBudget(1_000_001)).rejects.toThrow('32k 到 1,000k')
   })
   it('stores and reads a per-session budget override without changing global settings', async () => {
-    const session = Session.create(SessionId('session-budget-override'))
+    const { service, replace, projectionContext } = await fixture()
+    const session = await createDetachedSession(projectionContext, { id: SessionId('session-budget-override') })
     const agent = { session } as any
-    const { service, replace } = await fixture()
     ;(service as any).hostCtx.agents = { get: (id: SessionId) => String(id) === String(session.id) ? agent : undefined }
     expect(service.getSessionContextBudget(String(session.id))).toBe(500_000)
     await service.setSessionContextBudget(String(session.id), 512_000)
@@ -169,11 +171,12 @@ it('enforces prompt pressure through the real pre-step hook, prunes first, and r
   const set = vi.spyOn(SecretBrokerClient.prototype, 'set').mockResolvedValue(undefined)
   const del = vi.spyOn(SecretBrokerClient.prototype, 'delete').mockResolvedValue(undefined)
   try {
-    await ctx.plugin(SessionProjectionRegistry).await()
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     ctx.provide('credentials', {} as never)
     ctx.provide('settings', { describe: () => [], replace: vi.fn() } as any)
     ctx.provide('llm', { resolveModelInfo: vi.fn(async () => ({ context: { contextWindow: 1_000_000 }, defaultMaxTokens: 256_000 })) } as any)
-    const session = Session.create(SessionId('budget-hook'))
+    const session = await createDetachedSession(ctx, { id: SessionId('budget-hook') })
     const agent = { session, options: { provider: 'selected', model: 'selected' } } as any
     ctx.provide('agents', { get: (id: SessionId) => id === session.id ? agent : undefined } as any)
     const events = Array.from({ length: 4 }, (_, i) => session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'message ' + i }] }), { surfaceOp: 'append' }))
@@ -184,7 +187,7 @@ it('enforces prompt pressure through the real pre-step hook, prunes first, and r
     ctx.provide('tokenMeter', { measure } as any)
     ctx.provide('agentPresets', { serviceFor: (_agent: unknown, name: string) => name === 'compaction' ? { compactRegion } : name === 'toolResultPruner' ? { pruneSession } : undefined } as any)
     expect(inject).not.toContain('compaction')
-    const fiber = ctx.plugin({ name: 'budget-plugin', inject, apply }, { get: () => z.resolve({}, EnvironmentSettingsSchema)[0] })
+    const fiber = ctx.use({ name: 'budget-plugin', inject, apply }, { get: () => z.resolve({}, EnvironmentSettingsSchema)[0] })
     await fiber
     expect(ctx.get('zerowallEnvironment')).toBeDefined()
     const environment = ctx.get('zerowallEnvironment')!
@@ -194,11 +197,11 @@ it('enforces prompt pressure through the real pre-step hook, prunes first, and r
     await environment.setSessionContextBudget(String(session.id), 512_000)
     expect(environment.getSessionContextBudget(String(session.id))).toBe(512_000)
     await environment.setSessionContextBudget(String(session.id), 500_000)
-    await expect(environment.getSessionContextInfo(String(session.id))).resolves.toMatchObject({ effectiveBudget: 500_000, pressureThreshold: 270_000 })
+    await expect(environment.getSessionContextInfo(String(session.id))).resolves.toMatchObject({ effectiveBudget: 500_000, pressureThreshold: 450_000 })
     const step = (signal: AbortSignal) => ctx.waterfall('agent/pre-step', { agent, messages: [], signal, turn: 1, step: 2 }, async () => ({ kind: 'enter' as const, messages: [] }))
     await step(new AbortController().signal)
     expect(compactRegion).not.toHaveBeenCalled()
-    totalTokens = 280_000
+    totalTokens = 460_000
     await step(new AbortController().signal)
     expect(pruneSession).toHaveBeenCalledWith(session)
     expect(compactRegion).toHaveBeenCalledWith(events[0]!.seq, events[0]!.seq, expect.objectContaining({ options: { provider: 'selected', model: 'selected' } }), expect.any(AbortSignal))

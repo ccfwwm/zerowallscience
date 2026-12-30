@@ -54,8 +54,8 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionStore from '@deepseek-ai/dsh-session-store'
 
 const ctx = new Context()
-await ctx.plugin(PersistedSessionDataService)
-await ctx.plugin(SessionStore)
+await ctx.use(PersistedSessionDataService)
+await ctx.use(SessionStore)
 const id = brandString<SessionId>('example')
 const data = await ctx.sessionData.create(buildSessionHeader(id))
 const session = ctx.sessions.prepare(data, { mode: 'create' })
@@ -67,12 +67,13 @@ The package has one entry, its root. Apart from `SessionPreparationOptions`, the
 
 | Export | Use |
 |---|---|
-| `SessionStore` (default export) | The service that a composition row or `ctx.plugin()` loads; it provides `ctx.sessions` |
+| `SessionStore` (default export) | The service that a composition row or `ctx.use()` loads; it provides `ctx.sessions` |
 | `Session` | The class of every Session built over Session data; `Session.fromData(data, options)` is its detached constructor |
 | `SessionPreparation`, `SessionPreparationOptions` | Wraps one unpublished Session; disposing it calls the `release` callback from its options once |
 | `appendPluginRecord`, `pluginRecordOf` | [Write and read experimental plugin records](#write-experimental-plugin-records) |
 | `foldSurface` | Replays `surfaceOp` markers and message projections over a complete event log |
 | `canonicalHeader`, `headerEquals` | Normalize and compare request headers |
+| `Session.readRequestHeader(data)` | Read the latest canonical header from Session data. Returns `null` before the first request and `undefined` if the state is unavailable. |
 | `validateSessionLog` | [Validates a header and its events](#validate-a-log) without constructing a Session |
 
 The package-internal `src/request-header.ts` also declares the request-header and route-metadata state definitions that `Session.requestHeader()` and `Session.requestContext()` read by key, and `src/tool-history.ts` declares the tool-history state definition that `Session.toolHistory()` reads by key; the Store registers all three on `sessionData`; they are not root exports.
@@ -148,9 +149,9 @@ The [experimental persistence catalog](../../../docs/experimental-persistence-ca
 
 ### Fork a session
 
-`data.fork(childId, { at, meta? })` on writable or read-only Session data creates writable child data through that data context's `sessionData` service. `at` is the required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. Read-only data bounds the shared parent prefix by `persistedEventCount` when that is smaller.
+`data.fork(childId, { at, meta?, signal? })` on writable or read-only Session data creates writable child data through that data context's `sessionData` service. `at` is the required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. The shared parent prefix ends at `at + 1`, the child's `inheritedEventCount`; on read-only data a cut at or beyond `persistedEventCount` is not stored and is rejected with `SessionForkError` code `INVALID_BOUNDARY`.
 
-Hand the child to `ctx.agents.createFromData(child, options)` or publish it through `ctx.sessions.prepare(child, { mode: 'create' })`, `await child.flush()`, `enter`, and `announce`; the caller owns the data and closes it after teardown. A rejected boundary throws `SessionForkError` with code `INVALID_BOUNDARY` from `@deepseek-ai/dsh-session`; array data, which does not implement fork, rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`.
+To start an Agent, use `ctx.agents.createFromData(child, options)`. To manage the child directly, publish it through `ctx.sessions.prepare(child, { mode: 'create' })`, `await child.flush()`, `enter`, and `announce`; the caller owns the data and closes it after teardown. A rejected boundary throws `SessionForkError` with code `INVALID_BOUNDARY` from `@deepseek-ai/dsh-session`; array data, which does not implement fork, rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`.
 
 `SessionHeader.isSeeded` reports whether fork history exists without exposing a positional integer. `Session.inheritedEventCount` retains the exact checked `SessionLogOffset`; `ownEvents()` returns events at and after that cut, and `isOwnSeq(seq)` accepts only an existing child-owned position.
 
@@ -259,7 +260,7 @@ Logging causes no invalidation, and exact reconstruction preserves request-prefi
 
 These limits define when the session store needs special care. They are current package constraints, not a task backlog.
 
-- **Fork through Session data** — forks use `data.fork(childId, { at, meta? })` on a live Session's view or read-only data and therefore require a mounted `sessionData` service. Fork closes only the open tail; it does not repair missing results in previously closed steps.
+- **Fork through Session data** — forks use `data.fork(childId, { at, meta?, signal? })` on a live Session's view or read-only data and therefore require a mounted `sessionData` service. Fork closes only the open tail; it does not repair missing results in previously closed steps.
 - **No session tree beyond fork** — a pi-style entry tree over branched sessions is deferred unless a consumer needs more than boundary-based forking.
 - **`appendPluginRecord` requires this package's class** — its parameter type is `interface Session`, but it commits through a private method of the class without a run-time type check, so an object that only implements the interface fails with a `TypeError`.
 

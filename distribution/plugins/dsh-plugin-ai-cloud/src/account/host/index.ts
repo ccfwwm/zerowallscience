@@ -325,11 +325,25 @@ export class AiCloudClient {
     }
     const session = await this.loadSession()
     if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-    // Startup, focus, online and model selection reads must stay offline. The
-    // encrypted session and model catalog are authoritative until the user
-    // explicitly logs in again or requests a catalog refresh. A rejected key
-    // is handled by the request that used it, not by a background health check.
-    return session === undefined ? signedOut() : snapshot(session, 'stale')
+    if (session === undefined) return await this.restoreSavedLogin('signedOut', revision)
+    try {
+      const { body } = await this.request(session.baseUrl, '/auth/me', { token: session.accessToken })
+      const userId = platformUserId(body)
+      if (session.userId && userId && session.userId !== userId) {
+        await this.mutateSecrets(revision, () => this.clearSession(session, true))
+        return signedOut()
+      }
+      const funds = { ...accountFunds(body), ...(userId ? { userId } : {}) }
+      const refreshed = await this.mergeSession(session, revision, funds)
+      return snapshot(refreshed, 'current')
+    } catch (error) {
+      if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+      if (error instanceof GatewayHttpError && (error.status === 401 || error.status === 403)) {
+        await this.mutateSecrets(revision, () => this.clearSession(session, false))
+        return await this.restoreSavedLogin('authExpired', revision, session)
+      }
+      return snapshot(session, 'stale')
+    }
   }
 
   async logout(): Promise<void> {
@@ -628,16 +642,11 @@ export class AiCloudClient {
     try { return await issue(account) }
     catch (error) {
       if (!(error instanceof GatewayHttpError) || error.status !== 401 || revision !== this.identityRevision) throw error
-      if (account.refreshToken && account === session) {
+      if (account === session) {
         const renewed = await this.renewProjectSession(account, revision)
         if (renewed.accessToken !== account.accessToken) return issue(renewed)
       }
-      // Use the same saved-login recovery as startup. Never replay a ticket or switch identities.
-      if ((await this.current()).status !== 'signedIn') throw error
-      const next = await this.requireSession()
-      if (next.accessToken === session.accessToken || next.email !== session.email ||
-          (session.userId !== undefined && session.userId !== next.userId)) throw error
-      return issue(next)
+      throw error
     }
   }
 
@@ -1288,7 +1297,7 @@ function validatePaymentUrl(raw: string): string | undefined {
 function errorMessage(status: number, body: string): string { try { const value = JSON.parse(body) as Record<string, unknown>; return stringField(value, ['message', 'error']) ?? `AI Cloud returned HTTP ${status}.` } catch { return body.trim() ? `HTTP ${status}: ${body.trim()}` : `AI Cloud returned HTTP ${status}.` } }
 
 export function apply(ctx: Context): void {
-  ctx.plugin(ZeroWallAccountService)
+  ctx.use(ZeroWallAccountService)
 }
 
 export default { apply }

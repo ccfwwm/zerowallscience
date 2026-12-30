@@ -24,7 +24,6 @@ import { useDisclosure } from '../src/client/chat/use-disclosure.ts'
 import { useSearchableHidden } from '../src/client/chat/searchable-hidden.ts'
 import { ActivityPill, UsagePill, type StatPillProps } from '../src/client/chat/StatsPills.tsx'
 import { zh } from '../src/client/locale.ts'
-import { chatSnapshotFixture } from './chat-snapshot-fixture.client.ts'
 
 afterEach(() => {
   cleanup()
@@ -988,7 +987,8 @@ describe('MessageItem arms', () => {
     fireEvent.click(summary)
     expect(summary.getAttribute('aria-expanded')).toBe('true')
     expect(view.getByText('重试延迟：').parentElement?.textContent).toBe('重试延迟：3500毫秒')
-    expect(view.getByText('失败原因：').parentElement?.textContent).toBe('失败原因：再次断开')
+    expect(view.getByText('失败原因：').parentElement?.textContent).toBe('失败原因：连接模型服务失败')
+    expect(view.getByText('再次断开')).toBeTruthy()
 
     view.rerender(
       <MessageItem t={t} node={{
@@ -1188,17 +1188,9 @@ describe('small branch tails', () => {
   })
 
   it('composer stats omit the cache-hit segment when no input accounting exists at all', () => {
-    // Cache hit is null only when all three prompt buckets are zero (pure
-    // output accounting) — any billed input makes it a real 0%.
-    const nodes = [{
-      kind: 'assistant', seq: 1, time: 1_000, turn: 1, step: 1, blocks: [], usage: { outputTokens: 10 },
-    }] as const
-    const snap = chatSnapshotFixture({ nodes })
-    const source = { getSnapshot: () => snap, subscribe: () => () => {} }
     const pillProps: StatPillProps = {
       usePerformanceUsage: selector => selector('detailed'),
       t,
-      useChat: bindSnapshotSelector(source),
       useProjection: (key: string) => key === 'tokenUsage'
         ? { uncachedInputTokens: 0, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 }
         : undefined,
@@ -1209,9 +1201,8 @@ describe('small branch tails', () => {
         <UsagePill {...pillProps} />
       </>,
     )
-    // The untimed counts pill renders static, so the usage pill is the only button.
-    const [usagePill] = [...view.getAllByRole('button')] as [HTMLElement]
-    expect(view.getByText('1 轮 1 步').closest('button')).toBeNull()
+    const usagePill = view.getByRole('button')
+    expect(view.container.textContent).toBe('10 tok')
     expect(usagePill.textContent).toBe('10 tok')
     // Pure output accounting still reaches the usage pill's click-open dialog rows.
     fireEvent.click(usagePill)

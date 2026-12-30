@@ -35,6 +35,19 @@ if (target === 'win-x64') {
 
 const resources = target.startsWith('mac-') ? join(dirname(executable), '../Resources') : join(dirname(executable), 'resources')
 const plugins = join(resources, 'app.asar.unpacked/dsh/node_modules/@zerowall')
+const host = JSON.parse(await readFile('apps/desktop-host/package.json', 'utf8'))
+const modules = dirname(plugins)
+for (const [name, version] of Object.entries(host.dependencies)) {
+  if (!name.startsWith('@zerowall/') && !host.dsh.installation.profileOverrides.includes(name)) continue
+  const installed = JSON.parse(await readFile(join(modules, name, 'package.json'), 'utf8'))
+  if (installed.version !== version) throw new Error('Installed plugin version mismatch for ' + name)
+}
+const license = await readFile(join(modules, 'dsh-free-search/LICENSE'), 'utf8')
+if (!license.includes('LicenseRef-MITNC-1.0')) throw new Error('Missing bundled search license')
+const accountClient = await readFile(join(plugins, 'dsh-plugin-ai-cloud/lib/client.js'), 'utf8')
+for (const id of ['presenton', 'canvas', 'compainexus', 'sidebar.right.pane.tab', 'desktopBrowserLogin']) {
+  if (!accountClient.includes(id)) throw new Error('Missing cloud project integration ' + id)
+}
 await checkCellGemma(join(plugins, 'dsh-plugin-skills'), join(plugins, 'dsh-plugin-mcp'))
 
 const home = join(root, '用户 数据')

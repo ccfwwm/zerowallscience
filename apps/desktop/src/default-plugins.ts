@@ -9,8 +9,8 @@ export const DESKTOP_REQUIRED_BUNDLES = new Set<string>([
   'dsh-free-search', 'dsh-better-sidebar', science.name,
 ])
 
-/** Science-owned packages that may receive profile generations independently of the application. */
-export const ZEROWALL_PROFILE_OVERRIDES = ZEROWALL_DEFAULT_BUNDLES.filter(name => name.startsWith('@zerowall/'))
+/** Installed bundles that may receive a profile generation independently of the application. */
+export const ZEROWALL_PROFILE_OVERRIDES = [...ZEROWALL_DEFAULT_BUNDLES, 'dsh-ssh-ops', '@michengai/dsh-archive-manager']
 
 
 /** Published and legacy ZeroWall package identities accepted during profile migration. */
@@ -20,9 +20,6 @@ export const ZEROWALL_PACKAGE_RENAMES: Readonly<Record<string, string>> = {
   '@ccfwwm/dsh-bundle-science': '@zerowall/dsh-bundle-science',
   '@zerowallscience/dsh-bundle-science': '@zerowall/dsh-bundle-science',
   '@zerowallscience/plugin-images': '@zerowall/dsh-imagecreate',
-  '@zerowallscience/plugin-videos': '@zerowall/dsh-videocreate',
   '@zerowallscience/plugin-claude-code': '@zerowall/dsh-claude-coderun',
-  'dsh-ppt-maker': '@zerowall/dsh-pptcreate',
   'dsh-zotero': '@zerowall/dsh-zotero',
-  '@oh-story/dsh': '@zerowall/dsh-videocreate',
 }

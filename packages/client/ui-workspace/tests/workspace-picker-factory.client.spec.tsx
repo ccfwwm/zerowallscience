@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { EnvironmentId, WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -79,7 +79,7 @@ const probeFlowPlugin = {
 async function bench(): Promise<SlotTestRuntime> {
   const runtime = await SlotTestRuntime.create()
   runtime.ctx.provide('shortcuts', { register: () => () => {}, catalog: createSnapshotStore([]) })
-  runtime.ctx.provide('layout', { selectPanel: vi.fn(), beginNavigation: () => new AbortController().signal })
+  runtime.ctx.provide('layout', { panelInfo: createSnapshotStore({ activePanelId: null }), selectPanel: vi.fn(), beginNavigation: () => new AbortController().signal })
   runtime.releaseWorkspaceSource()
   // Directory picking goes through the probe occupant; the namespace only has
   // to be there for ui-workspace's inject to settle.
@@ -142,7 +142,7 @@ describe('workspace.picker Factory', () => {
       expect(screen.getByRole('status').textContent).toBe('none')
       await act(async () => {
         resolve({
-          workspaceId: 'w-project' as WorkspaceId, title: 'project', path: '/tmp/project',
+          workspaceId: 'w-project' as WorkspaceId, defaultEnvironmentId: 'env-project' as EnvironmentId, title: 'project', path: '/tmp/project',
           sessionIds: [], createdAt: '0', updatedAt: '0',
         })
       })

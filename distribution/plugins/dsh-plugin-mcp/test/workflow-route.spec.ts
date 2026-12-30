@@ -15,8 +15,8 @@ it('routes a Host workflow to R tools discovered after admission, retaining guar
   const ctx = new Context()
   contexts.push(ctx)
   await mountSystemPrompt(ctx)
-  await ctx.plugin(Tools)
-  await ctx.plugin(NativeExecutor)
+  await ctx.use(Tools)
+  await ctx.use(NativeExecutor)
   const target = 'mcp__zerowallrmcp__r_runtime'
   const forwarded: string[] = []
   let late = false

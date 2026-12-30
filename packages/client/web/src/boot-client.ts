@@ -13,15 +13,8 @@ import { STATE_LABELS } from './loader-status.ts'
 export type EntryStateLabel = (typeof STATE_LABELS)[keyof typeof STATE_LABELS] | 'loading' | 'failed'
 
 /**
- * Entry names whose presence defines a usable Web client.
- *
- * The list is global rather than page or profile metadata. A name absent from
- * the boot manifest does not affect startup; a listed entry that is present
- * must activate. The list covers the module system, Session control, the
- * renderer and application frame, the Session view with its sidebar, and the
- * Session status table those views read through `useSessionStatus`. It is
- * the minimum fatal set: an entry that a listed entry waits on leaves it
- * inactive, so that entry's failure also rejects startup.
+ * A listed entry must activate if present in the manifest. Missing entries are allowed, but an
+ * unsatisfied dependency of a present entry can block startup.
  */
 const requiredClientEntryNames = new Set<string>([
   '@deepseek-ai/dsh-client-modules',
@@ -47,7 +40,7 @@ export interface ClientBootOptions {
 }
 
 /**
- * Compose the client: `ctx.plugin(Loader)`, `loader.internal = modules`, one
+ * Compose the client: `ctx.use(Loader)`, `loader.internal = modules`, one
  * `loader.create({ name })` per manifest row, `loader.await()`, then
  * {@link assertEntriesActive}. A row whose module cannot be imported is marked
  * failed; the Loader logs its import error, the module system records it, and
@@ -58,7 +51,7 @@ export interface ClientBootOptions {
  */
 export async function bootClient(options: ClientBootOptions): Promise<void> {
   const { ctx, manifest, onEntryState } = options
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   const loader = ctx.loader
   loader.internal = options.modules as never
 

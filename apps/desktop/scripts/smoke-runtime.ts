@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { execFile } from 'node:child_process'
+import { once } from 'node:events'
 import { promisify } from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { WebSocket } from 'ws'
 import { readPrimaryRuntime, workspaceDependencyPaths } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
 import { DesktopHostProcess } from '../src/host-process.ts'
 import { createPluginProfile } from '../src/project-manager.ts'
@@ -15,6 +17,26 @@ import type { HostRuntimeResolution } from '../src/host-runtime.ts'
 import type { DesktopRuntimeDescriptor } from '../src/runtime-tree.ts'
 
 const OFFICE_SKILLS = ['office', 'office-docx', 'office-academic-docx', 'office-pptx', 'office-xlsx', 'office-render', 'office-recalculate', 'office-export-pdf']
+
+async function checkSidebar(url: string, cookie: string): Promise<void> {
+  const bundle = new URL('/sidebar/bundle/editor.js', url)
+  const owner = await fetch(bundle, { method: 'HEAD', headers: { cookie }, signal: AbortSignal.timeout(10_000) })
+  if (owner.status !== 200 || !owner.headers.get('content-type')?.includes('javascript')) {
+    throw new Error(`desktop runtime: sidebar bundle unavailable to the owner (${owner.status})`)
+  }
+  const anonymous = await fetch(bundle, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(10_000) })
+  if (![401, 403].includes(anonymous.status)) throw new Error(`desktop runtime: unexpected sidebar admission (${anonymous.status})`)
+  const endpoint = new URL('/sidebar/ws/agent-opens', url)
+  endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
+  const socket = new WebSocket(endpoint, { headers: { cookie }, origin: bundle.origin, handshakeTimeout: 10_000 })
+  try {
+    await once(socket, 'open')
+    const closed = once(socket, 'close', { signal: AbortSignal.timeout(10_000) })
+    socket.close()
+    await closed
+  } finally { socket.terminate() }
+  console.log('desktop runtime: sidebar admission, editor and owner WebSocket passed')
+}
 
 /**
  * Require the bundled `office` skill to be listed and loaded with a nonempty body.
@@ -31,11 +53,11 @@ export function assertOfficeSkillsLoadable(results: ReadonlyArray<{ readonly nam
  * Check CLI package operations, Host startup, its frontend, external plugins, packaged Office skill loading,
  * and real Office rendering, conversion, and recalculation.
  * @param root - Materialized dsh resources.
- * @param node - Prepared target Electron executable.
+ * @param node - Prepared standalone Node executable.
  * @param runtime - Verified resource descriptor.
  * @param environment - Credential-scrubbed build environment and private native cache.
  * @param resourcesRuntime - Bundled interpreters outside the application archive.
- * @param hostRuntimeResolver - Optional packaged Bootstrap resolver used by the Windows smoke.
+ * @param hostRuntimeResolver - Packaged Bootstrap resolver for supported update targets.
  * @returns Resolves after checks and teardown; rejects on a check or teardown failure.
  */
 export async function smokeDesktopRuntime(
@@ -81,7 +103,7 @@ export function apply(ctx) {
     const cli = join(root, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
     const runCli = (args: string[]) => promisify(execFile)(node,
       ['--expose-internals', cli, 'plugin', '--profile', 'desktop', ...args],
-      { cwd: home, env: { ...hostEnvironment, ELECTRON_RUN_AS_NODE: '1' }, timeout: 120_000, windowsHide: true })
+      { cwd: home, env: hostEnvironment, timeout: 120_000, windowsHide: true })
     await runCli(['add', `file:${installedPlugin}`, '--offline', '--ignore-scripts'])
     const installedEntry = join(profile, 'node_modules', installedName, 'index.js')
     if (readFileSync(installedEntry, 'utf8') !== readFileSync(join(installedPlugin, 'index.js'), 'utf8')) {
@@ -187,10 +209,12 @@ export function apply(ctx) {
     manifest.dsh.profile.bundles.push(pluginName)
     writeFileSync(join(profile, 'package.json'), JSON.stringify(manifest))
     writeFileSync(join(profile, 'cordis.patch.yml'), '- id: webserver\n  config:\n    host: 127.0.0.1\n    port: 0\n')
+    const started = performance.now()
     const ready = await Promise.race([host.start(), new Promise<never>((_, reject) => {
       timer = setTimeout(() => { reject(new Error('desktop runtime: Host readiness exceeded 120 seconds')) }, 120_000)
     })])
     clearTimeout(timer)
+    console.log(`desktop runtime: Host ready in ${Math.round(performance.now() - started)} ms`)
     const cookie = ready.authenticationCookie
     const require = createRequire(import.meta.url)
     const profileModule = new URL('../../desktop-host/src/profile.ts', import.meta.url).href
@@ -199,11 +223,12 @@ const skipped = loadDesktopProfile(process.argv[1], process.argv[2]).profile.ski
 if (skipped.length > 0) throw new Error('desktop runtime: selected bundles were skipped: ' + skipped.map(row => row.packageName).join(', '));`
     await promisify(execFile)(node, ['--import', pathToFileURL(require.resolve('tsx/esm')).href,
       '--input-type=module', '-e', checkBundles, root, profile],
-    { env: { ...hostEnvironment, ELECTRON_RUN_AS_NODE: '1' }, timeout: 30_000, windowsHide: true })
+    { env: hostEnvironment, timeout: 30_000, windowsHide: true })
     const response = await fetch(new URL('/', ready.url), { headers: { cookie } })
     if (response.status !== 200 || !(await response.text()).includes('<html')) {
       throw new Error('desktop runtime: packaged frontend smoke failed')
     }
+    await checkSidebar(ready.url, cookie)
     const pluginResponse = await fetch(new URL('/desktop-smoke', ready.url), { headers: { cookie } })
     if (await pluginResponse.text() !== 'plugin route ready') throw new Error('desktop runtime: plugin HTTP route failed')
     const installation = await fetch(new URL('/desktop-smoke-install', ready.url), {

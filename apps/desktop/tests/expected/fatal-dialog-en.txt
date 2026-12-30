@@ -6,5 +6,5 @@ The diagnostic report could not be saved. You can provide a screenshot of this d
 
 If application files are missing or damaged, close the application and reinstall it. Your tasks are stored separately.
 Exit
-Restart
+Restart zerowallscience
 Disable third-party plugins, back up profile patch, and restart

@@ -360,6 +360,7 @@ const subsystemGroups = [
   ['会话与持久化', 'Sessions and persistence', [
     ['session.md', '会话', 'Sessions'],
     ['session-query.md', '会话查询', 'Session query'],
+    ['session-search.md', '会话搜索', 'Session search'],
     ['session-reference.md', '会话引用', 'Session references'],
     ['session-title.md', '会话标题', 'Session titles'],
     ['session-projection.md', '会话投影', 'Session projections'],
@@ -385,7 +386,6 @@ const subsystemGroups = [
     ['web.md', 'Web 访问', 'Web access'],
     ['computer-use.md', '自动电脑操作', 'Computer use'],
     ['skills.md', '技能', 'Skills'],
-    ['workflow.md', '工作流', 'Workflows'],
     ['subagent.md', '子智能体', 'Subagents'],
   ]],
   ['策略与交互', 'Policy and interaction', [

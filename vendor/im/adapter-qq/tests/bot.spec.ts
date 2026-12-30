@@ -4,8 +4,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Http from '@deepseek-ai/cordis-plugin-http'
-import { Satori, Status, type Target } from '@deepseek-ai/cordis-plugin-im-core'
-import QQBot, { Config, QqApiError, resolveBaseUrl, WsClient, type QQConfig } from '@deepseek-ai/cordis-plugin-im-adapter-qq'
+import { createThreadChat, PlatformError, ResourceRef, Satori, Status, type Target } from '@deepseek-ai/cordis-plugin-im-core'
+import QQBot, { Config, MEDIA_IMAGES_SCOPE, QqApiError, resolveBaseUrl, WsClient, type QQConfig } from '@deepseek-ai/cordis-plugin-im-adapter-qq'
 
 const contexts: Context[] = []
 
@@ -17,14 +17,14 @@ afterEach(async () => {
 async function mount(input: Record<string, unknown> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
+  await ctx.use(Http)
+  await ctx.use(Satori)
   // The HTTP plugin has no business in these tests: any real request fails the test.
   ctx.on('http/fetch', () => {
     throw new Error('unexpected network request')
   })
   const config: QQConfig = Config({ appId: '102106848', secret: 'secret', ...input } as QQConfig)
-  await ctx.plugin(QQBot, config)
+  await ctx.use(QQBot, config)
   const bot = ctx.bots[0] as QQBot
   return { ctx, bot, config }
 }
@@ -72,10 +72,14 @@ describe('QQBot shell', () => {
     expect(keyboardsWithoutMarkdown.bot.keyboardEnabled).toBe(false)
   })
 
-  it('uses the self-describing chat id as the resource scope', async () => {
+  it('uses the self-describing chat id as the resource scope and media-images for inline markdown images', async () => {
     const { bot } = await mount({ transport: 'none' })
     expect(bot.resourceScope(group, 'image')).toBe('group:FBB1D91204242AAB8B61A0179A6245B0')
     expect(bot.resourceScope(direct, 'file')).toBe('user:DD8246C68EC19CAF8D2AA76941180EA4')
+    const inlineImg = new ResourceRef('image', 'https://example.com/a.png', { inline: true })
+    expect(bot.resourceScope(group, 'image', inlineImg)).toBe(MEDIA_IMAGES_SCOPE)
+    expect(bot.resourceScope(direct, 'image', inlineImg)).toBe(MEDIA_IMAGES_SCOPE)
+    expect(bot.resourceScope(group, 'image', new ResourceRef('image', 'https://example.com/a.png'))).toBe('group:FBB1D91204242AAB8B61A0179A6245B0')
     expect(bot.address(group)).toEqual({ kind: 'group', id: 'FBB1D91204242AAB8B61A0179A6245B0' })
     expect(() => bot.address({ chat: { id: 'oc_chat', type: 'group' } })).toThrow(/group:<group_openid>/)
   })
@@ -121,5 +125,28 @@ describe('QQBot shell', () => {
     const streaming = await mount({ transport: 'none', stream: true })
     expect(streaming.bot.streamDriver('text', direct)?.strategy).toBe('append')
     expect(streaming.bot.streamDriver('text', group)).toBeUndefined()
+  })
+
+  it('does not implement threadChat and rejects thread targets cleanly', async () => {
+    const { bot } = await mount({ transport: 'none', stream: true })
+    expect(bot.threadChat).toBeUndefined()
+
+    const derivedThread: Target = { chat: createThreadChat(group.chat, 'ROBOT1.0_root') }
+    const syntheticThread: Target = {
+      chat: { id: group.chat.id, type: 'thread', parent: group.chat, rootMessageId: 'ROBOT1.0_root' },
+    }
+    expect(bot.streamDriver('text', derivedThread)).toBeUndefined()
+    expect(bot.streamDriver('text', syntheticThread)).toBeUndefined()
+
+    for (const target of [derivedThread, syntheticThread]) {
+      let thrown: unknown
+      try {
+        bot.address(target)
+      } catch (error) {
+        thrown = error
+      }
+      expect(thrown).toBeInstanceOf(PlatformError)
+      expect(thrown).toMatchObject({ kind: 'invalid', published: 'no' })
+    }
   })
 })

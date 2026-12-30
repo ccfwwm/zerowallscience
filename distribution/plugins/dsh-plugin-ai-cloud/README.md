@@ -8,7 +8,7 @@ Choose Ciyuan PPT or Ciyuan Creative Studio on the Desktop right sidebar's Start
 
 On official Desktop 9.x, remembered credentials use an OS-encrypted Electron vault through private parent-process IPC. Child-process disconnects and timeouts reject the operation and release listeners. Other hosts retain the configured credential provider.
 
-AI Cloud. Provides ZeroWall sign-in, model catalogs, chat and media calls. Credentials stay in Host secure storage. Sign in and synchronize the catalog before choosing models in each feature plugin.
+AI Cloud. Provides ZeroWall sign-in, model catalogs, chat and image requests. Credentials stay in Host secure storage. Sign in and synchronize the catalog before choosing models in each feature plugin.
 
 Sign-in, registration and password recovery use one responsive branded dialog sequenced after first-run notices. After a reconnect, the dialog ignores account checks from the previous connection. Connection details stay collapsed by default. The Cloud account settings page has Overview, Recharge and orders, and Model services tabs with one content scroller. The plugin instance shares billing and model state across tabs; payment polling survives page closure. Passwords and verification codes remain local to the authentication form, while explicitly remembered credentials stay in Host secure storage.
 
@@ -17,6 +17,8 @@ Chat models in groups explicitly typed Gemini use Google's native Generative Lan
 Claude chat models expose Low, Medium and High thinking intensity. Adaptive Claude models also expose Max and, where supported, Xhigh; they send native adaptive thinking and output effort. Older thinking models use token budgets. Unsupported levels and the gateway-incompatible Off option stay hidden. After updating this plugin, restart Desktop to load the new model capabilities.
 
 ## Use
+
+Model requests and MCP tools resolve credentials only for registered account routes. Switching accounts, signing out or changing the gateway invalidates pending credential lookups. Concurrent lookups share one catalog refresh. The adapter reports rate limits and temporary server failures to DSH for retry. Authentication, exhausted balances and unsupported requests require user action.
 
 After sign-in, balance and model groups refresh independently. New chats prefer `gpt-6.3-astra` at 0.3×, then the same model in the available group with the lowest known multiplier. If none qualifies, choose a chat model in Settings → Models. Existing conversations and explicit available defaults keep their selections. A confirmed nonpositive balance opens billing. A positive balance below CNY 5 triggers at most one reminder per account in 24 hours.
 
@@ -30,7 +32,7 @@ The generated [models.dev capacity reference](src/account/host/models-dev-contex
 
 Each startup loads bundled or cached capacities immediately and refreshes models.dev asynchronously, with a 20-second network timeout. Failed refreshes retain the working snapshot. The validated cache is written atomically under the DSH home cache directory; disposal cancels refresh and waits for completion.
 
-ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.3.0 targets DSH 0.3.0-rc.4 and Node.js 24.22.3. Preserve existing configuration and data when updating.
+ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.2 targets DSH 0.4.1-alpha.1 and Node.js 24.22.3. Preserve existing configuration and data when updating.
 
 See the [retained migration reference](migration-reference.md) for detailed workflows and historical platform requirements. The package manifest owns current dependency versions.
 

@@ -12,6 +12,20 @@ function fixture() {
   return { run, source, jobs, routes }
 }
 
+it.each([
+  ['win-x64', 'windows-package.yml', 'win-arm64'],
+  ['win-arm64', 'windows-arm64-package.yml', 'win-x64'],
+])('binds the %s manifest to its workflow even on a dual-architecture runner', (target, workflow, other) => {
+  const { run, source, jobs, routes } = fixture()
+  run.path = '.github/workflows/' + workflow
+  source.qualification = 'signed'
+  source.target = target
+  const both = { mini: { ...routes.mini, target: ['win-x64', 'win-arm64'] } }
+  expect(resolveDesktopPublishRoute('owner/repo', run, { source }, jobs, both).target).toBe(target)
+  source.target = other
+  expect(() => resolveDesktopPublishRoute('owner/repo', run, { source }, jobs, both)).toThrow(/does not match/u)
+})
+
 it('routes the exact successful attempt to its registered machine', () => {
   const f = fixture()
   expect(resolveDesktopPublishRoute('owner/repo', f.run, { source: f.source }, f.jobs, f.routes))
@@ -106,15 +120,19 @@ it.each([null, undefined])('routes from successful package evidence without a ru
     .toThrow('single successful packaging runner')
 })
 
-it('routes only test nightly AppImages from the configured Linux workflow and runner', () => {
+it('routes qualified AppImages from the configured Linux workflow and runner', () => {
   const f = fixture()
   f.run.path = '.github/workflows/linux-package.yml'
   f.routes.mini.target = 'linux-x64'
   const source = { ...f.source, target: 'linux-x64', qualification: 'appimage' }
   const route = (overrides: Partial<typeof source>) =>
     resolveDesktopPublishRoute('owner/repo', f.run, { source: { ...source, ...overrides } }, f.jobs, f.routes)
-  expect(route({}).target).toBe('linux-x64')
-  for (const invalid of [{ preset: 'production' }, { channel: 'develop' }, { channel: 'stable' }, { qualification: 'signed' }]) {
+  for (const preset of ['test', 'production']) {
+    for (const channel of ['stable', 'develop', 'nightly']) {
+      expect(route({ preset, channel })).toMatchObject({ target: 'linux-x64', preset, channel })
+    }
+  }
+  for (const invalid of [{ preset: 'production', sourceRef: 'feature' }, { qualification: 'signed' }]) {
     expect(() => route(invalid)).toThrow()
   }
 })

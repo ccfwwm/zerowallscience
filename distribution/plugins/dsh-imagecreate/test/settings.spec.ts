@@ -23,7 +23,7 @@ async function fixture(options: { home?: string; legacy?: object; media?: object
   Object.defineProperty(ctx, 'logger', { value: { error: vi.fn() } })
   secrets.get.mockResolvedValue(options.media ? JSON.stringify(options.media) : undefined)
   let service!: ImageSettingsService
-  const fork = ctx.plugin(scope => { service = new ImageSettingsService(scope, { home, preferredGroupName: model.groupName, preferredModelId: model.modelId }) })
+  const fork = ctx.use(scope => { service = new ImageSettingsService(scope, { home, preferredGroupName: model.groupName, preferredModelId: model.modelId }) })
   await fork
   disposers.push(() => fork.dispose())
   return { home, service, path: join(home, 'zerowall/imagecreate/settings.json') }

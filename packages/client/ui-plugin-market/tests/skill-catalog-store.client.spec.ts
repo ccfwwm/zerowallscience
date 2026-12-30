@@ -9,10 +9,10 @@ const snapshot: MarketSkillCatalog = { available: true, fetchedAt: '2026-11-15',
 
 it('stops on a failed update and retains rows and diagnostics', async () => {
   const install = vi.fn(async () => ({ ...snapshot, error: { code: 'partial' as const, diagnostic: 'Inspect Skills' } }))
-  const controller = createSkillCatalogController({ read: async () => snapshot, install })
+  const controller = createSkillCatalogController({ read: async () => snapshot, change: install })
   expect(await controller.read()).toBe(true)
   expect(await controller.update()).toBe(false)
-  expect(install).toHaveBeenCalledWith('example', '1.1.0')
+  expect(install).toHaveBeenCalledWith({ action: 'install', targets: [{ id: 'example', version: '1.1.0' }] })
   expect(controller.store.getSnapshot().catalog).toMatchObject({ entries: snapshot.entries, error: { code: 'partial' } })
   expect(controller.store.getSnapshot().busy).toBe(false)
   controller.dispose()
@@ -25,18 +25,18 @@ it('applies a marked first release and an installed update in one operation', as
   const catalog = { ...snapshot, entries: [added, base, { ...added, id: 'optional', includeInUpdates: false },
     { ...added, id: 'removed', installedVersion: '1.0.0' }] }
   const install = vi.fn(async () => catalog)
-  const controller = createSkillCatalogController({ read: async () => catalog, install })
+  const controller = createSkillCatalogController({ read: async () => catalog, change: install })
   expect(await controller.read()).toBe(true)
   expect(install).not.toHaveBeenCalled()
   expect(pendingSkillReleases(catalog).map(row => row.id)).toEqual(['new', 'example'])
   expect(await controller.update()).toBe(true)
-  expect(install.mock.calls).toEqual([['new', '1.0.0'], ['example', '1.1.0']])
+  expect(install.mock.calls).toEqual([[{ action: 'install', targets: [{ id: 'new', version: '1.0.0' }, { id: 'example', version: '1.1.0' }] }]])
   controller.dispose()
 })
 
 it('joins duplicate clicks and ignores results after disposal', async () => {
   const pending = Promise.withResolvers<MarketSkillCatalog>()
-  const controller = createSkillCatalogController({ read: () => pending.promise, install: vi.fn() })
+  const controller = createSkillCatalogController({ read: () => pending.promise, change: vi.fn() })
   const first = controller.read()
   expect(controller.read()).toBe(first)
   controller.dispose()
@@ -49,7 +49,7 @@ it('joins duplicate clicks and ignores results after disposal', async () => {
 it('refreshes after an open page starts a cached read and joins duplicate refresh requests', async () => {
   const pending = Promise.withResolvers<MarketSkillCatalog>()
   const read = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(snapshot)
-  const controller = createSkillCatalogController({ read, install: vi.fn() })
+  const controller = createSkillCatalogController({ read, change: vi.fn() })
   const opening = controller.read(false)
   const checking = controller.read(true)
   expect(controller.read(true)).toBe(checking)
@@ -64,7 +64,7 @@ it('refreshes after an open page starts a cached read and joins duplicate refres
 it('runs an install requested during a read instead of treating the read as installation', async () => {
   const pending = Promise.withResolvers<MarketSkillCatalog>()
   const install = vi.fn(async () => snapshot)
-  const controller = createSkillCatalogController({ read: () => pending.promise, install })
+  const controller = createSkillCatalogController({ read: () => pending.promise, change: install })
   const reading = controller.read()
   const installing = controller.install([{ id: 'example', version: '1.1.0' }])
   expect(install).not.toHaveBeenCalled()
@@ -77,7 +77,7 @@ it('runs an install requested during a read instead of treating the read as inst
 
 it('ends initial loading after a failed remote call and can retry', async () => {
   const read = vi.fn().mockRejectedValueOnce(new Error('Disconnected')).mockResolvedValue(snapshot)
-  const controller = createSkillCatalogController({ read, install: vi.fn() })
+  const controller = createSkillCatalogController({ read, change: vi.fn() })
   expect(await controller.read()).toBe(false)
   expect(controller.store.getSnapshot()).toMatchObject({ busy: false, checked: true, catalog: { error: { diagnostic: 'Disconnected' } } })
   expect(await controller.read()).toBe(true)

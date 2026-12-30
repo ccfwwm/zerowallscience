@@ -12,7 +12,7 @@ import { sameTransportConfig, touchesTransport } from './service-config.js'
 
 /**
  * Whether a configuration candidate belongs to this plugin fiber.
- * The configuration event passes the fiber itself; `ctx.plugin()` returns
+ * The configuration event passes the fiber itself; `ctx.use()` returns
  * `Object.create(fiber)`, so the prototype-linked face counts as the same
  * fiber. Anything else is another plugin's config resolution. Exported for
  * the unit lane: the false arms need a foreign `this` no in-lane waterfall

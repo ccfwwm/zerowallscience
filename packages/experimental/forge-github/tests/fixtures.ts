@@ -1,4 +1,4 @@
-import type { ChangeRequestRef, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
+import type { ChangeRequestRef, ForgeError, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
 
 /** Repository on github.com used across the provider tests. */
 export const demo: ForgeRepository = { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }
@@ -114,4 +114,41 @@ export interface ThreadPage {
 /** One review thread connection page with the threads' resolution, followed by the page after `next` when it is a cursor. */
 export function threadPage(resolved: readonly boolean[], next: string | null = null): ThreadPage {
   return { pageInfo: { hasNextPage: next !== null, endCursor: next }, nodes: resolved.map(isResolved => ({ isResolved })) }
+}
+
+/** One `gh` run: its arguments and what it received on standard input. */
+export interface GhCall {
+  readonly args: readonly string[]
+  readonly input: string | undefined
+}
+
+/** One GraphQL request: its host, document, and variables. */
+export interface GraphqlRequest {
+  readonly host: string
+  readonly query: string
+  readonly variables: Readonly<Record<string, unknown>>
+}
+
+/** The arguments of a `gh api graphql` run that reads its request from standard input. */
+export function graphqlArgs(host: string): string[] {
+  return ['api', 'graphql', '--hostname', host, '--input', '-']
+}
+
+/** The document of the GraphQL request a `gh` run received on standard input; empty for a run without one. */
+export function queryOf(input: string | undefined): string {
+  return requestOf(input).query
+}
+
+/** The document and variables a `gh` run received on standard input; an empty document for a run without one. */
+export function requestOf(input: string | undefined): Omit<GraphqlRequest, 'host'> {
+  return input === undefined ? { query: '', variables: {} } : JSON.parse(input) as Omit<GraphqlRequest, 'host'>
+}
+
+/**
+ * The fields of the `ForgeError` a provider throws for an argument it refuses.
+ * @param message - the error's message.
+ * @returns the fields for `expect.objectContaining`.
+ */
+export function invalidArgument(message: string): Pick<ForgeError, 'name' | 'code' | 'message'> {
+  return { name: 'ForgeError', code: 'FORGE_INVALID_ARGUMENT', message }
 }

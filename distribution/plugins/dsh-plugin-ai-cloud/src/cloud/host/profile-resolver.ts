@@ -40,6 +40,11 @@ export function resolveManagedProfiles(
   for (const [provider, route] of Object.entries(routes)) {
     if (provider.length === 0) throw new Error('Managed AI Cloud provider names must not be empty.')
     if (!route.api || !route.baseURL || !route.models?.length) throw new Error(`Managed AI Cloud route "${provider}" is incomplete.`)
+    for (const field of ['timeoutMs', 'streamIdleTimeoutMs', 'maxRequestImageBytes', 'requestImageBudgetCount',
+      'requestImageMaxBytes', 'requestImagePixelBudget', 'requestImageMaxDimension'] as const) {
+      const value = route[field]
+      if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) throw new Error(`Managed AI Cloud route "${provider}" ${field} must be a positive safe integer.`)
+    }
     const maxRequestImages = route.maxRequestImages ?? 50
     const imageOffloadCountQuantum = route.imageOffloadCountQuantum ?? Math.min(10, maxRequestImages)
     if (!Number.isSafeInteger(maxRequestImages) || maxRequestImages <= 0) {
@@ -79,13 +84,15 @@ export function resolveManagedProfiles(
       ...(cacheRetention === undefined ? {} : { cacheRetention }),
       ...(route.compat === undefined ? {} : { compat: route.compat }),
       defaultInput: route.defaultInput ?? ['text', 'image'],
-      streamIdleTimeoutMs: DEFAULT_STREAM_IDLE_TIMEOUT_MS,
-      maxRequestImageBytes: DEFAULT_MAX_REQUEST_IMAGE_BYTES,
+      ...(route.timeoutMs === undefined ? {} : { timeoutMs: route.timeoutMs }),
+      ...(route.requestImageMaxDimension === undefined ? {} : { requestImageMaxDimension: route.requestImageMaxDimension }),
+      streamIdleTimeoutMs: route.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+      maxRequestImageBytes: route.maxRequestImageBytes ?? DEFAULT_MAX_REQUEST_IMAGE_BYTES,
       maxRequestImages,
       imageOffloadCountQuantum,
-      requestImagePixelBudget: DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET,
-      maxImageBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
-      requestImageBudgetCount: DEFAULT_REQUEST_IMAGE_BUDGET_COUNT,
+      requestImagePixelBudget: route.requestImagePixelBudget ?? DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET,
+      maxImageBytes: route.requestImageMaxBytes ?? DEFAULT_REQUEST_IMAGE_MAX_BYTES,
+      requestImageBudgetCount: route.requestImageBudgetCount ?? DEFAULT_REQUEST_IMAGE_BUDGET_COUNT,
       retryPolicy: resolveRetryPolicy(route.retryPolicy ?? managedRetryPolicy, `ZeroWall AI Cloud route "${provider}"`),
       configuredMaxTokens: new Map(),
       modelErrors: new Map(),

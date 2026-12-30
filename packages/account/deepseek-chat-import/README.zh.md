@@ -31,7 +31,7 @@ kind: "package-reference"
   name: '@deepseek-ai/dsh-deepseek-chat-import'
 ```
 
-Host 半包注入 `typert`、`connection`、`agents`、`sessionData`、`sessionPersistence` 和 `workspaceRegistry`，因此只有挂载了存储后端和 Agent factory 时才会运行导入，并在挂载了 `attachments` 与 `deepseekAccount` 时读取它们。浏览器半包注入 `remote`、`slots`、`locale` 和 `sessions`，挂载了 `accountUi`、`accountSignIn` 与 `remote.account` 时读取它们，注册一个 order 为 92 的 `settings.general.group.data.item` 行，位于[“数据管理”分组](../../client/ui-settings-general/README.zh.md#the-general-section)中 Session Log 上传行之后。只有 owner 能导入：两条导入路由只接受 owner Peer，`limits()` 拒绝其他所有 principal，该行也只对能调用 `deepseekChatImport/limits` 的 Peer 渲染。
+Host 半包注入 `typert`、`connection`、`agents`、`sessionData`、`sessionPersistence` 和 `workspaceRegistry`，因此只有挂载了存储后端和 Agent factory 时才会运行导入，并在挂载了 `attachments` 与 `deepseekAccount` 时读取它们。浏览器半包注入 `remote`、`slots`、`locale` 和 `sessions`，挂载了 `accountUi`、`accountSignIn` 与 `remote:account` 时读取它们，注册一个 order 为 92 的 `settings.general.group.data.item` 行，位于[“数据管理”分组](../../client/ui-settings-general/README.zh.md#the-general-section)中 Session Log 上传行之后。只有 owner 能导入：两条导入路由只接受 owner Peer，`limits()` 拒绝其他所有 principal，该行也只对能调用 `deepseekChatImport/limits` 的 Peer 渲染。
 
 ### 导入会话导出
 
@@ -61,6 +61,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 | `maxTitleBytes` | `80` | 导入标题的最大 UTF-8 字节数；应与组合中 session-title 的 `maxTitleBytes` 保持一致。 |
 | `exportPollIntervalMs` | `3000` | 账号导入：两次读取服务端导出任务之间的等待时间。 |
 | `exportWaitTimeoutMs` | `1800000`（30 分钟） | 账号导入：等待服务端完成导出的最长时间；超过后服务端的导出仍会继续。 |
+| `exportRequestTimeoutMs` | `30000` | 账号导入：请求导出或读取任务的每个请求的截止时间；取值 1 到 120,000。 |
 
 ### 导入结果
 
@@ -129,7 +130,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 ### 账号导入
 
-浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框；应答的 `account` 字段说明 Host 是否挂载了账号服务，`maxSessions` 字段是对话框提示里写出的上限，渲染通用设置不会向 Host 发请求。浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号服务把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAccount` 服务。`downloadAccountExport()` 先用 `openChatHistoryExport()` 打开一次该账号的导出请求，调用 `request()`，再每隔 `exportPollIntervalMs` 调用一次 `read()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。这些请求属于导入开始时登录的账号：等待期间该登录被替换或移除时，导入以 `signed-out` 结束，既不读取也不下载另一个账号的导出。失败、不存在或已过期的任务会再请求一次。令牌、Harness API 地址和业务码由账号服务负责，本包只解释结果。完成的任务带有签名链接，Host 不带账号令牌和任何账号请求头去下载，暂存到 `stagingDirectory`，以 `maxUploadBytes` 为上限。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
+浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框；应答的 `account` 字段说明 Host 是否挂载了账号服务，`maxSessions` 字段是对话框提示里写出的上限，渲染通用设置不会向 Host 发请求。浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号服务把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAccount` 服务。`downloadAccountExport()` 先打开一次导出请求，调用 `request()`，再每隔 `exportPollIntervalMs` 调用一次 `read()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。每个请求都向 `ctx.deepseekAccount.authorize()` 索取 `harness` 域的授权，带着释放的地址和请求头发往 `GET /api/v0/chat_history/export` 或 `GET /api/v0/chat_history/download`，在 `exportRequestTimeoutMs` 后结束，并用 `ctx.deepseekAccount.parseApiResponse()` 解析。这些请求属于为第一个请求授权的那次登录：等待期间该登录被替换或移除时，导入以 `signed-out` 结束，既不读取也不下载另一个账号的导出。HTTP 401 和代码 40003 会通过授权的 `reject()` 作废这次登录。导出请求的业务码 0、1、2 分别表示 `created`、`no-chat-user`、`exists`；任务读取的业务码 1、2、3 分别表示 `no-chat-user`、`none`、`expired`，0 带有任务。未在文档中列出的业务码或格式不符的任务按 `account-request-failed` 失败。失败、不存在或已过期的任务会再请求一次。令牌和 Harness API 地址由账号服务负责；两条路径及其业务码由本包负责。完成的任务带有签名链接，为 HTTPS，或者在 Harness API 本身是回环 HTTP 时为回环 HTTP。Host 不带账号令牌和任何账号请求头去下载，暂存到 `stagingDirectory`，以 `maxUploadBytes` 为上限。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
 
 ### 事件映射
 
@@ -137,7 +138,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 ### 写入
 
-导入为每个会话创建一个短暂的 Agent，一次只处理一个会话。索引选出会话后，对暂存压缩包的第一遍扫描在任何会话被解析之前保存每个选中会话的图片，第二遍在读到会话时逐个转换并写入。会话扫描只查已保存的引用，因此压缩包条目顺序不影响结果，主路径也不再按名读取任何图片。缺失、超限、损坏、类型不支持或被附件服务拒绝的图片成为合成的文件卡片，并记一条 Host 警告。写入前检查工作区仍已登记且目录存在。随后 `validateSessionLog()` 做与 live 会话相同的种子校验；`sessionData.create(header, { seed })` 创建已存储会话的数据，`agents.createFromData(data, { mode: 'create' })` 把它交给 Agent factory：factory 经已挂载后端写入 header 与事件，进入并宣告会话，并在随后立即 dispose 句柄时关闭数据。然后 `attachSession()` 把会话加入工作区。header 的 `createdAt` 是第一个事件的时间，`cwd` 是工作区的规范路径。存储的日志以会话构造对非空数据追加的 `session/end-seed` 结尾。导入在会话之间让出事件循环。每个 Agent 的 `session/created` 写入投影检查点，因此冷列表行立刻带标题；浏览器仍在每次尝试后调用 `sessions.refresh()`。
+导入为每个会话创建一个短暂的 Agent，一次只处理一个会话。索引选出会话后，对暂存压缩包的第一遍扫描在任何会话被解析之前保存每个选中会话的图片，第二遍在读到会话时逐个转换并写入。会话扫描只查已保存的引用，因此压缩包条目顺序不影响结果，主路径也不再按名读取任何图片。缺失、超限、损坏、类型不支持或被附件服务拒绝的图片成为合成的文件卡片，并记一条 Host 警告。写入前检查工作区仍已登记且目录存在。随后 `validateSessionLog()` 对初始历史执行与在线会话相同的校验。导入器等待 `sessionData.create(header, { seed, signal })` 返回，再把数据交给 `agents.createFromData(data, { signal })`。工厂经已挂载后端写入 header 与事件，进入并宣告会话，并在随后立即 dispose 句柄时关闭数据。然后 `attachSession()` 把会话加入工作区。header 的 `createdAt` 是第一个事件的时间，`cwd` 是工作区的规范路径。存储的日志以会话构造对非空数据追加的 `session/end-seed` 结尾。导入在会话之间让出事件循环。每个 Agent 的 `session/created` 写入投影检查点，因此冷列表行立刻带标题；浏览器仍在每次尝试后调用 `sessions.refresh()`。
 
 </details>
 

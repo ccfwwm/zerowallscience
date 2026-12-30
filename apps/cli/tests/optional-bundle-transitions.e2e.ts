@@ -22,21 +22,20 @@ import type {} from '@deepseek-ai/dsh-session-title-llm'
 import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-tools'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { textResponse, toolCallResponse } from '../../../packages/core/agent-loop/tests/mock-adapter.ts'
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 const installAnchor = join(root, 'apps/cli/package.json')
 const bundles = {
   search: '@deepseek-ai/dsh-experimental-session-search',
-  ralph: '@deepseek-ai/dsh-experimental-ralph-bundle',
   terminal: '@deepseek-ai/dsh-experimental-terminal-bundle',
   badge: '@deepseek-ai/dsh-experimental-badge-skill-bundle',
   titles: '@deepseek-ai/dsh-experimental-session-titles-bundle',
 } as const
 type Response = StreamChunk[] | ((request: GenerateOptions) => StreamChunk[])
 
-/** Only the external model is scripted; tools and child Agents use the shipped implementations. */
+/** The model scripts drive the shipped tools. */
 class BundleModel extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
   readonly scripts = new Map<string, Response[]>()
@@ -50,12 +49,6 @@ class BundleModel extends LlmAdapter {
     this.requests.push(request)
     if (request.purpose === 'session-title') {
       yield* textResponse(`Bundle title ${String(++this.titleNumber)}`)
-      return
-    }
-    if (request.tools?.some(tool => tool.name === 'structured_output')) {
-      yield* toolCallResponse(`report-${randomUUID()}`, 'structured_output', {
-        status: 'complete', summary: 'OPTIONAL_RALPH_DONE', evidence: ['The scripted worker completed.'], nextSteps: [], blocker: '',
-      })
       return
     }
     const response = this.scripts.get(request.sessionId ?? '')?.shift()
@@ -92,6 +85,9 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     await writeFile(join(directory, 'cordis.yml'), '[]\n')
     await writeFile(join(directory, 'cordis.patch.yml'), JSON.stringify([
       { id: 'agent-default-model', config: { provider: 'bundle-test', model: 'scripted' } },
+      { id: 'auxiliary-model-session-title', config: { model: 'primary' } },
+      // Native Computer Use would add a platform-specific tool to the Minimal catalog.
+      { id: 'ui-cua', config: { enabled: false } },
     ]))
     const profile = app.loadProfileDirectory('bundle-test', directory, installAnchor)
     const profileContext: ProfileContext = {
@@ -108,7 +104,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
         listeners.add(listener)
         return () => { listeners.delete(listener) }
       } })
-      await owner.plugin(app.PluginPackages, { resolution })
+      await owner.use(app.PluginPackages, { resolution })
       cmdline.provideCmdline(owner, { args: ['--no-open', '--port', '0'], exit: (code) => { throw new Error(`Web command exited ${String(code)}`) } })
     })
     ready = true
@@ -213,28 +209,40 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     const standard = await agent()
     expect(await names()).toEqual(['team_task_create', 'team_task_get', 'team_task_list', 'team_task_update'])
     expect(await names(minimal.agent)).toEqual([process.platform === 'win32' ? 'pwsh' : 'bash', 'read_image'])
-    for (const name of ['str_replace_editor', 'session_search', 'terminal_open', 'user_terminal_list', 'ralph']) expect(await names(standard.agent)).not.toContain(name)
+    for (const name of ['str_replace_editor', 'session_search', 'terminal_open', 'user_terminal_list']) expect(await names(standard.agent)).not.toContain(name)
     expect((await ctx.skills.list({ cwd: workspace, scope: standard.agent })).some(skill => skill.name === 'dsh-badge')).toBe(false)
+  })
+
+  it('offers the plugin market in Agent Mode only while the optional index service is active', async () => {
+    const market = '@deepseek-ai/dsh-experimental-plugin-market-bundle'
+    const ptc = await agent('ptc')
+    const legacy = await agent('standard')
+    expect(await names(ptc.agent)).not.toContain('plugin_market')
+    await select(market, true)
+    expect(await names(ptc.agent)).toContain('plugin_market')
+    expect(await names(legacy.agent)).not.toContain('plugin_market')
+    await select(market, false)
+    expect(await names(ptc.agent)).not.toContain('plugin_market')
   })
 
   it('generates and executes the PTC SDK for the selected search bundle', async () => {
     await select(bundles.search, true)
-    const coded = await agent('ptc')
-    const native = await agent('cordis')
+    const ptc = await agent('ptc')
+    const native = await agent('standard')
     const minimal = await agent('minimal')
-    const assembly = await ctx.systemPrompt.assemble({ scope: coded.agent, toolStep: ToolStep.capture(ctx.tools, coded.agent) })
+    const assembly = await ctx.systemPrompt.assemble({ scope: ptc.agent, toolStep: ToolStep.capture(ctx.tools, ptc.agent) })
     expect(assembly.tools.map(tool => tool.name)).toEqual(['run_code'])
     expect(assembly.sections.find(section => section.name === 'tools:sdk')?.text).toContain('session_trace')
     expect(await names(native.agent)).toContain('session_search')
     expect(await names(minimal.agent)).toContain('session_search')
-    await turn(coded.agent, 'Read this session lineage through run_code.', [
+    await turn(ptc.agent, 'Read this session lineage through run_code.', [
       toolCallResponse('ptc-search', 'run_code', {
         code: 'inspect(await tools.session_trace({}));',
         description: 'Read the current session lineage',
       }), textResponse('PTC_SEARCH_DONE'),
     ])
-    expect(toolResult(coded.agent, 'ptc-search')).toContain(coded.agent.session.id)
-    expect(coded.agent.session.snapshotEvents().some(event => event.type === 'tool/ptc-dispatch' && event.data.name === 'session_trace')).toBe(true)
+    expect(toolResult(ptc.agent, 'ptc-search')).toContain(ptc.agent.session.id)
+    expect(ptc.agent.session.snapshotEvents().some(event => event.type === 'tool/ptc-dispatch' && event.data.name === 'session_trace')).toBe(true)
     await select(bundles.search, false)
   })
 
@@ -252,6 +260,12 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     await turn(foreign.agent, 'Keep OPTIONAL_SEARCH_MARKER in the other workspace.', [textResponse('Other marker recorded.')])
     await select(bundles.search, true)
     expect(await names(live.agent)).toContain('session_search')
+    // A search answers after `queryWaitMs` with what the index already holds; wait until it holds every stored Session.
+    const index = ctx.get('sessionSearch')
+    if (index === undefined) throw new Error('the base bundle mounts no session search index')
+    await vi.waitFor(async () => {
+      expect((await index.search({ query: 'OPTIONAL_SEARCH_MARKER' })).complete).toBe(true)
+    }, { timeout: 30_000, interval: 100 })
     const searcher = await agent()
     await turn(searcher.agent, 'Find the previous marker in session history.', [
       toolCallResponse('search-history', 'session_search', { query: 'OPTIONAL_SEARCH_MARKER' }), textResponse('SEARCH_DONE'),
@@ -324,20 +338,6 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     expect(await names((await agent()).agent)).not.toContain('user_terminal_list')
   })
 
-  it('runs a real fresh-Agent Ralph workflow through the selected bundle', async () => {
-    await select(bundles.ralph, true)
-    const owner = await agent()
-    await turn(owner.agent, 'The human explicitly requests one Ralph loop.', [
-      toolCallResponse('ralph-run', 'ralph', { objective: 'Report completion with the structured output tool.', maxRounds: 1 }),
-      textResponse('RALPH_DONE'),
-    ])
-    expect(toolResult(owner.agent, 'ralph-run')).toContain('Ralph worker reported completion after 1 round')
-    expect(toolResult(owner.agent, 'ralph-run')).toContain('OPTIONAL_RALPH_DONE')
-    expect(model.requests.some(request => request.sessionId !== owner.agent.session.id && request.tools?.some(tool => tool.name === 'structured_output'))).toBe(true)
-    await select(bundles.ralph, false)
-    expect(await names((await agent()).agent)).not.toContain('ralph')
-  })
-
   it('switches title cadence off/on/off through the live manager', async () => {
     const titleRequests = (owner: Agent) => owner.session.snapshotEvents().filter(event => event.type === 'session/title-llm-request')
     const first = await agent()
@@ -350,6 +350,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     await turn(following.agent, 'Start a growing conversation.', [textResponse('ONE')])
     await expect.poll(() => titleRequests(following.agent).length).toBe(1)
     expect(titleRequests(following.agent)[0]?.data.titleProvider).toBe('session-title-all-prompts-llm')
+    expect(titleRequests(following.agent)[0]?.data.route).toEqual({ provider: 'bundle-test', model: 'scripted' })
     await expect.poll(() => ctx.sessionTitle.get(following.agent.session)?.source.kind).toBe('provider')
     const currentTitle = ctx.sessionTitle.get(following.agent.session)?.title
     const firstInput = titleRequests(following.agent)[0]?.data.messages[0]?.content[0]
@@ -369,25 +370,52 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     expect(titleRequests(restored.agent)[0]?.data.titleProvider).toBe('session-title-first-prompt-llm')
   })
 
-  it('composes all five bundles as global tools across every preset', async () => {
+  it('composes the selected bundles as global tools across every preset', async () => {
     for (const name of Object.values(bundles)) await select(name, true)
-    let coded: Agent | undefined
-    for (const preset of ['standard', 'cordis', 'ptc', 'minimal']) {
+    let ptc: Agent | undefined
+    for (const preset of ['standard', 'ptc', 'minimal']) {
       const owner = await agent(preset)
-      expect(await names(owner.agent)).toEqual(expect.arrayContaining(['session_search', 'terminal_open', 'user_terminal_read', 'ralph']))
-      if (preset === 'ptc') coded = owner.agent
+      expect(await names(owner.agent)).toEqual(expect.arrayContaining(['session_search', 'terminal_open', 'user_terminal_read']))
+      if (preset === 'ptc') ptc = owner.agent
     }
-    if (coded === undefined) throw new Error('the PTC Agent was not created')
-    await turn(coded, 'Read this session lineage and load the badge through one program.', [
+    if (ptc === undefined) throw new Error('the PTC Agent was not created')
+    await turn(ptc, 'Read this session lineage and load the badge through one program.', [
       toolCallResponse('combined-program', 'run_code', {
         code: 'inspect(await tools.session_trace({})); inspect(await tools.skill({ name: "dsh-badge" }));',
         description: 'Use optional session search and badge together',
       }), textResponse('COMBINED_DONE'),
     ])
-    expect(toolResult(coded, 'combined-program')).toContain(coded.session.id)
-    expect(toolResult(coded, 'combined-program')).toContain('dsh-badge')
-    expect(await names()).toEqual(expect.arrayContaining(['session_search', 'terminal_open', 'ralph']))
+    expect(toolResult(ptc, 'combined-program')).toContain(ptc.session.id)
+    expect(toolResult(ptc, 'combined-program')).toContain('dsh-badge')
+    expect(await names()).toEqual(expect.arrayContaining(['session_search', 'terminal_open']))
     for (const name of [...Object.values(bundles)].reverse()) await select(name, false)
     expect(await names((await agent()).agent)).not.toContain('session_search')
+  })
+
+  it('applies a bundle the model installs that orders the tools, and restores the order when it is removed', async () => {
+    // A configuration-only bundle that puts `read` first among the tools a model is offered.
+    const bundle = join(temporary, 'order-bundle')
+    await mkdir(bundle)
+    await writeFile(join(bundle, 'package.json'), JSON.stringify({
+      name: 'order-bundle', version: '1.0.0', type: 'module', dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }))
+    await writeFile(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ id: 'system-prompt', config: {
+      personaPrefix: 'You are a coding agent powered by the {{model}} model.', toolOrder: ['read', '<unlisted-tools>'],
+    } }]))
+    const owner = (await agent('standard')).agent
+    /** The first tool each model request of the Agent's turns declared, in request order. */
+    const firstOffered = (): (string | undefined)[] => model.requests
+      .filter(request => request.sessionId === owner.session.id && request.purpose !== 'session-title')
+      .map(request => request.tools?.[0]?.name)
+    await turn(owner, 'Install the bundle.', [
+      toolCallResponse('install-order', 'plugin_manager', { action: 'install_bundle', target: bundle }), textResponse('ORDER_DONE'),
+    ])
+    expect(JSON.parse(toolResult(owner, 'install-order'))).toMatchObject({ bundle: 'order-bundle', changed: true, application: 'applied' })
+    expect(Object.is(ctx.agents.get(owner.id), owner)).toBe(true)
+    // The step after the tool call already declares the new order.
+    expect(firstOffered()).toEqual(['apply_patch', 'read'])
+    expect(await ctx.pluginManager.removeBundle('order-bundle')).toMatchObject({ changed: true, application: 'applied' })
+    await turn(owner, 'Continue after the removal.', [textResponse('ORDER_REMOVED')])
+    expect(firstOffered()).toEqual(['apply_patch', 'read', 'apply_patch'])
   })
 })

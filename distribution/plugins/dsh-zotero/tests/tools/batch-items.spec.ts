@@ -46,8 +46,8 @@ beforeEach(async () => {
     { writeEnabled: true },
     {
       compose: async (ctx) => {
-        await ctx.plugin(StubApproval)
-        await ctx.plugin(ApprovingQuestions)
+        await ctx.use(StubApproval)
+        await ctx.use(ApprovingQuestions)
       },
     },
   )

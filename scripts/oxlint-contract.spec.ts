@@ -19,7 +19,7 @@ let repositoryCopy: Promise<void> | undefined
 
 const copiedPathspecs = [
   'tsconfig*.json', '.oxlintrc.json', '.oxlintrc.staged.json', 'package.json', 'lefthook.yml',
-  'apps', 'native', 'packages', 'python', 'scripts', 'vendor', 'website',
+  'apps', 'distribution/plugins/dsh-plugin-skills/tsconfig.types.json', 'distribution/plugins/dsh-plugin-skills/src/shared', 'native', 'packages', 'python', 'scripts', 'vendor', 'website',
 ]
 // Keeps more copies queued than libuv's four default file-system threads run at once.
 const copyConcurrency = 16
@@ -153,7 +153,7 @@ probePromise()
         paths.push([label, relative(repositoryRoot, path), tsconfig])
         expect(existsSync(join(sourceRepositoryRoot, relative(repositoryRoot, path)))).toBe(false)
       }
-      const clientScript = 'scripts/client-bundle-purity.spec.ts'
+      const clientScript = 'scripts/client-bundle-chunk-deps.client.spec.ts'
 
       const result = runOxlint([
         '--config',

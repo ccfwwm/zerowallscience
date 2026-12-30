@@ -18,7 +18,7 @@ afterEach(async () => {
 })
 async function setup(converter = true) {
   const ctx = new Context(); contexts.push(ctx)
-  if (converter) await ctx.plugin(OfficeKit)
+  if (converter) await ctx.use(OfficeKit)
   const root = await mkdtemp(join(tmpdir(), 'integrity-export-')); roots.push(root)
   const directory = join(root, 'reports', 'revision-0001')
   await mkdir(directory, { recursive: true })

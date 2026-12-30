@@ -71,13 +71,17 @@ export class DesktopUpdateSource {
   /**
    * Check, stage, or restart a signed Host Runtime using the current shell state.
    * @param stage - Download the offered candidate when it has not already been staged.
+   * @param component - Optional module to check on its own signed feed.
    * @returns Whether the carrier confirmed a settled state without an error.
    */
-  async hostRuntimeUpdate(stage: boolean): Promise<boolean> {
+  async hostRuntimeUpdate(stage: boolean, component?: string): Promise<boolean> {
     if (!this.live || this.bridge === undefined) return false
     const staged = this.store.getSnapshot().presentation?.hostRuntime?.phase === 'staged'
     try {
-      await (staged ? this.bridge.hostRuntimeRestart() : stage ? this.bridge.hostRuntimeStage() : this.bridge.hostRuntimeCheck())
+      if (staged) await this.bridge.hostRuntimeRestart()
+      else if (stage) await this.bridge.hostRuntimeStage()
+      else if (component) await this.bridge.hostRuntimeCheck(component)
+      else await this.bridge.hostRuntimeCheck()
     } catch (_error) {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can occur while IPC is pending.
       if (this.live) this.store.set({ ...this.store.getSnapshot(), failed: true })

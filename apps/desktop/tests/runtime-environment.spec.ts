@@ -15,7 +15,7 @@ it('publishes the real application carrier in a path with Chinese characters and
   const node = join(root, 'primary-runtime', 'dependencies', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
   await mkdir(join(node, '..'), { recursive: true }); await writeFile(node, 'fixture\n')
   for (const name of ['ZEROWALL_DESKTOP_RUNTIME_ROOT', 'ZEROWALL_DESKTOP_PNPM_ENTRY', 'DSH_DESKTOP_NODE_EXECUTABLE']) vi.stubEnv(name, '')
-  configureDesktopRuntime(root, entry)
+  expect(configureDesktopRuntime(root, entry)).toBe(node)
   expect(process.env.ZEROWALL_DESKTOP_RUNTIME_ROOT).toBe(root)
   expect(process.env.ZEROWALL_DESKTOP_PNPM_ENTRY).toBe(entry)
   expect(process.env.DSH_DESKTOP_NODE_EXECUTABLE).toBe(node)

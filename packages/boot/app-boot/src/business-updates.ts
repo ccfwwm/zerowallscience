@@ -1,6 +1,7 @@
 /** Immutable business package generations activated only while the Desktop Host is stopped. */
 import { existsSync, readFileSync, writeFileSync, readdirSync, lstatSync, realpathSync } from 'node:fs'
 import { writeFileAtomicSync } from '@deepseek-ai/dsh-atomic-write'
+import { RETIRED_DESKTOP_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
 import { join, relative, isAbsolute } from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
 
@@ -63,7 +64,7 @@ export function writeBusinessUpdateState(profileDir: string, state: BusinessUpda
 /**
  * Read the active generation's exact npm dependencies without falling back on unreadable data.
  * @param profileDir - User-owned profile directory.
- * @returns Active exact dependencies, or an empty map for the bundled baseline.
+ * @returns Active exact dependencies excluding retired Desktop plugins, or an empty map for the bundled baseline.
  */
 export function businessGenerationDependencies(profileDir: string): Record<string, string> {
   const active = readBusinessUpdateState(profileDir)?.active
@@ -73,7 +74,9 @@ export function businessGenerationDependencies(profileDir: string): Record<strin
     || Array.isArray(value.dependencies) || !Object.values(value.dependencies).every(version => typeof version === 'string' && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u.test(version))) {
     throw new Error('Active business update manifest is damaged')
   }
-  return value.dependencies as Record<string, string>
+  // The sealed generation stays intact for verification and rollback. Only live packages can override the installation.
+  const dependencies = value.dependencies as Record<string, string>
+  return Object.fromEntries(Object.entries(dependencies).filter(([name]) => !RETIRED_DESKTOP_PLUGINS.has(name)))
 }
 
 /**

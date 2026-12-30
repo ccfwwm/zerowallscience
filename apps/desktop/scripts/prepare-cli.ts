@@ -1,4 +1,4 @@
-/** Package terminal launch scripts that reuse the installed Electron runtime. */
+/** Package terminal launch scripts that reuse the bundled standalone Node.js runtime. */
 
 import { chmodSync, copyFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'

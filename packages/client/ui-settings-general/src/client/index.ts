@@ -1,12 +1,7 @@
 /**
- * Settings shell and ownerless-copy plugin, browser half: renders the
- * `sidebar.settings` occupant — panel chrome, section navigation, and the
- * onboarding stage — and registers everything on the Settings pages that
- * belongs to no single feature: the trigger/header chrome content,
- * local-document action, General section, `settings` dictionaries, and the
- * Host release change confirmation.
- * Feature-owned rows and sections stay with their features.
- * Export discipline: packages/client/AGENTS.md.
+ * Owns Settings navigation, onboarding, shared actions and General settings. Feature plugins supply their
+ * own rows and sections.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the remoteAccess service merge (ctx.remoteAccess).
@@ -72,6 +67,25 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Cross-plugin navigation into the Settings dialog; present while the dialog's host has access. */
+    settingsNavigation: {
+      /**
+       * Open the Settings dialog on a section. An unknown section opens the dialog on its default section.
+       * @param target - Section to show.
+       */
+      open(target: SettingsTarget): void
+    }
+  }
+}
+
+/** A Settings section another plugin can open. */
+export interface SettingsTarget {
+  /** `settings.section` entry id, such as `browser`. */
+  readonly section: string
+}
+
 /** Dictionary namespace owned by this plugin (shell chrome + General copy). */
 const NS = 'settings'
 
@@ -80,7 +94,7 @@ const NS = 'settings'
  * ui-settings' apply, whose activation order relative to this one is NOT
  * constrained; registrations depend on their slots through `slots.inject()`.
  */
-export const inject = ['slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms', 'updateCenter', 'shortcuts', 'modules', 'remoteAccess']
+export const inject = ['slots', 'locale', 'connection', 'remote', 'remote:settings', 'configForms', 'updateCenter', 'shortcuts', 'modules', 'remoteAccess']
 
 /**
  * Register the `settings` dictionaries, the chrome content, and the General
@@ -278,7 +292,7 @@ export function apply(ctx: ClientContext): void {
       const shellHandle = createSettingsShellStore()
       const shellInstance = shellHandle.create()
       const shellStore: typeof shellHandle = { ...shellHandle, create: () => shellInstance }
-      const disposeNavigation = ctx.on('settings/open-section', (id) => { shellInstance.actions.openSection(id) })
+      const disposeSection = ctx.on('settings/open-section', (id) => { shellInstance.actions.openSection(id) })
       const disposeCommand = ctx.shortcuts.register({
         id: 'settings.open' as ShortcutCommandId, label: () => t('shortcut.open'), aliases: ['settings', 'preferences'],
         defaults: {
@@ -298,6 +312,9 @@ export function apply(ctx: ClientContext): void {
         },
       })
 
+      const disposeNavigation = ctx.reflect.provide('settingsNavigation', {
+        open: (target: SettingsTarget) => { shellInstance.actions.openSection(target.section) },
+      })
       const disposeSlot = ctx.slots.register({
         name: 'sidebar.settings',
         locale: NS,
@@ -314,7 +331,7 @@ export function apply(ctx: ClientContext): void {
         },
         inject: shellInjected,
       }, SettingsRoot)
-      return () => { disposeNavigation(); disposeCommand(); disposeSlot() }
+      return () => { disposeSection(); disposeCommand(); void disposeNavigation(); disposeSlot() }
     }))
 
   ctx.slots.inject('settings.trigger', () =>
@@ -379,14 +396,15 @@ export function apply(ctx: ClientContext): void {
     name: 'settings.section', id: 'updates', order: 90, label: () => t('updates.nav'), locale: NS,
     children: { 'settings.updates.plugins': { kind: 'list', scope: 'root' } },
     inject: () => ({ openDesktopUpdate: () => { void desktopUpdate.open() },
-      openHostRuntimeUpdate: (stage: boolean) => { void desktopUpdate.hostRuntimeUpdate(stage) },
+      openHostRuntimeUpdate: (stage: boolean, component?: string) => { void desktopUpdate.hostRuntimeUpdate(stage, component) },
       checkAll: () => { void desktopUpdate.check() }, prepareAll: () => { void desktopUpdate.open() },
       restartUpdates: () => { void desktopUpdate.open() },
       hooks: { desktopUpdate: desktopUpdate.store, updateCenter: ctx.updateCenter.store } }),
   }, UpdatesSection))
   ctx.slots.inject('settings.updates.plugin-row', () => ctx.slots.register({
     name: 'settings.updates.plugin-row', id: 'host-runtime', order: 0, locale: NS,
-    inject: () => ({ openHostRuntimeUpdate: (stage: boolean) => { void desktopUpdate.hostRuntimeUpdate(stage) },
+    inject: () => ({
+      openHostRuntimeUpdate: (stage: boolean, component?: string) => { void desktopUpdate.hostRuntimeUpdate(stage, component) },
       hooks: { desktopUpdate: desktopUpdate.store } }),
   }, HostRuntimeUpdateRow))
   // The page's module system applies no plugin update from another Host release; this dialog offers the reload.

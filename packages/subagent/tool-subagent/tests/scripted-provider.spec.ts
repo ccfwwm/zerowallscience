@@ -26,10 +26,10 @@ function baseRequest(over: Partial<ResolvedSubagentStartRequest> = {}): Resolved
 
 async function mount(config: Partial<scripted.Config> = {}): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   await scripted.mountScriptedProvider(ctx, { name: 'mock', ...config })
   return ctx
 }
@@ -42,7 +42,6 @@ describe('scripted subagent provider fixture', () => {
     const run = await ctx.subagents.getProvider('mock')!.start!(baseRequest())
     await expect(run.result).resolves.toEqual({
       output: [{ type: 'text', text: 'hello from fixture' }],
-      structured: undefined,
       stopReason: 'completed',
     })
     await run.dispose()
@@ -52,23 +51,6 @@ describe('scripted subagent provider fixture', () => {
     const ctx = await mount({ name: 'spawn' })
     expect(ctx.subagents.getProvider('spawn')).toBeDefined()
     expect(ctx.subagents.getProvider('mock')).toBeUndefined()
-  })
-
-  it('returns configured and default structured results', async () => {
-    const configured = await mount({ reply: 'r', structured: { answer: 42 } })
-    const schema = { type: 'object' as const, properties: { answer: { type: 'number' as const } } }
-    const configuredRun = await configured.subagents.getProvider('mock')!.start!(baseRequest({ outputSchema: schema }))
-    await expect(configuredRun.result).resolves.toMatchObject({ structured: { answer: 42 } })
-
-    const fallback = await mount({ reply: 'fallback reply' })
-    const fallbackRun = await fallback.subagents.getProvider('mock')!.start!(baseRequest({ outputSchema: schema }))
-    await expect(fallbackRun.result).resolves.toMatchObject({ structured: { reply: 'fallback reply' } })
-  })
-
-  it('omits structured output when no schema is requested', async () => {
-    const ctx = await mount({ capabilities: { outputSchema: false } })
-    const run = await ctx.subagents.getProvider('mock')!.start!(baseRequest())
-    expect(await run.result).not.toHaveProperty('structured')
   })
 
   it('honors configured and cancellation stop reasons', async () => {
@@ -98,10 +80,10 @@ describe('scripted subagent provider fixture', () => {
 
   it('unregisters with its owning fixture fiber', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
+    await ctx.use(SubagentRuntime)
     const fiber = await scripted.mountScriptedProvider(ctx, { name: 'mock' })
     expect(ctx.subagents.getProvider('mock')).toBeDefined()
     expect(ctx.subagents.getProvider('spawn')).toBeUndefined()

@@ -41,7 +41,6 @@ kind: "package-group"
 | [`tool-session-query`](tool-session-query/README.zh.md) | 按工作区授权的模型会话搜索、追踪与事件读取 | — |
 | [`session-search`](session-search/README.zh.md) | 可选实验性全局会话搜索工具 | — |
 | [`session-auto-resume`](session-auto-resume/README.zh.md) | 可选继续被 Host 重启中断的会话，并提供 Web 恢复卡片 | `ctx.sessionAutoResume` |
-| [`ralph-bundle`](ralph-bundle/README.zh.md) | 带隔离 workflow 引擎的可选重复委派 | — |
 | [`terminal-bundle`](terminal-bundle/README.zh.md) | 可选全局持久终端工具 | — |
 | [`badge-skill-bundle`](badge-skill-bundle/README.zh.md) | 可选 powered-by-dsh 徽章技能 | — |
 | [`session-titles-bundle`](session-titles-bundle/README.zh.md) | 随对话中人类提示更新的可选标题 | — |
@@ -54,7 +53,6 @@ kind: "package-group"
 | [`llm-mock`](llm-mock/README.zh.md) | 返回固定回复、无需密钥的模拟模型路由 | — |
 | [`tool-terminal`](tool-terminal/README.zh.md) | 持久终端工具 | — |
 | [`terminal-panel`](terminal-panel/README.zh.md) | Web 侧栏中的 Agent 终端与只读的用户终端工具 | — |
-| [`tool-ralph`](tool-ralph/README.zh.md) | 有界重复委派任务 | — |
 | [`skill-badge`](skill-badge/README.zh.md) | powered-by-dsh 徽章技能 | — |
 | [`translator`](translator/README.zh.md) | 免登录 Google 与 Bing 文本翻译 | `ctx.translator` |
 | [`client-ui-cot-translation`](client-ui-cot-translation/README.zh.md) | 展开的思考内容翻译与原文控件 | `ctx.cotTranslation` |
@@ -76,7 +74,7 @@ kind: "package-group"
 | [`read-aloud-bundle`](read-aloud-bundle/README.zh.md) | 默认禁用的可选朗读组合 | — |
 | [`client-ui-stats`](client-ui-stats/README.zh.md) | Web 端按轮次与步骤展示上下文、耗时、缓存与工具成本 | — |
 | [`client-ui-sidechat`](client-ui-sidechat/README.zh.md) | `/side` 把对话分出为右侧栏中的侧栏对话 | — |
-| [`auto-review`](auto-review/README.zh.md) | 显式 Web 层，在每个原生或 PTC inner 工具调用前使用同一模型审查 | — |
+| [`auto-review`](auto-review/README.zh.md) | Web 和 headless 可选的 Auto 模式，在执行前一起审查同一条回复中的工具调用，包括完整的 `run_code` 程序 | — |
 | [`subagent-oar`](subagent-oar/README.zh.md) | 通过 OAR 执行外部编程智能体的独立任务 | `ctx.subagents` |
 | [`tool-subagent-oar`](tool-subagent-oar/README.zh.md) | 为每项委派任务选择配置的外部代理 | `ctx.tools` |
 | [`claude-code-mods`](claude-code-mods/README.zh.md) | 把 Claude Code 模组作为插件运行：钩子链落在 harness 扩展点上，并在提示框上方绘制横幅 | `ctx.claudeCodeMods` |
@@ -103,14 +101,15 @@ kind: "package-group"
 | [`tool-worktree`](tool-worktree/README.zh.md) | 创建并进入工作树的可选 bundle 与模型工具 | `ctx.tools` |
 | [`webworker-packer`](webworker-packer/README.zh.md) | 构建浏览器 worker 预览所消费的 gzip 压缩虚拟文件系统（VFS）镜像 | 库与 CLI（命令行界面），不使用 ctx key |
 | [`webworker-runtime`](webworker-runtime/README.zh.md) | 在专用浏览器 worker 中运行 harness 插件树 | 库与 worker 入口，不使用 ctx key |
-| [`worktree`](worktree/README.zh.md) | 创建具名 Git 工作树并改变调用 Session 的当前目录 | `ctx.worktrees` |
+| [`worktree`](worktree/README.zh.md) | 为 Session 创建 Git 工作树，让新 Session 在所请求的工作树中开始，并恢复被删除的工作树 | `ctx.worktrees` |
+| [`client-ui-worktree`](client-ui-worktree/README.zh.md) | 新会话的工作树选项、创建卡片与工作树设置 | `ctx.worktreeUi` |
 | [`sandbox-policy-git`](sandbox-policy-git/README.zh.md) | 为链接工作树中的 Session 授予仓库 Git 目录的写权限 | — |
 | [`exec-host-local`](exec-host-local/README.zh.md) | 通过托管的 Node 进程提供本地执行宿主 | 注册到 `ctx.execHosts` |
 | [`exec-host-ssh-config`](exec-host-ssh-config/README.zh.md) | 根据 OpenSSH Host 别名提供执行宿主 | 注册到 `ctx.execHosts` |
 | [`exec-host`](exec-host/README.zh.md) | 在另一台机器上的守护进程中运行工具自有的函数，并支持回调 host 端处理函数 | `ctx.execHosts` |
 | [`exec-host-ssh`](exec-host-ssh/README.zh.md) | 通过 OpenSSH 到达执行宿主守护进程，并严格检查主机密钥 | 注册到 `ctx.execHosts` |
-| [`tool-exec-host`](tool-exec-host/README.zh.md) | 让模型在已注册的执行主机之间切换其工具调用所在的主机 | `ctx.toolExecHosts` |
-| [`client-ui-exec-host`](client-ui-exec-host/README.zh.md) | 在新建会话栏添加选项的可选组合包，用于选择工具调用的执行主机与目录 | `ctx.execHostOption` |
+| [`exec-host-policy`](exec-host-policy/README.zh.md) | 把 Session 的工具调用限制在为它添加的执行主机上，并让模型在这些主机之间切换 | `ctx.execHostPolicy` |
+| [`client-ui-exec-host`](client-ui-exec-host/README.zh.md) | 把执行主机上的文件夹添加为工作区的可选组合包，这些工作区的会话在那里运行工具调用 | `ctx.execHostOption` |
 | [`forge`](forge/README.zh.md) | 代码托管提供方注册表，共享变更请求轮询 | `ctx.forge` |
 | [`forge-github`](forge-github/README.zh.md) | 通过宿主 GitHub CLI 读取 pull request 的 GitHub 提供方 | 在 `ctx.forge` 上注册提供方 |
 | [`forge-gitlab`](forge-gitlab/README.zh.md) | 通过宿主 GitLab CLI 读写合并请求的 GitLab 提供方 | 在 `ctx.forge` 上注册提供方 |

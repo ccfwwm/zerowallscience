@@ -9,5 +9,5 @@ export const inject = ['remote']
 export async function apply(ctx: Context): Promise<void> {
   const unmount = await ctx.remote.$mount(remote)
   ctx.effect(() => unmount)
-  ctx.plugin(account)
+  ctx.use(account)
 }

@@ -2,7 +2,7 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it } from 'vitest'
-import { createInboxStub, createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createInboxStub, createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
@@ -21,7 +21,7 @@ import * as ToolPty from '@deepseek-ai/dsh-tool-terminal'
 import { sendSource } from '../src/background.ts'
 
 async function fakeAgent(ctx: Context, rawId: string): Promise<Agent> {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const id = brandString<SessionId>(rawId)
   const session = await createUnpublishedSession(ctx, { id })
   const agent: Agent = {
@@ -30,11 +30,11 @@ async function fakeAgent(ctx: Context, rawId: string): Promise<Agent> {
     status: 'idle',
     ctx: scope.ctx,
     send: () => {},
-    followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
+    followup: () => {}, steer: () => {}, inject: () => {}, wake: () => {}, cancel() {},
     runMaintenance: job => job(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 
@@ -112,25 +112,25 @@ function stubBackend() {
 
 async function setup(jobs: boolean, config: ToolPty.Config = {}) {
   const base = await setupBase(jobs)
-  await base.ctx.plugin(ToolPty, config)
+  await base.ctx.use(ToolPty, config)
   return base
 }
 
 async function setupBase(jobs: boolean) {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(TerminalSessionService)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(TerminalSessionService)
   const stub = stubBackend()
   ctx.terminals.registerBackend(stub.backend)
   if (jobs) {
-    await ctx.plugin(LocalJobRegistry)
-    await ctx.plugin(ToolJobs)
+    await ctx.use(LocalJobRegistry)
+    await ctx.use(ToolJobs)
   }
   return { ctx, stub, agent: await fakeAgent(ctx, jobs ? 'with-tasks' : 'foreground') }
 }
@@ -240,71 +240,77 @@ describe('tool-terminal foreground API', () => {
       }
     })
     const sdk = renderToolsSdk(schemas)
-    const outputMapStart = sdk.indexOf('interface ToolOutputMap')
-    const outputMapEnd = sdk.indexOf('\n\ntype ToolName', outputMapStart)
+    const outputs = schemas
+      .map(schema => schema.name)
+      .sort()
+      .map((name) => {
+        const start = sdk.indexOf(`Available \`run_code\` tool \`${name}\`:\n`)
+        const arrow = sdk.indexOf('=> Promise<', start)
+        const end = sdk.indexOf('\n```', arrow)
+        return `${name}: ${sdk.slice(arrow + '=> Promise<'.length, end - 1)}`
+      })
+      .join('\n')
 
-    expect(sdk.slice(outputMapStart, outputMapEnd)).toMatchInlineSnapshot(`
-      "interface ToolOutputMap {
-        terminal_close: {
-          sessionId: string;
-          outcome: "closed" | "already-closing";
-        };
-        terminal_list: ({
-          sessionId: string;
-          name?: string;
-          type: string;
-          pid?: number;
-          status: {
-            kind: "running";
-          } | {
-            kind: "exited";
-            exitCode: number | null;
-            signal: string | null;
-          };
-          control?: "agent" | "user";
-        })[];
-        terminal_open: {
-          sessionId: string;
-          name?: string;
-          type: string;
-          pid?: number;
-          status: {
-            kind: "running";
-          } | {
-            kind: "exited";
-            exitCode: number | null;
-            signal: string | null;
-          };
-          control?: "agent" | "user";
-          motd: string;
-        };
-        terminal_read: {
-          text: string;
-          totalLines: number;
-          lineBegin: number;
-          lineEnd: number;
-          truncated: boolean;
-        };
-        terminal_send: {
-          kind: "background";
-          jobId: string;
+    expect(outputs).toMatchInlineSnapshot(`
+      "terminal_close: {
+        sessionId: string;
+        outcome: "closed" | "already-closing";
+      }
+      terminal_list: ({
+        sessionId: string;
+        name?: string;
+        type: string;
+        pid?: number;
+        status: {
+          kind: "running";
         } | {
-          kind: "foreground";
-          viewport: string;
-          waitReason: "stdin_read" | "inferred_idle" | "timeout" | "session_exit";
-          sessionStatus: {
-            kind: "running";
-          } | {
-            kind: "exited";
-            exitCode: number | null;
-            signal: string | null;
-          };
-          truncated: boolean;
+          kind: "exited";
+          exitCode: number | null;
+          signal: string | null;
         };
-        terminal_signal: {
-          delivered: true;
-          targetPgid: number;
+        control?: "agent" | "user";
+      })[]
+      terminal_open: {
+        sessionId: string;
+        name?: string;
+        type: string;
+        pid?: number;
+        status: {
+          kind: "running";
+        } | {
+          kind: "exited";
+          exitCode: number | null;
+          signal: string | null;
         };
+        control?: "agent" | "user";
+        motd: string;
+      }
+      terminal_read: {
+        text: string;
+        totalLines: number;
+        lineBegin: number;
+        lineEnd: number;
+        truncated: boolean;
+      }
+      terminal_send: {
+        kind: "background";
+        jobId: string;
+      } | {
+        kind: "foreground";
+        viewport: string;
+        waitReason: "stdin_read" | "inferred_idle" | "timeout" | "session_exit";
+        sessionStatus: {
+          kind: "running";
+        } | {
+          kind: "exited";
+          exitCode: number | null;
+          signal: string | null;
+        };
+        truncated: boolean;
+      }
+      terminal_signal: {
+        delivered: true;
+        targetPgid: number;
       }"
     `)
   })

@@ -8,12 +8,12 @@ describe('Client Cordis inspect catalog', () => {
         'selectPanel(panelId: MainPanelId | null): void',
         'beginNavigation(): AbortSignal',
         'toggleSidebar(): void',
-        'openRightbar(track: boolean, fullscreen: boolean): void',
-        'closeRightbar(): void',
+        'openRightbar(track: boolean, fullscreen: boolean, instant?: boolean): void',
+        'closeRightbar(instant?: boolean): void',
       ])
     expect(SERVICE_API.find(service => service.key === 'workspaces')?.methods.map(method => method.signature))
       .toEqual([
-        'create(input: { path: string }): Promise<WorkspaceView>',
+        'create(input: WorkspaceCreateRequest): Promise<WorkspaceView>',
         'rename(workspaceId: WorkspaceId, title: string): Promise<WorkspaceView>',
         'delete(workspaceId: WorkspaceId): Promise<void>',
         'archiveSession(sessionId: SessionId, options?: { readonly stopActivity?: boolean }): Promise<void>',
@@ -60,6 +60,9 @@ describe('Client Cordis inspect catalog', () => {
       referencedTypes: readonly { name: string; declaration: string }[]
     }
     expect(result.referencedTypes.length).toBeGreaterThan(0)
+    const session = result.referencedTypes.find(type => type.name === 'ISession')
+    expect(session?.declaration).toContain('workingDirectory(): string | undefined')
+    expect(session?.declaration).toContain('executionWorkingDirectory(): string | undefined')
     const promptContentPart = result.referencedTypes.find(type => type.name === 'PromptContentPart')
     expect(promptContentPart?.declaration).toContain("readonly type: 'image'")
     expect(result.referencedTypes.map(type => type.name)).not.toEqual(expect.arrayContaining([

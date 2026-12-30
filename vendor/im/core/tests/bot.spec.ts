@@ -238,8 +238,8 @@ const settle = (ms = 5) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
 async function setup(AdapterType: AdapterClass = TestAdapter, config: TestConfig = {}) {
   const ctx = new Context()
-  await ctx.plugin(Satori)
-  await ctx.plugin(Http)
+  await ctx.use(Satori)
+  await ctx.use(Http)
   const adapter = new AdapterType(ctx, config)
   adapter.selfId = 'bot1'
   const sends: SendResult[] = []
@@ -735,6 +735,31 @@ describe('bot.stream', () => {
     expect(adapter.ops.filter(op => op.op === 'deletePart').map(op => op.part!.id)).toEqual(['stream1'])
     await expect(stream.done).rejects.toMatchObject({ name: 'AbortError' })
   })
+
+  it('resumes an edit handle on a fresh bot and refuses live, settled, or unknown-mode handles', async () => {
+    const log1: string[] = []
+    const { bot: bot1 } = await setup(TestAdapter, { driver: () => editDriver(log1) })
+    const stream1 = bot1.stream(target, { firstDelayMs: 0 })
+    stream1.update(message(h('p', 'first')))
+    await settle()
+    const handle = stream1.handle!
+
+    // Same bot refuses while stream1 is still live, and also after stream1 settles.
+    expect(() => bot1.stream(target, { resumeHandle: handle })).toThrow(/already owned by a live stream/)
+    await stream1.close(message(h('p', 'done')))
+    expect(() => bot1.stream(target, { resumeHandle: handle })).toThrow(/already settled/)
+
+    // Unknown mode on the bot is refused with PlatformError('invalid').
+    expect(() => bot1.stream(target, { resumeHandle: { ...handle, mode: 'no-such-mode' } })).toThrow(/handle mode/)
+
+    // A fresh bot instance (simulating process restart) resumes the persisted edit handle in place.
+    const log2: string[] = []
+    const { bot: bot2 } = await setup(TestAdapter, { driver: () => editDriver(log2) })
+    const resumed = bot2.stream(target, { resumeHandle: handle })
+    expect(resumed.handle?.parts[0]?.id).toBe('stream1')
+    await resumed.close(message(h('p', 'continued')))
+    expect(log2).toEqual(['close:continued'])
+  })
 })
 
 // ---- status without the registry ------------------------------------------------------------------------------------
@@ -750,14 +775,14 @@ describe('bot status', () => {
   })
 
   it('goes offline without throwing when the context can no longer read the bots registry', async () => {
-    // A mounted adapter lives in its own plugin fiber (exactly like `ctx.plugin(LarkBot, config)`) which injects
+    // A mounted adapter lives in its own plugin fiber (exactly like `ctx.use(LarkBot, config)`) which injects
     // `satori`, and `bots` is a mixin of that service. Once the service is torn down — a failed boot — the mixin is
     // gone and reading `ctx.bots` in the bot's own fiber throws `cannot get property "bots" without inject`, burying
     // the real startup error; going offline must survive that.
     const ctx = new Context()
-    const satori = await ctx.plugin(Satori)
+    const satori = await ctx.use(Satori)
     let adapter!: TestAdapter
-    const host = ctx.plugin({ inject: ['satori'], apply(context: Context) { adapter = new TestAdapter(context, {}) } })
+    const host = ctx.use({ inject: ['satori'], apply(context: Context) { adapter = new TestAdapter(context, {}) } })
     await host
     adapter.online()
     await satori.dispose()

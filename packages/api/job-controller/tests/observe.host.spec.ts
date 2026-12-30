@@ -3,7 +3,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { createLiveSession, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedModel, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { JobId } from '@deepseek-ai/dsh-jobs'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -218,14 +218,14 @@ describe('observeJobOutput', () => {
 describe('JobController', () => {
   async function controllerHarness() {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(LocalJobRegistry)
-    await ctx.plugin(TypertRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(LocalJobRegistry)
+    await ctx.use(TypertRegistry)
     ctx.jobs.attachController('job-controller-test')
-    await ctx.plugin(JobController, {})
+    await ctx.use(JobController, {})
     return ctx
   }
 
@@ -241,24 +241,25 @@ describe('JobController', () => {
       ctx,
       send: () => {},
       followup: () => {},
+      wake: () => {},
       steer: () => {},
       inject: () => {},
       cancel: () => {},
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(owner)
+    await registerTestAgent(ctx, owner)
     return owner
   }
 
   it('waits for the job registry instead of serving without one', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(TypertRegistry)
-    ctx.plugin(JobController, {})
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(TypertRegistry)
+    ctx.use(JobController, {})
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(ctx.get('jobController')).toBeUndefined()
   })

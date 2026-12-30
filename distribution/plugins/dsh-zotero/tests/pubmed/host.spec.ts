@@ -20,9 +20,10 @@ it('loads the PubMed composition, waits for official credentials and releases to
   ctx.provide('zerowallEnvironment', { ready: () => ready } as never)
   ctx.provide('systemPrompt', { tools: () => () => {} } as never)
   try {
-    await ctx.plugin(ToolsService).await()
-    await ctx.plugin(TypertRegistry).await()
-    const fiber = ctx.plugin({ name: 'pubmed-composition', inject, Config, apply }, DEFAULTS)
+    await ctx.use(ToolsService)
+    await ctx.use(await import('@deepseek-ai/dsh-tool-registry-native'))
+    await ctx.use(TypertRegistry)
+    const fiber = ctx.use({ name: 'pubmed-composition', inject, Config, apply }, DEFAULTS)
     await fiber.await()
     expect(ctx.tools.get('pubmed_search_papers')).toBeDefined()
     expect(ctx.tools.get('pubmed_graph_commit')).toBeUndefined()

@@ -197,7 +197,7 @@ export function fakeWorld(
       },
       /**
        * The namespace `$mount` publishes. It is readable through the dotted
-       * form only on a fiber that declared `remote.zotero`, so the UI callback
+       * form only on a fiber that declared `remote:zotero`, so the UI callback
        * reads it here exactly as the runtime writes it.
        */
       zotero: {

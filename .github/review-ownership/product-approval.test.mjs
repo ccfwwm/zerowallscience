@@ -8,18 +8,17 @@ import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 
 import {
-  compileProductApprovalGlobs,
-  DEFAULT_PRODUCT_APPROVAL_PATHS,
-  inspectProductApprovalDiff,
+  compileApprovalGlobs,
+  inspectApprovalDiff,
   isCommentExemptScriptPath,
   isCommentOrWhitespaceOnlyScriptChange,
-  isProductApprovalPath,
-  productApprovalScope,
+  isApprovalPath,
+  approvalScope,
   scanScript,
 } from './product-approval.mjs'
 
 const exec = promisify(execFile)
-const policyPaths = JSON.parse(await readFile(new URL('approval-policy.json', import.meta.url), 'utf8')).productApprovalPaths
+const { productApprovalPaths: policyPaths, techApprovalPaths } = JSON.parse(await readFile(new URL('approval-policy.json', import.meta.url), 'utf8'))
 
 async function createTempGitRepo(t) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-product-approval-test-'))
@@ -49,11 +48,13 @@ async function createTempGitRepo(t) {
 }
 
 test('matches the repository Product Approval include and exclude path patterns', () => {
+  const repositoryGlobs = compileApprovalGlobs(policyPaths)
   const included = [
     'apps/desktop/src/main.ts',
     'apps/desktop/src/client/WelcomePage.tsx',
     'apps/desktop/src/assets/icon.png',
     'packages/account/deepseek-account/locale/en.json',
+    'packages/experimental/session-search/package.json',
     'packages/client/ui-chat/locale/sub/zh.json',
     'packages/client/modules/src/index.ts',
     'packages/client/ui-chat/src/client/conversation-nodes/tool.ts',
@@ -66,9 +67,15 @@ test('matches the repository Product Approval include and exclude path patterns'
     'packages/bundle/base/src/cordis.yml',
     'packages/client/ui-primitives/src/icon.svg',
     'packages/client/ui-primitives/src/README.md',
+    'packages/experimental/client-ui-exec-host/src/client/ExecHostOption.tsx',
+    'packages/experimental/exec-host-policy/src/index.ts',
+    'packages/experimental/exec-host-policy/locale/en.json',
+    'packages/fs/fs-exec-host/src/index.ts',
+    'packages/experimental/client-ui-im-connector/src/client/AddBotDialog.tsx',
+    'packages/experimental/imagegen/src/index.ts',
   ]
   for (const path of included) {
-    assert.equal(isProductApprovalPath(path), true, path)
+    assert.equal(isApprovalPath(path, repositoryGlobs), true, path)
   }
 
   const excluded = [
@@ -79,28 +86,40 @@ test('matches the repository Product Approval include and exclude path patterns'
     'apps/web/src/index.ts',
     'packages/core/session/src/session.ts',
     'packages/core/session/locale/en.json',
+    'packages/core/session/package.json',
+    'packages/experimental/im-bundle/package.json',
+    'packages/client/modules/tests/package.json',
     'packages/test-support/llm-mock-server/src/index.ts',
     'packages/typert/typert/src/index.ts',
+    'packages/experimental/exec-host/src/types.ts',
+    'packages/experimental/exec-host-local/src/index.ts',
+    'packages/experimental/exec-host-ssh/src/bootstrap/daemon.ts',
+    'packages/experimental/exec-host-ssh-config/locale/en.json',
+    'packages/experimental/im/src/index.ts',
+    'packages/experimental/im-connector-lark/src/index.ts',
+    'packages/experimental/im-bundle/locale/en.json',
+    'packages/extensions/cordis-host-runner/src/api-catalog.ts',
+    'packages/extensions/cordis-client-runner/src/client/api-catalog.ts',
+    'packages/extensions/cordis-client-runner/src/client/slot-catalog.ts',
     'packages/client/ui-chat/tests/tool.spec.ts',
     'packages/client/ui-chat/README.md',
     'packages/client/ui-chat/src/data.json',
     'packages/client/src/index.ts',
   ]
   for (const path of excluded) {
-    assert.equal(isProductApprovalPath(path), false, path)
+    assert.equal(isApprovalPath(path, repositoryGlobs), false, path)
   }
 
   // Ordered negation and re-inclusion + single-character `?` wildcard
-  const ordered = compileProductApprovalGlobs([
+  const ordered = compileApprovalGlobs([
     'packages/**/*.ts',
     '!packages/core/**/*',
     'packages/core/keep?.ts',
   ])
-  assert.equal(isProductApprovalPath('packages/client/a.ts', ordered), true)
-  assert.equal(isProductApprovalPath('packages/core/skip.ts', ordered), false)
-  assert.equal(isProductApprovalPath('packages/core/keep1.ts', ordered), true)
-  assert.equal(isProductApprovalPath('packages/core/keep12.ts', ordered), false)
-  assert.deepEqual(DEFAULT_PRODUCT_APPROVAL_PATHS, policyPaths)
+  assert.equal(isApprovalPath('packages/client/a.ts', ordered), true)
+  assert.equal(isApprovalPath('packages/core/skip.ts', ordered), false)
+  assert.equal(isApprovalPath('packages/core/keep1.ts', ordered), true)
+  assert.equal(isApprovalPath('packages/core/keep12.ts', ordered), false)
 
   for (const [invalid, message] of [
     [[], /non-empty array/u],
@@ -116,8 +135,40 @@ test('matches the repository Product Approval include and exclude path patterns'
     [['packages/../secret.ts'], /invalid path segment/u],
     [['packages/a**b/index.ts'], /invalid globstar segment/u],
   ]) {
-    assert.throws(() => compileProductApprovalGlobs(invalid), message)
+    assert.throws(() => compileApprovalGlobs(invalid), message)
   }
+})
+
+test('Tech rules cover dotfiles, line breaks and re-included vendor and configuration paths', () => {
+  const rules = compileApprovalGlobs(techApprovalPaths, 'techApprovalPaths')
+  for (const path of [
+    'README.md',
+    '.gitignore',
+    '.github/workflows/ci.yml',
+    'packages/core/session/src/index.ts',
+    'packages/a/src/line\nbreak.ts',
+    'vendor/tests/fixture.test.js',
+    'tests/package.json',
+    'snapshots/app/tsconfig.json',
+    'packages/app/tests/tsdown.config.ts',
+    'packages/app/tests/vitest.config.ts',
+    'messages.i18n.yaml',
+  ]) {
+    assert.equal(isApprovalPath(path, rules), true, path)
+  }
+  for (const path of [
+    'snapshots/expected.md',
+    'tests/fixture.ts',
+    'packages/app/tests/fixture.ts',
+    'file.test.ts',
+    'src/code.spec.tsx',
+    'locale/messages.i18n.yaml',
+    'packages/app/src/slot-catalog.ts',
+    'packages/app/src/api-catalog.ts',
+  ]) {
+    assert.equal(isApprovalPath(path, rules), false, path)
+  }
+  assert.throws(() => compileApprovalGlobs(['bad/**a'], 'techApprovalPaths'), /invalid globstar segment in techApprovalPaths/u)
 })
 
 test('marks only non-JSX JS/TS extensions eligible for comment-only exemption', () => {
@@ -328,7 +379,7 @@ test('fails closed on code, string, template, regex, ASI, directive, binary, and
   )
 })
 
-test('inspectProductApprovalDiff exempts comment-only .ts edits and catches code, .tsx, adds, deletes, renames, modes, and symlinks', async t => {
+test('inspectApprovalDiff exempts comment-only .ts edits and catches code, .tsx, adds, deletes, renames, modes, and symlinks', async t => {
   const { root, git, write, commit } = await createTempGitRepo(t)
   await write('packages/client/modules/src/comment-only.ts', '/**\n * See implemented/a.md\n */\nexport const a = 1\n')
   await write('packages/client/modules/src/code-change.ts', '// header\nexport const b = 1\n')
@@ -347,9 +398,9 @@ test('inspectProductApprovalDiff exempts comment-only .ts edits and catches code
   await write('docs/note.md', 'hello\n')
   const commentOnlyHead = await commit('comment-only')
 
-  const exempt = await inspectProductApprovalDiff(root, base, commentOnlyHead)
+  const exempt = await inspectApprovalDiff(root, base, commentOnlyHead, { productPatterns: policyPaths })
   assert.equal(exempt.mergeBase, base)
-  assert.deepEqual(exempt.files, [])
+  assert.deepEqual(exempt.productFiles, [])
 
   // Code, .tsx JSX text, add, delete, rename, mode flip, and symlink must all trigger
   await write('packages/client/modules/src/code-change.ts', '// header\nexport const b = 2\n')
@@ -368,8 +419,8 @@ test('inspectProductApprovalDiff exempts comment-only .ts edits and catches code
   await git('commit', '-qm', 'mixed')
   const mixedHead = await git('rev-parse', 'HEAD')
 
-  const triggered = await inspectProductApprovalDiff(root, base, mixedHead)
-  assert.deepEqual(triggered.files, [
+  const triggered = await inspectApprovalDiff(root, base, mixedHead, { productPatterns: policyPaths })
+  assert.deepEqual(triggered.productFiles, [
     'packages/client/modules/locale/en.json',
     'packages/client/modules/src/added.ts',
     'packages/client/modules/src/code-change.ts',
@@ -382,7 +433,99 @@ test('inspectProductApprovalDiff exempts comment-only .ts edits and catches code
   ])
 })
 
-test('productApprovalScope fetches via isolated bare repo, deepens when needed, ignores base-only edits, and strips credentials', async t => {
+test('Product reviews plugin display and visibility changes independently of Tech', async t => {
+  const { root, write, commit } = await createTempGitRepo(t)
+  const bundle = { patch: './cordis.patch.yml' }
+  const withBundle = fields => ({ dsh: { bundle: { ...bundle, ...fields } } })
+  const visible = withBundle({})
+  const hidden = withBundle({ listedByDefault: false })
+  const cases = [
+    ['session-search', hidden, visible, true],
+    ['hide', visible, hidden, true],
+    ['platform', visible, withBundle({ platforms: ['darwin'] }), true],
+    ['platform-order', withBundle({ platforms: ['darwin', 'linux'] }), withBundle({ platforms: ['linux', 'darwin'] }), true],
+    ['remove-bundle', visible, {}, true],
+    ['remove-patch', visible, { dsh: { bundle: {} } }, true],
+    ['patch-list', visible, withBundle({ patch: [bundle.patch] }), false],
+    ['switch-patch', visible, withBundle({ patch: './other.yml' }), true],
+    ['append-patch', visible, withBundle({ patch: [bundle.patch, './other.yml'] }), true],
+    ['empty-patch', withBundle({ patch: [] }), { ...withBundle({ patch: [] }), version: '2' }, true],
+    ['blank-patch', withBundle({ patch: '' }), { ...withBundle({ patch: [''] }), version: '2' }, true],
+    ['rename', { name: 'old' }, { name: 'new' }, true],
+    ['description', {}, { description: 'New description' }, true],
+    ['icon', { icon: 'icon.svg' }, {}, true],
+    ['release', { ...hidden, version: '1.0.0' }, { version: '1.0.1', ...hidden }, false],
+    ['dependency', {}, { dependencies: { example: '1.0.0' } }, false],
+    ['default', visible, withBundle({ listedByDefault: true }), false],
+    ['technical', {}, { exports: './lib/index.js', dsh: { client: { platform: 'web' } } }, false],
+    ['im-bundle', visible, hidden, false],
+  ]
+  const techFiles = []
+  const productFiles = []
+  for (const [name, before, , required] of cases) {
+    const path = `packages/experimental/${name}/package.json`
+    await write(path, JSON.stringify(before))
+    techFiles.push(path)
+    if (required) productFiles.push(path)
+  }
+  const base = await commit('base')
+  for (const [name, , after] of cases) {
+    await write(`packages/experimental/${name}/package.json`, JSON.stringify(after, null, 2))
+  }
+  const head = await commit('change plugin metadata')
+  const result = await inspectApprovalDiff(root, base, head, { productPatterns: policyPaths, techPatterns: techApprovalPaths })
+  assert.deepEqual(result.productFiles, productFiles.sort())
+  assert.deepEqual(result.techFiles, techFiles.sort())
+})
+
+test('Product requires review when package metadata cannot be compared safely', async t => {
+  const { root, git, write, commit } = await createTempGitRepo(t)
+  const files = {
+    'packages/client/binary/package.json': Buffer.from([0xff]),
+    'packages/client/bom/package.json': '\uFEFF{}',
+    'packages/client/broken/package.json': '{',
+    'packages/client/invalid/package.json': '{"dsh":{"bundle":{"patch":"./a.yml","listedByDefault":null}}}',
+    'packages/client/locale/locale/package.json': '{"version":"2"}',
+    'packages/client/mode/package.json': '{}',
+    'packages/client/removed/package.json': undefined,
+    'packages/client/wrong-type/package.json': '[]',
+  }
+  for (const path of Object.keys(files)) await write(path, '{}')
+  const base = await commit('base')
+  for (const [path, after] of Object.entries(files)) {
+    if (after === undefined) await git('rm', path)
+    else await write(path, after)
+  }
+  const added = 'packages/client/added/package.json'
+  await write(added, '{}')
+  await git('add', '-A')
+  await git('update-index', '--chmod=+x', 'packages/client/mode/package.json')
+  await git('commit', '-qm', 'change manifests')
+  const result = await inspectApprovalDiff(root, base, 'HEAD', { productPatterns: policyPaths })
+  assert.deepEqual(result.productFiles, [added, ...Object.keys(files)].sort())
+})
+
+test('Tech inspects both sides of renames across excluded directories without reading script blobs', async t => {
+  const { root, git, write, commit } = await createTempGitRepo(t)
+  await write('src/removed.ts', 'export const x = 1\n')
+  await write('tests/added.ts', 'export const y = 1\n')
+  await write('src/edited.ts', '// old\n')
+  const base = await commit('base')
+  await git('mv', 'src/removed.ts', 'tests/removed.ts')
+  await git('mv', 'tests/added.ts', 'src/added.ts')
+  await write('src/edited.ts', '// new\n')
+  const head = await commit('renames')
+  const result = await inspectApprovalDiff(root, base, head, {
+    techPatterns: techApprovalPaths,
+    git: async (cwd, args, { env }) => {
+      assert.ok(['merge-base', 'diff'].includes(args[0]), args.join(' '))
+      return exec('git', args, { cwd, env, encoding: 'buffer' })
+    },
+  })
+  assert.deepEqual(result, { mergeBase: base, productFiles: [], techFiles: ['src/added.ts', 'src/edited.ts', 'src/removed.ts'] })
+})
+
+test('approvalScope fetches via isolated bare repo, deepens when needed, ignores base-only edits, and strips credentials', async t => {
   const { root, git, write, commit } = await createTempGitRepo(t)
   await write('packages/client/modules/src/index.ts', '// old\nexport const x = 1\n')
   await write('apps/desktop/src/base-only.ts', 'export const base = 1\n')
@@ -424,32 +567,32 @@ test('productApprovalScope fetches via isolated bare repo, deepens when needed, 
   }
 
   // Test with initialDepth=1 so deepening (--unshallow) is exercised cleanly
-  const exemptResult = await productApprovalScope(
+  const exemptResult = await approvalScope(
     { repository: 'owner/repo', number: 42, headSha: prCommentHead },
     async path => {
       assert.equal(path, '/repos/owner/repo/pulls/42')
       return { head: { sha: prCommentHead }, base: { ref: 'master' } }
     },
-    { environment: env, initialDepth: 1 },
+    { environment: env, initialDepth: 1, productPatterns: policyPaths, techPatterns: techApprovalPaths },
   )
-  assert.deepEqual(exemptResult, { files: [] })
+  assert.deepEqual(exemptResult, { productFiles: [], techFiles: ['packages/client/modules/src/index.ts'] })
 
-  const codeResult = await productApprovalScope(
+  const codeResult = await approvalScope(
     { repository: 'owner/repo', number: 43, headSha: prCodeHead },
     async path => {
       assert.equal(path, '/repos/owner/repo/pulls/43')
       return { head: { sha: prCodeHead }, base: { ref: 'master' } }
     },
-    { environment: env, initialDepth: 1 },
+    { environment: env, initialDepth: 1, productPatterns: policyPaths },
   )
-  assert.deepEqual(codeResult, { files: ['packages/client/modules/src/index.ts'] })
+  assert.deepEqual(codeResult, { productFiles: ['packages/client/modules/src/index.ts'], techFiles: [] })
 
   // Verify missing READ_TOKEN fails without falling back to GITHUB_TOKEN
   await assert.rejects(
-    productApprovalScope(
+    approvalScope(
       { repository: 'owner/repo', number: 42, headSha: prCommentHead },
       async () => { throw new Error('must not call GitHub without READ_TOKEN') },
-      { environment: { GITHUB_TOKEN: 'job-token' } },
+      { environment: { GITHUB_TOKEN: 'job-token' }, productPatterns: policyPaths },
     ),
     /READ_TOKEN is not set/u,
   )

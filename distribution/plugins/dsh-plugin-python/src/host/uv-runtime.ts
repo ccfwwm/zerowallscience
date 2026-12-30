@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { pythonRuntimeEnvironment, type PythonRuntimePaths } from '../shared/runtime-path.js'
 import { clearDiscardedEnvironments, discardEnvironment, renameEnvironment } from './discarded-environments.js'
-import { acquireRuntimeWriter } from '../shared/runtime-leases.js'
+import { acquireRuntimeLease, acquireRuntimeWriter } from '../shared/runtime-leases.js'
 import { ScienceCapabilityError, type ScienceCapability } from './science-capabilities.js'
 
 const hash = (body: string | Buffer) => createHash('sha256').update(body).digest('hex')
@@ -25,7 +25,7 @@ export interface RuntimeConfig { basePython: string; environmentRoot: string; as
 /** Preparation retains existing generations, including those leased by running consumers. */
 export class UvRuntime {
   private readonly controller = new AbortController()
-  private pending: Promise<PythonRuntimePaths> | undefined
+  private pending: Promise<PythonRuntimePaths | undefined> | undefined
   private active: PythonRuntimePaths | undefined
   private running: Promise<void> = Promise.resolve()
   private readonly commands = new Set<Promise<string>>()
@@ -38,16 +38,18 @@ export class UvRuntime {
   error: string | undefined
   constructor(readonly config: RuntimeConfig) {}
 
-  /** Wait for startup preparation. A failed attempt is retried only by an explicit retry action. */
-  prepare(): Promise<PythonRuntimePaths> {
+  /** Share on-demand preparation. A failed attempt needs an explicit retry. */
+  async prepare(): Promise<PythonRuntimePaths> {
     if (this.controller.signal.aborted) return Promise.reject(new Error('Python dependency preparation was cancelled.'))
     if (this.active) return Promise.resolve(this.active)
-    return this.pending ??= this.prepareCore()
+    const paths = await (this.pending ??= this.prepareCore('prepare'))
+    // A concurrent read-only lookup can finish without finding an installed generation.
+    return paths ?? this.prepare()
   }
 
   /** Retry failed preparation, rebuilding invalid imports from the saved lock in a fresh generation. */
   retry(): Promise<PythonRuntimePaths> {
-    if (!this.controller.signal.aborted && !this.active && this.phase === 'failed') this.pending = this.prepareCore(true)
+    if (!this.controller.signal.aborted && !this.active && this.phase === 'failed') this.pending = this.prepareCore('repair')
     return this.prepare()
   }
 
@@ -58,9 +60,11 @@ export class UvRuntime {
     return result
   }
 
-  private async prepareCore(repair = false): Promise<PythonRuntimePaths> {
+  private async prepareCore(mode: 'inspect' | 'prepare' | 'repair'): Promise<PythonRuntimePaths | undefined> {
     this.phase = 'checking'; this.error = undefined
     try {
+      const inspect = mode === 'inspect'
+      if (inspect && !await this.fixedReceipt('active')) return undefined
       const manifest = await readFile(join(this.config.assetsRoot, 'runtime.json'), 'utf8')
       let payload: Payload
       try { payload = Payload.parse(JSON.parse(manifest)) }
@@ -71,11 +75,21 @@ export class UvRuntime {
       this.payload = payload
       this.wheelhouse = await this.resolveWheelhouse(payload)
       if ((await this.command(this.uv(), ['--version'])).trim().split(' ').slice(0, 2).join(' ') !== `uv ${payload.uvVersion}`) throw new Error('The configured uv version does not match the dependency payload.')
-      this.base = this.config.basePython || await this.fallbackPython(payload)
+      this.base = this.config.basePython || await this.fallbackPython(payload, !inspect)
       if (!isAbsolute(this.base)) throw new Error('DSH_PYTHON_EXECUTABLE must be an absolute interpreter path.')
       const version = await this.command(this.base, ['-I', '-B', '-c', 'import platform;print(platform.python_version())'])
       if (version.trim() !== payload.pythonVersion) throw new Error('Python dependency resources must match the bundled interpreter version.')
       this.identity = hash(this.base + '\0' + (process.env.ZEROWALL_PYTHON_BASE_REVISION ?? '') + '\0' + payload.revision).slice(0, 24)
+      if (inspect) {
+        const release = await acquireRuntimeLease(this.fixedRoot('active'))
+        try {
+          const saved = await this.readEnvironment('active')
+          if (!saved) return undefined
+          await this.probe(saved, payload.imports)
+          this.publish(saved)
+          return saved
+        } finally { await release() }
+      }
       const paths = await this.withWriter(async () => {
         await this.recoverCore()
         const saved = await this.readEnvironment('active')
@@ -88,7 +102,7 @@ export class UvRuntime {
         }
         try { await this.probe(saved, payload.imports); return saved }
         catch (error) {
-          if (!repair || !(error instanceof PythonImportError)) throw error
+          if (mode !== 'repair' || !(error instanceof PythonImportError)) throw error
           const receipt = (await this.readReceipt('active'))!
           return this.createEnvironment('active', receipt.requirements, false, await readFile(join(saved.root, 'requirements.lock'), 'utf8'), true)
         }
@@ -98,6 +112,11 @@ export class UvRuntime {
     } catch (error) {
       this.phase = 'failed'; this.error = error instanceof Error ? error.message : String(error)
       throw error
+    } finally {
+      if (mode === 'inspect' && !this.active && this.phase !== 'failed') {
+        this.pending = undefined
+        this.phase = 'idle'
+      }
     }
   }
 
@@ -132,9 +151,9 @@ export class UvRuntime {
     return directory
   }
 
-  private async fallbackPython(payload: Payload): Promise<string> {
+  private async fallbackPython(payload: Payload, allowDownload: boolean): Promise<string> {
     const directory = join(this.config.environmentRoot, 'interpreters')
-    await this.command(this.uv(), ['python', 'install', '--no-config', '--no-bin', ...(process.platform === 'win32' ? ['--no-registry'] : []), '--install-dir', directory, payload.pythonVersion], true)
+    if (allowDownload) await this.command(this.uv(), ['python', 'install', '--no-config', '--no-bin', ...(process.platform === 'win32' ? ['--no-registry'] : []), '--install-dir', directory, payload.pythonVersion], true)
     return (await this.command(this.uv(), ['python', 'find', '--no-config', '--managed-python', '--no-python-downloads', payload.pythonVersion])).trim()
   }
 
@@ -297,7 +316,7 @@ export class UvRuntime {
   /** Resolve an installed topic without downloading or installing dependencies. */
   async resolveCapability(id: string): Promise<PythonRuntimePaths> {
     this.controller.signal.throwIfAborted()
-    if (this.pending) await this.pending
+    if (!this.active) await (this.pending ??= this.prepareCore('inspect'))
     if (!this.active) throw new Error('SKILL_DEPENDENCIES_MISSING: prepare Python dependencies in Python settings before enabling this topic.')
     if (id === 'skill-core') return this.active!
     this.validateTopic(id)
@@ -341,7 +360,7 @@ export class UvRuntime {
    */
   async resolveScienceCapability(spec: ScienceCapability): Promise<PythonRuntimePaths> {
     this.controller.signal.throwIfAborted()
-    if (this.pending) await this.pending
+    if (!this.active) await (this.pending ??= this.prepareCore('inspect'))
     if (!this.active) throw new ScienceCapabilityError('missing', 'Core Python is not ready.', 'Prepare Python dependencies in Python settings, then retry.')
     const paths = await this.scienceEnvironment(spec)
     if (!paths) throw new ScienceCapabilityError('missing', 'This science capability has not been prepared for the installed revision.', 'Run prepare_capability for this capability id.')

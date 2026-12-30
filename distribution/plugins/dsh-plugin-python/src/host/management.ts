@@ -52,8 +52,6 @@ export class PythonManagement extends TypertRemoteService {
   private readonly catalog: PythonPackageCatalog
   private readonly runtime: UvRuntime
   private readonly models: OcrModels
-  private readonly modelStartup: Promise<void>
-  private readonly startup: Promise<void>
   private readonly initialization: Promise<void>
   private settingsWrite: Promise<void> = Promise.resolve()
   private readonly plans = new Map<string, Plan>()
@@ -71,14 +69,13 @@ export class PythonManagement extends TypertRemoteService {
     this.runtime = new UvRuntime(config)
     this.models = new OcrModels({ root: config.ocrModelsRoot ?? join(config.environmentRoot, 'models', 'ocr'), manifest: join(config.assetsRoot, 'ocr-v5.json'), mirror: config.ocrModelMirror, attempts: config.downloadAttempts ?? 3, timeoutMs: config.timeoutMs, retryDelayMs: config.retryDelayMs ?? 1000 })
     this.initialization = this.loadConfiguration()
-    this.startup = this.initialization.then(() => this.runtime.prepare()).then(() => undefined).catch(error => {
-      this.runtime.phase = 'failed'; this.runtime.error = error instanceof Error ? error.message : 'Python dependency initialization failed.'
-      ctx.logger.warn(`Python dependencies: ${this.runtime.error}`)
+    void this.initialization.catch(error => {
+      ctx.logger.warn(error instanceof Error ? error.message : 'Cannot read Python settings.')
     })
-    this.modelStartup = this.initialization.then(() => this.models.prepare()).then(() => undefined).catch(error => {
-      ctx.logger.warn(`OCR resources: ${error instanceof Error ? error.message : 'Preparation failed; retry in Python settings.'}`)
+    ctx.effect(() => async () => {
+      await Promise.all([this.runtime.dispose(), this.models.dispose()])
+      await Promise.allSettled([this.initialization, this.settingsWrite, this.taskWork, ...this.preparations.values()])
     })
-    ctx.effect(() => async () => { await Promise.all([this.runtime.dispose(), this.models.dispose()]); await Promise.allSettled([this.startup, this.modelStartup, this.settingsWrite, this.taskWork, ...this.preparations.values()]) })
   }
 
   private async loadConfiguration(): Promise<void> {
@@ -108,10 +105,11 @@ export class PythonManagement extends TypertRemoteService {
   }
 
   /** Wait for a usable environment; failures propagate to dependent operations. */
-  async ready(): Promise<PythonRuntimePaths> { await this.initialization; await this.startup; return this.runtime.prepare() }
+  async ready(): Promise<PythonRuntimePaths> { await this.initialization; return this.runtime.prepare() }
   /** Wait for dependencies and verified OCR resources; ordinary Python does not wait for models. */
   async readyOcr(): Promise<PythonRuntimePaths & { modelRoot: string }> {
-    const [paths, modelRoot] = await Promise.all([this.ready(), this.models.prepare()])
+    await this.initialization
+    const [paths, modelRoot] = await Promise.all([this.runtime.prepare(), this.models.prepare()])
     process.env.ZEROWALL_OCR_ACTIVE_MODELS_ROOT = modelRoot
     return { ...paths, modelRoot }
   }
@@ -157,7 +155,6 @@ export class PythonManagement extends TypertRemoteService {
   /** Resolve previously prepared dependencies without installing during skill loading. */
   async resolveCapability(capabilityId: string): Promise<PythonRuntimePaths> {
     await this.initialization
-    await this.startup
     if (capabilityId.startsWith('skill-science-')) return this.runtime.resolveScienceCapability(await readScienceCapability(this.config.assetsRoot, capabilityId))
     return this.runtime.resolveCapability(capabilityId)
   }
@@ -223,7 +220,7 @@ export class PythonManagement extends TypertRemoteService {
         if (input.confirm !== true) throw new Error('Confirm dependency preparation before applying it.')
         if (input.layer === 'science') throw new Error('Enable a specific skill topic to install its dependencies.')
         if (input.planId) await this.operation('apply', [input.planId])
-        else await this.startOperation(input.capabilityId)
+        else await this.startOperation(input.capabilityId, input.action === 'install_runtime' && input.layer === undefined)
         result.taskId = this.task?.taskId
         break
       }
@@ -269,14 +266,14 @@ export class PythonManagement extends TypertRemoteService {
     return managementResponse(result)
   }
 
-  private async startOperation(capabilityId?: string): Promise<void> {
+  private async startOperation(capabilityId?: string, includeOcr = false): Promise<void> {
     if (this.task?.state === 'running') {
       if (capabilityId && this.task.capabilityId === capabilityId) return
       throw new Error('Python dependency preparation is already running. Wait for the current task before preparing another capability.')
     }
     this.task = { taskId: randomUUID(), state: 'running', message: '', ...(capabilityId ? { capabilityId } : {}) }
     const task = this.task
-    this.taskWork = (capabilityId ? this.ensureCapability(capabilityId) : Promise.all([this.runtime.retry(), this.models.retry()])).then(() => { task.state = 'succeeded' }, error => {
+    this.taskWork = (capabilityId ? this.ensureCapability(capabilityId) : Promise.all([this.runtime.retry(), includeOcr ? this.models.retry() : undefined])).then(() => { task.state = 'succeeded' }, error => {
       task.state = 'failed'; task.message = error instanceof Error ? error.message : String(error)
       if (capabilityId?.startsWith('skill-science-')) task.error = { code: error instanceof ScienceCapabilityError ? error.code : 'prepare', nextAction: error instanceof ScienceCapabilityError ? error.nextAction : 'Check the selected capability, package index and platform support in Python settings, then retry.' }
     })

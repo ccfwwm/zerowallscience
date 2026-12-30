@@ -15,17 +15,17 @@
   en: 7f3826bb35c6db1f
   zh: d6f618bef9f21a44
 /deepseek-harness-architecture/desktop-application:
-  en: 509f6420f69e3f35
-  zh: 25299e2af015c3ce
+  en: 84502b4063970c9c
+  zh: 2485151bac7fc21a
 /deepseek-harness-architecture/core-packages:
-  en: 085658309003d2c0
-  zh: 75aca89669eb91ed
+  en: 5432b6c392f87fb4
+  zh: c15675b7ed2d858c
 /deepseek-harness-architecture/events:
-  en: b702e2e34f6b8bb7
-  zh: 5a46375a8461e05d
+  en: 71fd60b8d00a53e1
+  zh: ff581359bb555377
 /deepseek-harness-architecture/turn-flow:
-  en: 062b40609c403021
-  zh: d2efb49af7b93312
+  en: 444e0844389b0457
+  zh: 1c1263863a2ace41
 /deepseek-harness-architecture/session-log:
   en: 0b5bbfbc63b42ae7
   zh: 90b66dbe831bb905
@@ -33,5 +33,5 @@
   en: 1d425c445bfcc931
   zh: 834d486f88e68edf
 /deepseek-harness-architecture/where-new-behavior-goes:
-  en: 9242b0a1f24e7894
-  zh: 88cfd6e67f6637c5
+  en: 53630402495d7d49
+  zh: 52c13f09a8118cbe

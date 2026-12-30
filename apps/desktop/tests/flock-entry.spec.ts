@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { copyFile, mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -94,8 +94,12 @@ it('propagates a build failure, does not import again, and retries on the next c
 
 it('loads the proxy module where the addon package cannot be resolved', async () => {
   // A directory outside every node_modules tree stands in for a checkout whose native/system is unbuilt.
-  const root = await mkdtemp(join(tmpdir(), 'flock-entry-test-'))
+  const project = await mkdtemp(join(tmpdir(), 'flock-entry-test-'))
+  const root = join(project, 'apps/desktop/scripts')
   try {
+    await mkdir(root, { recursive: true })
+    await mkdir(join(project, 'scripts'))
+    await copyFile(new URL('../../../scripts/pnpm-invocation.ts', import.meta.url), join(project, 'scripts/pnpm-invocation.ts'))
     for (const name of ['macos-notarization-proxy.ts', 'flock-entry.ts']) {
       await copyFile(new URL(`../scripts/${name}`, import.meta.url), join(root, name))
     }
@@ -110,5 +114,5 @@ it('loads the proxy module where the addon package cannot be resolved', async ()
     const [code] = await once(child, 'close') as [number | null]
     expect(code, stderr).toBe(0)
     expect(stdout).toBe('restoreMacOSNotarizationProxy,withMacOSNotarizationProxy')
-  } finally { await rm(root, { recursive: true, force: true }) }
+  } finally { await rm(project, { recursive: true, force: true }) }
 })

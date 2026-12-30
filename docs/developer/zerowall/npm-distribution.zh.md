@@ -8,7 +8,7 @@ description: "构建与发布 ZeroWall npm 插件。"
 
 ## 摘要
 
-ZeroWall Desktop 默认提供六个上游 npm 插件和 ZeroWall 业务插件。自有包使用 `@zerowall` 和 npm `latest` 标签。自有插件声明 DSH 和 peer 依赖的最低兼容版本。Desktop 通过锁文件固定精确版本。构建使用 DSH `0.2.3-alpha.1`、Cordis `4.1.0` 和 pnpm `11.28.5`。
+ZeroWall Desktop 默认提供上游 npm 插件和 ZeroWall 业务插件。自有包使用 `@zerowall` 和 npm `latest` 标签。自有插件声明 DSH 和 peer 依赖的最低兼容版本。Desktop 通过锁文件固定精确版本。
 
 随 Desktop 提供的业务包通过设置 → 更新：精确 npm 版本在用户目录封存为候选代，重启后激活。白名单、共享运行时与恢复行为见[软件更新](desktop-updates.zh.md)。
 
@@ -27,13 +27,15 @@ ZeroWall Desktop 默认提供六个上游 npm 插件和 ZeroWall 业务插件。
 
 | 归属 | 包 |
 |---|---|
-| 上游 npm | `dsh-free-search`、`dsh-better-sidebar`、`dsh-wechat`、`dsh-ssh-ops`、`@michengai/dsh-archive-manager` |
-| ZeroWall 业务 | 合并 Harvest 的 Zotero、PPT、视频、生图、Claude、AI 云平台和品牌界面 |
+| 上游 npm | `dsh-free-search`、`dsh-better-sidebar`、`dsh-ssh-ops`、`@michengai/dsh-archive-manager` |
+| ZeroWall 业务 | 合并 Harvest 的 Zotero、生图与改图、Claude、AI 云平台和品牌界面 |
 | 共享服务 | 环境配置、MCP、Python、科研存储和资源完整性 |
 
-第三方包保留上游实现和原生配置。排除 File Review、Dream Skin、Open File Viewer 和 Office Tools。PPT 使用官方 Office 转换服务及其已安装的 LibreOffice kit。
+第三方包保留上游实现和原生配置。排除 File Review、Dream Skin、Open File Viewer 和 Office Tools。Office 预览仍使用官方转换服务和 LibreOffice kit。
 
-Desktop 应用 [Better Sidebar 补丁](../../../patches/dsh-better-sidebar@0.36.0.patch)，支持文件拖放、上传重名自动编号，并适配 Host 路由。侧边栏的 HTTP 和 WebSocket 路由要求使用经 WebServer 验证的 owner 身份。
+桌面版内置 `dsh-free-search` 1.7.9，随包附带原始 MITNC-1.0 许可。再分发时须保留软件包中的 LICENSE 文件和对应条款。
+
+Desktop 应用 [Better Sidebar 补丁](../../../patches/dsh-better-sidebar@0.37.0.patch)，支持拖入文件引用并适配 Host 路由。侧边栏的 HTTP 和 WebSocket 路由要求使用经 WebServer 验证的 owner 身份。
 
 <a id="build-and-inspect-archives"></a>
 ## 构建与检查压缩包

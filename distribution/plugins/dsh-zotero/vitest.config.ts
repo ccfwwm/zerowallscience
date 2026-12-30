@@ -19,7 +19,7 @@ export default defineConfig({ plugins: [standardDecoratorPlugin(), tsconfigPaths
     // mirror them in this manifest.
     server: { deps: { inline: [/@deepseek-ai\/dsh-client-/] } },
     include: ['tests/**/*.spec.{ts,tsx}'],
-    setupFiles: ['tests/client/setup.ts'],
+    setupFiles: ['tests/client/setup.ts', 'tests/support/browser-storage.ts'],
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],

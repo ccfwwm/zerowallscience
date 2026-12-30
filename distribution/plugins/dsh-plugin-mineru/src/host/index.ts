@@ -165,4 +165,4 @@ export class ZeroWallMineruService extends TypertRemoteService {
   listRuns(): MineruParseResult[] { return [...this.runs.values()] }
 }
 /** Mount the service with resolved live defaults. @param ctx - Plugin context. @param config - Loader's volatile settings. */
-export async function apply(ctx: Context, config: { get(): MineruConfig }): Promise<void> { await ctx.plugin(ZeroWallMineruService, config.get()).await() }
+export async function apply(ctx: Context, config: { get(): MineruConfig }): Promise<void> { await ctx.use(ZeroWallMineruService, config.get()) }

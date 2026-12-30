@@ -1,4 +1,4 @@
-/** Electron Node-mode child lifecycle for the shared Web application. */
+/** Standalone Node.js child lifecycle for the shared Web application. */
 
 import { spawn, type ChildProcess, type Serializable } from 'node:child_process'
 import { handleSecretRequest, type DesktopSecretVault } from './secret-vault.ts'
@@ -8,6 +8,7 @@ import { z } from 'zod'
 import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
 import { desktopNodeEnvironment } from './node-environment.ts'
 import { parsePluginOperationRecord, type PluginOperationRecord, type PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
+import { invalidCredentialsDocument, parseCredentialsDocumentFailure } from '@deepseek-ai/dsh-credentials-local/document-recovery'
 import type { HostRuntimeResolution } from './host-runtime.ts'
 import { DESKTOP_HOST_PROTOCOL_VERSION } from './host-protocol.ts'
 
@@ -44,6 +45,8 @@ interface FatalEvent {
   readonly message: string
   /** The Host's complete inspected error: stack, enumerable properties, cause chain. */
   readonly diagnostic?: string
+  /** The rejected credentials document behind the failure; a malformed value is ignored, never a reason to drop the event. */
+  readonly credentialsDocument?: unknown
 }
 
 interface PlatformSessionEvent {
@@ -62,7 +65,7 @@ type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
 } | {
   readonly type: 'update-tasks'
   readonly requestId: number
-  readonly active: boolean
+  readonly work: 'session' | 'background' | null
   readonly error?: string
 } | {
   readonly type: 'quit-inspection'
@@ -135,7 +138,7 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
     case 'fatal':
       return typeof candidate.message === 'string' && (candidate.diagnostic === undefined || typeof candidate.diagnostic === 'string')
     case 'update-tasks':
-      return Number.isSafeInteger(candidate.requestId) && typeof candidate.active === 'boolean'
+      return Number.isSafeInteger(candidate.requestId) && (candidate.work === null || candidate.work === 'session' || candidate.work === 'background')
         && (candidate.error === undefined || typeof candidate.error === 'string')
     case 'file-drag-resource': {
       const resource = candidate.resource
@@ -224,7 +227,7 @@ export interface DesktopHostProcessOptions {
   readonly channels?: readonly DesktopHostChannel[]
 }
 
-/** One Web backend running under the Electron executable in Node mode. */
+/** One Web backend running under the selected Host Node.js executable. */
 export class DesktopHostProcess {
   readonly #authentication = new DesktopParentAuthentication()
   private runId: PluginOperationRunId | undefined
@@ -247,7 +250,7 @@ export class DesktopHostProcess {
   }>()
 
   /**
-   * @param node - Absolute Electron executable in Node mode.
+   * @param node - Absolute path to the bundled Node.js executable.
    * @param runtimeDir - Immutable packages carried by the current application.
    * @param projectDir - Desktop plugin profile and child working directory.
    * @param options - Launch configuration and listeners for this child.
@@ -270,24 +273,31 @@ export class DesktopHostProcess {
     if (!Number.isSafeInteger(startupTimeout) || startupTimeout <= 0 || startupTimeout > 2_147_483_647) {
       throw new Error('desktop host: invalid startup timeout')
     }
-    const resolution = await this.options.resolveHostRuntime?.() ?? {
+    const resolution: HostRuntimeResolution = await this.options.resolveHostRuntime?.() ?? {
       selection: { runtimeDir: this.runtimeDir, source: 'bundled' as const },
     }
     const runtimeDir = resolution.selection.runtimeDir
     const entry = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'index.js')
-    const child = spawn(this.node, [
+    const node = resolution.selection.hostNodePath ?? this.node
+    const tools = resolution.selection.tools
+    const manager = tools === undefined ? packageManager : {
+      pnpm: join(tools, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'),
+      nodeBin: join(tools, 'dependencies', 'node', 'bin'),
+    }
+    const child = spawn(node, [
       '--expose-internals',
       ...(inspectPort === undefined ? [] : [`--inspect=127.0.0.1:${String(inspectPort)}`]),
       entry,
       runtimeDir,
       this.projectDir,
       // Empty asks the Host for the payload beside its runtime directory, so that layout has one owner.
-      primaryRuntime ?? '',
-      ...packageManager === undefined ? [] : [packageManager.pnpm, packageManager.nodeBin],
+      tools ?? primaryRuntime ?? '',
+      ...manager === undefined ? [] : [manager.pnpm, manager.nodeBin],
       ...(frameReceiverPath === undefined ? [] : ['--frame-receiver-path', frameReceiverPath]),
     ], {
       cwd: this.projectDir,
-      env: desktopNodeEnvironment(this.node, undefined, { ...environment,
+      windowsHide: true,
+      env: desktopNodeEnvironment(node, undefined, { ...environment,
         ...(this.options.secretVault === undefined ? {} : { ZEROWALL_DESKTOP_SECRET_BROKER: '1' }) }),
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     })
@@ -350,7 +360,15 @@ export class DesktopHostProcess {
         if (this.stopping) this.shutdownCompleted = true
         else this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))
       }
-      else if (message.type === 'fatal') this.fail(new DesktopHostFatalError(message.message, message.diagnostic))
+      else if (message.type === 'fatal') {
+        const error = new DesktopHostFatalError(message.message, message.diagnostic)
+        // The Host's typed rejection is rebuilt as the cause, so recovery routes on its name and code as it would in the Host.
+        const rejected = parseCredentialsDocumentFailure(message.credentialsDocument)
+        if (rejected !== undefined) {
+          error.cause = invalidCredentialsDocument(rejected.path, rejected.issue, `credentials-local: the Host rejected the document at ${rejected.path}`)
+        }
+        this.fail(error)
+      }
       else {
         const request = this.controlRequests.get(message.requestId)
         if (message.error === undefined) request?.resolve(message)
@@ -377,13 +395,12 @@ export class DesktopHostProcess {
   /**
    * Inspect active work or lock request admission for update handoff.
    * @param action - Read-only inspection, admission lock, or recovery unlock.
-   * @returns Whether live tasks would be affected. Locking drains admitted API requests before inspecting tasks;
-   * an unanswered drain fails at the control-request deadline without authorizing installation.
+   * @returns Affected work or null when idle. Locking waits briefly for admitted requests before inspection.
    */
-  async updateTasks(action: 'inspect' | 'lock' | 'unlock'): Promise<boolean> {
+  async updateTasks(action: 'inspect' | 'lock' | 'unlock'): Promise<'session' | 'background' | null> {
     const response = await this.control({ type: 'update-tasks', action }, 10_000, 'desktop update: task inspection timed out', 'desktop update')
     if (response.type !== 'update-tasks') throw new Error('desktop update: Host answered with a different control response')
-    return response.active
+    return response.work
   }
 
   /**

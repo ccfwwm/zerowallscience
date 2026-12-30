@@ -36,7 +36,7 @@ afterEach(async () => {
 describe('the zoteroLibrary host service', () => {
   it('throws when the zotero service is not composed', async () => {
     const context = new Context()
-    await context.plugin(TypertRegistry)
+    await context.use(TypertRegistry)
     new ZoteroLibraryService(context, {})
     const runtime = context.get('zoteroLibrary') as ZoteroLibraryService
     await expect(
@@ -77,7 +77,7 @@ describe('the zoteroLibrary host service', () => {
 
   it('mounts on Context with the row-config schema', async () => {
     lane = await setupHostLane()
-    await lane.ctx.plugin(ZoteroLibraryService, {})
+    await lane.ctx.use(ZoteroLibraryService, {})
 
     const service = lane.ctx.get('zoteroLibrary') as ZoteroLibraryService
     expect(service).toBeInstanceOf(ZoteroLibraryService)
@@ -89,7 +89,7 @@ describe('the zoteroLibrary host service', () => {
 
   it('forwards browse requests to ctx.zotero.browse', async () => {
     lane = await setupHostLane()
-    await lane.ctx.plugin(ZoteroLibraryService, {})
+    await lane.ctx.use(ZoteroLibraryService, {})
 
     const service = lane.ctx.get('zoteroLibrary') as ZoteroLibraryService
     const browseSpy = vi.spyOn(lane.ctx.zotero, 'browse').mockResolvedValueOnce(browseResult())
@@ -115,7 +115,7 @@ describe('the zoteroLibrary host service', () => {
 
   it('forwards search requests to ctx.zotero.search', async () => {
     lane = await setupHostLane()
-    await lane.ctx.plugin(ZoteroLibraryService, {})
+    await lane.ctx.use(ZoteroLibraryService, {})
 
     const service = lane.ctx.get('zoteroLibrary') as ZoteroLibraryService
     const searchSpy = vi.spyOn(lane.ctx.zotero, 'search').mockResolvedValueOnce(searchResult())
@@ -148,7 +148,7 @@ describe('the zoteroLibrary host service', () => {
 
   it('clamps browse pages to maxBrowseResults and echoes the effective limit', async () => {
     lane = await setupHostLane()
-    await lane.ctx.plugin(ZoteroLibraryService, {})
+    await lane.ctx.use(ZoteroLibraryService, {})
 
     const service = lane.ctx.get('zoteroLibrary') as ZoteroLibraryService
     const browseSpy = vi
@@ -174,7 +174,7 @@ describe('the zoteroLibrary host service', () => {
 
   it('clamps search pages to maxSearchResults and echoes the effective limit', async () => {
     lane = await setupHostLane()
-    await lane.ctx.plugin(ZoteroLibraryService, {})
+    await lane.ctx.use(ZoteroLibraryService, {})
 
     const service = lane.ctx.get('zoteroLibrary') as ZoteroLibraryService
     const searchSpy = vi
@@ -205,7 +205,7 @@ describe('the zoteroLibrary host service', () => {
 
   it('forwards item requests to ctx.zotero.get', async () => {
     lane = await setupHostLane()
-    await lane.ctx.plugin(ZoteroLibraryService, {})
+    await lane.ctx.use(ZoteroLibraryService, {})
 
     const service = lane.ctx.get('zoteroLibrary') as ZoteroLibraryService
     const mockDetail: ZoteroItemDetail = {
@@ -236,7 +236,7 @@ describe('the zoteroLibrary host service', () => {
 
   it('forwards child-page requests to ctx.zotero.childPage and maps the view back', async () => {
     lane = await setupHostLane()
-    await lane.ctx.plugin(ZoteroLibraryService, {})
+    await lane.ctx.use(ZoteroLibraryService, {})
 
     const service = lane.ctx.get('zoteroLibrary') as ZoteroLibraryService
     const mockPage: ZoteroChildPage = {
@@ -344,13 +344,13 @@ describe('the zoteroLibrary host service', () => {
 
   it('suppresses the schema-generated settings page on the library namespace', async () => {
     lane = await setupHostLane()
-    await lane.ctx.plugin(ZoteroLibraryService, {})
+    await lane.ctx.use(ZoteroLibraryService, {})
     expect(lane.configureCalls).toContainEqual({ auto: false })
   })
 
   it('childPage: rejects a ref that does not parse before any service call', async () => {
     lane = await setupHostLane()
-    await lane.ctx.plugin(ZoteroLibraryService, {})
+    await lane.ctx.use(ZoteroLibraryService, {})
     let calls = 0
     const zotero = lane.ctx.get('zotero')!
     const origChildPage = zotero.childPage?.bind(zotero)
@@ -374,7 +374,7 @@ describe('the zoteroLibrary host service', () => {
 
   it('item: rejects a ref that does not parse before any service call', async () => {
     lane = await setupHostLane()
-    await lane.ctx.plugin(ZoteroLibraryService, {})
+    await lane.ctx.use(ZoteroLibraryService, {})
     let calls = 0
     const zotero = lane.ctx.get('zotero')!
     const origGet = zotero.get.bind(zotero)
@@ -395,7 +395,7 @@ describe('the zoteroLibrary host service', () => {
 
   it('delegates write requests to executeLibraryWrite with capability gating', async () => {
     lane = await setupHostLane({ writeEnabled: false })
-    await lane.ctx.plugin(ZoteroLibraryService, {})
+    await lane.ctx.use(ZoteroLibraryService, {})
 
     const service = lane.ctx.get('zoteroLibrary') as ZoteroLibraryService
     const writeRequest = {

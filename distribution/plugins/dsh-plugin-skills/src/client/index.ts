@@ -13,11 +13,11 @@ import { en, NS, zh } from './locales.js'
 import { createSkillsViewStore } from './view-store.js'
 import { createInstructionPages } from './instruction-pages.js'
 
-export const inject = ['slots', 'locale', 'uiWorkspace', 'remote.zerowallSkills']
+export const inject = ['slots', 'locale', 'uiWorkspace', 'remote:zerowallSkills']
 /** Mount management and a navigation-independent feedback overlay. @param ctx - injected browser context. */
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { en, zh }))
-  const remote = ctx.get('remote.zerowallSkills')
+  const remote = ctx.get('remote:zerowallSkills')!
   const store = createSkillsViewStore()
   const request: SkillsFace['request'] = async input => {
     const result = await remote.request(input)
@@ -34,7 +34,7 @@ export function apply(ctx: Context): void {
   }
   ctx.slots.inject('plugins.bundle.config' , () => ctx.slots.register({ name: 'plugins.bundle.config', key: '@zerowall/dsh-plugin-skills', locale: NS, store, inject: configuration }, SkillsPanel))
   ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({ name: 'plugins.detail.section', id: 'zerowall-plugin-instructions', locale: NS, store, inject: configuration }, PluginInstructionsPanel))
-  ctx.inject(['remote', 'remote.pluginManager'], scope => {
+  ctx.inject(['remote', 'remote:pluginManager'], scope => {
     scope.slots.inject('plugins.item', () => {
       const pages = createInstructionPages({
         load: async () => {

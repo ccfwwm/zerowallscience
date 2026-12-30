@@ -36,6 +36,7 @@ export {
 } from './profile-compatibility.ts'
 import { prepareProfilePatches } from './compatibility-preflight.ts'
 import { ProfileRuntimeResolution, type Profile, type RuntimeResolution } from './profile.ts'
+import { isGroupRow } from './group-row.ts'
 import { ResolutionRestartRequired } from './profile-resolution/resolver.ts'
 export { prepareProfileEntries, prepareProfilePatches } from './compatibility-preflight.ts'
 export { readPluginMeta, resolvePluginResource } from './package-meta.ts'
@@ -374,7 +375,7 @@ async function recompose(
       entry: failure.entry, fiber: failure.entry?.fiber, options: JSON.stringify(failure.options),
       // An entry without a running fiber has no import error yet; the judgment after the update reads it.
       // Rejected options have no entry, and their diagnostic depends only on the options.
-      diagnostic: failure.entry === undefined || failure.entry.fiber?.uid ? reloadDiagnostic(failure) : undefined,
+      diagnostic: failure.entry === undefined || failure.entry.fiber?.isDisposed === false ? reloadDiagnostic(failure) : undefined,
     }))
     // Removed entries leave the Loader store before their async disposers finish.
     const previousFibers = [...ctx.loader.entries()].flatMap(row => row.fiber === undefined ? [] : [row.fiber])
@@ -499,7 +500,7 @@ function rowIds(patches: readonly PatchOptions[]): Set<string> {
     for (const row of rows) {
       ids.add(row.id)
       // A group keeps its rows in its configuration.
-      if ((row.group === true || row.name === 'cordis:group') && Array.isArray(row.config)) visit(row.config as EntryOptions[])
+      if (isGroupRow(row) && Array.isArray(row.config)) visit(row.config as EntryOptions[])
     }
   }
   // Patch warnings are logged when the generation itself is prepared.
@@ -517,8 +518,8 @@ function publish(ctx: Context, next: RuntimeResolution): void {
 
 /** Whether an enabled entry below a running parent has no fiber or keeps the disposed fiber of a failed import. */
 function importFailed(entry: Entry): boolean {
-  return enabledEntry(entry) && entry.parent.ctx.fiber.uid !== null
-    && (entry.fiber === undefined || entry.fiber.state === FIBER_DISPOSED)
+  return enabledEntry(entry) && !entry.parent.ctx.fiber.isDisposed
+    && (entry.fiber === undefined || entry.fiber.isDisposed)
 }
 
 /** Whether an entry is enabled now; a throwing `disabled` expression counts as disabled. */
@@ -535,7 +536,7 @@ function enabledEntry(entry: Entry): boolean {
 async function resume(ctx: Context, invalidated: readonly Entry[]): Promise<void> {
   const entries = new Set(ctx.loader.entries())
   // A stopped entry starts again on update even with unchanged options; an unchanged Include does not update its rows.
-  for (const row of invalidated) if (entries.has(row) && !row.fiber?.uid) await row.update({}, false, true)
+  for (const row of invalidated) if (entries.has(row) && (!row.fiber || row.fiber.isDisposed)) await row.update({}, false, true)
   await ctx.loader.await()
 }
 
@@ -1057,19 +1058,20 @@ export function installFailLoud(
  * Keep aligned with `packages/client/web/src/loader-status.ts`.
  */
 const FIBER_PENDING = 0 as FiberState.PENDING
-const FIBER_ACTIVE = 2 as FiberState.ACTIVE
 const FIBER_FAILED = 3 as FiberState.FAILED
-const FIBER_DISPOSED = 4 as FiberState.DISPOSED
 
 /**
  * Entry ids whose presence defines a usable DSH application.
  *
  * The list is global rather than profile metadata. Missing or disabled ids do
  * not affect startup; an enabled listed entry must activate. The list covers
- * shared Agent execution, application endpoints, and Web bootstrap/transport.
+ * shared Agent execution, application endpoints, Web bootstrap/transport, and
+ * the credential store: sign-in, token authentication, and every model route
+ * wait for it, so an application without it serves nothing a person can use.
  */
 const requiredStartupEntryIds = new Set<string>([
   'agent-loop',
+  'credentials',
   'tool-registry-native',
   'tool-registry-ptc',
   'webserver',
@@ -1172,7 +1174,7 @@ function identify(entry: Entry): Pick<InactiveEntry, 'entry' | 'id' | 'name' | '
 function activeGroups(ctx: Context): EntryGroup[] {
   const groups = [ctx.loader.root]
   for (const entry of ctx.loader.entries()) {
-    if (entry.subgroup !== undefined && entry.fiber?.state === FIBER_ACTIVE) groups.push(entry.subgroup)
+    if (entry.subgroup !== undefined && entry.fiber?.isReady) groups.push(entry.subgroup)
   }
   return groups
 }
@@ -1220,15 +1222,15 @@ async function inactiveEntries(ctx: Context, importNow = true, matches?: (entry:
     }
     const fiber = entry.fiber
     // An entry whose import failed has no fiber, or keeps the disposed fiber of its previous activation.
-    if (fiber === undefined || fiber.state === FIBER_DISPOSED) {
+    if (fiber === undefined || fiber.isDisposed) {
       const error = importNow ? await importFailure(entry) : undefined
       failures.push({ ...identify(entry), outcome: error === undefined
         ? { kind: 'failed', error: fiber === undefined ? 'failed to import' : `fiber state ${String(fiber.state)}` }
         : { kind: 'failed', error, phase: 'failed to import' } })
       continue
     }
+    if (fiber.isReady) continue
     const state = fiber.state
-    if (state === FIBER_ACTIVE) continue
     if (state === FIBER_FAILED) {
       try {
         await fiber.await()
@@ -1431,7 +1433,7 @@ export async function boot(
     ctx.baseUrl = pathToFileURL(dirname(absoluteConfigPath)).href + '/'
     ctx.provide('dshHomePath', dshHomePath)
     ctx.provide('dshPath', dshPath)
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     const preparationStarted = performance.now()
     await prepare?.(ctx)
     ctx.logger.debug(`dsh boot: host preparation ${Math.round(performance.now() - preparationStarted)}ms`)

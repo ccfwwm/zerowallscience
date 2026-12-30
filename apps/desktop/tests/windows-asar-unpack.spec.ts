@@ -108,7 +108,7 @@ async function fixture(external: boolean) {
   return { root, appDir, source, resources, config, context, names }
 }
 
-async function packageFixture(input: Awaited<ReturnType<typeof fixture>>, shellFiles: readonly string[] = []) {
+async function packageFixture(input: Awaited<ReturnType<typeof fixture>>) {
   const destination = join(input.resources, 'app')
   const matchers = getFileMatchers(input.config, 'asarUnpack', destination, {
     defaultSrc: input.appDir, globalOutDir: dirname(input.resources), customBuildOptions: {},
@@ -127,21 +127,17 @@ async function packageFixture(input: Awaited<ReturnType<typeof fixture>>, shellF
     }
   }
   await visit(mapping.from)
-  const sets = [{ src: mapping.from, destination: join(destination, 'dsh'), files, metadata }]
-  if (shellFiles.length) {
-    const shell = { src: input.appDir, destination, files: Array<string>(), metadata: new Map<string, Stats>() }
-    for (const relative of shellFiles) {
-      const file = join(shell.src, 'node_modules', relative)
-      await mkdir(dirname(file), { recursive: true })
-      await writeFile(file, relative.endsWith('.json') ? '{}' : 'export {}')
-      shell.files.push(file)
-      shell.metadata.set(file, await lstat(file))
-    }
-    sets.push(shell)
+  const shellFiles = ['node_modules/debug/package.json', 'node_modules/debug/src/index.js', 'node_modules/ms/package.json', 'node_modules/ms/index.js']
+    .map(name => join(input.appDir, name))
+  for (const path of shellFiles) {
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, '{}')
+    metadata.set(path, await lstat(path))
   }
   await new AsarPackager({ info: { getWorkspaceRoot: async () => input.root } }, {
     defaultDestination: destination, resourcePath: input.resources, options: {}, unpackPattern: matchers[0]!.createFilter(),
-  }).pack(sets)
+  }).pack([{ src: mapping.from, destination: join(destination, 'dsh'), files, metadata },
+    { src: input.appDir, destination, files: shellFiles, metadata }])
 }
 
 it('includes the diagnostic worker in the archive selected by the shipping file rules', async () => {
@@ -249,7 +245,7 @@ it.each([true, false])('validates the real builder hook for unsigned=%s', async 
   // Packaging hooks may mutate a separate builder config object during execution.
   input.config.asarUnpack = [...config.asarUnpack]
   await config.beforePack(input.context)
-  await packageFixture(input, ['debug/package.json', 'debug/src/index.js', 'ms/package.json', 'ms/index.js'])
+  await packageFixture(input)
   await config.afterPack(input.context)
   if (!unsigned) await config.afterSign(input.context)
   const file = join(input.resources, 'app.asar.unpacked', 'dsh', 'node_modules', 'foo', 'custom.binary')
@@ -274,7 +270,7 @@ it.each([false, true])('unpacks platform ripgrep executables with external sourc
   input.config.asarUnpack = [...config.asarUnpack]
   await packageFixture(input)
   const archive = await readAsar(join(input.resources, 'app.asar'))
-  expect(archive.getFile(join('dsh', 'node_modules', '@vscode', 'ripgrep/lib/index.js')).unpacked).not.toBe(true)
+  expect(archive.getFile(join('dsh', 'node_modules', '@vscode', 'ripgrep/lib/index.js')).unpacked).toBe(true)
   for (const file of files) {
     const path = join('dsh', 'node_modules', '@vscode', file)
     expect(archive.getFile(path, false).unpacked).toBe(true)
@@ -299,7 +295,7 @@ it.each([false, true])('keeps the complete Office engine outside ASAR with exter
   await config.beforePack(input.context)
   await packageFixture(input)
   const archive = await readAsar(join(input.resources, 'app.asar'))
-  expect(archive.getFile(join('dsh', 'node_modules', '@deepseek-ai', 'libreoffice-kit-wasm', 'package.json')).unpacked).not.toBe(true)
+  expect(archive.getFile(join('dsh', 'node_modules', '@deepseek-ai', 'libreoffice-kit-wasm', 'package.json')).unpacked).toBe(true)
   for (const name of ['@deepseek-ai/libreoffice-kit', 'office-codec']) {
     expect(archive.getFile(join('dsh', 'node_modules', name, 'cli.js')).unpacked).toBe(true)
   }
@@ -325,7 +321,7 @@ it.each([false, true])('keeps the complete Windows Computer Use helper outside A
   await packageFixture(input)
   const archive = await readAsar(join(input.resources, 'app.asar'))
   for (const file of ['package.json', 'lib/index.js']) {
-    expect(archive.getFile(join('dsh', provider, file)).unpacked).not.toBe(true)
+    expect(archive.getFile(join('dsh', provider, file)).unpacked).toBe(true)
   }
   for (const file of helper) {
     expect(archive.getFile(join('dsh', provider, file), false).unpacked).toBe(true)
@@ -334,6 +330,7 @@ it.each([false, true])('keeps the complete Windows Computer Use helper outside A
 })
 
 async function seal(input: Awaited<ReturnType<typeof fixture>>): Promise<DesktopRuntimeDescriptor> {
+  input.config.asarUnpack = [...unsignedWindowsConfig('com.example.runtime', input.source).asarUnpack]
   const descriptor: DesktopRuntimeDescriptor = {
     schemaVersion: 1,
     release: { schemaVersion: 1, version: '1.0.0', hostProtocolVersion: DESKTOP_HOST_PROTOCOL_VERSION,
@@ -396,7 +393,7 @@ it.skipIf(process.platform === 'win32')('rejects ASAR links', async () => {
   await expect(verifyRuntimeArchive(join(input.resources, 'app.asar'), expected)).rejects.toThrow('unexpected ASAR link')
 })
 
-it.skipIf(process.platform === 'win32')('checks packed executable records and physical unpacked permissions', async () => {
+it.skipIf(process.platform === 'win32')('checks physical executable permissions', async () => {
   const input = await fixture(false)
   for (const name of ['extensionless', 'native.node']) await chmod(join(input.source, 'node_modules/foo', name), 0o755)
   const expected = await seal(input)
@@ -407,12 +404,12 @@ it.skipIf(process.platform === 'win32')('checks packed executable records and ph
   await expect(verifyRuntimeArchive(archive, expected)).rejects.toThrow('ASAR integrity')
 })
 
-it.skipIf(process.platform === 'win32')('rejects group-only executable files whose ASAR record loses that permission', async () => {
+it('rejects Host packages that require an ASAR-aware filesystem', async () => {
   const input = await fixture(false)
-  await chmod(join(input.source, 'node_modules/foo/extensionless'), 0o654)
   const expected = await seal(input)
+  input.config.asarUnpack = ['**/*.node']
   await packageFixture(input)
-  await expect(verifyRuntimeArchive(join(input.resources, 'app.asar'), expected)).rejects.toThrow('ASAR integrity')
+  await expect(verifyRuntimeArchive(join(input.resources, 'app.asar'), expected)).rejects.toThrow('only available inside ASAR')
 })
 
 it('ships the Windows texture addons unpacked, where application code signing enumerates them', async () => {

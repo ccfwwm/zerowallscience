@@ -118,8 +118,8 @@ async function bootLane(
 ): Promise<HostLane> {
   const lane = await setupHostLane(config, {
     compose: async (ctx) => {
-      if (withQuestions) await ctx.plugin(RecordingQuestions)
-      if (withApproval && !noApprovalService) await ctx.plugin(StubApproval)
+      if (withQuestions) await ctx.use(RecordingQuestions)
+      if (withApproval && !noApprovalService) await ctx.use(StubApproval)
     },
   })
   openLanes.push(lane)

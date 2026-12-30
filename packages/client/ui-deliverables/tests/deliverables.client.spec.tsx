@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
+import { sessionSnapshot, contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 /**
  * ui-deliverables browser half: the derivation contract of produced paths,
  * recorded changes, and deliveries over engine-published Turn data, the
@@ -12,7 +12,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { Context } from '@deepseek-ai/cordis'
 import { cleanup, fireEvent, render, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { SessionLiveEventEntry, SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionLiveEventEntry, SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
   ConversationNodeAssembler, UiConversation,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -78,7 +78,7 @@ const standardProps: GlobalStandardProps & Omit<SessionStandardProps, 'sessionId
 function openProps(controller = new PresentedOpenController(), summaries = new ChangesSummaryStore()) {
   controller.host.set({ name: 'desktop', available: true, fileManager: 'finder' })
   const diffs = new ChangesDiffStore()
-  const sessions: SessionListState = { ids: [], byId: {}, phase: 'ready', projectionsBySession: {} }
+  const session = sessionSnapshot(brandString<SessionId>('child-session'))
   const openMenu = vi.fn()
   return {
     openMenu,
@@ -89,7 +89,8 @@ function openProps(controller = new PresentedOpenController(), summaries = new C
     useChangesDiff: <T,>(select: (state: ReturnType<typeof diffs.state.getSnapshot>) => T): T => select(diffs.state.getSnapshot()),
     loadChangesDiff: vi.fn((...args: Parameters<ChangesDiffStore['load']>) => diffs.load(...args)),
     useShowCodeDiff: <T,>(select: (value: boolean) => T): T => select(true),
-    useSessions: <T,>(select: (state: SessionListState) => T): T => select(sessions),
+    useSession: <T,>(select: (state: SessionSnapshot) => T): T => select(session),
+    useProjection: () => undefined,
     reloadPresentedHost: vi.fn(() => controller.loadHost()),
     useChangesSummary: <T,>(select: (state: ReturnType<typeof summaries.state.getSnapshot>) => T): T =>
       select(summaries.state.getSnapshot()),
@@ -879,7 +880,7 @@ describe('plugin registration', () => {
   it('registers the tail entry and fiber disposal removes it', async () => {
     const ctx = new Context()
     ctx.provide('contextMenus', { register: () => () => {}, open: vi.fn() } as never)
-    await ctx.plugin(SlotRegistry).await()
+    await ctx.use(SlotRegistry).await()
     new UiConversation(ctx, { binding: () => undefined } as never)
     // The owning view's child declaration, stood up by a bench root entry.
     ctx.slots.register({
@@ -902,11 +903,11 @@ describe('plugin registration', () => {
       $host: { home: undefined, isLoopback: false },
       session,
     } as never)
-    ctx.provide('remote.session', session as never)
+    ctx.provide('remote:session', session as never)
     ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
-    await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
+    await ctx.use({ inject: localeInject, apply: applyLocale }).await()
 
-    const fiber = ctx.plugin({ inject: [...inject], apply })
+    const fiber = ctx.use({ inject: [...inject], apply })
     await fiber.await()
     const [entry] = ctx.slots.entries('conversation.chat.turnTail')
     expect(entry).toBeDefined()
@@ -1046,6 +1047,22 @@ describe('presented files', () => {
     // The closing reply at seq 2 shares the step that called present, and no later step wrote text.
     expect(selectDeliverables(tailOwner(deliverablesOf(value), 2))?.presented)
       .toMatchObject([{ path: 'report.docx', seq: 3, index: 0, description: 'Final report' }])
+  })
+
+  it('addresses the presented file menu on the execution host', () => {
+    const value = assembler([
+      at(1, 'turn/start', { turn: 1 }),
+      at(2, 'deliverables/presented', { turn: 1, callId: 'remote', files: [file('report.docx')] }),
+    ])
+    const owner = tailOwner(deliverablesOf(value), 3, vi.fn())
+    const props = {
+      ...openProps(),
+      useProjection: (key: string) => key === 'workingDirectoryHost' ? { id: 'build', cwd: '/remote' } : undefined,
+    }
+    const view = render(<Deliverables {...props} matched={selectDeliverables(owner)!} openFile={owner.openFile}
+      sessionId={brandString<SessionId>('child-session')} t={makeTranslate(en)} />)
+    fireEvent.contextMenu(view.getByRole('button', { name: 'Preview report.docx in sidebar' }))
+    expect(props.openMenu.mock.calls[0]?.[0]).toMatchObject({ kind: 'file', value: { path: '/remote/report.docx', hostId: 'build' } })
   })
 
   it('uses the viewed fork Session in every open action and expands all delivered files', () => {

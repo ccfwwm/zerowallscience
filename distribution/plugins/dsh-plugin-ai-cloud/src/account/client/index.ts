@@ -25,7 +25,7 @@ import { zh as accountZh, en as accountEn } from './locales.js'
 
 type AccountRemote = import('@deepseek-ai/dsh-typert-protocol').TypertClientRemote['zerowallAccount']
 
-export const inject = ['slots', 'locale', 'remote', 'connection', 'sidebarRight', 'remote.zerowallAccount', 'remote.models']
+export const inject = ['slots', 'locale', 'remote', 'connection', 'sidebarRight', 'remote:zerowallAccount', 'remote:models']
 type DocsSidebar = { openTab: (kind: string, options?: { params?: { url: string } }) => void }
 
 export function apply(ctx: ClientContext): void {
@@ -47,7 +47,7 @@ export function apply(ctx: ClientContext): void {
   // owns the declared dependency. Reading the proxy property directly can
   // escape the fiber during model-sync callbacks and throw Cordis's
   // `without inject` error.
-  const accountRemote = ctx.get('remote.zerowallAccount') as AccountRemote | undefined
+  const accountRemote = ctx.get('remote:zerowallAccount') as AccountRemote | undefined
   const requireAccountRemote = () => {
     if (accountRemote === undefined) throw new Error('AI 云账户服务尚未连接，请稍后重试。')
     return accountRemote
@@ -101,7 +101,7 @@ export function apply(ctx: ClientContext): void {
       inject: () => ({ openProject }),
     }, ProjectMenu))
   })
-  const modelsRemote = ctx.get('remote.models')
+  const modelsRemote = ctx.get('remote:models')
   let active: AiCloudAccountSnapshot | undefined
   let discovery: Promise<AiCloudAccountSnapshot> | undefined
   let started = false
@@ -162,8 +162,15 @@ export function apply(ctx: ClientContext): void {
     })()
     return discovery
   }
-  const current = async () => {
-    const result = await accountResult(() => requireAccountRemote().current())
+  const current = async (useCache = false) => {
+    const result = await accountResult(async () => {
+      const remote = requireAccountRemote()
+      if (useCache) {
+        const stored = await remote.cached()
+        if (stored.ok && stored.value.status === 'signedIn') return stored
+      }
+      return remote.current()
+    })
     if (result.status === 'signedIn' && !started) start(result)
     return result
   }
@@ -202,7 +209,7 @@ export function apply(ctx: ClientContext): void {
     reset(active?.status !== 'signedIn')
     catalog.clear()
     const revision = surface.identityRevision
-    void current().catch(() => {
+    void current(true).catch(() => {
       if (revision === surface.identityRevision) surface.update('syncError', t('account.networkError'))
     })
   })
@@ -285,7 +292,7 @@ export function apply(ctx: ClientContext): void {
     name: 'sidebar.footer.action', id: 'zerowall-ai-cloud', order: -20, locale: NS,
     inject: (): Omit<Actions, 'useSurface' | 'useCatalog'> & { hooks: { surface: AccountSurface; catalog: GroupCatalogStore } } => ({
       surface, openSettings, automaticPrompt: true, managed: true, hooks: { surface, catalog },
-      getAccount: current,
+      getAccount: () => current(!started),
       catalog,
       modelText,
       forgetLogin: async () => { unwrapRemoteResult('zerowall.account.forgetLogin', await requireAccountRemote().forgetLogin()) },

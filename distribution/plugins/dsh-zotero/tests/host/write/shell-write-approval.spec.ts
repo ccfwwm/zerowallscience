@@ -54,7 +54,7 @@ const openLanes: HostLane[] = []
 async function bootLane(config: Options, withApproval = true): Promise<HostLane> {
   const lane = await setupHostLane(config, {
     compose: async (ctx) => {
-      if (withApproval) await ctx.plugin(StubApproval)
+      if (withApproval) await ctx.use(StubApproval)
       ctx.tools.register(stubBash())
     },
   })

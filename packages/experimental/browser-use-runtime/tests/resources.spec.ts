@@ -2,7 +2,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BrowserSessionError, SessionResources } from '../src/index.ts'
@@ -18,21 +18,21 @@ function browserError(code: BrowserSessionErrorCode, message: string) {
 async function fixture() {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   async function owner(id: string) {
-    const fiber = ctx.plugin(() => {})
+    const fiber = ctx.use(() => {})
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>(id) })
     const agent: Agent = {
       id: session.id, session, ctx: fiber.ctx, options: {}, status: 'idle',
       model: unsupportedModel(),
-      inbox: unsupportedInbox(), send() {}, followup() {}, inject() {}, cancel() {},
+      inbox: unsupportedInbox(), send() {}, followup() {}, inject() {}, wake() {}, cancel() {},
       steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(undefined),
     }
-    const unregister = ctx.agents.register(agent)
+    const unregister = registerTestAgent(ctx, agent)
     await unregister
     return { agent, async dispose() { await fiber.dispose(); await unregister() } }
   }

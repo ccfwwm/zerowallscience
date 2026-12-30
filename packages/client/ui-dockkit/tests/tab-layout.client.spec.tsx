@@ -127,6 +127,29 @@ it('retains visited bodies and hands keyboard focus to the newly selected strip'
   expect(h.body(second)).toBe(body)
 })
 
+it('mounts a requested retained body while its tab and the Sidebar are hidden', () => {
+  const controller = seededController()
+  controller.setExpanded(true)
+  const original = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
+  let requested: TabId | undefined
+  const openMode = 'background-eager'
+  const h = mounted(controller, {
+    keepMounted: () => true,
+    useTabNavigation: tabId => tabId === requested ? { openMode, revision: 1 } : undefined,
+  })
+  act(() => { controller.setExpanded(false); h.redraw() })
+  const background = controller.openContent({ kind: 'file', contentId: 'file:background', title: 'Background', openMode })
+  requested = background
+  h.redraw()
+  const body = h.body(background)
+  expect(body.closest('[data-dockkit-host]')).toHaveProperty('hidden', true)
+  expect(body.closest('[data-dockkit-content]')).toHaveProperty('inert', true)
+  expect(h.node(`[data-dockkit-tab="${original}"]`).getAttribute('aria-selected')).toBe('true')
+  requested = undefined
+  h.redraw()
+  expect(h.body(background)).toBe(body)
+})
+
 it('keeps body ancestors through pane moves, floating, raising and docking', () => {
   const controller = seededController()
   controller.setExpanded(true)
@@ -284,15 +307,45 @@ it('renders an empty pane and rejects unsupported docked trees', () => {
   }
 })
 
-it('keeps a superseding gesture marker when an older follower detaches', () => {
+it('keeps the newer drag shield when an older follower detaches', () => {
   const element = document.createElement('div')
   const followers = { move: vi.fn(), up: vi.fn(), cancel: vi.fn() }
   const first = followPointer(element, 1, followers)
+  const older = document.body.lastElementChild!
   const second = followPointer(element, 2, followers)
-  first()
-  expect(element.dataset.dockkitPointer).toBe('2')
-  second()
-  expect(element.dataset.dockkitPointer).toBeUndefined()
+  const newer = document.body.lastElementChild!
+  try {
+    first()
+    expect(older.isConnected).toBe(false)
+    expect(newer.isConnected).toBe(true)
+    fireEvent.lostPointerCapture(element, { pointerId: 2 })
+    fireEvent.pointerUp(newer, { pointerId: 1 })
+    expect(newer.isConnected).toBe(true)
+    fireEvent.pointerUp(newer, { pointerId: 2 })
+    expect(newer.isConnected).toBe(false)
+    expect(followers.up).toHaveBeenCalledOnce()
+  } finally {
+    first()
+    second()
+  }
+})
+
+it('cancels a floating drag on window blur and removes the shield before the next press', () => {
+  const controller = seededController()
+  const id = controller.openContent({ contentId: 'file:example', title: 'Example', kind: 'file' })
+  const pane = controller.floatTab(id, { x: 100, y: 80, width: 360, height: 240 })
+  const h = mounted(controller)
+  const grip = h.node('[data-dockkit-float-grip]')
+  const before = controller.getSnapshot()
+  fireEvent.pointerDown(grip, { pointerId: 1, button: 0, clientX: 150, clientY: 100 })
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 250, clientY: 180 })
+  const shield = document.body.lastElementChild!
+  expect(h.node(`[data-dockkit-float="${pane}"]`).style.left).toBe('200px')
+  fireEvent.blur(window)
+  expect(shield.isConnected).toBe(false)
+  expect(h.node(`[data-dockkit-float="${pane}"]`).style.left).toBe('')
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: 250, clientY: 180 })
+  expect(controller.getSnapshot()).toBe(before)
 })
 
 /**

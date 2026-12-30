@@ -79,6 +79,7 @@ describe('desktop welcome window', () => {
       expect(options.titleBarOverlay).toMatchObject({ height: 42 })
       expect(options.icon).toBe(join(electron.root, 'resources', 'icon-windows.png'))
     } else {
+      expect(options).toMatchObject({ frame: false, autoHideMenuBar: true })
       expect(options.backgroundColor).toBe('#FFFFFF')
       expect(options.vibrancy).toBeUndefined()
       expect(options.backgroundMaterial).toBeUndefined()

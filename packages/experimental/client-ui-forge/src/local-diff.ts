@@ -9,9 +9,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import type { Session } from '@deepseek-ai/dsh-session'
+import { decodeText } from '@deepseek-ai/dsh-util-text-detection'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { rangeStart } from './commit-range.ts'
-import { decodeText, oversizedUntrackedFile, parseDiff, parseNumstat, untrackedFile } from './diff.ts'
+import { oversizedUntrackedFile, parseDiff, parseNumstat, untrackedFile } from './diff.ts'
 import type { ParsedDiffFile } from './diff.ts'
 import { gitIn, GitOutputTooLarge } from './git.ts'
 import type { Git, GitConfig, GitOutput, Inspection } from './git.ts'
@@ -21,9 +22,9 @@ import { branchLabel, LOCAL_REF_PREFIX } from './branch-name.ts'
 import { BASE_REF_PREFIXES, parseBaseBranches, parseName, parseWorktrees, remoteOrder } from './parse.ts'
 import type {
   ForgeBaseBranches, ForgeCheckout, ForgeCommitRange, ForgeLocalChanges, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope,
-  ForgeSessionWorktree,
 } from './types.ts'
 import type { ForgeCommit } from '@deepseek-ai/dsh-experimental-forge/types'
+import type { SessionWorktree } from '@deepseek-ai/dsh-experimental-worktree/types'
 
 /** Git limits plus the size limits of local diffs. */
 export interface DiffConfig extends GitConfig {
@@ -155,7 +156,7 @@ export async function sessionHead(git: Git, checkout: ForgeCheckout): Promise<Se
  * a default branch for the Session's checkout.
  */
 export async function forkPoint(
-  git: Git, inspection: Inspection, created: ForgeSessionWorktree | null, tip = 'HEAD', against: SessionHead | null = null,
+  git: Git, inspection: Inspection, created: SessionWorktree | null, tip = 'HEAD', against: SessionHead | null = null,
 ): Promise<ForkPoint | null> {
   if (against !== null) return await mergeBase(git, tip, [against.commit], against.label)
   if (tip === 'HEAD' && created !== null && created.path === inspection.checkout.root) return await worktreeForkPoint(git, created)
@@ -190,7 +191,7 @@ async function mergeBase(git: Git, tip: string, revisions: readonly string[], la
  * @param created - the worktree.
  * @returns the fork point, named by the base branch, or by the abbreviated starting commit without one.
  */
-async function worktreeForkPoint(git: Git, created: ForgeSessionWorktree): Promise<ForkPoint> {
+async function worktreeForkPoint(git: Git, created: SessionWorktree): Promise<ForkPoint> {
   const start = { commit: created.baseCommit, worktree: true }
   if (created.from === null) return { ...start, label: created.baseCommit.slice(0, 7) }
   const label = branchLabel(created.from)
@@ -278,7 +279,7 @@ async function branchOf(git: Git, ref: string): Promise<{ readonly name: string;
 export async function baseBranches(
   git: Git,
   inspection: Inspection,
-  created: ForgeSessionWorktree | null,
+  created: SessionWorktree | null,
   query: string,
   limit: number,
   tip = 'HEAD',
@@ -482,7 +483,7 @@ export async function localChanges(
   config: DiffConfig,
   session: Session,
   inspection: Inspection,
-  created: ForgeSessionWorktree | null,
+  created: SessionWorktree | null,
   signal: AbortSignal,
 ): Promise<ForgeLocalChanges | null> {
   const root = inspection.checkout.root

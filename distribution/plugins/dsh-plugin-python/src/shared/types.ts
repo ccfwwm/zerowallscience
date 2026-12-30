@@ -27,6 +27,6 @@ export interface PythonEnvironmentRequest {
   limit?: (number) | undefined
   expectedRevision?: (number) | undefined
   confirm?: (boolean) | undefined
-  /** Startup preparation installs the locked core dependency set automatically. */
+  /** Legacy request metadata. Preparation requires an actual consumer or explicit confirmation. */
   automatic?: (boolean) | undefined
 }

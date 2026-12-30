@@ -1,22 +1,25 @@
 /** Test-owned Session Controller faces over declarative fixtures. */
 import type { Context } from '@deepseek-ai/cordis'
-import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import {
   createScope, MutableSessionEventSource, scopeOf, SESSION_SEARCH_RESULT_LIMIT,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
   AgentContext, ISessions, ProjectionsFace, SessionBinding, SessionFace, SessionListState,
-  SessionEventLikeEntry, SessionLiveEventEntry, SessionSearchResultItem,
+  SessionEventLikeEntry, SessionLiveEventEntry, SessionSearchItem,
   SessionReference, SessionReferenceSource, SessionRetainFacet, SessionRetainInfo, SessionRetainOptions,
   SessionSnapshot, SessionSummary, SessionTarget, SubmissionHandle,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import { scopeIdentityOf } from '@deepseek-ai/dsh-api-session-controller/src/client/scope.ts'
+import { executionDirectory, sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/src/client/sessions/directories.ts'
 import {
   EMPTY_RETAIN_INFO,
   heldFacets,
   shiftRetention,
 } from '@deepseek-ai/dsh-api-session-controller/src/client/sessions/facets.ts'
-import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
+import type {
+  SessionRequestId, SessionSearchFrame, SessionSearchStreamRequest,
+} from '@deepseek-ai/dsh-api-session-controller/types'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -88,6 +91,14 @@ export class FixtureSession implements SessionFace {
     Object.assign(this, overrides)
   }
 
+  workingDirectory(): string | undefined {
+    return sessionDirectory(this)
+  }
+
+  executionWorkingDirectory(): string | undefined {
+    return executionDirectory(this)
+  }
+
   /** @returns the fixture Session Controller snapshot (useSession read side). */
   getSnapshot(): SessionSnapshot {
     return this.store.getSnapshot()
@@ -141,6 +152,14 @@ export class FixtureSession implements SessionFace {
    */
   updateQueue(): never {
     throw new Error(`test session "${this.sessionId}": updateQueue is not stubbed — supply it on the fixture's session face`)
+  }
+
+  /**
+   * Fail-loud stub; supply `resumeQueue` on the fixture's session face to exercise it.
+   * @returns never — always throws.
+   */
+  resumeQueue(): never {
+    throw new Error(`test session "${this.sessionId}": resumeQueue is not stubbed — supply it on the fixture's session face`)
   }
 
   /**
@@ -292,6 +311,12 @@ class TestSessionReference implements SessionReference {
 }
 /* jscpd:ignore-end */
 
+/** Scenario-declared sidebar-search result for one request. */
+type SearchStub = (
+  request: SessionSearchStreamRequest,
+  signal: AbortSignal,
+) => { items: SessionSearchItem[]; hasMore: boolean }
+
 /**
  * Sessions test double behind the renderer host and feature injects: owns the
  * catalog observable, scope minting through the production `createScope`,
@@ -315,15 +340,15 @@ export class TestSessions implements ISessions {
 
   /** Calls observed on the service-level face, newest last. */
   readonly calls: {
-    method: 'create' | 'refreshProjections' | 'refresh' | 'search' | 'fork'
+    method: 'create' | 'refreshProjections' | 'refresh' | 'searchStream' | 'fork'
     args: unknown[]
   }[] = []
 
-  /** The wire schema's `session.search` result bound (production parity). */
+  /** The first `session.searchStream` page size (production parity). */
   readonly searchResultLimit = SESSION_SEARCH_RESULT_LIMIT
 
   /** Replaceable search behavior (see {@link TestSessions.stubSearch}). */
-  private searchStub: ((query: string, signal: AbortSignal) => { items: SessionSearchResultItem[]; hasMore: boolean }) | undefined
+  private searchStub: SearchStub | undefined
   private createStub: ((opts: Parameters<ISessions['create']>[0]) => Promise<SessionId>) | undefined
 
   /**
@@ -366,26 +391,24 @@ export class TestSessions implements ISessions {
     }
     const snapshot = createSnapshotStore<SessionFixtureSnapshot>({
       ...sessionSnapshot(id),
+      ...(summary.cwd === undefined ? {} : { cwd: summary.cwd }),
       ...fixture.snapshot,
     })
     const session = new FixtureSession(id, snapshot, fixture.session ?? {})
     if (fixture.events !== undefined || fixture.hasMore === true) {
       session.eventSource.replace(fixture.events ?? [], fixture.hasMore ?? false)
     }
-    this.records.set(id, {
+    const record: SessionRecord = {
       summary,
       snapshot,
       session,
       overrides: fixture.session ?? {},
-      projections: new Map(),
+      projections: new Map(Object.entries(summary.projectionValues ?? {})),
       initialOpen: fixture.initialOpen,
-    })
-    await this.stabilize(() => {
-      this.list.update((draft) => {
-        draft.ids.push(id)
-        draft.byId[id] = summary
-      })
-    })
+    }
+    for (const [key, value] of record.projections) session.projections.set(key, value)
+    this.records.set(id, record)
+    await this.stabilize(() => { this.publishRow(record, true) })
     return id
   }
 
@@ -413,10 +436,31 @@ export class TestSessions implements ISessions {
    */
   async setProjection(id: string, key: string, value: unknown): Promise<void> {
     const record = this.require(id)
-    record.projections.set(key, value)
     await this.stabilize(() => {
-      record.session.projections.set(key, value)
-      this.generations.get(id as SessionId)?.session.projections.set(key, value)
+      this.setValue(record, key, value)
+      this.publishRow(record, false)
+    })
+  }
+
+  private setValue(record: SessionRecord, key: string, value: unknown): void {
+    record.projections.set(key, value)
+    record.session.projections.set(key, value)
+    this.generations.get(record.summary.id)?.session.projections.set(key, value)
+  }
+
+  private publishRow(record: SessionRecord, added: boolean): void {
+    const state = this.list.getSnapshot()
+    const { id } = record.summary
+    const projectionsBySession = { ...state.projectionsBySession }
+    if (record.projections.size > 0) {
+      // The production row and the shared projection entry expose one values object.
+      const values = Object.fromEntries(record.projections)
+      record.summary = { ...record.summary, projectionValues: values }
+      projectionsBySession[id] = { values, state: 'ready', error: null }
+    }
+    this.list.set({
+      ...state, ids: added ? [...state.ids, id] : state.ids,
+      byId: { ...state.byId, [id]: record.summary }, projectionsBySession,
     })
   }
 
@@ -480,7 +524,12 @@ export class TestSessions implements ISessions {
       retainedBy: this.retentionSnapshot(id as SessionId).retainedBy,
     }
     await this.stabilize(() => {
-      this.list.update((draft) => { draft.byId[id as SessionId] = record.summary })
+      for (const [key, value] of Object.entries(patch.projectionValues ?? {})) this.setValue(record, key, value)
+      if (patch.cwd !== undefined) {
+        record.snapshot.set({ ...record.snapshot.getSnapshot(), cwd: patch.cwd })
+        this.generations.get(record.summary.id)?.snapshot.set(record.snapshot.getSnapshot())
+      }
+      this.publishRow(record, false)
     })
   }
 
@@ -492,11 +541,10 @@ export class TestSessions implements ISessions {
     this.require(id)
     this.records.delete(id as SessionId)
     await this.stabilize(() => {
-      this.list.update((draft) => {
-        draft.ids = draft.ids.filter(existing => existing !== id)
-        const { [id as SessionId]: _dead, ...rest } = draft.byId
-        draft.byId = rest
-      })
+      const state = this.list.getSnapshot()
+      const { [id as SessionId]: _row, ...byId } = state.byId
+      const { [id as SessionId]: _projection, ...projectionsBySession } = state.projectionsBySession
+      this.list.set({ ...state, ids: state.ids.filter(existing => existing !== id), byId, projectionsBySession })
       this.generations.get(id as SessionId)?.snapshot.update((draft) => { draft.removed = true })
     })
   }
@@ -657,23 +705,30 @@ export class TestSessions implements ISessions {
 
   /**
    * Replace the sidebar-search result page (the call is still recorded).
-   * @param impl - hits for a query, as the Host would rank them.
+   * @param impl - hits for a request, as the Host would rank them.
    */
-  stubSearch(impl: (query: string, signal: AbortSignal) => { items: SessionSearchResultItem[]; hasMore: boolean }): void {
+  stubSearch(impl: SearchStub): void {
     this.searchStub = impl
   }
 
   /**
    * Content search over the fixture corpus (recorded). The default answers an
-   * empty page: content ranking is Host behavior, so a scenario that asserts
-   * hits declares them through {@link TestSessions.stubSearch}.
-   * @param query - non-blank literal phrase.
+   * empty result: content ranking is Host behavior, so a scenario that asserts
+   * hits declares them through {@link TestSessions.stubSearch}. Each hit arrives
+   * in its own `matches` frame, as a streaming Host may deliver them.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
    * @param signal - cancellation for a superseded search (recorded and forwarded).
-   * @returns the stubbed or empty result page.
+   * @returns the stubbed or empty result, then a `done` frame.
    */
-  search(query: string, signal: AbortSignal): ReturnType<ISessions['search']> {
-    this.calls.push({ method: 'search', args: [query, signal] })
-    return Promise.resolve({ ok: true, value: this.searchStub?.(query, signal) ?? { items: [], hasMore: false } })
+  searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame> {
+    this.calls.push({ method: 'searchStream', args: [request, signal] })
+    const result = this.searchStub?.(request, signal) ?? { items: [], hasMore: false }
+    const frames: SessionSearchFrame[] = [
+      ...result.items.map(item => ({ type: 'matches' as const, items: [item] })),
+      { type: 'done', hasMore: result.hasMore, available: true, complete: true },
+    ]
+    const iterator = frames.values()
+    return { [Symbol.asyncIterator]: () => ({ next: () => Promise.resolve(iterator.next()) }) }
   }
 
   /**

@@ -8,12 +8,12 @@ import { configureDesktopRuntime } from './runtime-environment.ts'
 
 /**
  * Locate the archive containing a packaged runtime.
- * @param runtimeDir - Prepared or ASAR-contained runtime directory.
+ * @param runtimeDir - Prepared or physically unpacked runtime directory.
  * @returns Parent archive path, or undefined for a prepared directory.
  */
 export function runtimeArchivePath(runtimeDir: string): string | undefined {
   const parent = dirname(runtimeDir)
-  return basename(parent) === 'app.asar' ? parent : undefined
+  return basename(parent) === 'app.asar.unpacked' ? join(dirname(parent), 'app.asar') : undefined
 }
 
 /**
@@ -24,15 +24,14 @@ export function runtimeArchivePath(runtimeDir: string): string | undefined {
  */
 export async function runDesktopCli(supportDir: string): Promise<void> {
   process.env.DSH_PRIMARY_RUNTIME = await configurePythonRuntime(join(supportDir, 'primary-runtime'), resolveDshHome())
-  configureDesktopRuntime(supportDir, join(supportDir, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))
+  const toolNode = configureDesktopRuntime(supportDir, join(supportDir, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))
   await runCli({
     manageDesktopProfile: true,
     packageManager: {
-      command: process.execPath,
+      command: toolNode,
       args: ['--expose-internals', join(supportDir, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')],
       env: {
-        ELECTRON_RUN_AS_NODE: '1',
-        DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+        DSH_DESKTOP_NODE_EXECUTABLE: toolNode,
         PATH: `${join(supportDir, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
       },
     },

@@ -115,7 +115,7 @@ beforeEach(async () => {
   mock = await MockZotero.start()
   client = testWriteClient(mock.baseUrl)
   const ctx = new Context()
-  const fiber: Fiber = ctx.plugin(MemoryCredentials)
+  const fiber: Fiber = ctx.use(MemoryCredentials)
   await fiber
   credentials = ctx.get('credentials') as MemoryCredentials
   authorizeCalls = 0

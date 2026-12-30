@@ -26,11 +26,11 @@ afterEach(async () => {
 async function mount(options: { root?: boolean; toolOrder?: string[] } = {}): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, options.toolOrder === undefined ? {} : { toolOrder: options.toolOrder })
-  await ctx.plugin(ToolRuntime)
-  if (options.root !== false) await ctx.plugin(NativeRoot)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, options.toolOrder === undefined ? {} : { toolOrder: options.toolOrder })
+  await ctx.use(ToolRuntime)
+  if (options.root !== false) await ctx.use(NativeRoot)
   return ctx
 }
 
@@ -39,7 +39,7 @@ async function agentScope(ctx: Context, id: string, parent?: object): Promise<{ 
   const agent = { id: brandString<SessionId>(id) } as Agent
   if (parent !== undefined) bindScopeParent(agent, parent)
   let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, agent) }, { inject: ['tools', 'systemPrompt'] }))
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, agent) }, { inject: ['tools', 'systemPrompt'] }))
   return { scope, agent }
 }
 
@@ -47,7 +47,7 @@ async function agentScope(ctx: Context, id: string, parent?: object): Promise<{ 
 async function presetScope(ctx: Context): Promise<{ scope: Scope; key: object }> {
   const key = {}
   let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['tools', 'systemPrompt'] }))
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['tools', 'systemPrompt'] }))
   return { scope, key }
 }
 
@@ -390,6 +390,26 @@ describe('model-direct calls to tools a root binds only in programs', () => {
     const ghost = await call(ctx, 'ghost', agent)
     expect(ghost.error).toEqual({ message: 'unknown tool "ghost"', info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' } })
     expect(seen).toEqual(['pre:ghost', 'approval', 'guard:ghost', 'execute:ghost', 'post:ghost'])
+  })
+
+  it('reads a scope registration through getRegistration while get resolves only root entries', async () => {
+    const ctx = await mount({ root: false })
+    const { scope, agent } = await agentScope(ctx, 'a')
+    const read = tool('read')
+    ctx.tools.register(read)
+    ctx.tools.setRoot(programRoot([tool('program')]))
+    expect(ctx.tools.get('read', agent)).toBeUndefined()
+    expect(names(ctx.tools.getAll(agent))).toEqual(['program'])
+    expect(ctx.tools.getRegistration('read', agent)).toBe(read)
+    // A nearer registration shadows it for that scope only.
+    const shadow = tool('read', 'shadow')
+    scope.ctx.tools.register(shadow)
+    expect(ctx.tools.getRegistration('read', agent)).toBe(shadow)
+    expect(ctx.tools.getRegistration('read')).toBe(read)
+    // A restriction hides the inherited registration from the viewing scope.
+    const restricted = await agentScope(ctx, 'b')
+    restricted.scope.ctx.tools.restrict({ deny: ['read'] })
+    expect(ctx.tools.getRegistration('read', restricted.agent)).toBeUndefined()
   })
 
   it('fails only the call whose refusal check meets an ambiguity that appears during the step', async () => {

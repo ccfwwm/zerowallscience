@@ -88,8 +88,8 @@ async function boot() {
   ctx.provide('slots', slots as never)
   ctx.provide('locale', locale as never)
   ctx.provide('remote', { workspaceFiles } as never)
-  ctx.provide('remote.workspaceFiles', workspaceFiles as never)
-  const fiber = ctx.plugin({ inject: [...inject], apply })
+  ctx.provide('remote:workspaceFiles', workspaceFiles as never)
+  const fiber = ctx.use({ inject: [...inject], apply })
   await fiber.await()
   return { ctx, tabs, registered, dictionaries, fiber, sidebar, commands, slots, navigation, source }
 }

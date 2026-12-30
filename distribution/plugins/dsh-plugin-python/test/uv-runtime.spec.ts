@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { cp, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +20,9 @@ async function fixture(resources = assets) {
 }
 it('rejects a modified offline lock before executing uv or Python', async () => {
   const root = await mkdtemp(join(tmpdir(), 'bad-python-assets-')); roots.push(root)
-  await cp(join(assets, 'runtime.json'), join(root, 'runtime.json')); await writeFile(join(root, 'core.lock'), 'modified')
+  const manifest = JSON.parse(await readFile(join(assets, 'runtime.json'), 'utf8'))
+  await writeFile(join(root, 'runtime.json'), JSON.stringify({ ...manifest, platform: process.platform, arch: process.arch }))
+  await writeFile(join(root, 'core.lock'), 'modified')
   const runtime = await fixture(root)
   const command = vi.spyOn(runtime, 'command')
   await expect(runtime.prepare()).rejects.toThrow('checksum mismatch')

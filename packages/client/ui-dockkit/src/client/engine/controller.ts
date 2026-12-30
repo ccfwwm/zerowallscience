@@ -1,16 +1,7 @@
 /**
- * The intent layer's stateful embedding: one controller per docking surface,
- * React-free, and itself the observable source the UI subscribes to
- * (`subscribe` + `getSnapshot`, whose reference only changes when the layout
- * does).
- *
- * Every method here is a planner call plus recording plus one notification. The
- * decisions live in `planner.ts` so an embedder holding its layout in an external
- * store shares them rather than reimplementing them; a planner that returns no
- * operations records nothing and notifies nobody.
- *
- * The controller holds no host concepts: what a seeded tab contains arrives as a
- * factory, and a tab's `kind` is an opaque string.
+ * Owns one docking surface and exposes stable snapshots. Record and notify once per settled intent and
+ * skip both when the planner returns no operations.
+ * @see [Embedding it](../../../README.md#embedding-it)
  */
 import type {
   DockMode, DockZone, FloatRect, LayoutOp, LayoutState, PaneId, SplitId, TabId,
@@ -159,9 +150,9 @@ export class DockController {
   }
 
   /**
-   * Open content, or focus the tab already showing it.
-   * @param input - consistency id, copy, and optional target pane.
-   * @returns the tab now focused.
+   * Open or reuse a tab, selecting it only for a foreground open.
+   * @param input - content identity, title, placement and opening mode.
+   * @returns the created or reused tab's id.
    */
   openContent(input: OpenContentInput): TabId {
     const planned = planOpenContent(this.state, this.mint, input)

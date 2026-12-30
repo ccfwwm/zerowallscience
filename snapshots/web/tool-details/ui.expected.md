@@ -294,49 +294,11 @@
       - list:
         - listitem: run-demo-1 Completed
 - button "Inspect"
-- button "Run workflow tool-card-audit" [expanded]
-- text: Recorded result
-- list:
-  - listitem:
-    - text: tool-card-audit Completed
-    - term: Agents started
-    - definition: "0"
-    - group:
-      - text: Workflow script
-      - list:
-        - listitem:
-          - text: javascript
-          - button "Wrap lines" [pressed]
-          - button "Copy"
-          - code: "return { reviewed: 12, needsDetails: [\"list_agents\", \"job_list\", \"terminal_list\"] };"
-  - listitem:
-    - term: reviewed
-    - definition: "12"
-    - group:
-      - text: needsDetails
-      - list:
-        - listitem:
-          - paragraph: list_agents
-        - listitem:
-          - paragraph: job_list
-        - listitem:
-          - paragraph: terminal_list
+- 'button "Tool call workflow · return { reviewed: 12, needsDetails: [\"list_agents\", \"job_list\", \"terminal_list\"] };" [expanded]'
+- text: "IN { \"meta\": { \"name\": \"tool-card-audit\", \"description\": \"按类别汇总工具详情的展示方式\" }, \"code\": \"return { reviewed: 12, needsDetails: [\\\"list_agents\\\", \\\"job_list\\\", \\\"terminal_list\\\"] };\" } OUT workflow \"tool-card-audit\" completed (0 agents). Return value: { \"reviewed\": 12, \"needsDetails\": [ \"list_agents\", \"job_list\", \"terminal_list\" ] }"
 - button "Inspect"
-- button "Run ralph loop 已检查详情区域的换行和工具名称显示。" [expanded]
-- text: Recorded result
-- list:
-  - listitem:
-    - text: 已检查详情区域的换行和工具名称显示。 Worker reported completion
-    - term: Rounds
-    - definition: "2"
-    - list:
-      - listitem: 目标、任务清单和定时任务已逐项检查。
-      - listitem: 列表类工具仍显示原始输出。
-    - group:
-      - text: Task
-      - list:
-        - listitem:
-          - paragraph: 检查并整理工具卡片的布局问题
+- button "Tool call ralph · 检查并整理工具卡片的布局问题" [expanded]
+- text: "IN { \"objective\": \"检查并整理工具卡片的布局问题\", \"maxRounds\": 3 } OUT Ralph worker reported completion after 2 rounds. Final report: { \"status\": \"complete\", \"summary\": \"已检查详情区域的换行和工具名称显示。\", \"evidence\": [ \"目标、任务清单和定时任务已逐项检查。\", \"列表类工具仍显示原始输出。\" ], \"nextSteps\": [], \"blocker\": \"\" }"
 - button "Inspect"
 - 'button "Read event tool/call · #5" [expanded]'
 - text: Recorded result
@@ -377,17 +339,13 @@
 - text: Recorded result
 - list:
   - listitem:
-    - text: "重新设计任务清单工具卡片。 user/message · #1"
+    - text: "重新设计任务清单工具卡片。 prompt · #1"
     - term: Time
     - definition: Sep 10, 2026, 4:00 PM
-    - term: Record status
-    - definition: current
   - listitem:
-    - text: "工具卡片现在按新增、修改和删除显示。 assistant/message · #12"
+    - text: "工具卡片现在按新增、修改和删除显示。 response · #12"
     - term: Time
     - definition: Sep 10, 2026, 4:01 PM
-    - term: Record status
-    - definition: current
 - button "Inspect"
 - button "Trace event 任务清单变化示例" [expanded]
 - text: Recorded result
@@ -408,7 +366,7 @@
     - definition: None
 - button "Inspect"
 - button "Search sessions 2 matches" [expanded]
-- text: Recorded result
+- text: Some session history is not searchable
 - list:
   - listitem:
     - text: 任务清单变化示例 todo-diff-demo
@@ -417,21 +375,17 @@
     - definition: Sep 10, 2026, 4:00 PM
     - term: Parent
     - definition: root
-    - term: Availability
-    - definition: persisted
-    - term: Best match
-    - definition: seq 1 | user/message | current | {{timestamp}}
+    - term: Match
+    - definition: seq 1 | prompt | {{timestamp}}
   - listitem:
     - text: Tool card details demo tool-details-demo
-    - paragraph: Show a goal, a to-do list, and reminders.
+    - paragraph: 工具卡片显示目标、待办与提醒。
     - term: Time
     - definition: Sep 10, 2026, 3:00 PM
     - term: Parent
     - definition: root
-    - term: Availability
-    - definition: persisted
-    - term: Best match
-    - definition: seq 1 | user/message | current | {{timestamp}}
+    - term: Match
+    - definition: seq 3 | response | {{timestamp}}
 - button "Inspect"
 - button "Trace session 任务清单变化示例" [expanded]
 - text: Recorded result
@@ -474,7 +428,7 @@
         - listitem:
           - paragraph: 检查工具卡片布局，并列出三个最值得改进的地方。
 - button "Inspect"
-- button "List subagents 3 agents" [expanded]
+- button "List agents 3 agents" [expanded]
 - text: Recorded result
 - list:
   - listitem: 检查工具卡片布局 Running agent-demo-review
@@ -642,7 +596,7 @@
     - term: Context
     - definition: fresh
 - button "Inspect"
-- button "List subagents 3 agents" [expanded]
+- button "List agents 2 subagents" [expanded]
 - text: Recorded result
 - list:
   - listitem:

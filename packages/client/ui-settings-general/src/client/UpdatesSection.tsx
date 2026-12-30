@@ -1,5 +1,5 @@
 /** Official software updates remain usable while independent extension checks run. */
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DesktopUpdateSource } from './desktop-update-source.ts'
@@ -10,12 +10,14 @@ import css from './UpdatesSection.module.css'
 /** Desktop carrier actions and framework-observed status. */
 export interface UpdatesInjected {
   openDesktopUpdate: () => void
-  openHostRuntimeUpdate: (stage: boolean) => void
+  openHostRuntimeUpdate: (stage: boolean, component?: string) => void
   checkAll: () => void
   prepareAll: () => void
   restartUpdates: () => void
   hooks: { desktopUpdate: DesktopUpdateSource['store']; updateCenter: UpdateCenter['store'] }
 }
+const components = ['dsh', 'frontend', 'host-node', 'tool-node', 'pnpm', 'python', 'office'] as const
+
 type Props = PropsRuntime<'settings.section'> & PropsLocale<'settings'>
   & PropsRenderSlots<'settings.updates.plugins'> & InjectFace<UpdatesInjected>
 
@@ -34,6 +36,12 @@ export function UpdatesSection({ t, useDesktopUpdate, openDesktopUpdate, checkAl
     : state.configured === false ? t('updates.unconfigured') : ready ? t('updates.promptReady', { version: state.version ?? runtime?.candidateVersion ?? '' })
       : available ? t('updates.promptAvailable', { version: state.version ?? runtime?.candidateVersion ?? '' })
         : state.phase === 'idle' ? t(state.checkedAt ? 'updates.latest' : 'updates.unchecked') : copy?.detail
+  const applyUpdate = useCallback(() => {
+    if (ready) restartUpdates()
+    else if (available) void prepareAll()
+    else if (failed && state?.configurationError === undefined) openDesktopUpdate()
+    else void checkAll()
+  }, [ready, available, failed, state?.configurationError, restartUpdates, prepareAll, openDesktopUpdate, checkAll])
   return <div className={css.page}>
     <header className={css.heading}><div><h2>{t('updates.center')}</h2></div>
       <a href="https://zerowallscience.org/" target="_blank" rel="noreferrer">{t('updates.website')}</a></header>
@@ -43,12 +51,7 @@ export function UpdatesSection({ t, useDesktopUpdate, openDesktopUpdate, checkAl
         <p role={failed ? 'alert' : 'status'}>{summary}</p>
       </div>
       <div className={css.actions}>
-        <Button variant={ready || available ? 'primary' : 'outline'} disabled={busy || state?.configured === false} onClick={() => {
-          if (ready) restartUpdates()
-          else if (available) void prepareAll()
-          else if (failed && state?.configurationError === undefined) openDesktopUpdate()
-          else void checkAll()
-        }}>
+        <Button variant={ready || available ? 'primary' : 'outline'} disabled={busy || state?.configured === false} onClick={applyUpdate}>
           {ready ? t('updates.restart') : available ? t('updates.updateAll') : failed && state?.configurationError === undefined ? t('desktop.update.retry') : t('updates.check')}
         </Button>
       </div>
@@ -67,8 +70,12 @@ export function HostRuntimeUpdateRow({ t, useDesktopUpdate, openHostRuntimeUpdat
   & Pick<InjectFace<UpdatesInjected>, 'useDesktopUpdate' | 'openHostRuntimeUpdate'>) {
   const view = useDesktopUpdate(value => value)
   const runtime = view.presentation?.hostRuntime
-  const prepare = runtime?.phase === 'available' || runtime?.phase === 'error'
-  const open = useCallback(() => { openHostRuntimeUpdate(prepare) }, [openHostRuntimeUpdate, prepare])
+  const [component, select] = useState('')
+  const prepare = runtime?.phase === 'available'
+  const open = useCallback(() => {
+    if (component) openHostRuntimeUpdate(prepare, component)
+    else openHostRuntimeUpdate(prepare)
+  }, [openHostRuntimeUpdate, prepare, component])
   if (runtime === undefined) return null
   const busy = view.opening || ['checking', 'downloading', 'extracting', 'verifying'].includes(runtime.phase)
   const status = runtime.phase === 'checking' ? t('desktop.update.checking')
@@ -78,11 +85,24 @@ export function HostRuntimeUpdateRow({ t, useDesktopUpdate, openHostRuntimeUpdat
         : runtime.phase === 'verifying' ? t('desktop.update.verifying')
           : runtime.phase === 'staged' ? t('updates.hostRuntime.staged')
             : runtime.phase === 'error' || view.failed ? t('updates.hostRuntime.failed') : undefined
-  const action = runtime.phase === 'staged' ? 'updates.restart' : runtime.phase === 'available' || runtime.phase === 'error'
+  const action = runtime.phase === 'staged' ? 'updates.restart' : runtime.phase === 'available'
     ? 'updates.hostRuntime.stage' : 'updates.check'
   return <article className={css.runtime} aria-label={t('updates.hostRuntime.title')} aria-busy={busy}>
     <div className={css.runtimeInfo}><h4>{t('updates.hostRuntime.title')}</h4>
       <span>{runtime.activeVersion ?? '—'}{runtime.candidateVersion !== undefined && runtime.candidateVersion !== runtime.activeVersion ? ` → ${runtime.candidateVersion}` : ''}</span>
+      <select className={css.component} value={component} disabled={busy || runtime.phase === 'staged'}
+        aria-label={t('updates.hostRuntime.title')} onChange={(event) => {
+          select(event.target.value)
+          openHostRuntimeUpdate(false, event.target.value || undefined)
+        }}>
+        <option value="">{t('updates.hostRuntime.title')}</option>
+        {components.map(key =>
+          <option key={key} value={key}>{t(`updates.component.${key}`)}</option>)}
+      </select>
+      {runtime.changes?.map((change) => {
+        const key = components.find(name => name === change.name)
+        return <p key={change.name}>{key ? t(`updates.component.${key}`) : change.name} {change.from} → {change.to}</p>
+      })}
       {status === undefined ? null : <p role={runtime.phase === 'error' || view.failed ? 'alert' : 'status'}>{status}</p>}
       {runtime.phase === 'downloading' ? <progress max={100} value={runtime.percent ?? 0} aria-label={t('updates.hostRuntime.title')} /> : null}
     </div>

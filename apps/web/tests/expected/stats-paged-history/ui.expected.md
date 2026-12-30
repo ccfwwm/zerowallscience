@@ -294,7 +294,8 @@
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
-- 'button "Agent preset: Standard mode"': Standard mode
+- 'button "Session mode: Legacy mode"': Legacy mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "28 turns 28 steps"
+- button "28 turns 28 steps · {{throughput}} tok/s": 28 turns 28 steps{{throughput}} tok/s
+- button "100 tok · Cache hit 0%": 100 tokCache hit 0%

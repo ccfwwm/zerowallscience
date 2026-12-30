@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, relative, resolve } from 'node:path'
-import { desktopNodeEnvironment } from '../src/node-environment.ts'
+import { bundledNodeExecutable, desktopNodeEnvironment } from '../src/node-environment.ts'
 import { createRuntimeProjectMetadata } from '../src/project-manager.ts'
 import { ZEROWALL_PROFILE_OVERRIDES } from '../src/default-plugins.ts'
 import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
@@ -34,13 +34,13 @@ import {
 import {
   signMacOSRuntime,
 } from './macos-runtime.ts'
-import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+import { desktopTargetPlatform, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { desktopRuntimeFileExclusion } from './runtime-file-policy.ts'
 import { deduplicateRuntimeZod, runtimeSizeReport } from './runtime-size.ts'
 import { verifyAppCastHelper } from './verify-app-cast-helper.ts'
 import { buildCuaAnimator } from './build-cua-animator.ts'
 import { verifyWindowsCuaHelper } from './verify-windows-cua-helper.ts'
-import { downloadRuntimeNpmPackage } from '../../../scripts/primary-runtime/prepare.ts'
+import { readCuaApplication } from '../../../scripts/cua-helper/payload.ts'
 import { selectOfficeEngine } from '../../../scripts/libreoffice-packages.mjs'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
@@ -51,7 +51,10 @@ const STORE_ROOT = BUILD_PATHS.pnpmStore
 const RUNTIME_ROOT = BUILD_PATHS.runtime
 const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
 const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
-const NODE = preparedElectronExecutable(BUILD_PATHS.electron, desktopTargetPlatform(resolveDesktopBuildTarget()).platform)
+const TARGET = desktopTargetPlatform(resolveDesktopBuildTarget())
+const NODE = bundledNodeExecutable(join(RUNTIME_ROOT, 'primary-runtime'), TARGET.platform)
+// A Windows cross-build runs pnpm on the build host and resolves native packages for the target CPU.
+const BUILD_NODE = TARGET.platform === 'win32' && TARGET.arch !== process.arch ? process.execPath : NODE
 const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
 
 function manifestVersion(path: string, subject: string): string {
@@ -85,7 +88,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
     const userConfig = join(config, 'npmrc')
     mkdirSync(config, { recursive: true })
     writeFileSync(userConfig, '')
-    const child = spawn(NODE, [
+    const child = spawn(BUILD_NODE, [
       '--expose-internals',
       PNPM,
       `--config.registry=${registry}`,
@@ -96,17 +99,20 @@ function runPnpm(args: readonly string[]): Promise<void> {
       '--config.enable-global-virtual-store=false',
       `--config.userconfig=${userConfig}`,
       command,
+      `--os=${TARGET.platform}`,
+      `--cpu=${TARGET.arch}`,
       ...commandArgs,
     ], {
       cwd: BUILD_ROOT,
       env: {
         ...Object.fromEntries(Object.entries(process.env).filter(([name]) => (
-          name !== 'NODE_OPTIONS' && name !== 'NODE_PATH' && !/^DSH_DESKTOP_/u.test(name) && !/^(?:npm|pnpm|corepack)_/iu.test(name)
+          name !== 'NODE_OPTIONS' && name !== 'NODE_PATH' && name !== 'ELECTRON_RUN_AS_NODE' && !/^DSH_DESKTOP_/u.test(name) && !/^(?:npm|pnpm|corepack)_/iu.test(name)
         ))),
         NPM_CONFIG_REGISTRY: registry,
         NPM_CONFIG_STORE_DIR: STORE_ROOT,
         NPM_CONFIG_USERCONFIG: userConfig,
-        ...desktopNodeEnvironment(NODE, join(RUNTIME_ROOT, 'bin'), {}),
+        npm_config_arch: TARGET.arch,
+        ...desktopNodeEnvironment(BUILD_NODE, join(RUNTIME_ROOT, 'bin'), {}),
         PATH: `${join(RUNTIME_ROOT, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
         XDG_CACHE_HOME: join(STORE_ROOT, 'metadata-cache'),
         XDG_CONFIG_HOME: config,
@@ -159,13 +165,6 @@ async function main(): Promise<void> {
         recursive: true, dereference: true,
         filter: source => desktopRuntimeFileExclusion(relative(modules, source), target, officeEngine) === undefined,
       })
-      if (targetName === 'linux-x64') {
-        await downloadRuntimeNpmPackage({
-          name: '@janhapke/sharp-electron', version: '0.35.4-electron.1',
-          url: 'https://registry.npmjs.org/@janhapke/sharp-electron/-/sharp-electron-0.35.4-electron.1.tgz',
-          integrity: 'sha512-a8G1T2Cs+SND8Be61gJspHNoUXXVQujbfnHr1+a6IxsPgDNSId58LjiL+HMPg0pCxyMY7aC8U/INRWRp7G7RXQ==',
-        }, join(DSH_OUTPUT_ROOT, 'node_modules', 'sharp'), BUILD_PATHS.downloads)
-      }
     })
     verifyBundledPluginVersions(join(DSH_OUTPUT_ROOT, 'node_modules'), resolve(APP_ROOT, '../desktop-host/package.json'), join(DSH_OUTPUT_ROOT, 'bundled-plugins.json'))
     const deduplicated = deduplicateRuntimeZod(join(DSH_OUTPUT_ROOT, 'node_modules'))
@@ -193,7 +192,8 @@ async function main(): Promise<void> {
       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:cua-animator',
         async () => { buildCuaAnimator(DSH_OUTPUT_ROOT, target) })
     }
-    if (process.platform === 'darwin' && process.env.DSH_DESKTOP_UNSIGNED !== '1') {
+    if (target.platform === 'darwin' && process.env.DSH_DESKTOP_UNSIGNED !== '1') {
+      readCuaApplication(join(DSH_OUTPUT_ROOT, 'node_modules/@deepseek-ai/dsh-cua-macos/native/bin', `darwin-${target.arch}`))
       const cacheDirectory = resolveMacOSSignatureCacheDirectory(process.env, BUILD_PATHS.root)
       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:dsh-native', () => signMacOSRuntime(DSH_OUTPUT_ROOT, resolveDesktopAppId(process.env), resolveMacOSSigningEnvironment(process.env), target.arch, cacheDirectory))
       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:primary-native', () => signMacOSRuntime(join(RUNTIME_ROOT, 'primary-runtime'), resolveDesktopAppId(process.env), resolveMacOSSigningEnvironment(process.env), target.arch, cacheDirectory, 'primary'))

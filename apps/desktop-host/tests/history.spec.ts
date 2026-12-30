@@ -55,7 +55,7 @@ it('keeps the preferred Session, imports numbered recovery data and records conf
   const report = join(migration, 'zerowall-v9/history-v1/fixed-home-result.json')
   expect(JSON.parse(await readFile(report, 'utf8')).conflicts).toHaveLength(1)
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root: preparation.root, compression: 'zstd' })
+  await ctx.use(JsonlSessionPersistence, { root: preparation.root, compression: 'zstd' })
   expect((await ctx.sessionPersistence.list()).map(item => item.header.id).sort()).toEqual(['recover', 'same'])
   const session = await ctx.sessionPersistence.open(SessionId('same'), 'read')
   try { expect((await session.read()).events).toEqual(events) }
@@ -127,7 +127,7 @@ it('retains every compressed body frame and reads the imported conversation thro
     JsonlSessionPersistence.decompressZstdFrame(target.subarray(frame.start, frame.end))))
   expect(Buffer.concat(decoded)).toEqual(Buffer.concat([header, body]))
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root: prepared.root, compression: 'zstd' })
+  await ctx.use(JsonlSessionPersistence, { root: prepared.root, compression: 'zstd' })
   const handle = await ctx.sessionPersistence.open(SessionId('conversation'), 'read')
   try { expect((await handle.read()).events).toEqual(events) }
   finally { await handle.close() }
@@ -165,7 +165,7 @@ it('keeps the real backend available beside corrupt, misplaced, unsupported and 
   expect(prepared.imported).toBe(1)
   expect(prepared.failures).toHaveLength(4)
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root: prepared.root, compression: 'zstd' })
+  await ctx.use(JsonlSessionPersistence, { root: prepared.root, compression: 'zstd' })
   expect((await ctx.sessionPersistence.list()).map(item => item.header.id)).toEqual(['healthy'])
 })
 
@@ -187,7 +187,7 @@ it('starts a persistent recovery store when the active directory is unusable and
   expect(prepared.failures).toContain('active-root')
   expect(await readFile(join(f.root, 'sessions-desktop'), 'utf8')).toBe('retained broken directory entry')
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root: prepared.root, compression: 'zstd' })
+  await ctx.use(JsonlSessionPersistence, { root: prepared.root, compression: 'zstd' })
   expect((await ctx.sessionPersistence.list()).map(item => item.header.id)).toEqual(['healthy'])
   await rm(join(f.root, 'sessions-desktop'))
   const next = await prepareDesktopHistory(f.root)
@@ -207,7 +207,7 @@ it('isolates mixed active encodings without losing newer active conversations or
   expect(prepared.root).toBe(join(f.root, 'sessions-desktop-recovery'))
   expect(prepared.failures).toContain('active-root')
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root: prepared.root, compression: 'zstd' })
+  await ctx.use(JsonlSessionPersistence, { root: prepared.root, compression: 'zstd' })
   expect((await ctx.sessionPersistence.list()).map(item => item.header.id).sort()).toEqual(['healthy', 'newer'])
   expect(await readFile(path)).toEqual(f.bytes('newer'))
   expect(await readFile(original)).toEqual(f.bytes('healthy'))
@@ -228,7 +228,7 @@ it('keeps healthy active history usable beside a damaged header and a malformed 
   expect(prepared.root).toBe(first.root)
   expect(prepared.failures).toContain('recovery-root-unavailable')
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root: prepared.root, compression: 'zstd' })
+  await ctx.use(JsonlSessionPersistence, { root: prepared.root, compression: 'zstd' })
   expect((await ctx.sessionPersistence.list()).map(item => item.header.id)).toEqual(['healthy'])
   const handle = await ctx.sessionPersistence.open(SessionId('healthy'), 'read')
   try { expect((await handle.read()).events).toEqual([]) }
@@ -248,7 +248,7 @@ it('repairs a second unusable store without reusing primary checkpoints and pers
   expect(prepared.root).toBe(join(f.root, 'sessions-desktop-recovery-2'))
   expect(prepared.imported).toBe(1)
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root: prepared.root, compression: 'zstd' })
+  await ctx.use(JsonlSessionPersistence, { root: prepared.root, compression: 'zstd' })
   const writer = await ctx.sessionPersistence.open(SessionId('retained'), 'write')
   try { await writer.append(oneTurnLog()) }
   finally { await writer.close() }

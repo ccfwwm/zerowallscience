@@ -20,8 +20,10 @@ import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type {} from '@deepseek-ai/dsh-session-data'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-workspace'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { EnvironmentStore, Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import { harnessExportSource } from './export-requests.ts'
 import { importDeepseekChatExport } from './importer.ts'
+import type { DeepseekChatImportWorkspace } from './importer.ts'
 import { ACCOUNT_PATH, UPLOAD_PATH } from './protocol.ts'
 import { createAccountRoute, createUploadRoute } from './upload.ts'
 import type { ImportClaim, UploadRouteHandler } from './upload.ts'
@@ -29,7 +31,8 @@ import type { DeepseekChatImportLimits } from './types.ts'
 
 export { ExportEntryError, ExportSourceError } from './archive.ts'
 export { ExportConversationError } from './conversation.ts'
-export type { AccountExportArchive, AccountExportRequest, AccountExportSource } from './account-export.ts'
+export type { AccountExportArchive, AccountExportRequest } from './account-export.ts'
+export type { AccountExportAccess, AccountExportSource, ChatHistoryExport, ChatHistoryExportRequestOutcome } from './export-requests.ts'
 export type { ExportArchive, ExportEntryErrorCode } from './archive.ts'
 export type { ConvertConversationOptions, ConvertedConversation, ExportConversationErrorCode } from './conversation.ts'
 export type { DeepseekChatImportDependencies, DeepseekChatImportRequest, DeepseekChatImportWorkspace } from './importer.ts'
@@ -59,6 +62,23 @@ export interface Config {
   exportPollIntervalMs: number
   /** Account import: longest wait, in milliseconds, for the server to finish the export; the server-side export continues after it. */
   exportWaitTimeoutMs: number
+  /** Account import: deadline, in milliseconds, of each request that asks for an export or reads its task. */
+  exportRequestTimeoutMs: number
+}
+
+/**
+ * Describe a registry Workspace as the importer reads it.
+ * @param environments - the registry's environments.
+ * @param workspace - the registered Workspace, or undefined for an unknown id.
+ * @returns the id, the main directory of the default environment, and the attach operation; undefined for an unknown id.
+ */
+function importTarget(environments: EnvironmentStore, workspace: Workspace | undefined): DeepseekChatImportWorkspace | undefined {
+  if (workspace === undefined) return undefined
+  return {
+    id: workspace.id,
+    path: environments.mainDirectory(workspace.defaultEnvironmentId),
+    attachSession: sessionId => workspace.attachSession(sessionId),
+  }
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -90,6 +110,8 @@ export default class DeepseekChatImportService extends TypertRemoteService {
     exportWaitTimeoutMs: Schema.natural().min(1).default(30 * 60 * 1000)
       .description('Account import: longest wait, in milliseconds, for the server to finish the export; '
         + 'the server-side export continues after it.'),
+    exportRequestTimeoutMs: Schema.natural().min(1).max(120_000).default(30_000)
+      .description('Account import: deadline, in milliseconds, of each request that asks for an export or reads its task.'),
   })
 
   /** The running import, which owns the single import slot. */
@@ -102,7 +124,7 @@ export default class DeepseekChatImportService extends TypertRemoteService {
       stagingDirectory: config.stagingDirectory,
       claim: () => this.claim(),
       // The registry lookup validates the wire id; an unknown id answers undefined.
-      workspace: id => ctx.workspaceRegistry.get(id as WorkspaceId),
+      workspace: id => importTarget(ctx.workspaceRegistry.environments, ctx.workspaceRegistry.get(id as WorkspaceId)),
       import: (archiveFd, workspace, onProgress, signal) => importDeepseekChatExport({
         sessionData: ctx.sessionData,
         agents: ctx.agents,
@@ -130,7 +152,10 @@ export default class DeepseekChatImportService extends TypertRemoteService {
         fetch: createAccountRoute({
           ...handler,
           // The account service is optional and may be replaced, so each request reads the one mounted now.
-          account: () => ctx.get('deepseekAccount'),
+          account: () => {
+            const account = ctx.get('deepseekAccount')
+            return account === undefined ? undefined : harnessExportSource(account, config.exportRequestTimeoutMs)
+          },
           pollIntervalMs: config.exportPollIntervalMs,
           waitTimeoutMs: config.exportWaitTimeoutMs,
         }),

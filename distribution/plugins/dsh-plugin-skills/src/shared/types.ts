@@ -18,9 +18,11 @@ export interface ManagedSkill {
   path?: string
   license?: string
   requirements: string[]
-  /** Exact version from the effective instruction file, independent of its source revision. */
-  version?: string
   revision?: string
+  version?: string
+  notes?: Record<string, string>
+  removed?: boolean
+  bundled?: boolean
 }
 /** One curated instruction bundle and its optional local dependency capability. */
 export interface CatalogSkill {
@@ -32,6 +34,9 @@ export interface CatalogSkill {
   license: string
   capabilityId: string
   requirements: string[]
+  version?: string
+  notes?: Record<string, string>
+  invocation?: { modelInvocable: boolean; userInvocable: boolean }
   /** Content revision declared by the bundled skill. */
   revision?: string
   /** Source snapshot identity for reproducible bundled skill audits. */
@@ -84,11 +89,11 @@ export interface ImportPreview {
   id: string
   source: string
   commit?: string
-  skills: { name: string; description: string; relativePath: string; conflict: boolean }[]
+  skills: { name: string; description: string; relativePath: string; conflict: boolean; diff?: { before: string; after: string; truncated: boolean } }[]
 }
 /** Management operations accept an optional current workspace, never an installation path. */
 export interface SkillsRequest {
-  action: 'list' | 'detail' | 'set-enabled' | 'set-topic' | 'preview' | 'install' | 'remove' | 'activate'
+  action: 'list' | 'detail' | 'set-enabled' | 'set-topic' | 'preview' | 'install' | 'remove' | 'restore' | 'activate'
   cwd?: string
   id?: string
   name?: string

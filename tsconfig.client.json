@@ -14,6 +14,11 @@
     "types": ["node"]
   },
   "include": [
+    // Load Client tests importing `@deepseek-ai/cordis` before Cordis-free Desktop tests that pull
+    // `.d.ts` event augmentations (`deepseek-account/types`), so TypeScript binds `vendor/cordis`'s
+    // own `./context.ts` augmentations before merging external `declare module '@deepseek-ai/cordis'`.
+    "packages/client/*/tests/**/*.ts",
+    "packages/client/*/tests/**/*.tsx",
     // The native/renderer keyboard fixture imports only these Cordis-free Desktop modules.
     "apps/desktop/tests/keyboard.spec.ts",
     "apps/desktop/src/keyboard.ts",
@@ -28,8 +33,6 @@
     "packages/client/*/src/css-modules.d.ts",
     "packages/computer-use/*/src/css-modules.d.ts",
     "packages/experimental/*/src/css-modules.d.ts",
-    "packages/client/*/tests/**/*.ts",
-    "packages/client/*/tests/**/*.tsx",
     "benchmarks/**/*.client.ts",
     "benchmarks/**/*.client.tsx",
     "benchmarks/support/**/*.ts",
@@ -38,15 +41,9 @@
     "packages/*/*/tests/**/*.client.tsx",
     "packages/*/*/tests/**/*.client.ts",
     "packages/extensions/ui-cordis/src/css-modules.d.ts",
-    "packages/client/tsdown.client.ts",
-    "scripts/client-build-environment.ts",
+    "scripts/client-bundle-chunk-deps-meta.ts",
     "scripts/shipped-locales.ts",
-    "scripts/bundle-input-isolation.ts",
-    "scripts/experimental-package-policy.ts",
-    "scripts/test-css-identifier.ts",
-    "scripts/*.client.spec.ts",
-    "scripts/client-bundle-css.spec.ts",
-    "scripts/client-bundle-purity.spec.ts"
+    "scripts/*.client.spec.ts"
   ],
   // Host unit tests (`*.host.spec.ts`), e2e tests (`*.host.e2e.ts`), and fixtures
   // (`*.host.ts`) belong to the host aggregate, which excludes `*.client.*`
@@ -79,26 +76,20 @@
 
     { "path": "./packages/client/ui-sidebar-terminal" },
     { "path": "./packages/api/terminal-controller/tsconfig.client.json" },
-    // Producer-to-UI spill tests use the ptc-runtime contract with the real tool registry.
-    { "path": "./packages/ptc-runtime/ptc-runtime" },
-    { "path": "./packages/core/tool-registry-native" },
-    { "path": "./packages/core/tool-registry-ptc" },
-    { "path": "./packages/client/ui-settings-account" },
+    { "path": "./packages/client/ui-settings-account/tsconfig.client.json" },
     { "path": "./packages/client/ui-account-notifications" },
-    // Shared leaf: web e2e boots the real host webserver (fixture + real-host
-    // smoke policy). webserver has zero workspace deps and no cordis merge,
-    // so it cannot drag host-side Context augmentation into this program.
-    { "path": "./packages/host/webserver" },
-    // Compaction seam: ui-chat type-imports the canonical checkpoint contract
-    // from the cordis-free dsh-compaction/checkpoint leaf. Composite rootDir
-    // rules make that path depend on this project reference.
-    { "path": "./packages/compaction/compaction" },
+    // Shared leaf: Client boot code type-imports ./types; the HTTP service and
+    // webserver/* events stay in the Host leaf.
+    { "path": "./packages/host/webserver/tsconfig.client.json" },
+    // Compaction type vocabulary: Client packages type-import ./types; the
+    // Host service and checkpoint runtime stay in the Host leaf.
+    { "path": "./packages/compaction/compaction/tsconfig.client.json" },
     { "path": "./packages/client/store" },
     { "path": "./packages/client/ui-react" },
     { "path": "./packages/client/ui-slots" },
     { "path": "./packages/client/ui-attachment" },
     { "path": "./packages/client/ui-primitives" },
-    { "path": "./packages/client/modules" },
+    { "path": "./packages/client/modules/tsconfig.client.json" },
     { "path": "./packages/client/script-realm" },
     { "path": "./packages/client/script-realm-iframe" },
     { "path": "./packages/experimental/inspector/tsconfig.client.json" },
@@ -108,6 +99,7 @@
     { "path": "./packages/experimental/session-inspector" },
     { "path": "./packages/experimental/client-ui-slot-inspector" },
     { "path": "./packages/experimental/client-ui-forge/tsconfig.client.json" },
+    { "path": "./packages/experimental/client-ui-worktree/tsconfig.client.json" },
     { "path": "./packages/experimental/client-ui-im-connector/tsconfig.client.json" },
     { "path": "./packages/client/config" },
     { "path": "./packages/client/hmr/tsconfig.client.json" },
@@ -116,8 +108,10 @@
     { "path": "./packages/host/device-hub/tsconfig.client.json" },
     { "path": "./packages/client/remote-connection/tsconfig.client.json" },
     { "path": "./packages/typert/registry" },
+    { "path": "./packages/typert/api-extractor/tsconfig.client.json" },
     { "path": "./packages/api/gateway/tsconfig.client.json" },
     { "path": "./packages/api/session-controller/tsconfig.client.json" },
+    { "path": "./packages/api/job-controller/tsconfig.client.json" },
     { "path": "./packages/api/remote-access/tsconfig.client.json" },
     { "path": "./packages/api/workspace-controller/tsconfig.client.json" },
     { "path": "./packages/api/remotes/tsconfig.client.json" },
@@ -125,7 +119,6 @@
     { "path": "./packages/extensions/ui-cordis" },
     { "path": "./packages/test-support/client-runtime" },
     { "path": "./packages/test-support/remote-mock" },
-    { "path": "./packages/test-support/tool-testkit" },
     { "path": "./packages/client/shortcuts/tsconfig.client.json" },
     { "path": "./packages/client/ui-shortcuts" },
     { "path": "./packages/client/ui-context-menu" },
@@ -139,9 +132,10 @@
     { "path": "./packages/client/ui-conversation/tsconfig.client.json" },
     { "path": "./packages/client/ui-tool/tsconfig.client.json" },
     { "path": "./packages/client/ui-deliverables/tsconfig.client.json" },
-    { "path": "./packages/client/ui-workflow-run" },
     { "path": "./packages/client/ui-workspace/tsconfig.client.json" },
+    { "path": "./packages/client/input-trigger" },
     { "path": "./packages/client/ui-input-trigger" },
+    { "path": "./packages/client/commands" },
     { "path": "./packages/client/ui-commands" },
     { "path": "./packages/client/ui-skill" },
     { "path": "./packages/client/ui-reference" },
@@ -152,6 +146,7 @@
     { "path": "./packages/client/ui-dockkit" },
     { "path": "./packages/client/ui-sidebar-right" },
     { "path": "./packages/client/ui-entry-customization" },
+    { "path": "./packages/client/ui-code-viewer" },
     { "path": "./packages/client/ui-sidebar-documentpreview/tsconfig.client.json" },
     { "path": "./packages/client/ui-sidebar-browser/tsconfig.client.json" },
     { "path": "./packages/client/ui-sidebar-files" },
@@ -166,13 +161,14 @@
     { "path": "./packages/client/ui-message-feedback" },
     { "path": "./packages/client/ui-connector-account/tsconfig.client.json" },
     { "path": "./packages/client/ui-model-selection" },
-    { "path": "./packages/client/ui-agent-preset" },
+    { "path": "./packages/client/ui-agent-preset/tsconfig.client.json" },
     { "path": "./packages/client/ui-permission-presets" },
     { "path": "./packages/client/ui-plan" },
     { "path": "./packages/client/ui-settings-shell" },
     { "path": "./packages/client/ui-settings-agent-loop" },
     { "path": "./packages/computer-use/cua/tsconfig.client.json" },
     { "path": "./packages/experimental/timeline/tsconfig.client.json" },
+    { "path": "./packages/experimental/auto-review/tsconfig.client.json" },
     { "path": "./packages/client/ui-settings-session-log" },
     { "path": "./packages/client/ui-settings-subagent" },
     { "path": "./packages/client/ui-settings-web-search" },
@@ -194,8 +190,9 @@
     { "path": "./packages/client/ui-session-status/tsconfig.client.json" },
     { "path": "./packages/client/resources" },
     { "path": "./packages/api/workspace-files/tsconfig.client.json" },
-    { "path": "./packages/client/web" },
-    { "path": "./packages/context/file-reference" },
+    { "path": "./packages/client/web/tsconfig.client.json" },
+    // Shared grammar/types only; the Host file-reference service stays in its Host leaf.
+    { "path": "./packages/context/file-reference/tsconfig.client.json" },
     { "path": "./apps/web" }
   ]
 }

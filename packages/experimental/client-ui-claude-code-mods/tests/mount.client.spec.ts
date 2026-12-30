@@ -67,14 +67,14 @@ async function fixture() {
   const pressBand = vi.fn(async (_sessionId: SessionId, generation: number, actionId: string) => actionId === 'a0'
     ? { ok: true as const, value: { generation: generation + 1, tree: null } satisfies SurfaceSnapshot }
     : { ok: false as const, error: new RemoteError('gateway/bad-request', `no action ${actionId}`, {}) })
-  ctx.provide('remote.claudeCodeMods', { watchBand, pressBand })
+  ctx.provide('remote:claudeCodeMods', { watchBand, pressBand })
   ctx.provide('locale', new LocaleRuntime(ctx))
   const warn = vi.fn()
   ctx.logger.warn = warn as never
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: { 'conversation.input.dock': { kind: 'list', scope: 'session' } } } as never, () => null)
   let dispose: (() => Promise<void>) | undefined
-  const fiber = ctx.plugin({ inject: [...inject], apply: async (plugin: Context) => { dispose = await mountModsBand(plugin, REMOTE) } })
+  const fiber = ctx.use({ inject: [...inject], apply: async (plugin: Context) => { dispose = await mountModsBand(plugin, REMOTE) } })
   await fiber
   const entry = ctx.slots.entries('conversation.input.dock').find(candidate => candidate.component === Band)
   if (entry === undefined || dispose === undefined) throw new Error('the band registered no dock entry')
@@ -130,11 +130,11 @@ it('withdraws the Remote mount when the registration fails', async () => {
     async $mount() { return unmount }
   }
   new Remote()
-  ctx.provide('remote.claudeCodeMods', { watchBand: vi.fn(), pressBand: vi.fn() })
+  ctx.provide('remote:claudeCodeMods', { watchBand: vi.fn(), pressBand: vi.fn() })
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   vi.spyOn(ctx.slots, 'inject').mockImplementationOnce(() => { throw new Error('slot failed') })
-  const fiber = ctx.plugin({ inject: [...inject], apply: (plugin: Context) => mountModsBand(plugin, REMOTE) })
+  const fiber = ctx.use({ inject: [...inject], apply: (plugin: Context) => mountModsBand(plugin, REMOTE) })
   await expect(fiber).rejects.toThrow('slot failed')
   expect(unmount).toHaveBeenCalled()
 })

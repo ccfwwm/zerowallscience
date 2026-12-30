@@ -15,8 +15,8 @@ it('persists Claude process records and reopens the session with its plugin voca
   const root = await mkdtemp(join(tmpdir(), 'zws-claude-history-'))
   let ctx = new Context()
   try {
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
     const id = SessionId('claude-history-restart')
     const session = await createUnpublishedSession(ctx, { id })
     session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Inspect the project' }] }), { surfaceOp: 'append' })
@@ -37,8 +37,8 @@ it('persists Claude process records and reopens the session with its plugin voca
     ctx = new Context()
     // Only the DSH backend is mounted: the Claude service and its vocabulary
     // are absent, as after plugin removal or a normal cold startup.
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
     const reader = await ctx.sessionPersistence.open(id, 'read')
     try {
       const stored = await reader.read()

@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AiCloudImageGenerator } from '../src/host/generator.js'
 import { apply, createImageConfiguration, renderImageResult } from '../src/host/index.js'
 import { AiCloudClient } from '@zerowall/dsh-plugin-ai-cloud/account'
-import { recordVisualAsset } from '../../dsh-pptcreate/src/workflow/visual-assets.js'
 import type { AiCloudMediaModel } from '@zerowall/dsh-plugin-ai-cloud/account-types'
 import type { AccountSecretStore } from '@zerowall/dsh-plugin-ai-cloud/account'
 import { assertCredentialKey } from '../../../tests/support/credentials.ts'
@@ -29,6 +28,8 @@ it('loads bundled image instructions from the package resource directory', async
   const [descriptor] = await provider.list()
   const skill = await provider.get(descriptor!)
   expect(skill?.content).toContain('generate_image')
+  expect(skill?.content).toContain('edit_image')
+  expect(skill?.content).not.toMatch(/zerowall-presentation|presentation_|media-create|media_job|ppt_/u)
 })
 
 class MemorySecrets implements AccountSecretStore {
@@ -551,21 +552,18 @@ describe('AI Cloud image generation and editing', () => {
     expect(getImageQuality).toHaveBeenCalledOnce()
     expect(readMediaModelSelections).not.toHaveBeenCalled()
   })
-  it('records a seed/style edit as a verified independent presentation asset', async () => {
+  it('records both input images and the provider prompt in the edit receipt', async () => {
     const workspace = await root()
     const png = await raster()
     const service = generator(vi.fn(async () => imageResponse(png, { revised_prompt: 'Scientific visual without labels' })) as typeof fetch)
     const style = await service.generate({ prompt: 'scientific style', outputPath: 'style.png' }, workspace)
-    await recordVisualAsset(workspace, { manifest: 'visual-assets.json', image: style.path, assetId: 'style-1', role: 'style-candidate' })
     const seed = await service.generate({ prompt: 'scientific seed', outputPath: 'seed.png' }, workspace)
     const edited = await service.edit({ prompt: 'preserve seed, use style second', inputPaths: [seed.path, style.path], outputPath: 'final.png' }, workspace)
-    const asset = await recordVisualAsset(workspace, { manifest: 'visual-assets.json', image: edited.path, assetId: 'slide-1-art', role: 'illustration', slideNumber: 1, styleReferenceIds: ['style-1'], sourceSeedPath: seed.path })
-    expect(asset).toMatchObject({ model: edited.model, width: 8, height: 6, requestedQuality: edited.requestedQuality, actualQuality: edited.actualQuality, revisedPrompt: 'Scientific visual without labels' })
-    expect(asset.inputImageHashes).toHaveLength(2)
-    expect(asset.sha256).toBe(edited.sha256)
-    expect(JSON.parse(await readFile(join(workspace, 'visual-assets.json'), 'utf8')).assets).toHaveLength(2)
-    await writeFile(edited.path, 'corrupted asset')
-    await expect(recordVisualAsset(workspace, { manifest: 'visual-assets.json', image: edited.path, assetId: 'bad', role: 'illustration' })).rejects.toThrow()
+    const receipt = JSON.parse(await readFile(edited.receiptPath!, 'utf8'))
+    expect(receipt).toMatchObject({
+      model: edited.model, actualWidth: 8, actualHeight: 6, revisedPrompt: 'Scientific visual without labels',
+      inputImageHashes: [seed.sha256, style.sha256], sha256: edited.sha256,
+    })
   })
   it('uses current environment quality unless the task explicitly requests another value', async () => {
     const workspace = await root()

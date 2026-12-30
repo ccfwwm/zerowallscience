@@ -632,7 +632,7 @@ describe('zotero_changes tool', () => {
         { foregroundWaitMs: 20 },
         {
           compose: async (ctx) => {
-            await ctx.plugin(TestJobRegistry)
+            await ctx.use(TestJobRegistry)
           },
         },
       )
@@ -663,7 +663,7 @@ describe('zotero_changes tool', () => {
         { foregroundWaitMs: 1000 },
         {
           compose: async (ctx) => {
-            await ctx.plugin(TestJobRegistry)
+            await ctx.use(TestJobRegistry)
           },
         },
       )

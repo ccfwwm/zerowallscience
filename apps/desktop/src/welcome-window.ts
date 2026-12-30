@@ -30,6 +30,7 @@ export function welcomeWindowOptions(platform: NodeJS.Platform, locale: DesktopL
         : join(app.getAppPath(), 'resources', 'icon-windows.png'),
     } : {}),
     backgroundColor: platform === 'darwin' || platform === 'win32' ? '#00000000' : '#FFFFFF',
+    ...(platform === 'linux' ? { frame: false, autoHideMenuBar: true } : {}),
     ...(platform === 'darwin' ? {
       titleBarStyle: 'hidden',
       trafficLightPosition: { x: 21, y: 21 },

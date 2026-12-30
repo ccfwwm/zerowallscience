@@ -55,10 +55,10 @@ async function boot(enabled = true) {
     { writeEnabled: enabled },
     {
       compose: async (ctx) => {
-        await ctx.plugin(PanelSessions)
-        await ctx.plugin(PanelAccess)
-        await ctx.plugin(StubApproval)
-        await ctx.plugin(ApprovingQuestions)
+        await ctx.use(PanelSessions)
+        await ctx.use(PanelAccess)
+        await ctx.use(StubApproval)
+        await ctx.use(ApprovingQuestions)
       },
     },
   )

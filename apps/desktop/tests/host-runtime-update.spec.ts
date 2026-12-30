@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { link, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { c as createTar } from 'tar'
@@ -55,8 +55,10 @@ it('checks archive bytes before extracting and stages only safe host entries', a
   const manifest = signedManifest(archive, keys.privateKey)
   const feed = signedFeed(manifest, keys.privateKey)
   const store = join(root, 'store')
-  const state: HostRuntimeState = { schemaVersion: 1, active: { version: '9.1.0', path: 'bundled', verifiedAt: new Date(0).toISOString() } }
+  const state: HostRuntimeState = { schemaVersion: 1, active: { version: '9.0.0', path: 'bundled', verifiedAt: new Date(0).toISOString() } }
   const publicKey = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString()
+  await expect(stageHostRuntime(feed, store, { ...state, active: { ...state.active, version: '9.1.0' } }, expected,
+    publicKey, 'stable-4', async () => new Response(archive))).rejects.toThrow('downgrade')
   await expect(stageHostRuntime(feed, join(root, 'short'), state, expected, publicKey, 'stable-4',
     async () => new Response(archive.subarray(0, -1)))).rejects.toThrow('size mismatch')
   const tampered = Buffer.from(archive); tampered[0] = tampered[0]! ^ 1
@@ -138,4 +140,69 @@ it('reports a stalled download as a retryable failure instead of staying busy', 
     const retried = await updates.stage(root, { schemaVersion: 1, active: { version: '9.0.0', path: 'bundled', verifiedAt: new Date(0).toISOString() } }, expected, publicKey, 'stable-4', async () => new Response(null, { status: 503 }))
     expect(retried.phase).toBe('error')
   } finally { vi.useRealTimers() }
+})
+
+it('checks the requested component and activates only the signed Node executable after staging', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const root = await mkdtemp(join(tmpdir(), 'desktop-module-'))
+  roots.push(root)
+  const source = join(root, 'source')
+  const output = join(root, 'output')
+  const storeRoot = join(root, 'store')
+  const bundledRoot = join(root, 'bundled')
+  await mkdir(bundledRoot)
+  await writeFile(join(bundledRoot, 'desktop-runtime.json'), '{}')
+  const carrier = { ...expected, dshVersion: '0.4.1-alpha.1', productVersion: '9.2.8', nodeVersion: '24.22.3', nodeAbi: '137' }
+  const modules = join(source, 'node_modules', '@deepseek-ai')
+  for (const name of ['dsh', 'dsh-desktop-host', 'dsh-web-frontend', 'libreoffice-kit']) {
+    await mkdir(join(modules, name), { recursive: true })
+    await writeFile(join(modules, name, 'package.json'), JSON.stringify({ name: '@deepseek-ai/' + name, main: 'lib/index.js',
+      version: name === 'libreoffice-kit' ? carrier.libreOfficeKitVersion : carrier.dshVersion }))
+  }
+  await mkdir(join(modules, 'dsh-desktop-host/lib'))
+  await writeFile(join(modules, 'dsh-desktop-host/lib/index.js'), 'host')
+  await mkdir(join(modules, 'dsh-web-frontend/dist'))
+  await writeFile(join(modules, 'dsh-web-frontend/dist/index.html'), 'frontend')
+  await writeFile(join(source, 'desktop-runtime.json'), JSON.stringify({ release: { nodeVersion: carrier.nodeVersion } }))
+  const keys = generateKeyPairSync('ed25519')
+  const publicKey = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString()
+  const key = join(root, 'test.pem')
+  await writeFile(key, keys.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 })
+  await writeFile(join(root, 'node.exe'), 'fixture')
+  const args = [join(import.meta.dirname, '../scripts/package-host-runtime.mjs'), '--component', 'host-node',
+    '--host-node', join(root, 'node.exe'), '--node-version', '24.22.4', '--runtime', source, '--output', output, '--version', '9.2.9',
+    '--product', carrier.productVersion, '--platform', carrier.platform, '--arch', carrier.arch, '--dsh', carrier.dshVersion,
+    '--libreoffice', carrier.libreOfficeKitVersion, '--protocol', carrier.hostProtocolVersion, '--electron', carrier.electronVersion,
+    '--abi', carrier.nodeAbi, '--pnpm', carrier.pnpmVersion, '--python', carrier.pythonVersion, '--key-file', key, '--key-id', 'fixture',
+    '--archive-url', 'https://example.test/releases/9.2.9/host-runtime.tgz']
+  const tools = join(root, 'tools')
+  await mkdir(tools)
+  await writeFile(join(tools, 'runtime.json'), JSON.stringify({ arch: carrier.arch, platform: carrier.platform,
+    node: carrier.nodeVersion, pnpm: carrier.pnpmVersion, python: carrier.pythonVersion }))
+  const alias = join(tools, 'alias')
+  await link(key, alias)
+  const packageWithTools = () => execFileSync(process.execPath, [...args, '--tools', tools], { stdio: 'pipe' })
+  expect(packageWithTools).toThrow('distinct from the signing key')
+  if (process.platform !== 'win32') {
+    await rm(alias)
+    await symlink(join(root, 'node.exe'), alias)
+    expect(packageWithTools).toThrow('Tool link leaves the runtime directory')
+  }
+  execFileSync(process.execPath, args)
+  const bytes = await readFile(join(output, 'latest.json'), 'utf8')
+  const coordinator = new HostRuntimeUpdateCoordinator('9.2.8')
+  const check = (id: string) => coordinator.check('https://example.test/modules/' + id + '/latest.json',
+    carrier, publicKey, 'fixture', async () => new Response(bytes))
+  await expect(check('frontend')).resolves.toMatchObject({ phase: 'idle' })
+  await expect(check('host-node')).resolves.toMatchObject({ phase: 'available', changes: [{ name: 'host-node', from: '24.22.3', to: '24.22.4' }] })
+  const archive = await readFile(join(output, 'releases/9.2.9/host-runtime.tgz'))
+  const state = { schemaVersion: 1 as const, active: { version: '9.2.8', path: 'bundled', verifiedAt: new Date().toISOString() } }
+  await expect(coordinator.stage(storeRoot, state, carrier, publicKey, 'fixture',
+    async () => new Response(archive))).resolves.toMatchObject({ phase: 'staged' })
+  const options = { storeRoot, bundledRoot, bundledVersion: '9.2.8', expected: carrier, publicKey, keyId: 'fixture' }
+  const selected = await resolveHostRuntime(options)
+  expect(selected.selection).toMatchObject({ source: 'external', version: '9.2.9', hostNodePath: join(storeRoot, '9.2.9/host-node/node.exe') })
+  expect(selected.selection.tools).toBeUndefined()
+  await writeFile(join(storeRoot, '9.2.9/host-node/node.exe'), 'tampered')
+  await expect(resolveHostRuntime(options)).resolves.toMatchObject({ selection: { source: 'bundled' } })
 })

@@ -18,19 +18,19 @@
       "path": "../../util/brand"
     },
     {
-      "path": "../../util/values"
-    },
-    {
       "path": "../../credentials/authorization"
     },
     {
       "path": "../../credentials/credentials"
     },
     {
+      "path": "../deepseek-auth"
+    },
+    {
       "path": "../../../vendor/schemastery"
     },
     {
-      "path": "../../host/webserver"
+      "path": "../../host/webserver/tsconfig.host.json"
     },
     {
       "path": "../../typert/protocol"

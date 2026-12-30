@@ -8,6 +8,6 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
  * @param ctx - Test context that owns the providers.
  */
 export async function mountSessionServices(ctx: Context): Promise<void> {
-  await ctx.plugin(PersistedSessionDataService).await()
-  await ctx.plugin(SessionProjectionRegistry).await()
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
 }

@@ -190,4 +190,4 @@ export class ZeroWallPubmedService extends TypertRemoteService {
     return work()
   }
 }
-export async function apply(ctx: Context, config: { get(): PubmedConfig }): Promise<void> { await ctx.plugin(ZeroWallPubmedService, config.get()).await() }
+export async function apply(ctx: Context, config: { get(): PubmedConfig }): Promise<void> { await ctx.use(ZeroWallPubmedService, config.get()) }

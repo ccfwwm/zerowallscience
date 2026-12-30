@@ -1,10 +1,10 @@
 /** Collect only allowlisted installer outputs and their compatibility metadata. */
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { dump, load } from 'js-yaml'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { desktopTargetBuildPaths, preparedElectronExecutable } from '../../apps/desktop/scripts/desktop-build-paths.mjs'
-import { execFileSync } from 'node:child_process'
+import { desktopTargetBuildPaths } from '../../apps/desktop/scripts/desktop-build-paths.mjs'
 
 const target = process.env.TARGET
 const dir = '.artifacts/release'
@@ -61,10 +61,8 @@ for (const ext of extensions) {
   await copyFile(join(output, matches[0]), join(dir, filename))
 }
 const { plugins, dsh } = await read(join(paths.dsh, 'bundled-plugins.json'))
-const abi = execFileSync(preparedElectronExecutable(paths.electron, process.platform), ['-p', 'process.versions.modules'], {
-  env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8',
-}).trim()
-if (!/^\d+$/.test(abi)) throw new Error('Unknown Electron ABI')
+const { nodeAbi: abi } = await read(join(paths.runtime, 'versions.json'))
+if (!/^\d+$/.test(abi)) throw new Error('Unknown Host Node.js ABI')
 const { release } = await read(join(paths.dsh, 'desktop-runtime.json'))
 await writeFile(join(dir, target + '.json'), JSON.stringify({ target, version, dsh, plugins, abi,
   hostProtocol: release.hostProtocolVersion, commit: process.env.GITHUB_SHA, preview: false, ...signing }) + '\n')

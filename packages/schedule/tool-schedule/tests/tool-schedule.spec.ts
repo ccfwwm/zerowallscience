@@ -23,6 +23,7 @@ import type { ScheduleCatalogEntry, ScheduleRecord } from '@deepseek-ai/dsh-sche
 import * as ToolSchedule from '../src/index.ts'
 import { agentFor, boundTask, harness, mountToolSchedule, PromptRuntime, seedTasks } from './harness.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const TOOL_NAMES = ['schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view']
 const AUTHORIZATION = 'Only create or modify scheduled tasks at the user\'s explicit request; '
@@ -159,7 +160,7 @@ describe('Schedule model tools', () => {
     await mountToolSchedule(test.ctx, later)
     expect(test.ctx.tools.getAll(later)).toEqual([])
     expect(renderPrompt(await test.ctx.systemPrompt.assemble({ scope: later }))).not.toContain(AUTHORIZATION)
-    await test.ctx.plugin(ScheduleService)
+    await test.ctx.use(ScheduleService)
     for (const agent of [test.agent, later]) {
       expect(test.ctx.tools.getAll(agent).map(schema => schema.name).sort()).toEqual(TOOL_NAMES)
       expect(renderPrompt(await test.ctx.systemPrompt.assemble({ scope: agent })).split(AUTHORIZATION)).toHaveLength(2)
@@ -179,8 +180,8 @@ describe('Schedule model tools', () => {
   it.each(['native', 'ptc'] as const)('renders one shared authorization instruction in %s mode', async (mode) => {
     const test = await setup()
     if (mode === 'ptc') {
-      await test.ctx.plugin(PromptRuntime)
-      await test.scope.ctx.plugin(PtcToolRegistry)
+      await test.ctx.use(PromptRuntime)
+      await test.scope.ctx.use(PtcToolRegistry)
     }
     const assembly = await test.ctx.systemPrompt.assemble({ scope: test.agent, toolStep: ToolStep.capture(test.ctx.tools, test.agent) })
     expect(renderPrompt(assembly).split(AUTHORIZATION)).toHaveLength(2)
@@ -203,7 +204,7 @@ describe('Schedule model tools', () => {
     const agent = await agentFor(test.ctx, 'restricted')
     const scope = createScope(test.ctx, agent, { parent: test.agent })
     try {
-      const restriction = await scope.ctx.plugin(Object.assign((ctx: Context) => { ctx.tools.restrict({ allow }) },
+      const restriction = await scope.ctx.use(Object.assign((ctx: Context) => { ctx.tools.restrict({ allow }) },
         { inject: ['tools'] }))
       const assembly = await test.ctx.systemPrompt.assemble({ scope: agent })
       expect(assembly.tools.map(tool => tool.name)).toEqual(allow)
@@ -220,7 +221,7 @@ describe('Schedule model tools', () => {
 
   it('refuses every call dispatched without a caller Agent', async () => {
     const test = await harness(); tests.push(test)
-    await test.ctx.plugin(ToolSchedule)
+    await test.ctx.use(ToolSchedule)
     for (const [name, args] of CALLS) {
       const result = await executeToolFixture(test.ctx, {
         callId: brandString<ToolCallId>('agentless-call'), signal: new AbortController().signal, name, arguments: args,
@@ -234,7 +235,7 @@ describe('Schedule model tools', () => {
   it('refuses every call from a registered delegated child whose scope mounts the tools', async () => {
     const test = await harness(); tests.push(test)
     const child = await agentFor(test.ctx, 'delegated-child', { delegationDepth: 1 })
-    await test.ctx.agents.register(child)
+    await registerTestAgent(test.ctx, child)
     await mountToolSchedule(test.ctx, child)
     for (const [name, args] of CALLS) {
       const result = await executeToolFixture(test.ctx, {
@@ -249,7 +250,7 @@ describe('Schedule model tools', () => {
   it('fails with the coded depth error when the caller carries an invalid runtime delegation depth', async () => {
     const test = await harness(); tests.push(test)
     const caller = { ...await agentFor(test.ctx, 'invalid-depth'), options: { subagentDepth: -1 } }
-    await test.ctx.agents.register(caller)
+    await registerTestAgent(test.ctx, caller)
     await mountToolSchedule(test.ctx, caller)
     for (const [name, args] of CALLS) {
       const result = await executeToolFixture(test.ctx, {
@@ -300,8 +301,8 @@ describe('Schedule model tools', () => {
     // Under the PTC root `schedule_create` is a program binding, so the decoded example runs through the definition.
     const create = test.ctx.tools.get('schedule_create', test.agent)
     if (create === undefined) throw new Error('missing schedule_create')
-    await test.ctx.plugin(PromptRuntime)
-    await test.scope.ctx.plugin(PtcToolRegistry)
+    await test.ctx.use(PromptRuntime)
+    await test.scope.ctx.use(PtcToolRegistry)
     const assembly = await test.ctx.systemPrompt.assemble({ scope: test.agent, toolStep: ToolStep.capture(test.ctx.tools, test.agent) })
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
     const example = /Example: ("[^"\n]+")/.exec(sdk)?.[1]
@@ -369,6 +370,19 @@ describe('Schedule model tools', () => {
     })
     expect(replaced.value).not.toHaveProperty('target.sessionId', task.target.sessionId)
     expect(test.createSession).not.toHaveBeenCalled()
+  })
+
+  it('names the Workspace of the calling Session instead of its directory', async () => {
+    const test = await setupWithPreset()
+    const resolveBySession = vi.fn((sessionId: SessionId) => sessionId === test.agent.session.id ? { id: 'project' } : undefined)
+    test.ctx.provide('workspaceRegistry', { resolveBySession, get: (id: string) => id === 'project' ? { id } : undefined, archivedSessionIds: [] })
+    const task = await createTask(test, { target: 'new' })
+    expect(task.target).toEqual({ kind: 'new', create: { workspaceId: 'project', agentPreset: 'research' } })
+    // A caller that belongs to no Workspace keeps its starting directory.
+    const outsider = await agentFor(test.ctx, 'outsider', { cwd: '/other' })
+    await mountToolSchedule(test.ctx, outsider)
+    const replaced = await execute(test, 'schedule_edit', { id: task.id, action: 'update', target: 'new' }, outsider)
+    expect(replaced.value).toMatchObject({ target: { kind: 'new', create: { cwd: '/other', agentPreset: 'research' } } })
   })
 
   it('targets a new Session per delivery for new, omitting creation values the caller lacks', async () => {

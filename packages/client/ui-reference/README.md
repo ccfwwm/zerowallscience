@@ -29,7 +29,7 @@ The source is active whenever the composition mounts this package and a Host `ct
 
 ### What a pick inserts
 
-A file closes completion as an atomic inline reference displayed with a file glyph and business-color filename. A directory row carries two verbs: the settling pick (row click or Enter) resolves the folder itself as the same kind of atomic reference — folder glyph, trailing-slash label, canonical `@dir/` mention as its serialized form — while the drill action (Tab or the row's chevron) keeps plain editable path text with a folder glyph and the menu active at its trailing slash, so you can descend another level. A settled file or folder reference carries the absolute path, the listed path joined to the Session's current working directory, so the sent text names the same file after that directory changes; drill text stays relative to it. The reference keeps the listed spelling when the Session's directory is unknown or the absolute path cannot be written as a mention. Paths containing whitespace use `@"path with spaces"`, and a quote the user opened explicitly remains quoted.
+A file closes completion as an atomic inline reference displayed with a file glyph and business-color filename. A directory row carries two verbs: the settling pick (row click or Enter) resolves the folder itself as the same kind of atomic reference — folder glyph, trailing-slash label, canonical `@dir/` mention as its serialized form — while the drill action (Tab or the row's chevron) keeps plain editable path text with a folder glyph and the menu active at its trailing slash, so you can descend another level. A settled file or folder reference carries the absolute path, the listed path joined to the Session's effective working directory (the selected execution host's `cwd` when one is active, otherwise the local working directory), so the sent text names the same file after that directory changes; drill text stays relative to it. The reference keeps the listed spelling when the Session's directory is unknown or the absolute path cannot be written as a mention. Paths containing whitespace use `@"path with spaces"`, and a quote the user opened explicitly remains quoted.
 
 A session pick inserts an atomic inline reference whose hidden `ref` and clipboard representation is the canonical `@[label](dsh-session:…)` mention returned by the Host; its visible form is a chat-bubble glyph plus the session title. Sending carries the mention through `session.prompt`, and the session-reference service validates it and captures model context at `agent/pre-step`.
 
@@ -57,7 +57,7 @@ With this plugin active, drag a nonblank, unarchived sidebar Session, a workspac
 
 -----
 
-The Desktop distribution carries the `dsh-better-sidebar` file-row adapter in its [versioned package patch](../../../patches/dsh-better-sidebar@0.36.0.patch). Its rows delegate to the same optional reference-drag provider; directory and upload handling stay with that plugin. A native file drop on a registered Desktop browser viewport passes the file address to the application once. The web page never receives that address.
+The Desktop distribution carries the `dsh-better-sidebar` file-row adapter in its [versioned package patch](../../../patches/dsh-better-sidebar@0.37.0.patch). Its rows delegate to the same optional reference-drag provider; directory and upload handling stay with that plugin. A native file drop on a registered Desktop browser viewport passes the file address to the application once. The web page never receives that address.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -92,7 +92,7 @@ The plugin also registers file and folder matchers with [UserText](../ui-convers
 
 These pages cover the suggestion machinery, the reference seams, and the input pipeline.
 
-- [ui-input-trigger](../ui-input-trigger/README.md) — the inline suggestion machinery the source registers into.
+- [input-trigger](../input-trigger/README.md) — the inline suggestion machinery the source registers into.
 - [file-reference](../../context/file-reference/README.md) — the `@file` seam and its provider contract.
 - [session-reference](../../context/session-reference/README.md) — the `@session` seam and prepared snapshot semantics.
 - [Web input machine and slash pipeline](../../../.agents/notes/archived/architecture/2026-07-25-web-input-machine-and-slash-pipeline.md) — how references and commands share the input machine.
@@ -121,6 +121,7 @@ These limits define when the reference source cannot help; they are current pack
 - **Hand-typed relative mentions follow the Session's directory** — an `@relative/path` typed by hand, or sent before picks carried absolute paths, is read from the Session's current working directory; after that directory changes it names another file or none.
 - **A Session drop needs a visible composer** — while a narrow window shows the Session list as a drawer over the conversation, its mask covers the composers and they offer no target. Targets keep the rectangles measured when the drag starts.
 - **Session search remains metadata-only** — discovery filters session id, cwd, and the latest log-backed title through `ctx.sessionReferenceResolver`; message bodies and full transcripts are not searched.
+- **Remote execution-host file access and preview** — settled `@` picks resolve against the Session's selected execution host (`session.executionWorkingDirectory()`), and `pathPresence` passes the open binding’s host to `workspaceFiles/stat`. Sidebar preview opening and the **Add to chat** file context menu follow the Session's local working directory and the `workspaceFiles` backend.
 
 <a id="dev-note"></a>
 ### Dev Note

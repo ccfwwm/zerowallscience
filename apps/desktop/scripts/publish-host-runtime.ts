@@ -52,9 +52,11 @@ export async function stageHostRelease(directory: string, store: QiniuReleaseSto
   const manifest = parsed.manifest
   const target = hostRuntimeTarget(manifest.platform, manifest.arch, manifest.productVersion)
   if (!target) throw new Error('Unsupported Host publication platform')
-  const pointerKey = target.prefix + '/latest.json'
-  const feed = await fetchHostRuntimeFeed(`${origin}/${pointerKey}`, { ...manifest, platform: target.platform, arch: target.arch },
-    trust.publicKey, trust.keyId, async () => new Response(bytes))
+  const pointerKey = target.prefix + (manifest.components ? '/modules/' + manifest.components.target : '') + '/latest.json'
+  const feed = await fetchHostRuntimeFeed(`${origin}/${pointerKey}`, { ...manifest, platform: target.platform, arch: target.arch,
+    ...manifest.components === undefined ? {} : { nodeVersion: manifest.components.hostNode,
+      toolNodeVersion: manifest.components.toolNode, frontendVersion: manifest.components.frontend } },
+  trust.publicKey, trust.keyId, async () => new Response(bytes))
   if (!/^\d+\.\d+\.\d+$/u.test(manifest.runtimeVersion) || !/^9\.\d+\.\d+$/u.test(manifest.productVersion)) throw new Error('Host publication requires formal versions')
   const prefix = `${target.prefix}/releases/${manifest.runtimeVersion}/`
   if (feed.archiveUrl !== `${origin}/${prefix}host-runtime.tgz`) throw new Error('Host archive URL differs from immutable release path')
@@ -88,7 +90,7 @@ export async function promoteHostRelease(record: HostPublication, store: QiniuRe
   const { manifest } = parseHostRuntimeFeed(JSON.parse(await readFile(join(record.directory, 'latest.json'), 'utf8')))
   const target = hostRuntimeTarget(manifest.platform, manifest.arch, manifest.productVersion)
   if (!target || record.runtimeVersion !== manifest.runtimeVersion) throw new Error('Invalid Host publication target')
-  const pointerKey = target.prefix + '/latest.json'
+  const pointerKey = target.prefix + (manifest.components ? '/modules/' + manifest.components.target : '') + '/latest.json'
   if (record.schemaVersion !== 1 || record.phase !== 'staged' || store.base !== origin
     || !/^\d+\.\d+\.\d+$/u.test(record.runtimeVersion) || record.assets.length !== 4
     || record.assets.some(asset => !asset.key.startsWith(`${target.prefix}/releases/${record.runtimeVersion}/`))) throw new Error('Invalid Host publication evidence')

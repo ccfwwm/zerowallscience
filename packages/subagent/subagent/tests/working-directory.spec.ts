@@ -30,13 +30,13 @@ async function fixture() {
     await rm(root, { recursive: true, force: true })
   })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions') })
-  await ctx.plugin(TestSessionQuery)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(JsonlSessionPersistence, { root: join(root, 'sessions') })
+  await ctx.use(TestSessionQuery)
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(Spawn, { providerName: 'spawn' })
-  await ctx.plugin(Fork, { providerName: 'fork' })
+  await ctx.use(SubagentRuntime)
+  await ctx.use(Spawn, { providerName: 'spawn' })
+  await ctx.use(Fork, { providerName: 'fork' })
   const adapter = new MockAdapter([textResponse('parent'), textResponse('child'), textResponse('continued')])
   ctx.llm.registerAdapter(['mock'], adapter)
   const { agent: parent } = await ctx.agents.create({
@@ -94,7 +94,7 @@ describe('subagent working directories', () => {
     const create = ctx.agents.create.bind(ctx.agents)
     const creation = vi.spyOn(ctx.agents, 'create').mockImplementation(options => create({
       ...options,
-      setup: (childCtx, child) => options.setup?.(childCtx.isolate('workingDirectory'), child),
+      setup: (childCtx, child) => options?.setup?.(childCtx.isolate('workingDirectory'), child),
     }))
     try {
       await expect(ctx.subagents.startActivation({

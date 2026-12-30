@@ -73,9 +73,9 @@ async function mount(
 ) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
-  await ctx.plugin(Markdown)
+  await ctx.use(Http)
+  await ctx.use(Satori)
+  await ctx.use(Markdown)
   const calls: Call[] = []
   ctx.on('http/fetch', async (url, init) => {
     const href = String(url)
@@ -93,7 +93,7 @@ async function mount(
     return new Response(result.body === undefined ? null : JSON.stringify(result.body), { status: result.status ?? 200 })
   })
   const config: QQConfig = Config({ appId: '102106848', secret: 'secret', transport: 'none', stream: true, ...input } as QQConfig)
-  await ctx.plugin(QQBot, config)
+  await ctx.use(QQBot, config)
   const bot = ctx.bots[0] as QQBot
   return { bot, calls }
 }
@@ -208,6 +208,19 @@ describe('driver — open', () => {
     const driver = createStreamDriver(bot)
     await expect(driver.open(prepared('a'), payload('a'), tickContext({ chat: { id: DIRECT, type: 'direct' } })))
       .rejects.toMatchObject({ name: 'StreamLimitError', violation: { kind: 'budget' } })
+    expect(calls).toHaveLength(0)
+  })
+
+  it('rejects a thread target cleanly with PlatformError(invalid, published: no)', async () => {
+    const { bot, calls } = await mount()
+    const driver = createStreamDriver(bot)
+    const threadTarget: Target = {
+      chat: { id: `${DIRECT}#ROBOT1.0_root`, type: 'thread', parent: { id: DIRECT, type: 'direct' }, rootMessageId: 'ROBOT1.0_root' },
+      referrer: referrer(),
+    }
+    const error = await driver.open(prepared('a'), payload('a'), tickContext(threadTarget)).catch(error => error)
+    expect(error).toBeInstanceOf(PlatformError)
+    expect(error).toMatchObject({ kind: 'invalid', published: 'no' })
     expect(calls).toHaveLength(0)
   })
 })

@@ -33,11 +33,12 @@ import { goalToolTurnProjectionDefinition } from '@deepseek-ai/dsh-tool-goal/src
 import {
   checkpointRowsOf, createLiveSession, createUnpublishedSession, MemorySessionDataService, prepareStoredSession,
   unsupportedModel, createInboxStub,
+  registerTestAgent,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { z } from 'zod'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
   }
@@ -65,10 +66,10 @@ interface StubAgent {
 
 const isolatedInboxCtx = new Context()
 afterAll(async () => { await isolatedInboxCtx.fiber.dispose() })
-await isolatedInboxCtx.plugin(SessionStore)
-await isolatedInboxCtx.plugin(PersistedSessionDataService)
-await isolatedInboxCtx.plugin(SessionProjectionRegistry)
-await isolatedInboxCtx.plugin(AgentRegistry)
+await isolatedInboxCtx.use(SessionStore)
+await isolatedInboxCtx.use(PersistedSessionDataService)
+await isolatedInboxCtx.use(SessionProjectionRegistry)
+await isolatedInboxCtx.use(AgentRegistry)
 
 /** Build one registry-compatible live agent whose injections enter its test Inbox. */
 async function stubAgent(rawId: string, supplied?: SessionInterface, suppliedCtx?: Context): Promise<StubAgent> {
@@ -94,6 +95,7 @@ async function stubAgent(rawId: string, supplied?: SessionInterface, suppliedCtx
     ctx: agentCtx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
     inject(input) {
       this.inbox.append('next-step', input)
@@ -132,22 +134,22 @@ function closeTurn(stub: StubAgent, turn: number): void {
 /** Mount every service the goal tools inject, without the tools. */
 async function services(): Promise<Context> {
   const ctx = testContext()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(GoalService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(AgentRegistry)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(GoalService)
   return ctx
 }
 
 async function harness(config: toolGoal.Config = {}) {
   const ctx = await services()
-  const fiber = await ctx.plugin(toolGoal, config)
+  const fiber = await ctx.use(toolGoal, config)
   const root = await stubAgent(`goal-tool-root-${Math.random()}`, undefined, ctx)
-  await ctx.agents.register(root.agent)
+  await registerTestAgent(ctx, root.agent)
   return { ctx, fiber, root }
 }
 
@@ -238,7 +240,7 @@ describe('goal tool registration and presentation', () => {
       const registration = this.register(definition)
       return delivered.promise.then(() => registration)
     })
-    const fiber = ctx.plugin(toolGoal, {})
+    const fiber = ctx.use(toolGoal, {})
     await vi.waitFor(async () => { expect(await hasTurnProjection(ctx)).toBe(true) })
     expect(fiber.state).toBe(FiberState.LOADING)
     expect(await hasGoalContributions(ctx)).toBe(false)
@@ -248,12 +250,12 @@ describe('goal tool registration and presentation', () => {
     expect(fiber.state).toBe(FiberState.ACTIVE)
     expect(ctx.tools.get('get_goal')?.name).toBe('get_goal')
     const root = await stubAgent(`goal-tool-delayed-${Math.random()}`, undefined, ctx)
-    await ctx.agents.register(root.agent)
+    await registerTestAgent(ctx, root.agent)
     openTurn(root, { kind: 'user' })
     expect(resultJson(await execute(ctx, 'get_goal', {}, root.agent))).toEqual({ goal: null })
   })
 
-  it('releases the projection without registering tools when disposed during its registration', async () => {
+  it('cleans up tools and projection without errors when disposal starts during registration', async () => {
     const ctx = await services()
     const errors = captureErrors(ctx)
     const register = vi.spyOn(SessionProjectionRegistry.prototype, 'register')
@@ -264,13 +266,13 @@ describe('goal tool registration and presentation', () => {
       disposal = fiber.dispose()
       return registration
     })
-    const fiber = ctx.plugin(toolGoal, {})
+    const fiber = ctx.use(toolGoal, {})
     await vi.waitFor(() => { expect(disposal).toBeDefined() })
     await disposal
     expect(fiber.state).toBe(FiberState.DISPOSED)
     expect(await hasGoalContributions(ctx)).toBe(false)
     expect(await hasTurnProjection(ctx)).toBe(false)
-    expect(errors.map(String)).toEqual([expect.stringContaining('inactive context')])
+    expect(errors).toEqual([])
   })
 
   it('fails activation without tools or guidance when another registrant holds the projection key', async () => {
@@ -279,7 +281,7 @@ describe('goal tool registration and presentation', () => {
       key: 'goalToolTurn', stateVersion: 2, stateSchema: z.null(), init: () => null, apply: () => null,
     })
     const errors = captureErrors(ctx)
-    const fiber = ctx.plugin(toolGoal, {})
+    const fiber = ctx.use(toolGoal, {})
     const message = 'session state key "goalToolTurn" is already registered at stateVersion 2'
     await expect(fiber).rejects.toThrow(message)
     expect(fiber.state).toBe(FiberState.FAILED)
@@ -328,7 +330,7 @@ describe('goal tool registration and presentation', () => {
 
   it('activates through the Loader only after its projection, and unloads every contribution', async () => {
     const ctx = await services()
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.builtins['tool-goal'] = toolGoal
     const id = await ctx.loader.create({ name: 'cordis:tool-goal', config: { blockedAfterConsecutiveRounds: 4 } })
     await ctx.loader.await()
@@ -445,7 +447,7 @@ describe('goal tool execution authority', () => {
       inheritedEventCount: SessionLogOffset(root.session.seq),
     })
     const fork = await stubAgent(forkId, forkSession)
-    await ctx.agents.register(fork.agent)
+    await registerTestAgent(ctx, fork.agent)
     expect(ctx.goals.get(fork.agent)).toMatchObject({ id: created.id, activation: 'disarmed' })
 
     openTurn(fork, { kind: 'user' }, '继续这个目标')
@@ -494,7 +496,7 @@ describe('goal tool execution authority', () => {
     const { ctx, root, fiber } = await harness()
     await fiber.dispose()
     openTurn(root, { kind: 'user' })
-    await ctx.plugin(toolGoal, {})
+    await ctx.use(toolGoal, {})
     const result = await execute(ctx, 'create_goal', { objective: 'accepted before tool load' }, root.agent)
     expect(resultGoal(result)).toMatchObject({ objective: 'accepted before tool load' })
   })
@@ -514,14 +516,14 @@ describe('goal tool execution authority', () => {
 
   it('authorizes a restored Session from its checkpoint and suffix without reading its history', async () => {
     const ctx = await services()
-    await ctx.plugin(toolGoal, {})
+    await ctx.use(toolGoal, {})
     const rootId = brandString<SessionId>(`goal-tool-recorded-${Math.random()}`)
     const events: SessionEvent[] = []
     ctx.on('session/event', (session: Session, event: SessionEvent) => {
       if (session.id === rootId) events.push(event)
     })
     const root = await stubAgent(rootId, undefined, ctx)
-    await ctx.agents.register(root.agent)
+    await registerTestAgent(ctx, root.agent)
     const humanTurn = openTurn(root, { kind: 'user' })
     const created = ctx.goals.create(root.agent, { objective: 'restore me' })
     closeTurn(root, humanTurn)
@@ -553,7 +555,7 @@ describe('goal tool execution authority', () => {
     ctx.sessions.enter(cold)
     ctx.sessions.announce(cold)
     const restored = await stubAgent(coldId, cold, ctx)
-    await ctx.agents.register(restored.agent)
+    await registerTestAgent(ctx, restored.agent)
     const complete = await execute(ctx, 'update_goal', {
       goal_id: created.id, revision: created.revision, action: 'complete',
     }, restored.agent)
@@ -587,7 +589,7 @@ describe('goal tool execution authority', () => {
   it('rejects an initiator different from exec.agent', async () => {
     const { ctx, root } = await harness()
     const other = await stubAgent('goal-tool-other')
-    await ctx.agents.register(other.agent)
+    await registerTestAgent(ctx, other.agent)
     openTurn(other, { kind: 'user' })
     const result = await execute(ctx, 'get_goal', {}, other.agent, root.agent)
     expect(result.error?.info?.code).toBe('GOAL_TOOL_DRIVER_REQUIRED')

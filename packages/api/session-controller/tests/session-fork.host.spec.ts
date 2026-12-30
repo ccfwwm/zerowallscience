@@ -2,17 +2,17 @@
 import {
   prepareStoredSession,
   MemorySessionDataService,
-  createLiveSession,
   createUnpublishedSession,
   mountAgentLoopTestDependencies,
   mountAgentLoopTestHarness,
+  registerTestAgent,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentHandle, CreateAgentFromDataOptions, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { type ToolCallId, createMessage, createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -52,41 +52,26 @@ class InMemoryChildSessionData extends PersistedSessionDataService {
 
 async function composed(workspaces: readonly Workspace[] = []): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(InMemoryChildSessionData)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(InMemoryChildSessionData)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '' })
+  await ctx.use(AgentRegistry)
   await installSessionReadTestServices(ctx)
   ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
   ctx.agents.setFactory({
-    createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
-      const session = await createLiveSession(ctx, {
-        id: options.sessionId,
-        ...options.seed === undefined ? {} : { seed: [...options.seed] },
-        ...options.meta === undefined ? {} : { meta: options.meta },
-        ...options.inheritedEventCount === undefined
-          ? {}
-          : { inheritedEventCount: options.inheritedEventCount },
-      })
-      const agent = {} as Agent
-      const agentCtx = ownerCtx
-      Object.assign(agent, { id: session.id, session, status: 'idle', ctx: agentCtx })
-      await options.setup?.(agentCtx, agent)
-      await ctx.agents.register(agent)
-      return { agent, dispose: () => Promise.resolve() }
-    },
-    resume: () => Promise.reject(new Error('fork test sources are live')),
-    createFromData: async (ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle> => {
-      const session = prepareStoredSession(ctx, data, { mode: options.mode })
+    async start(ownerCtx, request) {
+      if (request.kind !== 'data') throw new Error('expected a forked Session')
+      const { data } = request
+      const session = prepareStoredSession(ctx, data, { mode: 'create' })
       ctx.effect(function* () {
         yield ctx.sessions.enter(session)
         ctx.sessions.announce(session)
       }, 'fork-test.createFromData()')
       const agent = {} as Agent
       Object.assign(agent, { id: session.id, session, status: 'idle', ctx: ownerCtx })
-      await options.setup?.(ownerCtx, agent)
-      await ctx.agents.register(agent)
+      await request.setup?.(ownerCtx, agent)
+      await registerTestAgent(ctx, agent)
       return { agent, dispose: () => data.close() }
     },
   })
@@ -123,7 +108,7 @@ async function liveAgent(
       reason: { kind: 'aborted', reason: { kind: 'user' } },
     })
   }
-  await ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+  await registerTestAgent(ctx, { id: session.id, session, status: 'idle', ctx } as Agent)
   return session
 }
 
@@ -190,7 +175,7 @@ describe('sessions.fork', () => {
       const sourceId = sid('requires-migration')
       const memoryCtx = new Context()
       onTestFinished(() => memoryCtx.fiber.dispose())
-      await memoryCtx.plugin(MemorySessionDataService)
+      await memoryCtx.use(MemorySessionDataService)
       const source = await createUnpublishedSession(memoryCtx, { id: sourceId, meta: { cwd: '/proj' } })
       const snapshot: SessionPersistenceSnapshot = {
         header: source.header,
@@ -265,7 +250,7 @@ describe('sessions.fork', () => {
       const sourceId = sid('attached-during-stat')
       const memoryCtx = new Context()
       onTestFinished(() => memoryCtx.fiber.dispose())
-      await memoryCtx.plugin(MemorySessionDataService)
+      await memoryCtx.use(MemorySessionDataService)
       const source = await createUnpublishedSession(memoryCtx, { id: sourceId, meta: { cwd: '/proj' } })
       const snapshot: SessionPersistenceSnapshot = {
         header: source.header,
@@ -326,7 +311,7 @@ describe('sessions.fork', () => {
     try {
       await mountAgentLoopTestDependencies(ctx)
       const harness = await mountAgentLoopTestHarness(ctx)
-      await ctx.plugin(TokenMeter)
+      await ctx.use(TokenMeter)
       await installSessionReadTestServices(ctx)
       const compact = new BasicCompactionEngine(ctx, { auto: false })
       const adapter = new MockAdapter([
@@ -418,16 +403,6 @@ describe('sessions.fork', () => {
     expect(child?.header.parentSession).toBeUndefined()
     expect(child?.header.cwd).toBe('/proj')
     expect(child?.header.origin).toBeUndefined()
-    await ctx.fiber.dispose()
-  })
-
-  it('records a requested side origin and its source on the child header', async () => {
-    const ctx = await composed()
-    const source = await liveAgent(ctx, 'session-source', 2)
-    const response = await (await remote(ctx)).fork(request({ sessionId: source.id, atSeq: 2, origin: 'side' }))
-    expect(response.ok ? null : response.error).toBeNull()
-    if (!response.ok) return
-    expect(ctx.sessions.get(response.value.sessionId)?.header).toMatchObject({ origin: 'side', parentSession: source.id, isSeeded: true })
     await ctx.fiber.dispose()
   })
 
@@ -615,16 +590,17 @@ describe('sessions.fork', () => {
     }
   })
 
-  it.each(['subagent', 'side'] as const)('refuses a side conversation of a %s Session without creating a child', async (origin) => {
+  it.each(['subagent', 'side'] as const)('forks a %s Session into an ordinary child that records no source', async (origin) => {
     const ctx = await composed()
     try {
       const source = await liveAgent(ctx, `session-${origin}-source`, 1, 'none', { parentSession: sid('session-parent'), origin })
-      const before = ctx.sessions.list().length
 
-      const response = await (await remote(ctx)).fork(request({ sessionId: source.id, origin: 'side' }))
+      const response = await (await remote(ctx)).fork(request({ sessionId: source.id }))
 
-      expect(response).toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
-      expect(ctx.sessions.list()).toHaveLength(before)
+      if (!response.ok) throw response.error
+      const header = ctx.sessions.get(response.value.sessionId)!.header
+      expect(header.origin).toBeUndefined()
+      expect(header.parentSession).toBeUndefined()
     } finally {
       await ctx.fiber.dispose()
     }
@@ -635,9 +611,6 @@ describe('sessions.fork', () => {
     try {
       const stat = vi.fn(() => Promise.reject(new Error('unexpected metadata read')))
       ctx.provide('sessionPersistence', testSessionPersistence(ctx, { stat }) as never)
-      // @ts-expect-error -- a forged wire request can name an origin outside the typed request.
-      await expect((await remote(ctx)).fork(request({ sessionId: sid('cold'), allowMigration: false, origin: 'subagent' })))
-        .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
       await expect((await remote(ctx)).fork(request({ sessionId: sid('cold'), allowMigration: false, atSeq: -1 })))
         .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
       expect(stat).not.toHaveBeenCalled()
@@ -654,9 +627,6 @@ describe('sessions.fork', () => {
       await expect(proxy.fork(request({ sessionId: sid('missing'), atSeq })))
         .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
     }
-    // @ts-expect-error -- a forged wire request can name an origin outside the typed request.
-    await expect(proxy.fork(request({ sessionId: sid('missing'), origin: 'subagent' })))
-      .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
     expect(ctx.sessions.list()).toEqual([])
     await ctx.fiber.dispose()
   })

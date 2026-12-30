@@ -1,0 +1,166 @@
+{
+  "science-alphafold-database-fetch-and-analyze": {
+    "version": "1.0.0",
+    "hash": "6c5ae5d0a8817aaad8d4f4b0a559c26d0df6d1ce1e1933ad8a99d4d478a14314"
+  },
+  "science-alphagenome-atlas-website-links": {
+    "version": "1.0.0",
+    "hash": "4a7d3129ea6cb367a0651e1bf5b336127093a995ff3715724735ca951284bf56"
+  },
+  "science-alphagenome-single-variant-analysis": {
+    "version": "1.0.0",
+    "hash": "3b55b2292de86ba17afbab1059bd83e887ea038136c169130c592b57f686a305"
+  },
+  "science-alphagenome-variant-impact-score": {
+    "version": "1.0.0",
+    "hash": "a329cc31e7371d0352ea2172cad4185a4762ee272c40deb7536e2a0312af951b"
+  },
+  "science-chembl-database": {
+    "version": "1.0.0",
+    "hash": "8568acc59733d386947e945b3b77e89ca6ebfbd9e09594192da2f661900f060d"
+  },
+  "science-clinical-trials-database": {
+    "version": "1.0.0",
+    "hash": "7b1f26c9e07b08df3814290efc765d9121fbbead0ace7481ce73a375ad30e1b9"
+  },
+  "science-clinvar-database": {
+    "version": "1.0.0",
+    "hash": "cf8e6905288798a4801a5da5ced4a107caa9ef1e36456626f2faa86a95dae86e"
+  },
+  "science-credentials": {
+    "version": "1.0.0",
+    "hash": "973336a0c237caf5a19b7932fd402e7135edea61eeb3ccff2bc96ec1ab2d80d5"
+  },
+  "science-dbsnp-database": {
+    "version": "1.0.0",
+    "hash": "3f9739a18588580246f2bd1f9cab1b58dbf455dac8e9061ef1cda3fb165ae042"
+  },
+  "science-embl-ebi-ols": {
+    "version": "1.0.0",
+    "hash": "456a9c30ddda55a32c19f66bcf0f26ecdb1b84fafcb055b2960c9a43a20e98a7"
+  },
+  "science-encode-ccres-database": {
+    "version": "1.0.0",
+    "hash": "b8159033c31e1411a03c3aaeb1163765fb32dee89d5cb362bafe753dd1a1e44d"
+  },
+  "science-ensembl-database": {
+    "version": "1.0.0",
+    "hash": "6847186f9f1415672417315ce341b7e2502bee2c5eb5b67bd37c6be19fbd168e"
+  },
+  "science-foldseek-structural-search": {
+    "version": "1.0.0",
+    "hash": "8960af9046d79a29239202b2a05a0f15b521519ea8c056f8880dd6d4991fca06"
+  },
+  "science-gnomad-database": {
+    "version": "1.0.0",
+    "hash": "cd6066948c67ba9c1d169f9fc65476c6e5e1ce1a1018970114ebda2abd327064"
+  },
+  "science-gtex-database": {
+    "version": "1.0.0",
+    "hash": "c2246e704ae6f3cd6bcf534586d99e03e1c203312d7b65c7f7e37f5ed40a62fe"
+  },
+  "science-human-protein-atlas-database": {
+    "version": "1.0.0",
+    "hash": "5272b67212b343715989afac4079990a02b1f6495528d89924d4e7dfa42fb240"
+  },
+  "science-interpro-database": {
+    "version": "1.0.0",
+    "hash": "d4cde4a0e43e06158248988e9fb853c38dbd651490666dd81a73846a46d9e08f"
+  },
+  "science-jaspar-database": {
+    "version": "1.0.0",
+    "hash": "975d4e3b25dc048208512f44fe92c882c5da7c04347ab1773172594ff7069c43"
+  },
+  "science-literature-search-arxiv": {
+    "version": "1.0.0",
+    "hash": "ce3d051173b4cb1cf4bb6ff54e815a1b373ba3304ad94f0b253d58f741fe11f5"
+  },
+  "science-literature-search-biorxiv": {
+    "version": "1.0.0",
+    "hash": "ebfe1895996e9b77a413d990a2102e0607ff4e0dc1625601dac583e73527a086"
+  },
+  "science-literature-search-europepmc": {
+    "version": "1.0.0",
+    "hash": "2538ca5a833cabeb80b22a6e0dda21dea012e1adc33c7a8574f0daad2906dfd8"
+  },
+  "science-literature-search-openalex": {
+    "version": "1.0.0",
+    "hash": "21d3d665501ac2f6368e535e02c07aeb1fcd980dfab7b6797c3146940045b59a"
+  },
+  "science-ncbi-sequence-fetch": {
+    "version": "1.0.0",
+    "hash": "c85ad3bc1d5dce177de4ba013ec0cbd800a1c8b693378fc085c8902f82d17377"
+  },
+  "science-openfda-database": {
+    "version": "1.0.0",
+    "hash": "d17d9fc02f3abe4059e536fa8d1eca30556abe168cc44655e76ea7cef60d96e7"
+  },
+  "science-opentargets-database": {
+    "version": "1.0.0",
+    "hash": "1a5969af922c9e65b4f91862c98f6ab3165bc1865507badb2364fedcf11069bc"
+  },
+  "science-pdb-database": {
+    "version": "1.0.0",
+    "hash": "648e6357f1730f4999b1a002449fa087de9ec007d96fd2e562b6961c1cc8f65a"
+  },
+  "science-predictingthepast": {
+    "version": "1.0.0",
+    "hash": "076480f8a17a59a629753d65bb7afb49038d58250499b8479811e5c4707c083a"
+  },
+  "science-protein-sequence-msa": {
+    "version": "1.0.0",
+    "hash": "f24ea32e33ef775f97b408fc848ffa54beb7dd03dd6f4812a0a611e78f34b5e4"
+  },
+  "science-protein-sequence-similarity-search": {
+    "version": "1.0.0",
+    "hash": "4a51310f72bdd5c1ddb29f91dd93bab9cd473b8b8963b3e661a82625d0a188dd"
+  },
+  "science-pubchem-database": {
+    "version": "1.0.0",
+    "hash": "48fd68e925ba04edb3e81e7801c4c96d589e5f6b18dbcc69d87cccb9f5f019c3"
+  },
+  "science-pubmed-database": {
+    "version": "1.0.0",
+    "hash": "aa7a42bb2f24f96d38e87952b291f8897a7a02298c514ca74f8c13e576e3fe3d"
+  },
+  "science-pymol": {
+    "version": "1.0.0",
+    "hash": "bbe1c5c0205183138f3b9a55a588be7e286ff0f4137e00d2719e1569d259880a"
+  },
+  "science-quickgo-database": {
+    "version": "1.0.0",
+    "hash": "71c961de7521ec66c9c1e168ba1cea28e3ac8c50cac6db0fee6c4fcd00088793"
+  },
+  "science-reactome-database": {
+    "version": "1.0.0",
+    "hash": "8b7b27b001181e76e3728f214abad09a86d29329c978888950ba1c11c07cc607"
+  },
+  "science-string-database": {
+    "version": "1.0.0",
+    "hash": "cac5305d36c6ea04462fd808465fc3d0d90c3147cee02ba3dda4554e8ab22c4f"
+  },
+  "science-ucsc-conservation-and-tfbs": {
+    "version": "1.0.0",
+    "hash": "bd92b5fcca656a156fd9bf4349526cc8ed8e5738c27800b87efb3a2e7744e50a"
+  },
+  "science-unibind-database": {
+    "version": "1.0.0",
+    "hash": "f26b4810861a5d73f0d1900dd2c83b0ae31bc592bdb647a017b3c91641afe9e2"
+  },
+  "science-uniprot-database": {
+    "version": "1.0.0",
+    "hash": "0ad5cb641db979eb32be274cb25d67c36c1a88a5b8f84e8d98bbd802e54cc71f"
+  },
+  "science-uv": {
+    "version": "1.0.0",
+    "hash": "531ed744b9f2bda161995866b82b18ba25b702d7c52bb1a3a7e6bf88bac0a2e3"
+  },
+  "science-workflow-skill-creator": {
+    "version": "1.0.0",
+    "hash": "15cac68c721344c18af28c3065f0f5da05bcb28aa98823cf110d40e65a25c0b7"
+  },
+  "zerowall-cellgemma": {
+    "version": "2.0.1",
+    "hash": "38b8106ae7d13db2fcd9df9e2bfbcf5636fc2dca5564bc84ef689e76a5ce5460"
+  }
+}

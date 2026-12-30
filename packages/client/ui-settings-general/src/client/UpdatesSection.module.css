@@ -2,7 +2,7 @@
 .page h2 { margin: 0; font-size: 20px; font-weight: 500; }
 .page h3 { margin: 0; font-size: 16px; font-weight: 500; }
 .page p { margin: 8px 0 0; color: var(--dsw-alias-label-secondary); line-height: 1.6; overflow-wrap: anywhere; }
-.card { border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); padding: 20px; min-width: 0; }
+.card { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); padding: 20px; min-width: 0; }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; padding: 20px; border: 1px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color); border-radius: var(--dsw-radius-lg); background: color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color) 6%, var(--dsw-alias-bg-layer-2)); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; flex: none; }
@@ -17,7 +17,7 @@
 .page details[open] > .heading { margin-top: 20px; }
 .summary progress { flex-basis: 100%; }
 
-.runtime { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px 0; border-bottom: 1px solid var(--dsw-alias-border-l2); }
+.runtime { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
 .runtimeInfo { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 6px 16px; flex: 1; min-width: 220px; }
 .runtimeInfo h4 { margin: 0; font-size: 14px; font-weight: 500; }
 .runtimeInfo span { color: var(--dsw-alias-label-secondary); font-size: 13px; }
@@ -25,3 +25,4 @@
 @media (max-width: 600px) { .runtimeInfo { min-width: 100%; } }
 
 .runtimeInfo progress { grid-column: 1 / -1; margin-top: 0; }
+.component { grid-column: 1 / -1; min-width: 0; padding: 6px; background: transparent; color: inherit; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); }

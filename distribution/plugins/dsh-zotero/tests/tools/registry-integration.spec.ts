@@ -33,10 +33,10 @@ beforeEach(async () => {
   mock = await MockZotero.start()
   ctx = new Context()
   await mountSessionServices(ctx)
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime as never, {} as never)
-  await ctx.plugin(NativeExecutor).await()
-  await ctx.plugin(ZoteroService as never, { baseUrl: mock.baseUrl } as never)
+  await ctx.use(SystemPrompt, {})
+  await ctx.use(ToolRuntime as never, {} as never)
+  await ctx.use(NativeExecutor)
+  await ctx.use(ZoteroService as never, { baseUrl: mock.baseUrl } as never)
 })
 
 afterEach(async () => {

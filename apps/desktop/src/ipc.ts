@@ -57,20 +57,24 @@ export const DESKTOP_IPC = {
   nativeThemeSet: 'dsh-desktop:native-theme-set',
   windowFullscreen: 'dsh-desktop:window-fullscreen',
   windowsAppearance: 'dsh-desktop:windows-appearance',
+  linuxMaximized: 'dsh-desktop:linux-maximized',
+  linuxCaption: 'dsh-desktop:linux-caption',
   windowsMenu: 'dsh-desktop:windows-menu',
+  terminalSelectAll: 'dsh-desktop:terminal-select-all',
   sharedTexture: 'dsh-desktop:shared-texture',
   sharedTextureImported: 'dsh-desktop:shared-texture-imported',
   sharedTextureReleased: 'dsh-desktop:shared-texture-released',
 } as const
 
 /** Desktop release update state rendered by desktop-owned UI. */
-export type DesktopUpdatePreparationFailureKind = 'stop-failed' | 'tasks-changed' | 'tasks-unavailable' | 'fullscreen-timeout'
+export type DesktopUpdatePreparationFailureKind = 'stop-failed' | 'tasks-unavailable' | 'fullscreen-timeout'
 
 /** Independent Host Runtime update state shown beside the Desktop release state. */
 export interface HostRuntimeUpdateState {
   readonly phase: 'idle' | 'checking' | 'available' | 'downloading' | 'extracting' | 'verifying' | 'staged' | 'error'
   readonly activeVersion?: string
   readonly candidateVersion?: string
+  readonly changes?: readonly { readonly name: string; readonly from: string; readonly to: string }[]
   readonly message?: string
   readonly downloadedBytes?: number
   readonly totalBytes?: number
@@ -113,7 +117,6 @@ export type DesktopUpdateFailureKind =
   | 'install'
   | 'install-network'
   | 'stop-failed'
-  | 'tasks-changed'
   | 'tasks-unavailable'
   | 'fullscreen-timeout'
 
@@ -166,7 +169,7 @@ export interface DshDesktopProductApi {
     restart(): Promise<void>
     dismiss(): Promise<void>
     website(): Promise<void>
-    hostRuntimeCheck(): Promise<void>
+    hostRuntimeCheck(component?: string): Promise<void>
     hostRuntimeStage(): Promise<void>
     hostRuntimeRestart(): Promise<void>
     subscribe(listener: (state: DesktopUpdatePresentation) => void): () => void

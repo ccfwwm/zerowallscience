@@ -42,12 +42,13 @@ export interface AssistantChatData {
   readonly blocks: readonly AssistantBlock[]
   readonly time: number
   readonly usage?: unknown
-  readonly finalNode?: AssistantMessageNode
+  /** Settled reply or interrupted prefix. Trajectory owns per-step timing. */
+  readonly finalNode?: Omit<AssistantMessageNode, 'timing'>
 }
 
 /** Settled or interrupted Assistant payload with its durable presentation node. */
 export type FinalAssistantChatData = AssistantChatData & {
-  readonly finalNode: AssistantMessageNode
+  readonly finalNode: NonNullable<AssistantChatData['finalNode']>
 }
 
 /** Root Tool row payload; the root lifecycle owns all recursive subcalls. */
@@ -101,7 +102,7 @@ export interface TurnTailChatData {
   readonly time: number
   /** Last finalized content-bearing Assistant in this Turn. */
   readonly closing: FinalAssistantChatData | null
-  /** Whether non-rendered later evidence makes the closing seq non-tail. */
+  /** Whether the Turn ended as crash-interrupted (`interrupted`) or lacks a closing reply, keeping turn-tail branching disabled. */
   readonly branchUnavailable: boolean
   /** Exact per-Turn accounting; absent when the loaded evidence is incomplete. */
   readonly tokenUsage?: TurnTokenUsage

@@ -5,6 +5,8 @@ import { createReadStream } from 'node:fs'
 import { access, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { valid } from 'semver'
+import type { z } from 'zod'
+import { acceptsRuntime, componentRelease, externalRuntime } from './runtime-components.ts'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { DESKTOP_RUNTIME_FILE } from './runtime-tree.ts'
 import { verifyHostRuntimeFiles } from './host-runtime-integrity.ts'
@@ -18,6 +20,9 @@ export const BUNDLED_HOST_RUNTIME_PATH = 'bundled'
 
 /** Runtime compatibility facts supplied by the installed Desktop. */
 export interface HostRuntimeCompatibility {
+  readonly nodeVersion?: string
+  readonly frontendVersion?: string
+  readonly toolNodeVersion?: string
   readonly productVersion: string
   readonly dshVersion: string
   readonly hostProtocolVersion: string
@@ -43,7 +48,7 @@ export function hostRuntimeTarget(platform: NodeJS.Platform, arch: string, produ
   const legacy = /^9\.[01]\./u.test(productVersion)
   if (legacy && platform !== 'win32') return undefined
   const os = { win32: 'win', linux: 'linux', darwin: 'mac' }[platform]
-  const prefix = legacy ? 'stable/host-runtime' : `stable/host-runtime/dsh-0.3/${os}-${arch}`
+  const prefix = legacy ? 'stable/host-runtime' : `stable/host-runtime/dsh-0.4/${os}-${arch}`
   return { platform, arch, prefix } as const
 }
 
@@ -62,6 +67,7 @@ export interface HostRuntimeManifest {
   readonly libreOfficeKitVersion: string
   readonly pnpmVersion: string
   readonly pythonVersion: string
+  readonly components?: z.infer<typeof componentRelease>
   readonly payload: { readonly path: string; readonly bytes: number; readonly sha256: string }
   readonly signature: { readonly algorithm: 'ed25519'; readonly keyId: string; readonly value: string }
 }
@@ -77,6 +83,10 @@ export interface HostRuntimeState {
 
 /** Runtime selected for one Host launch. */
 export interface HostRuntimeSelection {
+  /** Absolute Node executable from the verified generation. Omission selects the bundled Node. */
+  readonly hostNodePath?: string
+  readonly tools?: string
+  readonly manifest?: HostRuntimeManifest
   readonly runtimeDir: string
   readonly source: 'bundled' | 'external'
   readonly version?: string
@@ -142,6 +152,7 @@ export function parseHostRuntimeManifest(value: unknown): HostRuntimeManifest {
     libreOfficeKitVersion: value.libreOfficeKitVersion,
     pnpmVersion: value.pnpmVersion,
     pythonVersion: value.pythonVersion,
+    ...value.components === undefined ? {} : { components: componentRelease.parse(value.components) },
     payload: { path: value.payload.path, bytes: value.payload.bytes, sha256: value.payload.sha256 },
     signature: { algorithm: 'ed25519', keyId: value.signature.keyId, value: value.signature.value },
   }
@@ -234,11 +245,7 @@ export async function verifyHostRuntimeDirectory(
   const manifestValue: unknown = JSON.parse(await readFile(join(directory, HOST_RUNTIME_MANIFEST_FILE), 'utf8'))
   const manifest = publicKey === undefined ? parseHostRuntimeManifest(manifestValue) : verifyHostRuntimeManifest(manifestValue, publicKey)
   if (expectedKeyId !== undefined && manifest.signature.keyId !== expectedKeyId) throw new Error('host runtime: untrusted signing key')
-  if (manifest.productVersion !== expected.productVersion || manifest.dshVersion !== expected.dshVersion
-    || manifest.hostProtocolVersion !== expected.hostProtocolVersion || manifest.electronVersion !== expected.electronVersion
-    || manifest.nodeAbi !== expected.nodeAbi || manifest.libreOfficeKitVersion !== expected.libreOfficeKitVersion
-    || manifest.pnpmVersion !== expected.pnpmVersion || manifest.pythonVersion !== expected.pythonVersion
-    || manifest.platform !== expected.platform || manifest.arch !== expected.arch) {
+  if (!acceptsRuntime(manifest, expected)) {
     throw new Error('host runtime: compatibility mismatch')
   }
   const payload = join(directory, ...manifest.payload.path.split('/'))
@@ -250,6 +257,7 @@ export async function verifyHostRuntimeDirectory(
   if (manifest.payload.path !== HOST_RUNTIME_ARCHIVE_PATH) throw new Error('host runtime: invalid archive manifest path')
   await verifyHostRuntimeFiles(directory, payload)
   await access(join(directory, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'index.js'))
+  if (manifest.components) await externalRuntime(directory, manifest)
   return manifest
 }
 
@@ -290,7 +298,7 @@ export async function resolveHostRuntime(options: {
         pending: { ...candidate, phase: 'activating' },
         ...(state.lastFailure === undefined ? {} : { lastFailure: state.lastFailure }) }
       await writeHostRuntimeState(options.storeRoot, activatingState)
-      return { selection: { runtimeDir: candidateRoot, source: 'external', version: manifest.runtimeVersion }, state: activatingState }
+      return { selection: await externalRuntime(candidateRoot, manifest), state: activatingState }
     } catch (error) {
       ignoredExternal = error instanceof Error ? error.message : String(error)
       const { pending: _pending, ...withoutPending } = state
@@ -313,7 +321,7 @@ export async function resolveHostRuntime(options: {
     if (state.active.path !== state.active.version) throw new Error('host runtime: active runtime path mismatch')
     const manifest = await verifyHostRuntimeDirectory(directory, options.expected, options.publicKey, options.keyId)
     if (manifest.runtimeVersion !== state.active.version) throw new Error('host runtime: active runtime version mismatch')
-    return { selection: { runtimeDir: directory, source: 'external', version: manifest.runtimeVersion }, state,
+    return { selection: await externalRuntime(directory, manifest), state,
       ...(ignoredExternal === undefined ? {} : { ignoredExternal }) }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

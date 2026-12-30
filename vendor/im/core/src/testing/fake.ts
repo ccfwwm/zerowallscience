@@ -11,7 +11,7 @@
  * `streamDriver()` returns a driver for every stream strategy (`patch` / `edit` / `append`) built on the mode's
  * payloads.
  *
- * Mount it like any adapter: `await ctx.plugin(Satori)` then `await ctx.plugin(FakeAdapter, config)` (or
+ * Mount it like any adapter: `await ctx.use(Satori)` then `await ctx.use(FakeAdapter, config)` (or
  * {@link mountFakeAdapter}); `bot.send` and friends are core code, so a fake test exercises the real pipeline.
  */
 
@@ -21,7 +21,7 @@ import { Adapter, type MessageHandle, type SendContext, type SentPart } from '..
 import { PlatformError, StreamLimitError } from '../errors.ts'
 import { Satori } from '../index.ts'
 import type { Mode } from '../mode.ts'
-import type { Target } from '../protocol.ts'
+import { createThreadChat, type ChatRef, type Target } from '../protocol.ts'
 import type { PrepareContext, ResolvedResource, ResourceKind, ResourceRef } from '../resource.ts'
 import { createEditDriver, type EditDriverAdapter, type StreamDriver, type StreamTickContext } from '../stream.ts'
 
@@ -37,6 +37,8 @@ export interface FakeAdapterConfig {
   /** Install `editPayload` / `deletePart` (absent ⇒ the adapter cannot edit or delete). Default true. */
   edit?: boolean
   delete?: boolean
+  /** Install `threadChat` capability (absent ⇒ platform does not support threads). Default true. */
+  threads?: boolean
   /** Stream driver strategy per mode id; absent ⇒ core `final`. */
   stream?: Partial<Record<string, 'patch' | 'edit' | 'append'>>
   /** Edits one streamed message accepts (`limit.update.count`); `undefined` ⇒ unbounded. */
@@ -119,6 +121,12 @@ export class FakeAdapter extends Adapter<FakeAdapterConfig, Record<string, Mode<
     if (config.delete !== false) this.deletePart = async (part, handle) => {
       this.fail('delete', { part, target: handle.target, mode: handle.mode })
       this.operations.push({ op: 'delete', part, target: handle.target, mode: handle.mode, time: this.now() })
+    }
+    if (config.threads !== false) this.threadChat = (parent: ChatRef, rootMessageId: string, name?: string) => {
+      if (parent.type !== 'group' && parent.type !== 'topic') return undefined
+      const root = rootMessageId.trim()
+      if (!root) return undefined
+      return createThreadChat(parent, root, name)
     }
   }
 
@@ -354,8 +362,8 @@ export interface MountedFakeAdapter {
  */
 export async function mountFakeAdapter(config: FakeAdapterConfig): Promise<MountedFakeAdapter> {
   const ctx = new Context()
-  await ctx.plugin(Satori)
-  await ctx.plugin(FakeAdapter, config)
+  await ctx.use(Satori)
+  await ctx.use(FakeAdapter, config)
   const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter | undefined
   if (!bot) throw new Error('mountFakeAdapter: the adapter did not register itself')
   return { ctx, bot }

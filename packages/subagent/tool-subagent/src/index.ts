@@ -17,7 +17,6 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import {
   assertSubagentMaxDepth,
   delegationDepthOf,
-  parentAgentOptionsForDelegation,
   SubagentError,
 } from '@deepseek-ai/dsh-subagent'
 import type { SubagentProvider } from '@deepseek-ai/dsh-subagent'
@@ -106,14 +105,10 @@ export const Config: z<Config> = z.object({
 })
 
 /**
- * Model-facing wording from the provider's conversation-history descriptor
- * ({@link SubagentProvider.inheritsParentContext}).
- * A fresh child needs a standalone prompt; a forked child already sees the
- * conversation's completed turns — telling the model to restate everything
- * (or, worse, that the child "does not see this conversation") would be false
- * for a fork.
+ * A fresh child needs a standalone prompt. A fork already sees completed steps. Derive
+ * instructions from the provider's history setting.
  * @param inheritsConversation - whether the child's conversation is seeded
- *   with the parent's completed turns; this says nothing about tool, service,
+ *   with the parent's completed steps. This says nothing about tool, service,
  *   scope, or authority inheritance.
  * @returns the tool `description` and the `prompt` parameter description.
  */
@@ -121,14 +116,11 @@ function providerWording(inheritsConversation: boolean): { description: string; 
   if (inheritsConversation) {
     return {
       description:
-        'Delegate a task to a subagent that inherits this conversation: a child agent seeded with all '
-        + 'completed turns so far (it does not see the current in-flight turn). Use this when the subtask '
-        + 'builds on this conversation\'s context — a follow-up analysis, '
-        + 'a review, a continuation — without consuming this conversation\'s context for the work itself. '
-        + 'You receive its result, not its intermediate steps.',
+        'Delegate a task to a subagent that inherits this conversation through the last completed step, '
+        + 'including earlier tool results in this turn. '
+        + 'Use it for follow-up analysis, review, or other work that needs this context.',
       promptDescription:
-        'The task for the subagent. It already sees this conversation\'s completed turns, so build on them '
-        + 'freely and state only what is new.',
+        'The task for the subagent. Include any new instructions or context from the current step that it needs.',
     }
   }
   return {
@@ -295,11 +287,11 @@ export function apply(ctx: Context, config: Config): void {
         const agentPreset = presets.resolve(args as PresetSelectionRequest)
         const modelRequest = delegationModelRequest(args as DelegationModelRequest)
         const settingsRoute = hasDelegationModelRequest(modelRequest) ? undefined : settingsDefaultRoute(subagentProvider)
+        const parentSelection = parent.model.current()
         const routes = modelSelectionEnabled && hasDelegationModelRequest(modelRequest)
-          ? ctx.get('subagentModelSelection')?.allowedRoutes()
+          ? ctx.get('subagentModelSelection')?.allowedRoutes(parentSelection)
           : undefined
         const modelSelectionPolicy = routes === undefined ? undefined : { routes }
-        const parentOptions = parentAgentOptionsForDelegation(parent)
         const requiresRoutePreflight = hasDelegationModelRequest(modelRequest)
           || hasConfiguredLlmSelection(config.agentOptions)
           || settingsRoute !== undefined
@@ -314,7 +306,7 @@ export function apply(ctx: Context, config: Config): void {
           modelRequest,
           modelSelectionEnabled,
           modelSelectionPolicy,
-          parentOptions,
+          parentSelection,
         )
         if (subagentProvider.continuable !== true && requiresRoutePreflight) {
           const llm = ctx.get('llm')
@@ -325,7 +317,7 @@ export function apply(ctx: Context, config: Config): void {
             && settingsRoute === undefined
           await preflightChildLlmRoute(
             llm,
-            parentOptions,
+            parentSelection,
             requestedChildAgentOptions,
             exec.signal,
             inheritParentReasoningEffort,

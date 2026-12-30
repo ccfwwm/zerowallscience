@@ -3,8 +3,16 @@ import { EventsService } from './events.ts'
 import { LoggerService } from './logger.ts'
 import { ReflectService } from './reflect.ts'
 import { RegistryService, type InjectKey } from './registry.ts'
-import { getTraceable, symbols } from './utils.ts'
+import { getTraceable, normalizeServiceName, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
+
+/**
+ * The properties `N:foo` of `C`, exposed as the properties `foo` of an object.
+ * Properties whose remaining names contain a colon are excluded.
+ */
+export type Namespace<C, N extends string> = {
+  [K in keyof C as K extends `${N}:${infer R}` ? R extends `${string}:${string}` ? never : R : never]: C[K]
+}
 
 /**
  * Public shape of a Cordis context.
@@ -28,8 +36,10 @@ export interface Context {
   logger: LoggerService
   /** The reflection layer backing the context proxy (`ctx.get`, `ctx.provide`, ...). */
   reflect: ReflectService
-  /** The plugin registry. Its methods are mixed onto `ctx` (`ctx.plugin`, `ctx.inject`). */
+  /** The plugin registry. Its methods are mixed onto `ctx` (`ctx.use`, `ctx.inject`). */
   registry: RegistryService
+  /** Namespace accessor exposing `std:*` services as `ctx.std.*`. */
+  std: Namespace<this, 'std'>
 }
 
 /**
@@ -81,6 +91,7 @@ export class Context {
     this.registry = new RegistryService(self)
     this.events = new EventsService(self)
     this.logger = new LoggerService(self)
+    this.reflect.namespace('std')
     this.fiber._disposables.clear()
     return self
   }
@@ -124,6 +135,7 @@ export class Context {
    * @returns a child context whose `name` service resolves in the new scope.
    */
   isolate(name: string, label?: symbol) {
+    name = normalizeServiceName(name)
     const shadow = Object.create(this[symbols.isolate])
     shadow[name] = label ?? Symbol(name)
     return this.extend({ [symbols.isolate]: shadow })
@@ -145,6 +157,7 @@ export class Context {
   intercept<K extends InjectKey>(name: K, config: Context[K] extends { [symbols.metadata]: infer T } ? T : never): this
   intercept(name: string, config: any): this
   intercept(name: string, config: any) {
+    name = normalizeServiceName(name)
     const intercept = Object.create(this[symbols.intercept])
     intercept[name] = config
     return this.extend({ [symbols.intercept]: intercept })

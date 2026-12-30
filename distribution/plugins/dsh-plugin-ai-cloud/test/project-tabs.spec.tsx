@@ -28,7 +28,7 @@ function desktop() {
     locale: { register: () => () => {}, bind: () => t },
     get: (name: string) => {
       if (name === 'desktopBrowserLogin') return { open, reset }
-      if (name === 'remote.zerowallAccount') return remote
+      if (name === 'remote:zerowallAccount') return remote
     },
     inject: (names: string[], mount: (scope: unknown) => void) => {
       if (names.includes('desktopBrowserLogin')) mount(ctx)

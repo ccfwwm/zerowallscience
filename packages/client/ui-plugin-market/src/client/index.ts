@@ -16,7 +16,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { UpdateStatus } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { createSkillCatalogController, pendingSkillReleases } from './skill-catalog-store.ts'
 import { SkillCatalogTab, SkillCatalogUpdates, SkillCatalogFeedback, type SkillCatalogFace } from './SkillCatalog.tsx'
-import { skillEn, skillZh } from './skill-locales.ts'
+import { skillDe, skillEn, skillEs, skillFr, skillJa, skillPt, skillRu, skillZh } from './skill-locales.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type PluginMarketLocaleKey } from './locales.ts'
 import { DiscoverController } from './market-store.ts'
 
@@ -34,7 +34,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 const NS = 'pluginMarket'
 
 /** Services the section reads. */
-export const inject = ['slots', 'locale', 'remote', 'remote.pluginMarket', 'remote.pluginRegistryProbe']
+export const inject = ['slots', 'locale', 'remote', 'remote:pluginMarket', 'remote:pluginRegistryProbe']
 
 /**
  * Contribute Discover to the Plugins page and keep it current on Host changes.
@@ -60,15 +60,15 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('plugins.tab', () => ctx.slots.register({
     name: 'plugins.tab', id: 'discover', label: () => t('title'), locale: NS, inject: () => face,
   }, DiscoverSection))
-  ctx.effect(() => ctx.locale.register('pluginMarket.skills', { en: skillEn, zh: skillZh }))
+  ctx.effect(() => ctx.locale.register('pluginMarket.skills', { en: skillEn, zh: skillZh, ja: skillJa, es: skillEs, fr: skillFr, de: skillDe, ru: skillRu, pt: skillPt }))
   const skills = createSkillCatalogController({
     read: async (refresh) => {
       const result = await ctx.remote.pluginMarket.readSkills(refresh)
       if (!result.ok) throw new Error(result.error.message)
       return result.value
     },
-    install: async (id, version) => {
-      const result = await ctx.remote.pluginMarket.installSkill(id, version)
+    change: async (change) => {
+      const result = await ctx.remote.pluginMarket.changeSkills(change)
       if (!result.ok) throw new Error(result.error.message)
       return result.value
     },
@@ -96,7 +96,7 @@ export function apply(ctx: ClientContext): void {
       const error = state.catalog.error
       const items = releases.map(row => ({
         id: row.id, title: resolveText(row.title), currentVersion: row.installedVersion, targetVersion: row.version,
-        releaseNotes: resolveText(row.releaseNotes ?? row.description), publishedAt: row.publishedAt,
+        releaseNotes: resolveText(row.notes ?? row.description), publishedAt: row.publishedAt,
         source: new URL(row.url).hostname,
       }))
       status.set({ available: releases.length, items,

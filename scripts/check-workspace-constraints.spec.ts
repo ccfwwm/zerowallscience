@@ -308,6 +308,36 @@ describe('dsh family version coherence', () => {
 })
 
 describe('package payload constraints', () => {
+  it.each(['generator', 'api-extractor'])('accepts the standard NPM manifest for Typert %s', (name) => {
+    const dir = `packages/typert/${name}`
+    const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
+    expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
+  })
+
+  it('rejects a private source-only API Extractor manifest through the standard package checks', () => {
+    const dir = 'packages/typert/api-extractor'
+    const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as { name: string; version: string }
+    expect(checkWorkspaceManifest({ dir, manifest: {
+      name: manifest.name,
+      version: manifest.version,
+      private: true,
+      type: 'module',
+      exports: { '.': './src/index.ts', './src/*': './src/*' },
+      files: ['src'],
+      devDependencies: { '@deepseek-ai/cordis': 'workspace:~' },
+    } })).toEqual([
+      expect.stringContaining('release member must not set "private": true'),
+      expect.stringContaining('release member must set publishConfig.access to "public"'),
+      expect.stringContaining('release member repository must use'),
+      expect.stringContaining('@deepseek-ai/cordis must be a peerDependency'),
+      expect.stringContaining('package.json must set "main": "lib/index.js"'),
+      expect.stringContaining('package.json must set "types": "lib/types/index.d.ts"'),
+      expect.stringContaining('package.json exports["."].types must be "./lib/types/index.d.ts"'),
+      expect.stringContaining('package.json exports["."].default must be "./lib/index.js"'),
+      expect.stringContaining('package.json files must be'),
+    ])
+  })
+
   it.each([
     ['./art/icon.svg', ['art/icon.svg']],
     [{ import: './art/icon.svg', default: './art/fallback.svg' }, ['art/icon.svg', 'art/fallback.svg']],
@@ -374,34 +404,30 @@ describe('package payload constraints', () => {
     } })).toContainEqual(expect.stringContaining('package.json files must be'))
   })
 
-  it('publishes the pi-ai provider row plugin and its locale resources under the package\'s provider subpath', () => {
-    const dir = 'packages/llm/llm-pi-ai'
+  it.each([
+    ['packages/llm/auxiliary-model', 'slot', 'slot'],
+    ['packages/llm/llm-pi-ai', 'provider', 'provider-row'],
+    ['packages/mcp/mcp-manager', 'server', 'server-row'],
+  ])('publishes the %s/%s Loader entry and its locale resources', (dir, subpath, entry) => {
     const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
     const errorsWith = (change: Partial<WorkspaceManifest['manifest']>): string[] =>
       checkWorkspaceManifest({ dir, manifest: { ...manifest, ...change } })
-    const without = (file: string): string[] => manifest.files!.filter(listed => listed !== file)
     expect(errorsWith({})).toEqual([])
-    expect(errorsWith({ files: without('lib/provider-row.js') })).toContainEqual(expect.stringContaining('package.json files must be'))
-    expect(errorsWith({ files: without('locale/provider/*.json') })).toContainEqual(expect.stringContaining('package.json files must be'))
-    expect(errorsWith({ exports: { ...manifest.exports, './provider': { types: './lib/types/provider-row.d.ts', default: './lib/index.js' } } }))
-      .toContainEqual(expect.stringContaining('exports["./provider"] must expose'))
-    expect(errorsWith({ exports: { ...manifest.exports, './provider/locale/*.json': './locale/*.json' } }))
-      .toContainEqual(expect.stringContaining('exports["./provider/locale/*.json"] must be'))
-  })
-
-  it('publishes the MCP server row plugin and its locale resources under the manager package\'s server subpath', () => {
-    const dir = 'packages/mcp/mcp-manager'
-    const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
-    const errorsWith = (change: Partial<WorkspaceManifest['manifest']>): string[] =>
-      checkWorkspaceManifest({ dir, manifest: { ...manifest, ...change } })
-    const without = (file: string): string[] => manifest.files!.filter(listed => listed !== file)
-    expect(errorsWith({})).toEqual([])
-    expect(errorsWith({ files: without('lib/server-row.js') })).toContainEqual(expect.stringContaining('package.json files must be'))
-    expect(errorsWith({ files: without('locale/server/*.json') })).toContainEqual(expect.stringContaining('package.json files must be'))
-    expect(errorsWith({ exports: { ...manifest.exports, './server': { types: './lib/types/server-row.d.ts', default: './lib/index.js' } } }))
-      .toContainEqual(expect.stringContaining('exports["./server"] must expose'))
-    expect(errorsWith({ exports: { ...manifest.exports, './server/locale/*.json': './locale/*.json' } }))
-      .toContainEqual(expect.stringContaining('exports["./server/locale/*.json"] must be'))
+    for (const omitted of [`lib/${entry}.js`, `locale/${subpath}/*.json`]) {
+      expect(errorsWith({ files: manifest.files!.filter(file => file !== omitted) }))
+        .toContainEqual(expect.stringContaining('package.json files must be'))
+    }
+    const key = `./${subpath}`
+    for (const invalid of [
+      { types: `./lib/types/${entry}.d.ts`, default: './lib/index.js' },
+      { types: './lib/types/index.d.ts', default: `./lib/${entry}.js` },
+    ]) {
+      expect(errorsWith({ exports: { ...manifest.exports, [key]: invalid } }))
+        .toContainEqual(expect.stringContaining(`exports["${key}"] must expose`))
+    }
+    const locale = `${key}/locale/*.json`
+    expect(errorsWith({ exports: { ...manifest.exports, [locale]: './locale/*.json' } }))
+      .toContainEqual(expect.stringContaining(`exports["${locale}"] must be`))
   })
 
   it('publishes the directory of each locale detail document after the locale resources', () => {
@@ -652,7 +678,7 @@ it('requires Node profile configuration and both execution bootstraps in the pub
   const dir = 'packages/ptc-runtime/ptc-runtime-node'
   const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
   expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
-  for (const omitted of ['lib/configuration.js', 'lib/process.js', 'lib/persistent-process.js']) {
+  for (const omitted of ['lib/process.js', 'lib/persistent-process.js']) {
     const files = expectedDshPackageFiles(manifest).filter(file => file !== omitted)
     expect(checkWorkspaceManifest({ dir, manifest: { ...manifest, files } }))
       .toEqual([expect.stringContaining('package.json files must be')])

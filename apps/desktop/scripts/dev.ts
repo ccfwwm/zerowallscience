@@ -1,17 +1,21 @@
 /** Build and launch the unpackaged Electron shell against the current workspace. */
 
+import { pnpmInvocation } from '../../../scripts/pnpm-invocation.ts'
 import { spawn, execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
 import type { DesktopRelease } from '../src/release.ts'
-import { developmentRuntimeDirectory, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
+import { desktopTargetPlatform, developmentRuntimeDirectory, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
 import { prepareDevelopmentProject } from './development-project.ts'
 import { prepareDevelopmentApp } from './development-app.ts'
+import { prepareDevelopmentElectron } from './development-electron.ts'
+import { isFocusPatchSupported } from '../packaging/electron-focus-patch/patch.ts'
 import { prepareDevelopmentState } from './development-state.ts'
 import { nativeBuildEnvironment } from './native-package-builds.mjs'
+import { prepareHostNode } from './prepare-host-node.ts'
 import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
@@ -51,17 +55,11 @@ async function run(command: string, args: readonly string[], cwd: string, enviro
 }
 
 async function runPackageScript(script: string, cwd: string): Promise<void> {
-  const packageManager = process.env.npm_execpath
-  if (packageManager === undefined || packageManager === '') {
-    throw new Error('desktop development: invoke this launcher through pnpm run dev:desktop or start:desktop')
-  }
-  await run(process.execPath, [packageManager, 'run', script], cwd)
+  const invocation = pnpmInvocation(['run', script])
+  await run(invocation.command, invocation.args, cwd)
 }
 
-async function launchElectron(): Promise<void> {
-  const require = createRequire(import.meta.url)
-  const electron: unknown = require('electron')
-  if (typeof electron !== 'string') throw new Error('desktop development: electron executable is unavailable')
+async function launchElectron(electron: string, arch: string, primaryRuntime: string): Promise<void> {
   const mainPort = debugPort('DSH_DESKTOP_MAIN_INSPECT_PORT', 9229)
   const rendererPort = debugPort('DSH_DESKTOP_RENDERER_DEBUG_PORT', 9222)
   const hostPort = debugPort('DSH_DESKTOP_HOST_INSPECT_PORT', 9230)
@@ -69,7 +67,7 @@ async function launchElectron(): Promise<void> {
   const environment: NodeJS.ProcessEnv = {
     ...process.env,
     DSH_HOME: home,
-    DSH_DESKTOP_PRIMARY_RUNTIME_DIR: process.env.DSH_DESKTOP_PRIMARY_RUNTIME_DIR ?? developmentRuntimeDirectory(),
+    DSH_DESKTOP_PRIMARY_RUNTIME_DIR: primaryRuntime,
     DSH_DESKTOP_HOST_INSPECT_PORT: String(hostPort),
     DSH_DESKTOP_OPEN_DEVTOOLS: process.env.DSH_DESKTOP_OPEN_DEVTOOLS ?? '1',
     ELECTRON_ENABLE_LOGGING: process.env.ELECTRON_ENABLE_LOGGING ?? '1',
@@ -78,12 +76,18 @@ async function launchElectron(): Promise<void> {
   console.log(`desktop development: userData=${userData}`)
   console.log(`desktop development: inspectors main=${String(mainPort)}, renderer=${String(rendererPort)}, host=${String(hostPort)}`)
   if (process.platform === 'darwin') {
-    const executable = prepareDevelopmentApp({ electron, appRoot: APP_ROOT, directory: DEVELOPMENT_ROOT, home, userData,
-      mainPort, rendererPort, hostPort, openDevtools: environment.DSH_DESKTOP_OPEN_DEVTOOLS! })
+    const executable = prepareDevelopmentApp({ electron, arch, appRoot: APP_ROOT, directory: DEVELOPMENT_ROOT, home, userData,
+      mainPort, rendererPort, hostPort, primaryRuntime, openDevtools: environment.DSH_DESKTOP_OPEN_DEVTOOLS! })
     await run(executable, [], APP_ROOT, environment)
     return
   }
-  await run(electron, [
+  const runtime = isFocusPatchSupported(process.platform, arch)
+    ? prepareDevelopmentElectron({ electron, directory: DEVELOPMENT_ROOT, platform: process.platform, arch })
+    : electron
+  if (runtime === electron) {
+    console.warn(`desktop development: no focus patch for ${process.platform}/${arch}; the development runtime keeps stock focus routing`)
+  }
+  await run(runtime, [
     `--inspect=127.0.0.1:${String(mainPort)}`,
     `--remote-debugging-port=${String(rendererPort)}`,
     `--user-data-dir=${userData}`,
@@ -121,13 +125,22 @@ async function main(): Promise<void> {
   const version = packageVersion(join(REPOSITORY_ROOT, 'apps', 'cli', 'package.json'), 'bundled core')
   const productVersion = packageVersion(join(APP_ROOT, 'package.json'), 'desktop package')
   const pnpmVersion = packageVersion(join(APP_ROOT, 'node_modules', 'pnpm', 'package.json'), 'pnpm package')
+  const electron: unknown = createRequire(import.meta.url)('electron')
+  if (typeof electron !== 'string') throw new Error('desktop development: electron executable is unavailable')
+  // Under Rosetta, x64 Node can launch an arm64 Electron.
+  const arch = execFileSync(electron, ['-p', 'process.arch'],
+    { encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).trim()
+  if (arch !== 'arm64' && arch !== 'x64') throw new Error(`desktop development: cannot determine the architecture of ${electron}`)
+  const target = resolveDesktopBuildTarget(process.env, process.platform, arch)
+  const primaryRuntime = process.env.DSH_DESKTOP_PRIMARY_RUNTIME_DIR ?? developmentRuntimeDirectory(process.env, process.platform, arch)
+  if (process.env.DSH_DESKTOP_PRIMARY_RUNTIME_DIR === undefined) await preparePrimaryRuntime({ target })
+  const versions = await prepareHostNode(primaryRuntime, desktopTargetPlatform(target))
   const release: DesktopRelease = {
     schemaVersion: 1,
     version,
     productVersion,
     hostProtocolVersion: DESKTOP_HOST_PROTOCOL_VERSION,
-    nodeVersion: execFileSync(createRequire(import.meta.url)('electron') as string, ['-p', 'process.versions.node'],
-      { encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).trim(),
+    nodeVersion: versions.node,
     pnpmVersion,
   }
   prepareDevelopmentProject({
@@ -136,10 +149,10 @@ async function main(): Promise<void> {
     hostDir: join(REPOSITORY_ROOT, 'apps', 'desktop-host'),
     dependencyDir: join(REPOSITORY_ROOT, 'node_modules', '.pnpm', 'node_modules'),
     release,
-    target: resolveDesktopBuildTarget(),
+    target,
   })
-  await preparePrimaryRuntime()
-  await launchElectron()
+  writeFileSync(join(DEVELOPMENT_ROOT, 'project', 'versions.json'), `${JSON.stringify(versions, undefined, 2)}\n`)
+  await launchElectron(electron, arch, primaryRuntime)
 }
 
 await main().catch((error: unknown) => {

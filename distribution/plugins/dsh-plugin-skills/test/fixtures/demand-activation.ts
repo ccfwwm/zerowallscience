@@ -7,7 +7,7 @@ export const inject = ['skills', 'tools', 'workingDirectory']
 
 /** Mount the actual policy against workspace-local recorded resources. @param ctx - profile context. */
 export async function apply(ctx: Context): Promise<void> {
-  await ctx.plugin(management, { resources: join(process.cwd(), 'skill-resources') })
+  await ctx.use(management, { resources: join(process.cwd(), 'skill-resources') })
   // Workspace-relative resource text uses one spelling across Windows and POSIX recordings.
   ctx.on('tools/post-execute', async (exec, result, next) => {
     const decision = await next()

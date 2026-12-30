@@ -1,23 +1,7 @@
 /**
- * Multilingual fuzzy search over an in-memory list.
- *
- * A {@link TextSearchIndex} prepares every key of a list once, then answers
- * any number of queries over that list. `fuzzy` keys (names, titles, labels,
- * readable ids) match as substrings or as fuzzysort subsequences that start at
- * a word start, so `cpt` finds `compact` while `fab` does not match inside
- * `Refactor build`. `substring` keys (descriptions, prompts, paths, opaque
- * ids) match only as a contiguous substring of each query term: a subsequence
- * scattered across a long sentence is noise. Every key may carry several
- * values, such as every language of a localized title. Both key kinds ignore
- * case, width (NFKC), U+0300–U+036F diacritics, and the stroke of letters such
- * as `ł` and `ø`. Matching requires every whitespace-separated query term to
- * match some key of the item.
- *
- * Each term scores by its best tier: a fuzzy-key prefix, then a fuzzy-key
- * substring, then a fuzzy subsequence ordered by fuzzysort score, then a
- * substring-key hit. Equal scores keep the build order, so a term that
- * prefixes every name leaves the list in product order.
- *
+ * Indexes multilingual keys once per list. Every query term must match. Fuzzy keys allow subsequences
+ * starting at word boundaries, while substring keys require contiguous matches. Ties preserve input order.
+ * @see [API](../README.md#api)
  * @module @deepseek-ai/dsh-util-text-search
  */
 
@@ -96,8 +80,13 @@ function strip(value: string): string {
   return value.normalize('NFKD').replace(DIACRITIC, '').normalize('NFKC').replace(STROKED_CHAR, char => STROKED[char] as string)
 }
 
-/** Case-, width-, and diacritic-insensitive form used for substring tests. */
-function fold(value: string): string {
+/**
+ * The case-, width-, and diacritic-insensitive form every key and query term is compared in, so a caller that
+ * classifies the index's matches, such as by whole words, sees the same characters the index matched.
+ * @param value - key or query text.
+ * @returns the folded text; NFKC can change its length.
+ */
+export function foldText(value: string): string {
   return strip(value).toLowerCase()
 }
 
@@ -148,7 +137,7 @@ function prepareKeys(keys: SearchKeys, reuse: Preparations | undefined, into: Pr
   })
   const substring = (keys.substring ?? []).flatMap((value) => {
     if (value === undefined || value === '') return []
-    const folded = into.substring.get(value) ?? reuse?.substring.get(value) ?? fold(value)
+    const folded = into.substring.get(value) ?? reuse?.substring.get(value) ?? foldText(value)
     into.substring.set(value, folded)
     return [folded]
   })
@@ -282,7 +271,7 @@ export class TextSearchIndex<T> {
   search(query: string): readonly T[] {
     // A term made only of combining marks folds to nothing and constrains nothing.
     const terms = query.trim().split(/\s+/u)
-      .map((term): Term => ({ stripped: strip(term), folded: fold(term) }))
+      .map((term): Term => ({ stripped: strip(term), folded: foldText(term) }))
       .filter(term => term.folded !== '')
     if (terms.length === 0) return this.#items
     const ranked: { readonly index: number; readonly score: number }[] = []

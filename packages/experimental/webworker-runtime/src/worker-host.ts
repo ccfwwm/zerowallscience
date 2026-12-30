@@ -1,26 +1,7 @@
 /**
- * Worker assembly entry: the whole harness Cordis tree inside one dedicated
- * Web Worker.
- *
- * Every platform object arrives through options — the `node:*` proxy table, the
- * request listener the app's fake `node:http` captured, the image bytes — so this
- * package never reaches back into the application that composes it. **Platform
- * readiness before the call is the caller's responsibility**: anything the
- * proxies need initialized (the zstd WebAssembly module, for one) must be ready
- * before {@link startWorkerHost} runs.
- *
- * Construction is split in two on purpose. {@link createWorkerHost} is
- * synchronous so the worker can accept messages and queue requests that arrive
- * during boot; {@link WorkerHost.start} then mounts the image, the module
- * loader, and the tree. {@link startWorkerHost} performs both and installs the
- * message handler before its first await.
- *
- * The tree itself boots through the host's own `boot()` glue loaded from the
- * image, over the profile the image's own app-boot initializes from the shipped
- * template and composes from the bundles the image carries, so profile
- * composition, entry mounting, the activation audit, and its diagnostics are the
- * same code the Node deployment runs. The Worker supplies module loading, the
- * platform overlay, and the command line.
+ * Boots the image's Cordis tree in a dedicated worker. Callers must initialize platform dependencies
+ * before startup. Install the message handler synchronously so requests can queue while the image loads.
+ * @see [Use this package](../README.md#use-this-package)
  * @module @deepseek-ai/dsh-experimental-webworker-runtime/src/worker-host
  */
 import { setActiveModuleLoader, WorkerModuleLoader, type StaticModuleFactory } from './module-system/module-loader.ts'
@@ -71,7 +52,7 @@ export interface HostContext {
   logger: { exporter(exporter: LogExporter): unknown }
   get(service: string): unknown
   provide(name: string, value: unknown): void
-  plugin(plugin: unknown, config?: unknown): Promise<unknown>
+  use(plugin: unknown, config?: unknown): Promise<unknown>
   fiber: { dispose(): Promise<void> }
 }
 
@@ -244,7 +225,7 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         installLogSink(hostCtx, require)
         // Package lookup without a runtime resolution: the Worker loader owns
         // module resolution, so only manifest lookup over the image applies.
-        await hostCtx.plugin(appBoot.PluginPackages, {})
+        await hostCtx.use(appBoot.PluginPackages, {})
         cmdline.provideCmdline(hostCtx, {
           args: [...(options.cmdlineArgs ?? ['--host', '127.0.0.1', '--port', String(port), '--no-open'])],
           exit: (code: number) => { console.warn(`webworker host: tree requested exit(${String(code)})`) },
@@ -356,7 +337,9 @@ interface AppBootFace {
   ): Promise<HostContext>
   loadProfile(binName: string, name: string, installAnchor: string, home: string): LoadedProfile
   reportSkippedBundles(binName: string, profile: LoadedProfile): void
-  readProfilePatches(binName: string, context: ProfileContext, initialProfile: LoadedProfile): unknown[]
+  readProfilePatches(
+    binName: string, context: ProfileContext, initialProfile: LoadedProfile, warn: (message: string) => void,
+  ): unknown[]
   loadLayeredEnv(binName: string, cwd: string): unknown
   PluginPackages: unknown
 }
@@ -412,9 +395,10 @@ function deferLazyArchives(vfs: MemoryVfs, manifest: ImageManifest, root: string
  * Prepare the profile the served launcher would boot: the image's app-boot
  * initializes the manifest's shipped profile template under the Worker home
  * and composes its bundle layers, user layer, and home layer. The profile
- * context carries the launcher's facts with no command-line overlay; the
- * image's home patch, written by the packer, carries the Worker's required
- * row config (`PLATFORM_ENTRY_CONFIG` in `image-layout.ts`).
+ * context carries the launcher's facts plus one overlay, {@link WORKER_OVERLAY},
+ * which disables the rows the Worker cannot serve; the image's home patch,
+ * written by the packer, carries the Worker's required row config
+ * (`PLATFORM_ENTRY_CONFIG` in `image-layout.ts`).
  * @param appBoot - The image's app-boot.
  * @param vfs - Filesystem holding the profile.
  * @param manifest - Validated image manifest naming the profile and installation.
@@ -423,9 +407,9 @@ function deferLazyArchives(vfs: MemoryVfs, manifest: ImageManifest, root: string
  * @returns Effective boot patches, the profile context, and the launch environment snapshot.
  * @throws When the image names no installation manifest to anchor bundle resolution.
  */
-function prepareProfile(
+export function prepareProfile(
   appBoot: AppBootFace,
-  vfs: MemoryVfs,
+  vfs: Pick<MemoryVfs, 'writeFileSync'>,
   manifest: ImageManifest,
   root: string,
   env: Readonly<Record<string, string>>,
@@ -440,13 +424,22 @@ function prepareProfile(
   appBoot.reportSkippedBundles(BIN_NAME, loaded)
   // The empty root list the include anchors at; the launcher rewrites it on every boot.
   vfs.writeFileSync(join(loaded.dir, 'cordis.yml'), '[]\n')
+  const overlay = join(loaded.dir, 'webworker.overlay.patch.yml')
+  vfs.writeFileSync(overlay, WORKER_OVERLAY)
   const profile: ProfileContext = {
     name: loaded.name, dir: loaded.dir, patchPath: loaded.patchPath, installAnchor, cwd: root, home,
     startedBundles: loaded.layers.map(layer => layer.packageName),
-    overlayPaths: [], telemetryDisabledEnv: env.DSH_TELEMETRY_DISABLED,
+    overlayPaths: [overlay], telemetryDisabledEnv: env.DSH_TELEMETRY_DISABLED, telemetryModeEnv: env.DSH_TELEMETRY_MODE,
   }
-  return { patches: appBoot.readProfilePatches(BIN_NAME, profile, loaded), profile, environment }
+  return { patches: appBoot.readProfilePatches(BIN_NAME, profile, loaded, console.warn), profile, environment }
 }
+
+/**
+ * Overlay of rows the Worker cannot serve. The session search index needs `node:sqlite`, which the Worker stubs;
+ * without the row the sidebar searches Session names only, as with any deployment that has no search index. It is
+ * an overlay file rather than a boot patch so that every recomposition of the profile, including HMR's, applies it.
+ */
+const WORKER_OVERLAY = '- id: session-search-sqlite\n  disabled: true\n'
 
 /**
  * Assemble the payload the page's pre-Cordis bootstrap needs: the structured

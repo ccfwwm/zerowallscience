@@ -241,6 +241,7 @@ Factory: conversation.content [ConversationContent]
 │     │        │  └─ conversation.chat.reasoning.body [DefaultReasoningBody]
 │     │        │     └─ calls Factory: conversation.chat.reasoning.content
 │     │        ├─ key=tool-call [ToolCallTree]
+│     │        │  ├─ tool.call.annotation [list, inline]
 │     │        │  └─ tool.call.toolview
 │     │        │     └─ key=read_image [ReadImageRow / ToolRow]
 │     │        │        └─ tool.call.images [MessageImages]
@@ -259,6 +260,7 @@ Factory: conversation.content [ConversationContent]
 ├─ conversation.composer.bar [InputBar]
 │  ├─ conversation.input.attachments
 │  ├─ conversation.input.placeholder
+│  ├─ conversation.input.reference.icon
 │  ├─ conversation.input.permission
 │  ├─ conversation.input.plan
 │  ├─ conversation.input.model
@@ -273,8 +275,11 @@ Factory: conversation.content [ConversationContent]
 ├─ conversation.hero.frame [hoc]
 │  └─ id=pixel-whale [PixelWhale]
 ├─ conversation.hero.brand.mark
+├─ conversation.hero.headline [hoc]
+│  └─ id=account-greeting [HeroGreeting]
 ├─ conversation.hero.workspace
 │  └─ conversation.hero.workspace.directoryFlow
+├─ conversation.hero.workspace.mark [list, inline]
 ├─ conversation.hero.agentPreset
 └─ conversation.hero.options
 

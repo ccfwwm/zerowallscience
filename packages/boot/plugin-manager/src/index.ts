@@ -26,7 +26,7 @@ import {
   getDshRuntimeVersion, ResolutionRestartRequired,
   assertBundlePlatform, UnsupportedBundlePlatformError,
 } from '@deepseek-ai/dsh-app-boot'
-import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS, RETIRED_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS, RETIRED_BUNDLES, cordisPackageAlias } from '@deepseek-ai/dsh-official-bundles'
 import type {} from '@deepseek-ai/dsh-hmr'
 import type { ProfileContext, ProfileManifest, RuntimeResolution } from '@deepseek-ai/dsh-app-boot'
 import type { PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
@@ -44,6 +44,7 @@ import { checkGitConnection, checkGithubConnection, type GithubConnectionFailure
 import { chooseGitTransport, sshGitSpec } from './git-transport.ts'
 import { PluginUpdateIndex } from './update-index.ts'
 import { newerVersions, VERSION_FIELDS, VERSION_LIST_FIELDS, versionFacts } from './versions.ts'
+import { linkedUpdates, validateLinkedUpdates } from './linked-updates.ts'
 import { configureBusinessRuntime, validateBusinessRuntime } from './business-runtime.ts'
 import type {
   BundleDetail, BundleInfo, BundleRowInfo, ChangeResult, InspectOptions, InstallBundleOptions, ListBundlesOptions, ListVersionsOptions,
@@ -119,6 +120,12 @@ const ANSI_SEQUENCE = /\x1b\[[0-9;]*m/g
 
 /** Preserve the exact observed diagnostic, including non-Error failures. */
 function messageOf(error: unknown): string { return error instanceof Error ? error.message : String(error) }
+
+/** Whether management needs a plugin package, under either name of an aliased Cordis package pair. */
+function isProtectedPlugin(name: string): boolean {
+  const alias = cordisPackageAlias(name)
+  return PROTECTED_PLUGINS.has(name) || (alias !== undefined && PROTECTED_PLUGINS.has(alias))
+}
 
 /** An expected refusal keeps its code; anything else becomes an operation error carrying its exact diagnostic. */
 function managementError(error: unknown): ManagementError {
@@ -527,7 +534,7 @@ export class PluginManager extends TypertRemoteService {
       const actual = [...this.ctx.loader.entries()].find(row => row.id === entry.entryId)
       const candidates = rows.filter(row => row.id === actual?.options.id)
       const candidate = candidates[0]
-      if (PROTECTED_PLUGINS.has(entry.moduleName) || entry.entryId === this.ownerEntryId) {
+      if (isProtectedPlugin(entry.moduleName) || entry.entryId === this.ownerEntryId) {
         return { ...entry, readOnlyReason: 'management-required' as const }
       }
       if (candidate === undefined || candidates.length > 1 || candidate.name !== entry.moduleName
@@ -604,7 +611,7 @@ export class PluginManager extends TypertRemoteService {
     for (const name of names) {
       if (RETIRED_BUNDLES.has(name)) continue
       const installed = dependencies.includes(name)
-      const optional = OPTIONAL_BUNDLES.includes(name)
+      const optional = OPTIONAL_BUNDLES.some(bundle => bundle === name)
       const enabled = selected.includes(name)
       const shipped = shippedPackages.has(name)
       const offered = catalog.get(name)
@@ -796,13 +803,27 @@ export class PluginManager extends TypertRemoteService {
     if (target.kind === 'git') return { status: 'refused', problem: 'not-updatable', reason: `${name} is installed from Git, which lists no versions`, attempts: [] }
     if (this.updateIndex !== undefined && options?.registry === undefined) {
       try {
-        const entry = (await this.updateIndex.read(this.abort.signal)).plugins.find(plugin => plugin.name === name)
+        const index = await this.updateIndex.read(this.abort.signal)
+        const entry = index.plugins.find(plugin => plugin.name === name)
         if (entry !== undefined) {
           const exemptions = readProfileVersionExemptions(this.profile.dir)
           const newer = entry.versions.filter(item => item.source.type === 'npm' && semver.gt(item.version, target.installed))
+          const installed = new Map<string, string>()
+          const available = new Map(index.plugins.map(plugin => [plugin.name, plugin.versions.filter((item) => {
+            if (item.source.type !== 'npm') return false
+            const issue = evaluatePluginCompatibility({ name: plugin.name, version: item.version, engines: item.engines }, exemptions)
+            return issue === undefined || issue.exempted
+          })]))
+          if (newer.some(item => item.requires !== undefined)) {
+            for (const dependency of readProfileOverrideAllowlist(this.profile.installAnchor)) {
+              const version = bundleManifest(dependency, this.profile.dir, this.profile.installAnchor)?.version
+              if (version !== undefined) installed.set(dependency, version)
+            }
+          }
           const versions: PluginVersion[] = newer.slice(0, this.versionListLimit).map((item) => {
             const compatibility = evaluatePluginCompatibility({ name, version: item.version, engines: item.engines }, exemptions)
             return { version: item.version, tags: [], prerelease: semver.prerelease(item.version) !== null, bundle: true,
+              ...item.requires === undefined ? {} : linkedUpdates({ name, version: item.version }, installed, available),
               publishedAt: new Date(item.publishTimestamp * 1000).toISOString(),
               ...item.releaseNotes === undefined ? {} : { releaseNotes: item.releaseNotes },
               ...compatibility === undefined || compatibility.exempted ? {} : { incompatible: incompatiblePlugin(compatibility) } }
@@ -1082,9 +1103,16 @@ export class PluginManager extends TypertRemoteService {
       if (stopped()) throw new InstallCancelledError()
       if (run.exitCode !== 0 || run.timedOut === true) throw new Error(run.output || `pnpm exited with ${String(run.exitCode)}; see ${run.logPath}`)
       validateBusinessRuntime(directory, runtime.entries)
+      const active = new Map<string, ProfileManifest>()
+      for (const dependency of allowlist) {
+        if (Object.hasOwn(dependencies, dependency)) continue
+        const manifest = bundleManifest(dependency, this.profile.dir, this.profile.installAnchor)
+        if (manifest !== undefined) active.set(dependency, manifest)
+      }
       for (const [packageName, expected] of Object.entries(dependencies)) {
         const packageDir = join(directory, 'node_modules', packageName)
         const manifest = readProfileManifest('dsh', packageDir)
+        active.set(packageName, manifest)
         if (manifest.name !== packageName || manifest.version !== expected || manifest.dsh?.bundle === undefined) throw new ManagementFailure('not-bundle')
         const issue = evaluatePluginCompatibility(manifest, readProfileVersionExemptions(this.profile.dir))
         if (issue !== undefined && !issue.exempted) throw new ManagementFailure('incompatible-version', [incompatiblePlugin(issue)])
@@ -1092,6 +1120,7 @@ export class PluginManager extends TypertRemoteService {
       }
       if (stopped()) throw new InstallCancelledError()
       control.phase = 'applying'
+      validateLinkedUpdates(active, allowlist)
       sealBusinessGeneration(this.profile.dir, id)
       writeBusinessUpdateState(this.profile.dir, { ...state, schemaVersion: 1, pending: id, phase: 'prepared' })
       result.version = version
@@ -1476,7 +1505,7 @@ export class PluginManager extends TypertRemoteService {
           await this.selectBundle(name, false)
           Object.assign(result, await this.reload())
         }
-        if ([...this.ctx.loader.entries()].some(entry => entry.fiber?.uid != null
+        if ([...this.ctx.loader.entries()].some(entry => entry.fiber?.isDisposed === false
           && contributions.some(row => row.id === entry.options.id && row.name === entry.options.name))) {
           throw new ManagementFailure('bundle-in-use')
         }
@@ -1628,7 +1657,7 @@ export class PluginManager extends TypertRemoteService {
       // Unreadable bundles contribute no new rows; listBundles reports their diagnostics.
       return false
     }
-    const protectedBundle = rows.some(row => PROTECTED_PLUGINS.has(row.name) || `include:${row.id}` === this.ownerEntryId)
+    const protectedBundle = rows.some(row => isProtectedPlugin(row.name) || `include:${row.id}` === this.ownerEntryId)
     if (protectedBundle) this.managementBundles.add(name)
     return protectedBundle
   }

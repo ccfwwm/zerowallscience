@@ -6,7 +6,13 @@ import semver from 'semver'
 import { z } from 'zod'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { httpsUrl, parseSkills, readObject } from './skill-catalog-io.ts'
-import type { MarketSkill, MarketSkillCatalog, MarketSkillInstaller } from './skill-catalog-types.ts'
+import type { InstalledSkill, SkillChange, MarketSkill, MarketSkillCatalog, MarketSkillInstaller } from './skill-catalog-types.ts'
+
+function skillName(skill: MarketSkill): string {
+  const [name] = skill.names
+  if (name === undefined) throw new Error('Missing skill name in the catalog')
+  return name
+}
 
 /** One service-owned queue protects imports and their version receipts. */
 export class SkillCatalog {
@@ -15,10 +21,10 @@ export class SkillCatalog {
   private fetchedAt = ''
   private pending: Promise<unknown> = Promise.resolve()
   private readonly abort = new AbortController()
-  private readonly receipts = new Map<string, string>()
+  private receipts = new Map<string, string>()
   private readonly ready: Promise<void>
   private receiptFailure: unknown
-  private inventory: Awaited<ReturnType<MarketSkillInstaller['installed']>> = []
+  private inventory: readonly (InstalledSkill | string)[] = []
 
   constructor(private readonly options: {
     url: string
@@ -67,33 +73,87 @@ export class SkillCatalog {
    * @returns Committed listing or actionable failure.
    */
   install(id: string, version: string): Promise<MarketSkillCatalog> {
+    return this.change({ action: 'install', targets: [{ id, version }] })
+  }
+
+  /**
+   * Recheck every selection before downloading. One archive commits as one import.
+   * @param change - Confirmed versions, or one market import to withdraw.
+   * @returns New inventory including earlier successful imports if a later archive failed.
+   */
+  change(change: SkillChange): Promise<MarketSkillCatalog> {
     return this.enqueue(async () => {
       await this.ready
       if (this.receiptFailure !== undefined) return this.failed('catalog', this.receiptFailure)
       const installer = this.installer
       if (installer === undefined || this.abort.signal.aborted) return this.failed('unavailable', 'The skill importer is unavailable.')
-      try { await this.refresh() } catch (error) { return this.failed('catalog', error) }
-      const skill = this.entries.find(row => row.id === id && row.version === version)
-      if (skill === undefined) return this.failed('changed', 'The listing changed. Refresh and select the skill again.')
-      const path = join(this.options.root, randomUUID() + '.zip')
-      let importing = false
       try {
-        await mkdir(this.options.root, { recursive: true })
-        const bytes = await readObject(skill.url, this.options.maxSkillBytes, this.signal(), this.fetcher)
-        if (bytes.byteLength !== skill.bytes || createHash('sha256').update(bytes).digest('hex') !== skill.sha256) {
-          return this.failed('integrity', 'Skill archive length or SHA-256 does not match the catalog.')
+        if (change.action === 'install' || !this.fetchedAt) await this.refresh()
+        this.inventory = await installer.installed()
+      } catch (error) { return this.failed('catalog', error) }
+      const entries = this.view().entries
+      const changed = () => this.failed('changed', 'The listing or installed skill changed. Refresh and select the skill again.')
+      if (change.action === 'remove') {
+        const row = entries.find(item => item.id === change.target.id)
+        if (!installer.remove || !row?.removable || row.installedVersion !== change.target.version
+          || this.installer !== installer) return changed()
+        try {
+          await installer.remove(skillName(row), change.target.version)
+          return await this.snapshot()
+        } catch (error) { return this.failed('install', error) }
+      }
+      const byId = new Map(entries.map(row => [row.id, row]))
+      const groups = new Map<string, MarketSkill[]>()
+      if (!change.targets.length) return changed()
+      for (const target of change.targets) {
+        const skill = byId.get(target.id)
+        if (!skill || skill.version !== target.version || skill.status === 'local' || skill.status === 'installed') return changed()
+        byId.delete(target.id)
+        const key = JSON.stringify([skill.url, skill.sha256, skill.bytes, skill.suite?.names ?? skill.names])
+        const group = groups.get(key) ?? []
+        group.push(skill)
+        groups.set(key, group)
+      }
+      for (const group of groups.values()) {
+        const failure = await this.importArchive(installer, group)
+        if (failure) {
+          try { this.inventory = await installer.installed() } catch (error) { return this.failed('partial', error) }
+          return this.failed(failure.code, failure.diagnostic)
         }
-        if (this.installer !== installer || this.signal().aborted) return this.failed('unavailable', 'The skill importer was removed.')
-        await writeFile(path, bytes, { flag: 'wx', mode: 0o600 })
-        importing = true
-        await installer.install(path, skill.names)
-        const next = new Map(this.receipts).set(skill.id, skill.version)
-        await writeFileAtomic(join(this.options.root, 'skills.json'), JSON.stringify(Object.fromEntries(next), null, 2) + '\n', { mode: 0o600 })
-        this.receipts.set(skill.id, skill.version)
-        return await this.snapshot()
-      } catch (error) { return this.failed(importing ? 'partial' : 'install', error) }
-      finally { await rm(path, { force: true }) }
+      }
+      try { return await this.snapshot() } catch (error) { return this.failed('partial', error) }
     })
+  }
+
+  private async importArchive(installer: MarketSkillInstaller, group: MarketSkill[]): Promise<MarketSkillCatalog['error']> {
+    const [skill] = group
+    if (!skill) return { code: 'changed', diagnostic: 'The selected archive is empty.' }
+    const path = join(this.options.root, randomUUID() + '.zip')
+    let importing = false
+    try {
+      const bytes = await readObject(skill.url, Math.min(skill.bytes, this.options.maxSkillBytes), this.signal(), this.fetcher)
+      if (bytes.byteLength !== skill.bytes || createHash('sha256').update(bytes).digest('hex') !== skill.sha256) {
+        return { code: 'integrity', diagnostic: 'Skill archive length or SHA-256 does not match the catalog.' }
+      }
+      await mkdir(this.options.root, { recursive: true })
+      await writeFile(path, bytes, { flag: 'wx', mode: 0o600 })
+      if (this.installer !== installer || this.abort.signal.aborted) return { code: 'unavailable', diagnostic: 'The skill importer was removed.' }
+      importing = true
+      await installer.install(path, skill.suite?.names ?? skill.names, group.map(row => ({
+        id: row.id, name: skillName(row), version: row.version, source: row.source ?? row.url,
+        instructionSha256: row.instructionSha256, notes: row.notes,
+      })))
+      const next = new Map(this.receipts)
+      for (const row of group) next.set(row.id, row.version)
+      await this.saveReceipts(next)
+    } catch (error) {
+      return { code: importing ? 'partial' : 'install', diagnostic: error instanceof Error ? error.message : String(error) }
+    } finally { await rm(path, { force: true }) }
+  }
+
+  private async saveReceipts(next: Map<string, string>): Promise<void> {
+    await writeFileAtomic(join(this.options.root, 'skills.json'), JSON.stringify(Object.fromEntries(next), null, 2) + '\n', { mode: 0o600 })
+    this.receipts = next
   }
 
   /**
@@ -119,18 +179,34 @@ export class SkillCatalog {
   }
   private async snapshot(): Promise<MarketSkillCatalog> {
     this.inventory = await this.installer?.installed() ?? this.inventory
+    const next = new Map(this.receipts)
+    for (const row of this.view().entries) {
+      if (row.removable && row.installedVersion && next.get(row.id) !== row.installedVersion) next.set(row.id, row.installedVersion)
+    }
+    if ([...next].some(([id, version]) => this.receipts.get(id) !== version)) await this.saveReceipts(next)
     return this.view()
   }
   private view(): MarketSkillCatalog {
-    const installed = new Map(this.inventory.map(row => [row.name, row.version]))
+    const installed = new Map<string, InstalledSkill>()
+    for (const item of this.inventory) {
+      if (typeof item === 'string') installed.set(item, { name: item, origin: 'market' })
+      else installed.set(item.name, item)
+    }
     return { available: this.installer !== undefined && !this.abort.signal.aborted, fetchedAt: this.fetchedAt,
       entries: this.entries.map((skill) => {
-        const single = skill.names.length === 1 ? skill.names[0] : undefined
-        const fileVersion = single === undefined ? undefined : semver.valid(installed.get(single))
-        const version = fileVersion ?? this.receipts.get(skill.id)
-        const present = skill.names.every(name => installed.has(name))
-        return { ...skill, ...version === undefined ? {} : { installedVersion: version },
-          status: !present ? 'available' : version !== undefined && semver.gt(skill.version, version) ? 'update' : 'installed' }
+        const current = installed.get(skillName(skill))
+        if (current?.origin === 'local') return { ...skill, status: 'local' }
+        if (!current || current.origin === 'removed') {
+          const previous = this.receipts.get(skill.id)
+          return { ...skill, status: 'available', ...previous && { installedVersion: previous },
+            ...current && { includeInUpdates: false } }
+        }
+        const managed = current.origin === 'market'
+        const previous = this.receipts.get(skill.id) ?? (skill.suite && this.receipts.get(skill.suite.id))
+        const version = current.version ?? (managed ? previous : undefined)
+        const newer = version !== undefined && semver.valid(version) !== null && semver.gt(skill.version, version)
+        return { ...skill, ...version && { installedVersion: version }, removable: managed && this.installer?.remove !== undefined,
+          status: newer ? 'update' : 'installed' }
       }) }
   }
   private failed(code: NonNullable<MarketSkillCatalog['error']>['code'], error: unknown): MarketSkillCatalog {

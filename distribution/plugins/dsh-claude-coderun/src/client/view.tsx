@@ -16,14 +16,14 @@ import { ClaudePermissionSelect } from './ClaudePermissionSelect.js'
 import type { ClaudePermissionView } from '../shared/types.js'
 import { registerClaudeStats } from './ClaudeStats.js'
 
-export const inject = ['slots', 'locale', 'uiConversation', 'remote.zerowallClaudeCode']
+export const inject = ['slots', 'locale', 'uiConversation', 'remote:zerowallClaudeCode']
 
 type ClaudeCodeRemote = TypertRemoteNamespace<'zerowallClaudeCode'>
 
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(CLAUDE_NS, { zh, en }), 'claude-code: dictionaries')
   registerClaudeStats(ctx)
-  const remote = ctx.get('remote.zerowallClaudeCode') as ClaudeCodeRemote & ClaudeCodeSettingsRemote & {
+  const remote = ctx.get('remote:zerowallClaudeCode') as ClaudeCodeRemote & ClaudeCodeSettingsRemote & {
     readTranscript(sessionId: SessionId, turn: number, step: number): Promise<RemoteResult<import('../shared/types.js').ClaudeTranscript | null>>
     permissionView(sessionId: SessionId): Promise<RemoteResult<ClaudePermissionView>>
     permissionSet(sessionId: SessionId, value: string): Promise<RemoteResult<ClaudePermissionView>>

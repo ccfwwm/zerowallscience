@@ -27,9 +27,9 @@ describe.runIf(process.env.ZEROWALL_LIVE_R_TESTS === '1' && Boolean(process.env.
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
+      await ctx.use(ZeroWallMcpService)
       const configured = (await ctx.zerowallMcp.list()).find(item => item.serverName === 'zerowallrmcp')
       if (configured !== undefined && !configured.enabled) await ctx.zerowallMcp.update({ id: configured.id, changes: { enabled: true } })
       const connected = await executeTool(ctx, { signal: new AbortController().signal, callId: ToolCallId('compact-connect'), name: 'mcp_connect', arguments: { server: 'zerowallrmcp' } })
@@ -71,10 +71,10 @@ describe.runIf(process.env.ZEROWALL_LIVE_R_TESTS === '1' && Boolean(process.env.
     const agent = { ctx, id: 'r-integration', session: { header: { cwd: root }, snapshotEvents: () => [], append: () => undefined } } as any
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(SkillRegistry)
-      await ctx.plugin(McpConfigurationStorePlugin)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(SkillRegistry)
+      await ctx.use(McpConfigurationStorePlugin)
+      await ctx.use(ZeroWallMcpService)
       const configured = (await ctx.zerowallMcp.list()).find(item => item.serverName === 'zerowallrmcp')
       if (configured !== undefined && !configured.enabled) await ctx.zerowallMcp.update({ id: configured.id, changes: { enabled: true } })
       const connected = await executeTool(ctx, { signal: new AbortController().signal, callId: ToolCallId('compact-connect'), name: 'mcp_connect', arguments: { server: 'zerowallrmcp' }, agent })

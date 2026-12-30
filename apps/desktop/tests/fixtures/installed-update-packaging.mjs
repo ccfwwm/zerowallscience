@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
 const [manifest, version] = process.argv.slice(2)
+const arch = process.env.DSH_DESKTOP_TARGET_ARCH ?? process.arch
+if (arch !== 'x64' && arch !== 'arm64') throw new Error('Expected a Windows x64 or arm64 fixture target')
 const run = JSON.parse(await readFile(manifest, 'utf8'))
 process.stdout.write(process.env.DSH_DESKTOP_WINDOWS_TOKEN_PIN)
 if (process.env.DSH_TEST_PACKAGING_FAIL === '1') process.exitCode = 2

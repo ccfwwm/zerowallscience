@@ -18,7 +18,7 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { mountLocalActivations, startPreparedActivation } from './local-activation.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -38,13 +38,13 @@ async function setupPresetHost(
   const ctx = new Context()
   contexts.push(ctx)
   ctx.baseUrl = pathToFileURL(FIXTURES).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   await mountAgentLoopTestDependencies(ctx)
   await mountLocalActivations(ctx)
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(AgentPresets, { default: 'coding' })
+  await ctx.use(SubagentRuntime)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(AgentPresets, { default: 'coding' })
   const unregister = new Map<string, () => Promise<void>>()
   for (const [id, tool] of [['coding', 'preset_only'], ['reviewing', 'reviewing_only']] as const) {
     unregister.set(id, await ctx.agentPresets.register({ id, plugins: [{ name: pathToFileURL(join(FIXTURES, 'plugins/preset-tool.js')).href, config: { tool } }] }))
@@ -110,7 +110,7 @@ describe('a child agent composed in-process', () => {
     // A DIFFERENT preset, so the assertion below distinguishes reading the
     // parent's live scope chain from reading its creation header — re-linking
     // to the same id would pass either way.
-    await ctx.agentPresets.recompose(parent.ctx, 'reviewing')
+    await ctx.agentPresets.select(parent, 'reviewing')
 
     const run = await startPreparedActivation(spawnRequest(parent), {})
     await run.result
@@ -118,28 +118,6 @@ describe('a child agent composed in-process', () => {
     expect((adapter.requests.at(-1)?.tools ?? []).map(tool => tool.name)).toEqual(['reviewing_only'])
     expect(run.localAgent?.session.header.agentPreset).toBe('reviewing')
     await run.dispose()
-  })
-
-  it('registers runtime result tools alongside an independently selected preset', async () => {
-    const { adapter, parent } = await setupPresetHost([
-      toolCallResponse('submit-result', 'structured_output', { answer: 42 }),
-    ])
-    const run = await startPreparedActivation({
-      ...spawnRequest(parent),
-      agentPreset: 'reviewing',
-      outputSchema: {
-        type: 'object',
-        properties: { answer: { type: 'number' } },
-        required: ['answer'],
-        additionalProperties: false,
-      },
-    })
-    try {
-      expect((await run.result).structured).toEqual({ answer: 42 })
-      expect(adapter.requests[0]?.tools?.map(tool => tool.name)).toEqual(['reviewing_only', 'structured_output'])
-    } finally {
-      await run.dispose()
-    }
   })
 
   it('uses the current generation for an explicit same-id selection while omission shares the parent', async () => {

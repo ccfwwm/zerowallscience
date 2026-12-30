@@ -1477,6 +1477,6 @@ class ClaudeCodeSubagentProvider implements SubagentProvider {
 export interface ClaudeRuntimeConfig { runtimeRoot?: string; version?: string; registry?: string; autoInstall?: boolean }
 export const Config = schema.object({ runtimeRoot: schema.string(), version: schema.string().default('2.1.309'), registry: schema.string().default('https://registry.npmmirror.com'), autoInstall: schema.boolean().default(true) })
 export function apply(ctx: Context, config: ClaudeRuntimeConfig = {}): void {
-  ctx.plugin(ClaudeCodeService, config)
+  ctx.use(ClaudeCodeService, config)
 }
 export default { name, inject, Config, apply }

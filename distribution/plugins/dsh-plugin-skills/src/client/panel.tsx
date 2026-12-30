@@ -80,7 +80,12 @@ export function SkillsPanel({ request, pickDirectory, t, actions, view, ownerPac
     {!complete && <p role="status">{t('incomplete')}</p>}
     {!ownerPackage && selectedTopic === undefined && <details className={css.import}><summary>{t('preview')}</summary><p>{t('importNote')}</p>
       <div className={css.toolbar}><Input aria-label={t('source')} placeholder={t('source')} value={source} onChange={event => setSource(event.target.value)} /><Button disabled={busy || !source.trim()} onClick={() => { void operate({ action: 'preview', source }) }}>{t('preview')}</Button></div>
-      {preview && <div><p>{preview.source}</p>{preview.commit && <code>{preview.commit}</code>}<ul>{preview.skills.map(row => <li key={row.name}>{row.name}{row.conflict && ` · ${t('conflict')}`}</li>)}</ul>
+      {preview && <div><p>{preview.source}</p>{preview.commit && <code>{preview.commit}</code>}<ul>{preview.skills.map(row => <li key={row.name}>{row.name}{row.conflict && ` · ${t('conflict')}`}
+          {row.diff && <details><summary>{t('diff')}</summary>
+            {row.diff.before || row.diff.after ? <><small>{t('before')}</small><pre>{row.diff.before}</pre><small>{t('after')}</small><pre>{row.diff.after}</pre></> : <p>{t('unchanged')}</p>}
+            {row.diff.truncated && <small>{t('truncated')}</small>}
+          </details>}
+        </li>)}</ul>
         {preview.skills.some(row => row.conflict) && <label><input type="checkbox" checked={replace} onChange={event => setReplace(event.target.checked)} />{t('replace')}</label>}
         <Button disabled={busy || scope === 'workspace' && !cwd || preview.skills.some(row => row.conflict) && !replace} onClick={() => { void operate({ action: 'install', id: preview.id, replace }) }}>{t('install')}</Button>
       </div>}
@@ -92,11 +97,13 @@ export function SkillsPanel({ request, pickDirectory, t, actions, view, ownerPac
       return <details key={topic} className={css.group} open={selectedTopic !== undefined || topic === 'core'}><summary>{topicKeys.has(topic as SkillsKey) ? t(topic as SkillsKey) : topic} ({rows.length})</summary>
         {!['core', 'plugin', 'imported'].includes(topic) && <Button disabled={busy || scope === 'workspace' && !cwd} onClick={() => { void operate({ action: 'set-topic', topic, enabled: !enabled }) }}>{t(enabled ? 'disableTopic' : 'enableTopic')}</Button>}
         {rows.map(row => <article className={css.row} key={row.id}>
-          <div className={css.body}><button className={css.name} onClick={() => { void operate({ action: 'detail', id: row.id }) }}>{row.name}</button><p>{row.description}</p><small>{row.provider} · {row.source} · {t(!row.effective ? 'shadowed' : row.onDemand ? 'onDemand' : row.enabled ? 'enabled' : 'disabled')}</small>
+          <div className={css.body}>{row.removed ? <span className={css.name}>{row.name}</span> : <button className={css.name} onClick={() => { void operate({ action: 'detail', id: row.id }) }}>{row.name}</button>}<p>{row.description}</p><small>{row.version && row.version + ' · '}{row.provider} · {row.source} · {t(row.removed ? 'removed' : !row.effective ? 'shadowed' : row.onDemand ? 'onDemand' : row.enabled ? 'enabled' : 'disabled')}</small>
             {row.requirements.length > 0 && <details><summary>{t('requirements')} ({row.requirements.length})</summary><p>{row.requirements.join(', ')}</p></details>}
             {row.license && <small>{t('license')}: {row.license}</small>}
           </div>
-          <Switch label={`${t(ownerPackage ? 'enableInstructions' : 'enable')}: ${row.name}`} checked={row.enabled || row.onDemand === true} disabled={busy || !row.effective || scope === 'workspace' && !cwd} onChange={enabled => { void operate({ action: 'set-enabled', name: row.name, enabled }) }} />
+          {!row.removed && <Switch label={`${t(ownerPackage ? 'enableInstructions' : 'enable')}: ${row.name}`} checked={row.enabled || row.onDemand === true} disabled={busy || !row.effective || scope === 'workspace' && !cwd} onChange={enabled => { void operate({ action: 'set-enabled', name: row.name, enabled }) }} />}
+          {scope === 'global' && row.bundled && row.effective && <Button disabled={busy} onClick={() => { void operate({ action: 'remove', name: row.name }) }}>{t('removeBundled')}</Button>}
+          {scope === 'global' && row.removed && <Button disabled={busy} onClick={() => { void operate({ action: 'restore', name: row.name }) }}>{t('restore')}</Button>}
           {row.removable && <Button disabled={busy} onClick={() => { void operate({ action: 'remove', id: row.id }) }}>{t('remove')}</Button>}
         </article>)}
       </details>

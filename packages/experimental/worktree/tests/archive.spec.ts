@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createLiveSession, prepareStoredSession, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, prepareStoredSession, unsupportedInbox, unsupportedModel, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import type { ConfinedArgv, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
@@ -25,7 +25,8 @@ import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import type {} from '../src/archive.ts'
-import WorktreeService, { CREATED_RECORD, worktreeProjection } from '../src/index.ts'
+import WorktreeService from '../src/index.ts'
+import { CREATED_RECORD, worktreeProjection } from '../src/projection.ts'
 import { ENTERED_RECORD } from '../src/projection.ts'
 import type { WorktreeCleanup } from '../src/index.ts'
 import * as removal from '../src/removal.ts'
@@ -58,11 +59,11 @@ afterEach(async () => {
 })
 
 function agentFor(ctx: Context, session: Session): Agent {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const agent: Agent = {
     id: session.id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(),
     inbox: unsupportedInbox(),
-    send() {}, followup() {}, steer() {}, inject() {}, cancel() {},
+    send() {}, followup() {}, steer() {}, inject() {}, wake() {}, cancel() {},
     whenIdle: async () => {}, runMaintenance: task => task(new AbortController().signal),
   }
   return agent
@@ -81,36 +82,36 @@ async function fixture(options: {
   const root = await repository(temporary)
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(UnusedSandbox)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(LocalFileSystem, { cwd: root })
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(UnusedSandbox)
   // A confined default records each policy and runs the command unconfined.
   const confine = vi.spyOn(ctx.sandbox, 'confine')
   if (options.mode !== undefined) confine.mockImplementation(async argv => ({ argv: [...argv] }) as ConfinedArgv)
-  await ctx.plugin(SandboxPolicyService, { mode: options.mode ?? 'danger-full-access', workspaceRoot: root })
-  await ctx.plugin(WorkingDirectoryService, options.defaultInWorktree === true
+  await ctx.use(SandboxPolicyService, { mode: options.mode ?? 'danger-full-access', workspaceRoot: root })
+  await ctx.use(WorkingDirectoryService, options.defaultInWorktree === true
     ? { defaultDirectory: join(root, '.agents', 'worktrees', 'archive-me') }
     : {})
-  await ctx.plugin(SessionPersistence, { root: join(temporary, 'sessions'), compression: 'none' })
-  await ctx.plugin(ArchiveQueries)
-  await ctx.plugin(Storage)
+  await ctx.use(SessionPersistence, { root: join(temporary, 'sessions'), compression: 'none' })
+  await ctx.use(ArchiveQueries)
+  await ctx.use(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend(new MemoryMediaPool()))
   const domain = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', domain)
   ctx.provide('storageDomain', domain)
-  if (options.cache === true) await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 1_000, writeIntervalMs: 60_000 })
-  await ctx.plugin(WorkspaceRegistry)
+  if (options.cache === true) await ctx.use(SessionProjectionCache, { writeEveryEvents: 1_000, writeIntervalMs: 60_000 })
+  await ctx.use(WorkspaceRegistry)
   const { cache: _cache, mode: _mode, defaultInWorktree: _defaultInWorktree, ...config } = options
-  const worktrees = ctx.plugin(WorktreeService, config)
+  const worktrees = ctx.use(WorktreeService, config)
   await worktrees
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('archive-owner'), meta: { cwd: root } })
   const agent = agentFor(ctx, session)
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   const worktree = await ctx.worktrees.create(agent, { name: 'archive-me' })
   return { ctx, root, session, agent, worktree, temporary, worktrees, confine }
 }
@@ -157,7 +158,7 @@ async function detachable(
 async function coldCreator(f: Fixture, id: string, options: { mode?: SandboxMode; cache?: boolean } = {}) {
   const owner = await detachable(f, id, { cwd: f.root })
   const agent = agentFor(f.ctx, owner.session)
-  const registration = f.ctx.agents.register(agent)
+  const registration = registerTestAgent(f.ctx, agent)
   await registration
   const worktree = await f.ctx.worktrees.create(agent, { name: id })
   if (options.mode !== undefined) owner.session.append('sandbox/mode', { mode: options.mode })
@@ -382,7 +383,7 @@ describe('archive-triggered worktree cleanup', () => {
       seed, inheritedEventCount: SessionLogOffset(seed.length), meta: { isSeeded: true, cwd: f.root },
     })
     const agent = agentFor(f.ctx, fork)
-    await f.ctx.agents.register(agent)
+    await registerTestAgent(f.ctx, agent)
     await f.ctx.workingDirectory.set(agent, f.root)
     expect(f.ctx.workingDirectory.get(fork)).toBe(f.root)
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
@@ -469,7 +470,7 @@ describe('archive-triggered worktree cleanup', () => {
     await entered.promise
     const other = await createLiveSession(f.ctx, { id: brandString<SessionId>('elsewhere'), meta: { cwd: f.root } })
     const otherAgent = agentFor(f.ctx, other)
-    await f.ctx.agents.register(otherAgent)
+    await registerTestAgent(f.ctx, otherAgent)
     expect(await f.ctx.workingDirectory.ensure(otherAgent)).toBe(f.root)
     let settledEntry = false
     const entering = f.ctx.workingDirectory.set(otherAgent, f.worktree.path)

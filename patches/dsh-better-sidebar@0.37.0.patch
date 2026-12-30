@@ -1,0 +1,265 @@
+diff --git a/lib/client.js b/lib/client.js
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -3536,5 +3536,5 @@
+ 				sessionId: scope.sessionId,
+ 				dir,
+-				relativePath
++				relativePath, conflict: "rename"
+ 			});
+ 			if (scope.cwd !== void 0 && scope.cwd !== "") params.set("cwd", scope.cwd);
+@@ -6849,4 +6849,7 @@
+ 						preferNewPane: preferNewPane === true
+ 					});
++				},
++				startReferenceDrag(sessionId, path, transfer) {
++					return ctx.get("referenceDrag")?.start({ kind: "file", address: fileAddressFor(sessionId, addressBaseOf(ctx, sessionId), path) }, transfer);
+ 				},
+ 				fileAddress(sessionId, cwd, path) {
+@@ -40086,4 +40089,6 @@
+ 		}
+ 		const FileRow = (0, react.memo)((props) => {
++			const referenceEnd = (0, react.useRef)(void 0);
++			(0, react.useEffect)(() => () => { referenceEnd.current?.(); }, []);
+ 			const { entry, depth, iconsVersion, service, selected, revealed, revealedNext, dropTarget, copied, gitTone, gitLetter, fileActions, root, sessionId, actions } = props;
+ 			const icon = service !== void 0 ? service.fileIcon(entry.path, 14) : builtinFileIcon(entry.path, 14);
+@@ -40114,4 +40119,12 @@
+ 					}
+ 				},
++				draggable: !entry.broken && service !== void 0,
++				onDragStart: (event) => {
++					if (event.target !== event.currentTarget) return;
++					referenceEnd.current?.();
++					referenceEnd.current = service?.startReferenceDrag(sessionId, entry.path, event.dataTransfer);
++					if (referenceEnd.current === void 0) event.preventDefault();
++				},
++				onDragEnd: () => { referenceEnd.current?.(); referenceEnd.current = void 0; },
+ 				onDragOver: (event) => {
+ 					actions.dragOver(event, parentOf(entry.path));
+@@ -60962,4 +60975,5 @@
+ 				agentCardBadges,
+ 				registerAgentCardBadge: agentCardBadges.register,
++				startReferenceDrag: (sessionId, path, transfer) => surface?.startReferenceDrag(sessionId, path, transfer),
+ 				registerTab,
+ 				registerFileViewer,
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -1,5 +1,5 @@
+ import { CLUE_ERROR_CATEGORIES, ClueError, isClueError } from "./clues.js";
+ import { execFile, execFileSync, spawn } from "node:child_process";
+-import { access, lstat, mkdir, open, opendir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
++import { access, link, lstat, mkdir, open, opendir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+ import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
+ import { appendFileSync, constants, createReadStream, createWriteStream, existsSync, opendirSync, readFileSync, statSync, watch } from "node:fs";
+@@ -19329,6 +19329,6 @@
+ }
+ /** Common guard of one POST-only, fenced route. */
+-function guard(req, res, fence) {
+-	if (!fence(req)) {
++function guard(req, res, peer, fence) {
++	if (!fence(peer)) {
+ 		writeJson(res, 403, {
+ 			ok: false,
+@@ -19383,6 +19383,6 @@
+ 		kind: "exact",
+ 		path,
+-		handler: async (req, res) => {
+-			if (!guard(req, res, fence)) return;
++		handler: async (req, res, peer) => {
++			if (!guard(req, res, peer, fence)) return;
+ 			try {
+ 				await handler(req, res);
+@@ -24828,5 +24828,5 @@
+ 			for (const route of routes.routes) disposers.push(ctx.webServer.register({
+ 				...route,
+-				auth: "anonymous"
++				auth: "required"
+ 			}));
+ 		} catch (error) {
+@@ -26746,9 +26746,28 @@
+ 		});
+ 		if (streamError !== void 0) throw streamError;
+-		await renameIntoPlace(tmp, safeTarget);
+-		const info = await stat(safeTarget);
++		let destination = safeTarget
++		if (input.renameOnConflict) {
++			await closed
++			const extension = extname(safeTarget)
++			const stem = basename(safeTarget, extension)
++			for (let i = 1; ; i++) {
++				try {
++					await link(tmp, destination)
++					break
++				}
++				catch (error) {
++					if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
++					destination = join(dirname(safeTarget), stem + ' (' + i + ')' + extension)
++				}
++			}
++			await unlink(tmp)
++		}
++		else {
++			await renameIntoPlace(tmp, safeTarget)
++		}
++		const info = await stat(destination)
+ 		invalidateDirectoryCache(dirname(safeTarget));
+ 		return {
+-			path: target,
++			path: destination,
+ 			size: info.size
+ 		};
+@@ -30081,6 +30100,6 @@
+ */
+ function createBundleRouteHandler(fence, chunkDir = LIB_DIR) {
+-	return async (req, res) => {
+-		if (!fence(req)) {
++	return async (req, res, peer) => {
++		if (!fence(peer)) {
+ 			res.writeHead(403);
+ 			res.end("forbidden");
+@@ -30140,5 +30159,5 @@
+ function registerBundleRoute(ctx, fence) {
+ 	return ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "prefix",
+ 		path: "/sidebar/bundle",
+@@ -30304,9 +30323,9 @@
+ function registerSidebarRoutes({ ctx, fence, api, archiveTasks, agentOpenRegistry, disposeOpenTools }) {
+ 	ctx.effect(() => ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "prefix",
+ 		path: "/sidebar/api",
+-		handler: async (req, res) => {
+-			if (!fence(req)) {
++		handler: async (req, res, peer) => {
++			if (!fence(peer)) {
+ 				writeJson(res, 403, {
+ 					ok: false,
+@@ -30364,9 +30383,9 @@
+ 	}), "dsh-better-sidebar: /sidebar/api routes");
+ 	ctx.effect(() => ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "exact",
+ 		path: "/sidebar/upload",
+-		handler: async (req, res) => {
+-			if (!fence(req)) {
++		handler: async (req, res, peer) => {
++			if (!fence(peer)) {
+ 				writeJson(res, 403, {
+ 					ok: false,
+@@ -30398,4 +30417,5 @@
+ 					dir,
+ 					relativePath,
++					renameOnConflict: url.searchParams.get("conflict") === "rename",
+ 					chunks: req
+ 				});
+@@ -30410,9 +30430,9 @@
+ 	}), "dsh-better-sidebar: /sidebar/upload route");
+ 	ctx.effect(() => ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "exact",
+ 		path: "/sidebar/write",
+-		handler: async (req, res) => {
+-			if (!fence(req)) {
++		handler: async (req, res, peer) => {
++			if (!fence(peer)) {
+ 				writeJson(res, 403, {
+ 					ok: false,
+@@ -30459,9 +30479,9 @@
+ 	ctx.effect(() => registerBundleRoute(ctx, fence), "dsh-better-sidebar: /sidebar/bundle chunk route");
+ 	ctx.effect(() => ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "exact",
+ 		path: "/sidebar/archive",
+-		handler: async (req, res) => {
+-			if (!fence(req)) {
++		handler: async (req, res, peer) => {
++			if (!fence(peer)) {
+ 				writeJson(res, 403, {
+ 					ok: false,
+@@ -30495,9 +30515,9 @@
+ 	}), "dsh-better-sidebar: /sidebar/archive route");
+ 	ctx.effect(() => ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "prefix",
+ 		path: "/sidebar/file",
+-		handler: async (req, res) => {
+-			if (!fence(req)) {
++		handler: async (req, res, peer) => {
++			if (!fence(peer)) {
+ 				res.writeHead(403);
+ 				res.end("forbidden");
+@@ -30545,9 +30565,9 @@
+ 	}), "dsh-better-sidebar: /sidebar/file media route");
+ 	ctx.effect(() => ctx.webServer.register({
+-		auth: "anonymous",
++		auth: "required",
+ 		kind: "prefix",
+ 		path: "/sidebar/html",
+-		handler: async (req, res) => {
+-			if (!fence(req)) {
++		handler: async (req, res, peer) => {
++			if (!fence(peer)) {
+ 				res.writeHead(403);
+ 				res.end("forbidden");
+@@ -30584,8 +30604,8 @@
+ 	const agentOpenWss = new WebSocketServer({ noServer: true });
+ 	ctx.effect(() => ctx.webServer.registerUpgrade({
+-		auth: "anonymous",
++		auth: "required",
+ 		path: "/sidebar/ws/agent-opens",
+-		handler: (req, socket, head) => {
+-			if (!fence(req)) {
++		handler: (req, socket, head, peer) => {
++			if (!fence(peer)) {
+ 				socket.destroy();
+ 				return;
+@@ -30598,8 +30618,8 @@
+ 	const fsWatchWss = new WebSocketServer({ noServer: true });
+ 	ctx.effect(() => ctx.webServer.registerUpgrade({
+-		auth: "anonymous",
++		auth: "required",
+ 		path: "/sidebar/ws/fs-watch",
+-		handler: (req, socket, head) => {
+-			if (!fence(req)) {
++		handler: (req, socket, head, peer) => {
++			if (!fence(peer)) {
+ 				socket.destroy();
+ 				return;
+@@ -30871,10 +30891,9 @@
+ 	"webServer",
+ 	"sessions",
+-	"connection",
+ 	"tools"
+ ];
+ /**
+ * Plugin body: mount the fenced routes and the sidebar_open push socket.
+-* @param ctx - host plugin context (webServer, sessions, connection).
++* @param ctx - host plugin context (webServer, sessions, tools).
+ * @param config - deployment-provided limits; the Loader validates against
+ * {@link Config} and fills defaults, direct callers get them from
+@@ -30883,16 +30902,5 @@
+ function apply(ctx, config) {
+ 	const resolved = resolveSidebarConfig(config);
+-	/** `admit` refuses by carrying `rejection`; nothing else counts as a refusal. */
+-	const admitted = (verdict) => !(verdict !== null && typeof verdict === "object" && "rejection" in verdict);
+-	let admit;
+-	ctx.inject(["connection:authentication"], (providerCtx) => {
+-		const connection = providerCtx.connection;
+-		const call = connection.admit;
+-		admit = (req) => admitted(call.call(connection, req));
+-	});
+-	const fence = (req) => {
+-		if (admit !== void 0) return admit(req);
+-		throw new TypeError("connection admission requires the injected authentication provider");
+-	};
++	const fence = (peer) => peer?.principal?.kind === "owner";
+ 	const agentOpenRegistry = new AgentOpenRegistry();
+ 	const settings = bindSidebarSettingsFace(ctx, agentOpenRegistry);

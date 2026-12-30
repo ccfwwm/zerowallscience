@@ -43,16 +43,34 @@ export async function writeBundle(directory: string, name: string): Promise<void
   await writeFile(join(directory, 'index.js'), 'export function apply(ctx) { ctx.provide("createdCounter", true) }\n')
 }
 
-export async function fixture(initial?: PageCardState) {
+/** Write the standalone package that a Creator hands back after its checks.
+ * @param cwd - This run's working directory.
+ * @param name - Reserved package name.
+ * @returns The delivered package directory.
+ */
+export async function deliverBundle(cwd: string, name: string): Promise<string> {
+  const directory = join(cwd, 'bundle')
+  await mkdir(directory)
+  await writeBundle(directory, name)
+  return directory
+}
+
+/**
+ * Mount the plugin over a controlled Creator and profile manager.
+ * @param initial - page decision recorded before the plugin loads.
+ * @param profile - name of the Host's profile, which is `desktop` in the Desktop app.
+ * @returns the context, the root agent, the service mocks and the card helpers.
+ */
+export async function fixture(initial?: PageCardState, profile = 'web') {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-creation-'))
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(directory, { recursive: true, force: true }) })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   const harness = await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(RemoteAccess)
-  await ctx.plugin(Skills)
-  await ctx.plugin(SkillTool)
-  await ctx.plugin(ActionCards)
+  await ctx.use(RemoteAccess)
+  await ctx.use(Skills)
+  await ctx.use(SkillTool)
+  await ctx.use(ActionCards)
   const bundles: BundleInfo[] = []
   const manager = {
     listBundles: vi.fn(async (options?: ListBundlesOptions): Promise<BundleInfo[]> => {
@@ -80,13 +98,13 @@ export async function fixture(initial?: PageCardState) {
   ctx.provide('subagents', { startActivation })
   const workspace = join(directory, 'workspace')
   await mkdir(workspace)
-  ctx.provide('profileContext', { dir: directory, cwd: workspace })
+  ctx.provide('profileContext', { name: profile, dir: directory, cwd: workspace })
   const agentHandle = await ctx.agents.create({ sessionId: brandString<SessionId>('creation-root'), meta: { cwd: workspace } })
   const agent = agentHandle.agent
   const events: SessionEvent[] = []
   ctx.on('session/event', (session, event) => { if (session === agent.session) events.push(event) })
   if (initial !== undefined) recordCard(agent.session, initial)
-  const fiber = await ctx.plugin(CreationRecommendations)
+  const fiber = await ctx.use(CreationRecommendations)
   const cardOf = (id: ActionCardId, caller: Agent = agent): PageCardState | undefined => {
     const decision = ctx.actionCards.view(caller.session).decisions[id]
     return decision === undefined ? undefined : { cardId: decision.cardId, phase: decision.phase, ...decision.data } as PageCardState
@@ -108,8 +126,8 @@ export async function fixture(initial?: PageCardState) {
       ? { slot, ...customLocation === undefined ? {} : { customLocation } } : undefined)
   const complete = async () => {
     const spec = await entered.promise
-    await writeBundle(spec.cwd!, current()!.bundleName!)
-    result.resolve({ output: [], stopReason: 'completed', structured: { ready: true } })
+    await deliverBundle(spec.cwd!, current()!.bundleName!)
+    result.resolve({ output: [], stopReason: 'completed' })
     // Bundle validation and the profile copy perform real filesystem I/O within the test's lane budget.
     await vi.waitFor(() => { expect(current()?.phase).toBe('installed') }, { timeout: TestRunner.getCurrentTest()!.timeout })
     return spec

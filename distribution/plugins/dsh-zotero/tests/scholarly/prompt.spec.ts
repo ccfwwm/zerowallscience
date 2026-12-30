@@ -36,7 +36,7 @@ describe('the scholarly component prompt section', () => {
     expect(bare.sections.some((entry) => entry.name === SCHOLARLY_PROMPT_SECTION_NAME)).toBe(false)
 
     const ctx = await bootScholarlyContext()
-    await ctx.plugin(ScholarlyService, {})
+    await ctx.use(ScholarlyService, {})
     const assembly = await ctx.systemPrompt.assemble()
     expect(assembly.sections.some((entry) => entry.name === SCHOLARLY_PROMPT_SECTION_NAME)).toBe(
       true,
@@ -45,7 +45,7 @@ describe('the scholarly component prompt section', () => {
 
   it('routes the seven tools and states the honesty rules', async () => {
     const ctx = await bootScholarlyContext()
-    await ctx.plugin(ScholarlyService, {})
+    await ctx.use(ScholarlyService, {})
     const assembly = await ctx.systemPrompt.assemble()
     const section = assembly.sections.find((entry) => entry.name === SCHOLARLY_PROMPT_SECTION_NAME)
     expect(section).toBeDefined()
@@ -60,7 +60,7 @@ describe('the scholarly component prompt section', () => {
 
   it('states the live tool caps the model must stay within', async () => {
     const ctx = await bootScholarlyContext()
-    await ctx.plugin(ScholarlyService, {})
+    await ctx.use(ScholarlyService, {})
     const assembly = await ctx.systemPrompt.assemble()
     const section = assembly.sections.find((entry) => entry.name === SCHOLARLY_PROMPT_SECTION_NAME)
 
@@ -76,7 +76,7 @@ describe('the scholarly component prompt section', () => {
 
   it('assembles strictly inside the first-party band', async () => {
     const ctx = await bootScholarlyContext()
-    await ctx.plugin(ScholarlyService, {})
+    await ctx.use(ScholarlyService, {})
     await withBandProbes(ctx, PROMPT_BAND_CEILING, (assembly) => {
       expect(sectionPosition(assembly, SCHOLARLY_PROMPT_SECTION_NAME)).toBeGreaterThan(
         sectionPosition(assembly, 'test:band-floor'),

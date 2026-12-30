@@ -4,9 +4,18 @@ import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guid
 import { GUIDANCE, PLATFORM_GUIDANCE, windowsGuidance } from '../src/guidance.ts'
 import { Config } from '../src/index.ts'
 
-it('prefixes concise platform guidance before the shared catalog', () => {
-  expect(GUIDANCE.startsWith(`${PLATFORM_GUIDANCE}\n\nUse cua`)).toBe(true)
+it('places concise platform guidance after the shared catalog', () => {
+  expect(GUIDANCE.startsWith('Use cua')).toBe(true)
+  expect(GUIDANCE).toContain(`\n\n## Platform rules\n\n${PLATFORM_GUIDANCE}`)
   expect(PLATFORM_GUIDANCE).not.toContain('##')
+})
+
+it.each([false, true])('scopes mouse displacement units to the Windows input route (system input %s)', (systemInput) => {
+  const text = windowsGuidance(systemInput)
+  const move = text.split('\n').find(line => line.startsWith('- mouseMove('))
+  expect(move).toContain('On Windows, window-directed moveBy uses physical pixels and automatically accounts for the target window’s DPI. Each move starts from the center of the client area and is clamped to its edges.')
+  expect(text.includes('With useSystemInput: true, moveBy passes [dx, dy] directly to SendInput. Mouse speed and acceleration settings may affect the actual distance. The target window must be in the foreground. Nonzero input reports systemPointerMoved even if the cursor is locked.')).toBe(systemInput)
+  expect(text).not.toContain('games with mouse capture')
 })
 
 it('resolves independent action policies and explains the configured input scopes', () => {

@@ -258,7 +258,7 @@ describe('Session status pending interactions', () => {
   it('stops following its sources when its plugin unloads', async () => {
     const b = bench()
     let service: UiSessionStatus | undefined
-    const fiber = b.ctx.plugin({
+    const fiber = b.ctx.use({
       apply(scope: Context) {
         service = b.create(scope)
       },
@@ -293,8 +293,8 @@ describe('session-status apply', () => {
     const root = provideRoot.mock.calls[0]![0] as { hooks: { sessionStatus: UiSessionStatus } }
     expect(Object.keys(root)).toEqual(['hooks'])
     expect(Object.keys(root.hooks)).toEqual(['sessionStatus'])
-    const provided: unknown = b.ctx.get('uiSession.sessionStatus')
-    if (!(provided instanceof UiSessionStatus)) throw new Error('uiSession.sessionStatus is not provided')
+    const provided: unknown = b.ctx.get('uiSession:sessionStatus')
+    if (!(provided instanceof UiSessionStatus)) throw new Error('uiSession:sessionStatus is not provided')
     expect(root.hooks.sessionStatus.getSnapshot()).toBe(provided.getSnapshot())
   })
 })

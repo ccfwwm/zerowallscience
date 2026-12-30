@@ -14,8 +14,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 // Type-only: pulls the ui-conversation SlotMap merge (the assistant-actions and overlay entries).
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-// Type-only: pulls the command UI's Context merge (ctx.commandUi).
-import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
+import type {} from '@deepseek-ai/dsh-client-commands/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: pulls the SlotRegistry service merge (ctx.slots).
@@ -57,7 +56,7 @@ declare module '@deepseek-ai/cordis' {
 const NS = 'feedback'
 
 /** Required services: the slot registry, the two Remote namespaces, and the copy. */
-export const inject = ['slots', 'sessions', 'remote', 'remote.messageFeedback', 'remote.sessionFeedback', 'locale']
+export const inject = ['slots', 'sessions', 'remote', 'remote:messageFeedback', 'remote:sessionFeedback', 'locale']
 
 /**
  * Client plugin body: the per-message feedback entry, the Session's dialog

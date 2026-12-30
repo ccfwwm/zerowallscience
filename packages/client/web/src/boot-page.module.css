@@ -82,13 +82,15 @@
 .progressBar {
   height: 4px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-border-l2, var(--dsh-boot-border));
 }
 
 .progressFill {
   height: 100%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--dsw-alias-brand-primary, var(--dsh-boot-brand));
   transition: width 180ms ease-out;
 }

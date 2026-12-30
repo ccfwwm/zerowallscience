@@ -292,6 +292,10 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
    */
   const triggerRef = useRef<HTMLElement | null>(null)
   const selectingWithTab = useRef(false)
+  // Whether focus went back to the trigger since the last render. React runs a pending autoFocus effect before the
+  // closing render; it must not focus a row that is about to unmount, which would drop focus to the page body.
+  const focusReturned = useRef(false)
+  focusReturned.current = false
 
   /**
    * Hand the keyboard back to the trigger that opened the menu — or, when the
@@ -306,6 +310,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     const target = trigger !== null && document.contains(trigger) && !(trigger as HTMLButtonElement).disabled
       ? trigger : rootRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
     if (target == null) return
+    focusReturned.current = true
     if (navigation) target.focus()
     else focusWithoutRing(target)
   }, [anchorRef, returnFocus])
@@ -396,7 +401,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
   }, [open, positioned, exiting, hasSearch, skipAutoFocusOnTouch])
 
   useEffect(() => {
-    if (!open || !positioned || exiting !== undefined || !autoFocus || hasSearch
+    if (focusReturned.current || !open || !positioned || exiting !== undefined || !autoFocus || hasSearch
       || listRef.current?.contains(document.activeElement) || submenu.contains(document.activeElement)) return
     const first = menuButtons(listRef.current)[0]
     walkIndex.current = first === undefined ? null : 0
@@ -508,14 +513,8 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
         walkIndex.current = 0
         return
       }
-      // Arrows walk the list whether or not the menu focused its first item on
-      // open, so `autoFocus` chooses only that entry behavior. A keyboard still
-      // on the anchor enters at the end the step comes from — unless it already
-      // walked, in which case the walk resumes where it left off. The walk resumes
-      // from where it last put focus, not from `document.activeElement`: a row
-      // that refused focus (a hidden portal frame, a detached node) would
-      // otherwise re-enter at the near end on every press and the walk would
-      // alternate between two rows.
+      // Resume keyboard navigation from the last attempted row. An unfocusable row can leave
+      // activeElement unchanged and trap the next arrow key in a loop.
       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
       if (inSearch && (e.key === 'Home' || e.key === 'End')) return
       const list = submenuEvents.current.activeList(focused)

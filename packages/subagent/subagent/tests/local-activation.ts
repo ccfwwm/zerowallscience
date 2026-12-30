@@ -20,7 +20,7 @@ export async function mountLocalActivations(ctx: Context): Promise<void> {
     await ctx.fiber.dispose()
     await rm(root, { recursive: true, force: true })
   })
-  await ctx.plugin(JsonlSessionPersistence, { root })
+  await ctx.use(JsonlSessionPersistence, { root })
 }
 
 /**
@@ -55,7 +55,7 @@ export function startPreparedActivation(
   const unregister = ctx.get('subagents')!.registerProvider({
     name: provider,
     capabilities: {
-      agentOptions: true, agentPreset: !inheritsParentContext, outputSchema: true, depthLimit: true,
+      agentOptions: true, agentPreset: !inheritsParentContext, depthLimit: true,
     },
     inheritsParentContext,
     continuable: true,

@@ -28,8 +28,8 @@ const openLanes: HostLane[] = []
 async function bootLane(config: Options): Promise<HostLane> {
   const lane = await setupHostLane(config, {
     compose: async (ctx) => {
-      await ctx.plugin(StubApproval)
-      await ctx.plugin(ApprovingQuestions)
+      await ctx.use(StubApproval)
+      await ctx.use(ApprovingQuestions)
     },
   })
   openLanes.push(lane)

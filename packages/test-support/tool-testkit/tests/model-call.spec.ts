@@ -13,10 +13,10 @@ import { executeDefinitionFixture, executeModelToolFixture, stepToolNames } from
 async function setup(): Promise<{ ctx: Context; received: unknown[] }> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
   ctx.tools.setRoot(new NativeToolRegistry())
   const received: unknown[] = []
   ctx.tools.register(defineTool({
@@ -69,18 +69,17 @@ it('runs a known definition without a registry lookup and refuses other names', 
 it('lists declared entries, or the bindings a PTC step declares in its SDK', () => {
   expect(stepToolNames({ tools: [{ name: 'write' }, { name: 'read' }], sections: [] })).toEqual(['read', 'write'])
   const sdk = [
+    'Available `run_code` tool `read`:',
+    'tools.fake: (args: {}) => Promise<void> in description text should not match.',
     '```ts',
-    'interface ToolArgsMap {',
-    '  /** Read a file. */',
-    '  read: {',
-    '    file_path: string;',
-    '  };',
-    '  "mcp-server.tool"?: {};',
-    '}',
+    'tools.read: (args: {',
+    '  file_path: string;',
+    '}) => Promise<string>',
+    '```',
     '',
-    'interface ToolOutputMap {',
-    '  read: string;',
-    '}',
+    'Available `run_code` tool `mcp-server.tool`:',
+    '```ts',
+    'tools["mcp-server.tool"]: (args: {}) => Promise<JsonValue>',
     '```',
   ].join('\n')
   expect(stepToolNames({ tools: [{ name: 'run_code' }], sections: [{ name: 'tools:sdk', text: sdk }] })).toEqual(['mcp-server.tool', 'read'])

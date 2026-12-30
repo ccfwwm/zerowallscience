@@ -18,7 +18,7 @@ import { ContextBudgetControl } from './context-budget.js'
 // Keep only the services needed to render the base environment section here.
 // Domain remotes are resolved opportunistically below so the page remains
 // available while AI Cloud, MCP, MinerU or PubMed are disabled/uninstalled.
-export const inject = ['slots', 'locale', 'remote.zerowallEnvironment']
+export const inject = ['slots', 'locale', 'remote:zerowallEnvironment']
 
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(legacyNS, { zh: legacyZh, en: legacyEn }))
@@ -28,7 +28,7 @@ export function apply(ctx: ClientContext): void {
   // to `ctx.remote.<name>` after `ctx.get()` returns undefined can read the
   // proxy outside the owning fiber and surface `without inject` during a
   // manual model sync.
-  const environmentRemote = ctx.get('remote.zerowallEnvironment')
+  const environmentRemote = ctx.get('remote:zerowallEnvironment')
   let remoteRevision = 0
   const listeners = new Set<() => void>()
   const notifyAvailability = () => { remoteRevision++; for (const listener of listeners) listener() }
@@ -36,7 +36,7 @@ export function apply(ctx: ClientContext): void {
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     snapshot: () => remoteRevision,
   }
-  const optionalRemote = (name: 'remote.zerowallMcp' | 'remote.zerowallMineru' | 'remote.zerowallPubmed') => {
+  const optionalRemote = (name: 'remote:zerowallMcp' | 'remote:zerowallMineru' | 'remote:zerowallPubmed') => {
     let remote: any
     ctx.inject([name], scope => {
       remote = scope.get(name)
@@ -50,9 +50,9 @@ export function apply(ctx: ClientContext): void {
       return remote[method](...args)
     } })
   }
-  const mcpRemote = optionalRemote('remote.zerowallMcp')
-  const mineruRemote = optionalRemote('remote.zerowallMineru')
-  const pubmedRemote = optionalRemote('remote.zerowallPubmed')
+  const mcpRemote = optionalRemote('remote:zerowallMcp')
+  const mineruRemote = optionalRemote('remote:zerowallMineru')
+  const pubmedRemote = optionalRemote('remote:zerowallPubmed')
   const configuration = () => ({
       environmentRemote,
       mcpRemote,

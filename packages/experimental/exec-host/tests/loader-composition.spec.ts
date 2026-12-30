@@ -133,7 +133,7 @@ async function boot(command: readonly string[], config: Partial<Config> & { exec
   context = new Context()
   selections.set(context, ExecHostHandle(execHost))
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   for (const [specifier, plugin] of modules) context.loader.builtins[specifier] = plugin
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
@@ -722,18 +722,18 @@ describe('execution host through real Loader composition', () => {
     expect(carried()).toEqual([[true, false, false, true, true, false], [true], [true, false]])
   })
 
-  it('names the registered execution hosts when the configured one is missing, and refuses duplicates', async () => {
+  it('refuses a call on an execution host that is not registered, without naming other registered hosts, and refuses duplicates', async () => {
     const ctx = await boot(serve, { execHost: 'elsewhere' })
     // Defining requires no registration; each call resolves the handle.
     const missing = ctx.execHosts.define(() => null, { result: z.null() })
     await expect(missing(target(ctx), null, { signal: new AbortController().signal })).rejects
-      .toThrow('Execution host "elsewhere" is not registered; registered: local')
+      .toThrow(/Execution host "elsewhere" is not registered$/)
     expect(() => ctx.execHosts.register({ handle: ExecHostHandle('local'), displayName: 'local' }, { open: () => Promise.reject(new Error('unused')) })).toThrow('already registered')
     const owner = new Context()
     const empty = new ExecHostRegistry(owner, {
       maxFrameBytes: 1024, maxMessageBytes: 1024, maxPending: 1, cancelGraceMs: 1, killGraceMs: 1, connectTimeoutMs: 1000,
     })
-    await expect(runOnce(empty, ExecHostHandle('none'), () => null, null, { signal: new AbortController().signal, result: z.null() })).rejects.toThrow('registered: none')
+    await expect(runOnce(empty, ExecHostHandle('none'), () => null, null, { signal: new AbortController().signal, result: z.null() })).rejects.toThrow(/Execution host "none" is not registered$/)
     await owner.fiber.dispose()
   })
 
@@ -762,7 +762,7 @@ describe('execution host through real Loader composition', () => {
     dispose()
     await expect(ended.promise).resolves.toBeInstanceOf(Error)
     await expect(runOnce(ctx.execHosts, target(ctx), () => 1, null, { signal: new AbortController().signal, result: z.number() }))
-      .rejects.toThrow('Execution host "in-process" is not registered; registered: local')
+      .rejects.toThrow(/Execution host "in-process" is not registered$/)
   })
 
   it('uses a confirmer that joins after opening started', async () => {
@@ -1156,7 +1156,7 @@ describe('execution host through real Loader composition', () => {
     const options = { signal: new AbortController().signal }
     const unknown = ctx.execHosts.copy(ExecHostHandle('elsewhere'), request, options)
     await expect(unknown).rejects.toMatchObject(withCode('EXEC_HOST_UNREACHABLE'))
-    await expect(unknown).rejects.toThrow('Execution host "elsewhere" is not registered')
+    await expect(unknown).rejects.toThrow(/Execution host "elsewhere" is not registered$/)
     for (const invalid of ['relative.bin', `${remotePath}\0suffix`]) {
       await expect(ctx.execHosts.copy(target(ctx), { ...request, remotePath: invalid }, options))
         .rejects.toMatchObject(withCode('EXEC_HOST_COPY_FAILED'))
@@ -1496,11 +1496,11 @@ describe('execution host capability negotiation and run policy', () => {
   })
 })
 
-describe('protocol 1.0 between this host and its daemon', () => {
+describe('protocol 2.0 between this host and its daemon', () => {
   /** Whether this machine can run bubblewrap, which decides whether its daemon can confine a command. */
   const bwrapUsable = probeRunner('bwrap')
 
-  it('handshakes with protocol 1.0 and no capability names on either end', async () => {
+  it('handshakes with protocol 2.0 and no capability names on either end', async () => {
     const ctx = await boot(serve)
     const handle = ExecHostHandle('tapped')
     const fromHostBytes: Buffer[] = []
@@ -1527,12 +1527,12 @@ describe('protocol 1.0 between this host and its daemon', () => {
     })
     await expect(ctx.execHosts.capabilities(handle, { signal: new AbortController().signal })).resolves
       .toMatchObject({ platform: process.platform })
-    expect(EXEC_HOST_PROTOCOL_VERSION).toEqual({ major: 1, minor: 0 })
+    expect(EXEC_HOST_PROTOCOL_VERSION).toEqual({ major: 2, minor: 0 })
     expect([EXEC_HOST_CAPABILITIES, EXEC_HOST_REQUIRED_CAPABILITIES]).toEqual([[], []])
     const auth = decodeFrames(Buffer.concat(fromHostBytes)).find(frame => frame.type === 'request' && frame.method === 'auth')
-    expect(auth?.params).toMatchObject({ protocol: { major: 1, minor: 0 }, requires: [] })
+    expect(auth?.params).toMatchObject({ protocol: { major: 2, minor: 0 }, requires: [] })
     const reply = decodeFrames(Buffer.concat(fromDaemonBytes)).find(frame => frame.type === 'result' && frame.id === auth?.id)
-    expect(reply?.value).toMatchObject({ protocol: { major: 1, minor: 0 }, capabilities: [] })
+    expect(reply?.value).toMatchObject({ protocol: { major: 2, minor: 0 }, capabilities: [] })
   })
 
   it('fences the file writes of a confined call on any host', async () => {
@@ -1558,13 +1558,13 @@ describe('protocol 1.0 between this host and its daemon', () => {
     const outside = join('/', `${basename(root!)}-env-files-outside.txt`)
     const runFiles = ctx.execHosts.define(async (paths: { inside: string; outside: string }, env) => {
       const target = await env.files.resolve(paths.inside)
-      const created = await env.files.writeText(target, 'line1\nline2\n', { kind: 'createIfAbsent' })
+      const created = await env.files.writeText(target, 'line1\nline2\n', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })
       const edited = await env.files.editText(target, { oldString: 'line2', newString: 'line2-edited', replaceAll: false }, { version: created.version })
       const text = await env.files.readText(target)
       const dir = await env.files.resolve(env.path.dirname(paths.inside))
       const names = (await env.files.listDir(dir)).map(entry => entry.name)
       const outsideTarget = await env.files.resolve(paths.outside)
-      const deniedCode = await env.files.writeText(outsideTarget, 'nope')
+      const deniedCode = await env.files.writeText(outsideTarget, 'nope', { createMode: 0o644 })
         .then(() => null, (error: unknown) => (error as { code?: unknown }).code)
       return { text, editedAfter: edited.after, hasFile: names.includes('env-files.txt'), deniedCode }
     }, { result: z.object({ text: z.string(), editedAfter: z.string(), hasFile: z.boolean(), deniedCode: z.string().nullable() }) })

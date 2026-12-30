@@ -52,7 +52,7 @@ async function fixture(failRegistration = false) {
   remote.remote.appCast.retry.mockResolvedValue(ok(undefined))
   const openItem = vi.fn()
   ctx.provide('pluginNavigation', { openItem, openList: vi.fn() })
-  ctx.provide('remote.appCast', remote.remote.appCast)
+  ctx.provide('remote:appCast', remote.remote.appCast)
   const generation = createSnapshotStore<ConnectionGeneration | undefined>(generationOf(1))
   ctx.provide('connection', { generation } as Partial<ConnectionHandle> as ConnectionHandle)
   const mounted = createSnapshotStore<SessionId | undefined>(first)
@@ -64,14 +64,14 @@ async function fixture(failRegistration = false) {
   const connect = vi.fn(() => rx as Partial<FrameRx> as FrameRx)
   ctx.provide('frameForwarding', { connect, discardReason: vi.fn() })
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'shell.overlay': { kind: 'list', scope: 'root' },
   } } as never, () => null)
   if (failRegistration) vi.spyOn(ctx.slots, 'inject').mockImplementationOnce(() => { throw new Error('slot unavailable') })
   return {
     ctx, remote, generation, mounted, connect, unmount,
-    mount: () => ctx.plugin({ inject: [...inject], apply: scope => mountAppCast(scope, contribution, () => 1000) }),
+    mount: () => ctx.use({ inject: [...inject], apply: scope => mountAppCast(scope, contribution, () => 1000) }),
     layer: () => ctx.slots.entries('shell.overlay')[0]?.inject?.() as object as CastLayerInjected,
     openItem,
     sessions: () => remote.log.streams('appCast/events').map(stream => [stream.args[0], stream.state]),

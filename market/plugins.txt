@@ -8,6 +8,4 @@
 @zerowall/dsh-plugin-mineru
 @zerowall/dsh-plugin-python
 @zerowall/dsh-plugin-skills
-@zerowall/dsh-pptcreate
-@zerowall/dsh-videocreate
 @zerowall/dsh-zotero

@@ -13,7 +13,7 @@ function setup(catalog: MarketSkillCatalog, checked = true) {
   const store = createSnapshotStore({ catalog, busy: false, checked, toast: null as number | null })
   const install = vi.fn(async () => true)
   const props = {
-    useSkills: bindSnapshotSelector(store), read: vi.fn(async () => true), install,
+    useSkills: bindSnapshotSelector(store), read: vi.fn(async () => true), install, remove: vi.fn(async () => true),
     update: vi.fn(async () => true), clearToast: vi.fn(), resolveText: (text: Record<string, string>) => text.en ?? '',
     t: (key: string) => Object.entries(skillEn).find(([name]) => name === key)?.[1] ?? key,
   }
@@ -52,4 +52,25 @@ it('shows newly published skills alongside installed updates and preserves failu
   expect(f.props.update).toHaveBeenCalledOnce()
   fireEvent.click(screen.getByRole('button', { name: 'Update' }))
   expect(f.install).toHaveBeenCalledWith([{ ...update, id: 'installed' }])
+})
+
+it('offers separate install, update and removal confirmations for suite members', () => {
+  const suite = { id: 'bundle', title: { en: 'Example suite' }, names: ['one', 'two', 'three'] }
+  const first = { ...row, suite, id: 'one', names: ['one'] }
+  const second = { ...row, suite, id: 'two', names: ['two'], status: 'update' as const, installedVersion: '1.0.0', removable: true }
+  const local = { ...row, suite, id: 'three', names: ['three'], status: 'local' as const }
+  const f = setup({ available: true, fetchedAt: '', entries: [first, second, local] })
+  render(<SkillCatalogTab {...f.props} />)
+  fireEvent.click(screen.getByText('Example suite (3)'))
+  expect(screen.getByText('Local copy protected')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Install missing skills (1)' }))
+  fireEvent.click(screen.getAllByRole('button', { name: 'Install' }).at(-1)!)
+  expect(f.install).toHaveBeenCalledWith([first])
+  fireEvent.click(screen.getByRole('button', { name: 'Update suite (1)' }))
+  fireEvent.click(screen.getAllByRole('button', { name: 'Install' }).at(-1)!)
+  expect(f.install).toHaveBeenLastCalledWith([second])
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  expect(f.props.remove).not.toHaveBeenCalled()
+  fireEvent.click(screen.getAllByRole('button', { name: 'Remove' }).at(-1)!)
+  expect(f.props.remove).toHaveBeenCalledWith({ id: 'two', version: '1.0.0' })
 })

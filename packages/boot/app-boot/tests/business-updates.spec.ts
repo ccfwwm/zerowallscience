@@ -1,6 +1,6 @@
 /** Profile business updates preserve the installation and verify activation and recovery. */
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -11,7 +11,7 @@ import { activateBusinessUpdate, businessGenerationDependencies, businessGenerat
 const roots: string[] = []
 afterEach(() => { for (const path of roots.splice(0)) rmSync(path, { recursive: true, force: true }) })
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), 'zerowall-update-')); roots.push(root)
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'zerowall-update-'))); roots.push(root)
   const profile = join(root, 'profile'); initProfile(profile, ['@zerowall/feature'])
   const app = join(root, 'app'); mkdirSync(app)
   const anchor = join(app, 'package.json')
@@ -25,12 +25,36 @@ function stage(directory: string, version: string) {
   writeFileSync(join(pkg, 'cordis.patch.yml'), '- insert: []\n')
   writeFileSync(join(pkg, 'index.js'), 'export const version = ' + JSON.stringify(version))
 }
-function generation(profile: string, version = '1.1.0') {
+function generation(profile: string, version = '1.1.0', extra: Record<string, string> = {}) {
   const id = randomUUID(); const dir = businessGenerationDir(profile, id); mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { '@zerowall/feature': version } }))
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { '@zerowall/feature': version, ...extra } }))
   stage(dir, version); sealBusinessGeneration(profile, id)
   return { id, dir }
 }
+it('keeps live overrides in a sealed generation that also contains retired plugins', async () => {
+  const { profile, anchor, root } = setup()
+  const old = generation(profile, '1.1.0', { '@zerowall/dsh-pptcreate': '0.2.0' })
+  const next = generation(profile, '1.2.0', { '@zerowall/dsh-videocreate': '0.2.0', 'dsh-ppt-maker': '0.1.0' })
+  writeBusinessUpdateState(profile, { schemaVersion: 1, active: old.id, pending: next.id, phase: 'prepared' })
+  expect(activateBusinessUpdate(profile)).toBe(true)
+  const loaded = loadProfileDirectory('test', profile, anchor)
+  const resolution = await createRuntimeResolution({ installAnchor: anchor, home: root, profile: loaded })
+  expect(resolution.entries.find(entry => entry.name === '@zerowall/feature')?.version).toBe('1.2.0')
+  expect(businessGenerationDependencies(profile)).toEqual({ '@zerowall/feature': '1.2.0' })
+  confirmBusinessUpdate(profile, true)
+  expect(activateBusinessUpdate(profile)).toBe(false)
+  restoreBusinessUpdate(profile)
+  expect(activateBusinessUpdate(profile)).toBe(true)
+  expect(businessGenerationDependencies(profile)).toEqual({ '@zerowall/feature': '1.1.0' })
+  expect(readFileSync(join(next.dir, 'package.json'), 'utf8')).toContain('@zerowall/dsh-videocreate')
+})
+it('still rejects unknown overrides alongside a retired plugin', async () => {
+  const { profile, anchor, root } = setup()
+  const next = generation(profile, '1.1.0', { '@zerowall/dsh-videocreate': '0.2.0', 'unknown-plugin': '1.0.0' })
+  writeBusinessUpdateState(profile, { schemaVersion: 1, active: next.id, phase: 'verified' })
+  const loaded = loadProfileDirectory('test', profile, anchor)
+  await expect(createRuntimeResolution({ installAnchor: anchor, home: root, profile: loaded })).rejects.toThrow('unapproved package: unknown-plugin')
+})
 it('activates exact business versions across reloads without changing installation files', async () => {
   const { profile, anchor, root } = setup(); const next = generation(profile)
   const original = readFileSync(join(root, 'app/node_modules/@zerowall/feature/package.json'), 'utf8')

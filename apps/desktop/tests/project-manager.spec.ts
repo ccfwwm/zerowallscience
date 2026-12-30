@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { parse } from 'yaml'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveDesktopPaths } from '../src/paths.ts'
 import { createPluginProfile, DesktopProjectManager } from '../src/project-manager.ts'
@@ -71,7 +72,7 @@ describe('desktop external plugin profile', () => {
     await manager.applyRelease()
     expect(readFileSync(path, 'utf8')).toBe(first)
   })
-  it('retires only the old catalog and personal WeChat while preserving the original profile and patch', async () => {
+  it('retires the old catalog and personal WeChat while preserving the original profile and patch', async () => {
     const { manager } = setup()
     await manager.applyRelease()
     const base = manager.paths.profile
@@ -96,6 +97,45 @@ describe('desktop external plugin profile', () => {
     expect(readFileSync(patch + '.before-zerowall-9.2', 'utf8')).toBe(yaml)
     expect(readFileSync(patch, 'utf8')).toContain('account: preserved\n      disabled: true')
     expect(readFileSync(patch, 'utf8')).toContain('name: other\n      disabled: false')
+  })
+
+  it('disables historical creation entries and keeps independent plugins, updates and local projects', async () => {
+    const { manager } = setup()
+    await manager.applyRelease()
+    const base = manager.paths.profile
+    const path = join(base, 'package.json')
+    const retired = ['@zerowall/dsh-pptcreate', '@zerowall/dsh-videocreate', 'dsh-ppt-maker', '@zerowallscience/plugin-videos', '@oh-story/dsh']
+    const original = JSON.stringify({
+      dependencies: { '@zerowall/dsh-pptcreate': '0.2.0', '@zerowall/dsh-imagecreate': '0.9.0' },
+      optionalDependencies: { '@oh-story/dsh': '0.1.0' },
+      dsh: { profile: { bundles: [...retired, '@zerowall/dsh-imagecreate', 'other'] } },
+      zerowall: { defaultBundles: [...ZEROWALL_DEFAULT_BUNDLES, ...retired] },
+    })
+    writeFileSync(path, original)
+    const patch = join(base, 'cordis.patch.yml')
+    const entries = [...retired.map(name => ({ name })), { id: 'ppt-maker' }, { id: 'videos' }]
+    writeFileSync(patch, JSON.stringify([{ insert: [...entries, { id: 'videos', name: 'other' }] }]))
+    const update = join(base, '.business-updates')
+    const id = '11111111-2222-3333-4444-555555555555'
+    const dir = join(update, 'generations', id)
+    mkdirSync(dir, { recursive: true })
+    const state = JSON.stringify({ schemaVersion: 1, phase: 'verified', active: id })
+    writeFileSync(join(update, 'state.json'), state)
+    writeFileSync(join(dir, 'package.json'), original)
+    const jobs = join(dirname(dirname(base)), 'media-jobs')
+    mkdirSync(jobs, { recursive: true })
+    writeFileSync(join(jobs, 'old.json'), 'untouched')
+    await manager.applyRelease()
+    await manager.applyRelease()
+    const current = readFileSync(path, 'utf8')
+    for (const name of retired) expect(current).not.toContain(name)
+    expect(readProfileManifest('test', base).dependencies).toEqual({ '@zerowall/dsh-imagecreate': '0.9.0' })
+    expect(parse(readFileSync(patch, 'utf8'))).toEqual([{ insert: [
+      ...entries.map(entry => ({ ...entry, disabled: true })), { id: 'videos', name: 'other' },
+    ] }])
+    expect(readFileSync(join(update, 'state.json'), 'utf8')).toBe(state)
+    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(original)
+    expect(readFileSync(join(jobs, 'old.json'), 'utf8')).toBe('untouched')
   })
 
   it('repairs the required Science bundle after a partially applied upgrade', async () => {

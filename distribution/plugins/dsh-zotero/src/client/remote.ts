@@ -55,7 +55,7 @@ export const ZOTERO_REMOTE: TypertRemoteContribution = {
 declare module '@deepseek-ai/dsh-typert-protocol' {
   // Typed face of the mounted namespace. `index.ts` mounts this contribution
   // with `ctx.remote.$mount`, then registers the UI through
-  // `ctx.inject(['remote.zotero', …], registerUi)`, so the official dotted
+  // `ctx.inject(['remote:zotero', …], registerUi)`, so the official dotted
   // read `ctx.remote.zotero` resolves it on that fiber.
   /** The `zotero` namespace face mounted under `ctx.remote.zotero`. */
   interface TypertRemoteNamespace$7a6f7465726f {

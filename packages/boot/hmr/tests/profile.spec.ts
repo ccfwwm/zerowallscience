@@ -28,7 +28,9 @@ vi.mock('chokidar', async (original) => {
 type Overlay = string | { home: 'path' | 'link' }
 
 /** Write each overlay beside the home patch. */
-async function fixture(beforeWatch?: (profile: ProfileContext) => void, overlays: readonly Overlay[] = [], defaultPatches?: readonly PatchOptions[]) {
+async function fixture(
+  beforeWatch?: (profile: ProfileContext) => void, overlays: readonly Overlay[] = [], defaultPatches?: readonly PatchOptions[],
+) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'hmr-profile-')))
   writeFileSync(join(home, 'package.json'), '{"name":"installation","dependencies":{}}')
   const dir = join(home, 'profiles', 'test')
@@ -198,10 +200,10 @@ it('rejects a profile launcher that omits application readiness', async () => {
   const ctx = new Context()
   ctx.baseUrl = pathToFileURL(process.cwd() + '/').href
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Loader)
-  await ctx.plugin(Timer)
+  await ctx.use(Loader)
+  await ctx.use(Timer)
   ctx.provide('profileContext', {} as ProfileContext)
-  await expect(ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })).rejects.toThrow('Profile HMR requires application readiness')
+  await expect(ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })).rejects.toThrow('Profile HMR requires application readiness')
 })
 
 it('cancels a queued module notification when startup is interrupted', async () => {

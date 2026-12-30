@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
+import { RETIRED_DESKTOP_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
 
 function files(root: string): { path: string; bytes: number }[] {
   return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
@@ -62,9 +63,13 @@ export function runtimeSizeReport(root: string): { files: number; bytes: number;
   const sizes = new Map<string, number>()
   for (const entry of inventory) {
     const path = relative(root, entry.path).replaceAll('\\', '/')
-    if (path.includes('science-python-wheels/') || /@zerowall\/dsh-plugin-python\/resources\/runtime\/wheels\/|@zerowall\/dsh-pptcreate\/.*\.onnx$/u.test(path)) throw new Error(`Desktop contains a resource that must download after launch: ${path}`)
-    const match = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)/u.exec(path)
-    if (match) sizes.set(match[1]!, (sizes.get(match[1]!) ?? 0) + entry.bytes)
+    if (path.includes('science-python-wheels/') || path.includes('@zerowall/dsh-plugin-python/resources/runtime/wheels/')) throw new Error(`Desktop contains a resource that must download after launch: ${path}`)
+    let owner: string | undefined
+    for (const [, name] of path.matchAll(/(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)/gu)) {
+      if (name && RETIRED_DESKTOP_PLUGINS.has(name)) throw new Error(`Desktop contains a retired plugin: ${name}`)
+      owner ??= name
+    }
+    if (owner) sizes.set(owner, (sizes.get(owner) ?? 0) + entry.bytes)
   }
   return { files: inventory.length,
     bytes: inventory.reduce((sum,

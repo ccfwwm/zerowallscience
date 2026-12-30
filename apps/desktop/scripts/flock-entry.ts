@@ -1,5 +1,6 @@
 /** Load the POSIX flock entry on first use so packaging entry scripts start on a checkout that has not built `native/system`. */
 
+import { pnpmInvocation } from '../../../scripts/pnpm-invocation.ts'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
@@ -72,12 +73,9 @@ function hostAddonBuilt(): boolean {
 }
 
 async function buildNativeSystem(): Promise<void> {
-  const pnpmEntry = process.env.npm_execpath
-  if (pnpmEntry === undefined || pnpmEntry === '') {
-    throw new Error(`desktop package: flock addon is not built; run ${BUILD_COMMAND_TEXT} or invoke this script through a pnpm package command`)
-  }
   for (const args of BUILD_COMMANDS) {
-    const child = spawn(process.execPath, [pnpmEntry, ...args], { cwd: REPOSITORY_ROOT, stdio: 'inherit' })
+    const invocation = pnpmInvocation(args)
+    const child = spawn(invocation.command, invocation.args, { cwd: REPOSITORY_ROOT, stdio: 'inherit' })
     const [code, signal] = await once(child, 'close') as [number | null, NodeJS.Signals | null]
     if (code !== 0) throw new Error(`desktop package: pnpm ${args.join(' ')} exited with ${String(code ?? signal)}`)
   }

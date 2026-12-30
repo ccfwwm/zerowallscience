@@ -22,7 +22,7 @@ CLI 帮助、参数解析和 MCP 工具发现需要在连接受控 Host 前取�
 
 [Registry](../../../../packages/typert/registry/src/service.ts) 实例属于各自的 Cordis Context 和进程。Host 与 Client 入口共享实现，而非状态。既有本地/Remote `get()` 与 `list()` 保留已注册的描述符对象；注册保留原子重复检查、通知、tombstone 和 fiber 管理的释放。不新增 Registry API、存储、订阅、元数据 RPC 或跨进程同步。独立 Program 和进程不共享对象身份。
 
-[发射器](../../../../packages/typert/generator/src/emitter.ts)为每个端点写入一份静态 `TypertRemoteMethodSpec`，并调用已发布纯入口 `@deepseek-ai/dsh-typert-protocol/remote-info` 提供的 `createTypertRemoteInfo({ package, methods }, z)`。端点键提供 `namespace` 和 `method`，`id` 由包名与端点键组合。每份 spec 保留 service、接收者、有序参数、唯一的 `result` codec，以及可选的流模式、scope、uplink、取消、文档和源码位置字段。每个参数都有从同一 checker 解析后类型模型派生的 `codec` 和 `strictCodec`，分析器与模型不携带逐方法策略。参数 `wire` 默认使用 `name`；参数文档保留在 `parameters[].description`。不存在嵌套 `metadata`、独立 `output` 或 `parameterDescriptions`，也不导出顶层 `REMOTE_METHODS`。
+[发射器](../../../../packages/typert/generator/src/emit/emitter.ts)为每个端点写入一份静态 `TypertRemoteMethodSpec`，并调用已发布纯入口 `@deepseek-ai/dsh-typert-protocol/remote-info` 提供的 `createTypertRemoteInfo({ package, methods }, z)`。端点键提供 `namespace` 和 `method`，`id` 由包名与端点键组合。每份 spec 保留 service、接收者、有序参数、唯一的 `result` codec，以及可选的流模式、scope、uplink、取消、文档和源码位置字段。每个参数都有从同一 checker 解析后类型模型派生的 `codec` 和 `strictCodec`，分析器与模型不携带逐方法策略。参数 `wire` 默认使用 `name`；参数文档保留在 `parameters[].description`。不存在嵌套 `metadata`、独立 `output` 或 `parameterDescriptions`，也不导出顶层 `REMOTE_METHODS`。
 
 [factory](../../../../packages/typert/protocol/src/remote-info.ts)返回真正的类实例，而非类构造函数或立即求值的对象字面量。构造时只保留 spec 和生成产物显式传入的 Zod 运行时，不构造 schema。首次读取 `descriptors` 或 `methods` 时（包括挂载或查询时）才构建并缓存一个共享索引。每个 `methods[endpoint]` 就是同一个直接方法描述符对象；仅使用 Context 接收者的方法保留在描述符和作用域声明中。带作用域投影的直接方法保留 scope 字段，但其通用具名调用器要求无作用域 Remote。
 
@@ -70,16 +70,16 @@ Host 元数据就绪仍由组合负责。要求严格校验的 Host 必须等待
 // Old source delivery.
 import { TYPERT_REMOTE } from './remote.generated.ts'
 // Constructor: super(ctx, 'sessionController', { namespace: 'session', definitions: TYPERT_REMOTE })
-@Remote({ name: 'page', emitSourceDef: true, rejectUnknownFields: true })
-page(request: SessionPageRequest, signal: AbortSignal): Promise<SessionPage> {
-  return this.history.page(request, signal)
+@Remote({ name: 'events', emitSourceDef: true, rejectUnknownFields: true })
+events(request: SessionPageRequest, signal: AbortSignal): Promise<SessionEventsPage> {
+  return this.history.events(request, signal)
 }
 
 // Ordinary delivery; no generated-source import or constructor definitions.
 // Constructor: super(ctx, 'sessionController', { namespace: 'session' })
-@Remote({ name: 'page' })
-page(request: SessionPageRequest, signal: AbortSignal): Promise<SessionPage> {
-  return this.history.page(request, signal)
+@Remote({ name: 'events' })
+events(request: SessionPageRequest, signal: AbortSignal): Promise<SessionEventsPage> {
+  return this.history.events(request, signal)
 }
 ```
 
@@ -88,7 +88,7 @@ page(request: SessionPageRequest, signal: AbortSignal): Promise<SessionPage> {
 ```text
 import { TYPERT_REMOTE } from '@deepseek-ai/dsh-api-session-controller/remote'
 await ctx.remote.$mount(TYPERT_REMOTE)
-const result = await ctx.remote.session.page(request, signal)
+const result = await ctx.remote.session.events(request, signal)
 const stream = ctx.remote.session.follow(followRequest, signal)
 try {
   for await (const frame of stream) consume(frame)
@@ -102,7 +102,7 @@ try {
 ```text
 // Old selection.
 import { REMOTE_METHODS } from '@deepseek-ai/dsh-api-session-controller/remote-source'
-const page = REMOTE_METHODS['session/page']
+const events = REMOTE_METHODS['session/events']
 ```
 
 ```text
@@ -110,9 +110,9 @@ const page = REMOTE_METHODS['session/page']
 import { TYPERT_REMOTE } from '@deepseek-ai/dsh-api-session-controller/remote'
 import { isTypertRemoteMethod } from '@deepseek-ai/dsh-typert-protocol/remote-info'
 ctx.typert.remotes.register(TYPERT_REMOTE)
-const page = ctx.typert.remotes.get('session/page')
-if (page === undefined || !isTypertRemoteMethod(page)) {
-  throw new Error('session/page generated direct method is not loaded')
+const events = ctx.typert.remotes.get('session/events')
+if (events === undefined || !isTypertRemoteMethod(events)) {
+  throw new Error('session/events generated direct method is not loaded')
 }
 ```
 
@@ -121,43 +121,43 @@ if (page === undefined || !isTypertRemoteMethod(page)) {
 **CLI 输入与分发。** 本地 `current` 解析和附件准备之后，两种元数据访问方式使用同样的调用步骤：
 
 ```text
-if (page.mode === 'stream') throw new Error('session/page must be unary')
-const input = page.input({ strict: true })
+if (events.mode === 'stream') throw new Error('session/events must be unary')
+const input = events.input({ strict: true })
 const arguments_ = input.create().parse(raw)
-const result = await page.invoke(remote, arguments_, signal)
+const result = await events.invoke(remote, arguments_, signal)
 if (!result.ok) throw result.error
-const output = page.result.create().parse(result.value)
+const output = events.result.create().parse(result.value)
 ```
 
 **MCP 发现与调用。** 选择时验证工具特有要求；生成过程本身不要求它们。
 
 ```text
-const input = page.input({ strict: true })
-if (!page.description) throw new Error('session/page has no tool description')
-if (input.jsonSchema === undefined) throw new Error('session/page has no supported tool input schema')
+const input = events.input({ strict: true })
+if (!events.description) throw new Error('session/events has no tool description')
+if (input.jsonSchema === undefined) throw new Error('session/events has no supported tool input schema')
 const tool = {
-  name: 'remote_session_page',
-  description: page.description,
+  name: 'remote_session_events',
+  description: events.description,
   inputSchema: input.jsonSchema,
-  ...(page.result.jsonSchema === undefined ? {} : { outputSchema: page.result.jsonSchema }),
+  ...(events.result.jsonSchema === undefined ? {} : { outputSchema: events.result.jsonSchema }),
 }
 ```
 
 这个简化对象只展示元数据依赖。真实 MCP 适配器保留 `{ arguments, current, content }` 输入及 `{ ok, value }` / 失败输出 envelope。列举无需连接；调用执行输入接收、本地准备、通过 `input.create()` 解析、调用及输出解析。可选输出投影不会移除输出验证。
 
-**原生工具。** 查询 `ctx.typert.local.get('session/page')`，并用 `isTypertRemoteMethod` 收窄，而非读取源码方法表。原生工具可以选择 `method.input({ strict: true })`，取得匹配的解析与输入投影。原生注册仍要求受支持的输入与结果投影，包括 core Tool 必需的 `output.schema`；MCP 的可选输出投影在这里并不足够。facade 取得类型化请求后，两种设计执行同样的本地调用：
+**原生工具。** 查询 `ctx.typert.local.get('session/events')`，并用 `isTypertRemoteMethod` 收窄，而非读取源码方法表。原生工具可以选择 `method.input({ strict: true })`，取得匹配的解析与输入投影。原生注册仍要求受支持的输入与结果投影，包括 core Tool 必需的 `output.schema`；MCP 的可选输出投影在这里并不足够。facade 取得类型化请求后，两种设计执行同样的本地调用：
 
 ```text
-const value = await ctx.sessionController.page(request, signal)
+const value = await ctx.sessionController.events(request, signal)
 ```
 
 **独立消费方。** 读取普通 info 实例的类型化索引，不要求 Registry：
 
 ```text
 import { TYPERT_REMOTE } from '@deepseek-ai/dsh-api-session-controller/remote'
-const page = TYPERT_REMOTE.methods['session/page']
-const arguments_ = page.input().create().parse(raw)
-const result = await page.invoke(remote, arguments_, signal)
+const events = TYPERT_REMOTE.methods['session/events']
+const arguments_ = events.input().create().parse(raw)
+const result = await events.invoke(remote, arguments_, signal)
 ```
 
 **严格源码启动。** 构建普通产物，再使用受支持的源码启动器：

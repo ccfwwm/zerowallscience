@@ -4,10 +4,10 @@ import { renderFileActions } from './file-actions.tsx'
 import { useSyncExternalStore } from 'react'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SidebarRightTabActions } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { makeTranslate, sessionSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceDiffHunk } from '@deepseek-ai/dsh-workspace-changes/types'
@@ -146,6 +146,7 @@ describe('ReviewTab', () => {
     revision?: number
     address?: string
     cwd?: string | undefined
+    hostId?: string
   } = {}) {
     const summaries = options.summaries ?? new ChangesSummaryStore()
     const diffs = options.diffs ?? new ChangesDiffStore()
@@ -163,21 +164,21 @@ describe('ReviewTab', () => {
       reloadPresentedHost: vi.fn<ReviewInjected['reloadPresentedHost']>(() => Promise.resolve()),
       openChanged: vi.fn<ReviewInjected['openChanged']>(() => Promise.resolve({ kind: 'opened' })),
     }
-    const sessions: SessionListState = {
-      ids: [SESSION],
-      byId: { [SESSION]: { id: SESSION, displayTitle: 'Workspace', cwd: options.cwd ?? '/work/app',
-        running: false, retainedBy: {}, blank: false, updatedAt: 0 } },
-      phase: 'ready', projectionsBySession: {},
-    }
+    const session = { ...sessionSnapshot(SESSION), cwd: options.cwd ?? '/work/app' }
     const navigation = { address: options.address ?? ADDRESS, params: options.params, revision: options.revision ?? 1 }
+    const renderSlot = vi.fn(renderFileActions)
     const runtime = {
-      renderSlot: renderFileActions,
+      renderSlot,
       useTabInfo: () => ({
         sidebar: { expanded: true, fullscreen: false }, panel: { id: 'pane-1', isFloating: false },
         tab: { id: TAB, kind: 'changes-review', contentId: options.address ?? ADDRESS, title: 'Review', visible: true, navigation, signal: aborter.signal, actions: tabActions },
       }),
       sessionId: SESSION,
-      useSessions: <T,>(select: (state: SessionListState) => T): T => select(sessions),
+      useSession: <T,>(select: (state: SessionSnapshot) => T): T => select(session),
+      useProjection: (key: string) => {
+        if (key === 'workingDirectoryHost' && options.hostId !== undefined) return { id: options.hostId, cwd: '/srv' }
+        return undefined
+      },
       useStore: hookOf(store),
       actions: store.actions,
       useChangesSummary: hookOf(summaries.state),
@@ -189,7 +190,7 @@ describe('ReviewTab', () => {
     } as ReviewTabProps
     const view = render(<ReviewTab {...runtime} />)
     return {
-      view, injected, tabActions, store, aborter, summaries, diffs, controller,
+      view, injected, tabActions, renderSlot, store, aborter, summaries, diffs, controller,
       rerender: () => { view.rerender(<ReviewTab {...runtime} />) },
     }
   }
@@ -348,7 +349,19 @@ describe('ReviewTab', () => {
     expect(inside.tabActions.openResource).toHaveBeenCalledWith(fileAddressFor(SESSION, moved, 'src/a.ts'))
   })
 
-  it('opens the whole file in the sidebar and the native open only with a desktop', () => {
+  it('keeps the comparison but disables local file actions for a remote Session even with a desktop', () => {
+    const { view, summaries, controller, renderSlot } = mount({ hostId: 'build' })
+    act(() => {
+      summaries.state.set({ [SUMMARY_URL]: summary })
+      controller.host.set({ name: 'desktop', available: true, fileManager: 'finder' })
+    })
+    expect(view.getByRole('button', { name: en['review.selectFile'] })).toBeTruthy()
+    expect(view.container.querySelector('[data-review-tool="open-file"]')).toBeNull()
+    expect(renderSlot).toHaveBeenLastCalledWith('deliverables.review.file.actions', expect.objectContaining({ available: false }))
+    expect(view.queryByRole('button', { name: 'Native file action' })).toBeNull()
+  })
+
+  it('opens local files in the sidebar and offers native open only with a desktop', () => {
     const summaries = new ChangesSummaryStore()
     summaries.state.set({ [SUMMARY_URL]: summary })
     const controller = new PresentedOpenController()

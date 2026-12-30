@@ -292,11 +292,11 @@ describe('the browser-half entry', () => {
   it('reads the namespace through the official dotted form on the UI fiber', async () => {
     const world = fakeWorld()
     const dispose = await applyEntry(world)
-    // The UI fiber declared `remote.zotero`, so `ctx.remote.zotero` is a legal
+    // The UI fiber declared `remote:zotero`, so `ctx.remote.zotero` is a legal
     // service read there: the same shape the harness's own client plugins use.
     expect(world.injectDeps).toEqual([
       [
-        'remote.zotero',
+        'remote:zotero',
         'locale',
         'slots',
         'configForms',

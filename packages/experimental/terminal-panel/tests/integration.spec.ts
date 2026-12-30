@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { TerminalController } from '@deepseek-ai/dsh-api-terminal-controller'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -23,12 +23,12 @@ describe.skipIf(process.platform === 'win32')('sidebar terminals in a real shell
     const ctx = new Context()
     try {
       provideWorkingDirectoryFixture(ctx, root)
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(TerminalSessionService)
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: root })
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(AgentRegistry)
+      await ctx.use(TerminalSessionService)
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: root })
       const controller = new TerminalController(ctx, {
         shell: { path: '/bin/sh', name: 'sh', args: ['-i'] }, shellCandidates: [], maxTerminals: 8, maxAgentTerminals: 4, maxCols: 500, maxRows: 200,
         scrollback: 1000, maxBufferedBytes: 2_097_152, maxInputBytes: 65_536, disposeGraceMs: 1000, unattendedTimeoutMs: 0,
@@ -39,7 +39,7 @@ describe.skipIf(process.platform === 'win32')('sidebar terminals in a real shell
         policy: session => ctx.sandboxPolicy.resolve({ session }),
       }, config))
       const owner = await agentFor(ctx, 'panel-session', { cwd: root })
-      await ctx.agents.register(owner)
+      await registerTestAgent(ctx, owner)
 
       const opened = await ctx.terminals.spawn(owner, { type: 'shell', name: 'dev server', cwd: root })
       expect(controller.list(owner.id)).toEqual([expect.objectContaining({

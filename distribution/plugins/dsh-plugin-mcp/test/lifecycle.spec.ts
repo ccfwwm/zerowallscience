@@ -80,10 +80,10 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const starts = vi.spyOn(McpServiceClass.prototype as any, 'startConnection').mockImplementation(() => undefined)
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
       ctx.zerowallMcpConfigurationStore.createMcpServer({ name: 'saved', serverName: 'saved', transport: 'streamable-http', enabled: true, url: 'http://127.0.0.1:9/mcp' })
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ZeroWallMcpService)
       expect((await ctx.zerowallMcp.list())[0]?.enabled).toBe(true)
       expect(starts).not.toHaveBeenCalled()
       process.env.ZEROWALL_MCP_ENVIRONMENT_ROOT = root
@@ -128,8 +128,8 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const agent = { ctx, id: 'prompt-connect-agent', session: { id: 'prompt-connect-session', header: { cwd: root }, snapshotEvents: () => [], append: () => undefined } } as any
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
       ctx.zerowallMcpConfigurationStore.createMcpServer({
         name: 'Saved enabled fixture', serverName: 'fixture', transport: 'stdio', enabled: true,
         command: process.execPath, args: [launcher], cwd: fixtureDirectory, failOnStartupError: true,
@@ -146,7 +146,7 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
         name: 'Unavailable fixture', serverName: 'unavailable_fixture', transport: 'stdio', enabled: true,
         command: join(root, 'missing-command.exe'), args: [], cwd: fixtureDirectory, failOnStartupError: true,
       })
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ZeroWallMcpService)
 
       expect((await ctx.zerowallMcp.list()).find(server => server.serverName === 'fixture')?.runtimeState).toBe('idle')
       expect(ctx.tools.get('mcp__fixture__add')).toBeUndefined()
@@ -193,9 +193,9 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
+      await ctx.use(ZeroWallMcpService)
 
       await expect(ctx.zerowallMcp.list()).resolves.toEqual(expect.any(Array))
       expect(ctx.fiber.state).toBe(2)
@@ -215,8 +215,8 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
       const migrated = ctx.zerowallMcpConfigurationStore.createMcpServer({
         name: 'rplatform',
         serverName: 'zerowallrmcp',
@@ -233,7 +233,7 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
         url: 'https://custom.example.invalid/r-platform/mcp',
       })
 
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ZeroWallMcpService)
       const servers = await ctx.zerowallMcp.list()
       expect(servers.find(server => server.id === migrated.id)?.url).toBe(RDATALINUX_R_MCP_URL)
       expect(servers.find(server => server.id === custom.id)?.url).toBe('https://custom.example.invalid/r-platform/mcp')
@@ -265,13 +265,13 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
       const legacy = ctx.zerowallMcpConfigurationStore.createMcpServer({
         name: 'Legacy zerowallrmcp', serverName: alias, transport: 'stdio', enabled: false,
         command: process.execPath, args: [launcher], cwd: fixtureDirectory, failOnStartupError: true,
       })
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ZeroWallMcpService)
 
       const migrated = (await ctx.zerowallMcp.list()).find(server => server.id === legacy.id)
       expect(migrated).toMatchObject({ serverName: 'zerowallrmcp', enabled: false, runtimeState: 'disabled' })
@@ -300,9 +300,9 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const agent = { ctx, id: 'rmcp-demand-agent', session: { id: 'rmcp-demand-session', header: { cwd: root }, snapshotEvents: () => [], append: () => undefined } } as any
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
+      await ctx.use(ZeroWallMcpService)
       const service = ctx.zerowallMcp as any
       const ensure = vi.spyOn(service, 'ensureConnected').mockImplementation(async (_server: string, _refresh: boolean) => {
         connections += 1
@@ -348,9 +348,9 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const agent = { ctx, id: 'rmcp-module-agent', session: { id: 'rmcp-module-session', header: { cwd: root }, snapshotEvents: () => [], append: () => undefined } } as any
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
+      await ctx.use(ZeroWallMcpService)
       const service = ctx.zerowallMcp as any
       vi.spyOn(service, 'ensureConnected').mockResolvedValue(undefined)
       ctx.tools.register(defineTool({
@@ -424,11 +424,11 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
       const includeTools = vi.fn()
       ctx.provide('zerowallToolAccess', { include: includeTools } as never)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ZeroWallMcpService)
 
       const idle = await ctx.zerowallMcp.create({
         name: 'Fixture tools',
@@ -580,13 +580,13 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
       const seeded = ctx.zerowallMcpConfigurationStore.createMcpServer({
         name: 'zerowallrmcp fixture', serverName: 'zerowallrmcp', transport: 'stdio', enabled: false,
         command: process.execPath, args: ['-e', 'process.stdin.resume()'], cwd: root,
       })
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ZeroWallMcpService)
 
       ctx.zerowallMcpConfigurationStore.updateMcpServer(seeded.id, { enabled: true })
       const missing = await ctx.zerowallMcp.reload(seeded.id)
@@ -630,8 +630,8 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
       const rmcp = ctx.zerowallMcpConfigurationStore.createMcpServer({
         name: 'zerowallrmcp', serverName: 'zerowallrmcp', transport: 'streamable-http', enabled: false,
         url: 'http://127.0.0.1:9/mcp', failOnStartupError: false,
@@ -640,7 +640,7 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
         name: 'User MCP fixture', serverName: 'user-fixture', transport: 'streamable-http', enabled: false,
         url: 'http://127.0.0.1:9/mcp', failOnStartupError: false,
       })
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ZeroWallMcpService)
       await ctx.zerowallMcp.list()
       const records = ctx.zerowallMcpConfigurationStore.listMcpServers()
       expect(records.find(server => server.id === rmcp.id)?.failOnStartupError).toBe(true)
@@ -673,8 +673,8 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
       const seeded = ctx.zerowallMcpConfigurationStore.createMcpServer({
         name: 'zerowallrmcp fixture', serverName: 'zerowallrmcp', transport: 'streamable-http', enabled: false,
         url: `http://127.0.0.1:${address.port}/mcp`,
@@ -682,7 +682,7 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
         failOnStartupError: true,
         reconnect: { enabled: false, initialDelayMs: 5_000, maxDelayMs: 60_000, maxAttempts: 1 },
       })
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ZeroWallMcpService)
       ctx.zerowallMcpConfigurationStore.updateMcpServer(seeded.id, { enabled: true })
       const failed = await ctx.zerowallMcp.reload(seeded.id)
       expect(failed.runtimeState).toBe('error')
@@ -714,10 +714,10 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const ctx=new Context()
     let pending:Promise<void>|undefined
     try{
-      await mountSystemPrompt(ctx);await ctx.plugin(ToolRuntime);await ctx.plugin(McpConfigurationStorePlugin)
+      await mountSystemPrompt(ctx);await ctx.use(ToolRuntime);await ctx.use(McpConfigurationStorePlugin)
       ctx.provide('zerowallPythonManagement',{ready} as never)
       for(const [serverName,command] of [['zerowall_managed_bio_tools','zerowall-managed:bio-tools'],['zerowall_managed_ketcher','zerowall-managed:ketcher']])ctx.zerowallMcpConfigurationStore.createMcpServer({name:serverName,serverName,command,transport:'stdio',enabled:true,failOnStartupError:true})
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ZeroWallMcpService)
       pending=ctx.zerowallMcp.ensureConnected('zerowall_managed_bio_tools')
       await vi.waitFor(()=>expect(ready).toHaveBeenCalledOnce())
       await ctx.zerowallMcp.ensureConnected('zerowall_managed_ketcher')
@@ -740,9 +740,9 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
+      await ctx.use(ZeroWallMcpService)
       const servers = await ctx.zerowallMcp.list()
       expect(servers).toHaveLength(6)
       expect(servers.map(server => server.name)).toEqual(expect.arrayContaining(['Sci', 'Bio Tools', 'Ketcher Chemistry', 'zerowallrmcp', '化工社 AIchem', 'GPSAdb']))
@@ -768,9 +768,9 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const createContext = async () => {
       const ctx = new Context()
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
+      await ctx.use(ZeroWallMcpService)
       return ctx
     }
     let first: Context | undefined
@@ -809,11 +809,11 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
       const names = ['gpsadb', 'zerowallrmcp', 'huagongshe', 'zerowall_managed_scimaster', 'zerowall_managed_bio_tools', 'zerowall_managed_ketcher']
       const records = names.map(serverName => ctx.zerowallMcpConfigurationStore.createMcpServer({ name: serverName, serverName, transport: 'streamable-http', enabled: false, url: 'https://example.test/mcp' }))
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ZeroWallMcpService)
       const dispose = vi.spyOn(ctx.zerowallMcp as any, 'disposeOne')
       for (const record of records) {
         await expect(ctx.zerowallMcp.deleteConnection(record.id)).rejects.toThrow('Disable the connection instead')
@@ -846,9 +846,9 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const calls: string[] = []
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
+      await ctx.use(ZeroWallMcpService)
       const definition = (name: string) => defineTool({
         name,
         description: 'GPSAdb test tool',
@@ -887,9 +887,9 @@ describe('ZeroWall MCP Cordis lifecycle', () => {
     const calls: string[] = []
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(McpConfigurationStorePlugin)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(McpConfigurationStorePlugin)
+      await ctx.use(ZeroWallMcpService)
       ctx.tools.register(defineTool({
         name: 'mcp__zerowallrmcp__cellgemma_quote',
         description: 'Remote endpoint without user billing context',
@@ -930,7 +930,7 @@ it('restores a metadata-only MCP index after Host restart and invalidates it whe
   vi.stubEnv('DSH_HOME', join(root, 'harness'))
   vi.stubEnv('ZEROWALL_DISABLE_DEFAULT_MCP', '1')
   const starts = vi.spyOn(McpServiceClass.prototype as any, 'startConnection').mockImplementation(() => undefined)
-  const mount = async () => { const ctx = new Context(); await mountSystemPrompt(ctx); await ctx.plugin(ToolRuntime); await ctx.plugin(McpConfigurationStorePlugin); return ctx }
+  const mount = async () => { const ctx = new Context(); await mountSystemPrompt(ctx); await ctx.use(ToolRuntime); await ctx.use(McpConfigurationStorePlugin); return ctx }
   let first: Context | undefined, second: Context | undefined
   try {
     first = await mount()

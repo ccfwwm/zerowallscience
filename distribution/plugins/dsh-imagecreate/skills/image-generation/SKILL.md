@@ -1,6 +1,6 @@
 ---
 name: image-generation
-description: Generate or edit images with ZeroWall's built-in generate_image and edit_image tools. Use the configured image model and its declared protocol, capabilities, size and quality. Use for 生图、改图、海报、封面、科研配图、PPT/PPTX 和报告配图. Ask only for missing image specifications; execute directly when the size is already given.
+description: Generate or edit images with ZeroWall's built-in generate_image and edit_image tools. Use the configured image model and its declared protocol, capabilities, size and quality. Use for 生图、改图、海报、封面、科研配图和报告插图. Ask only for missing image specifications; execute directly when the size is already given.
 ---
 
 # ZeroWall Image Generation
@@ -72,18 +72,6 @@ CDN URL 表示生图已完成。下载失败时用完全相同的 prompt、输�
 4. 并发由 `concurrency` 控制，默认上限为 10。识别用户提示词中的并发要求，例如“生成 20 张，并发上限 5”就把 `concurrency: 5` 传给这一批的每个 `generate_image` / `edit_image` 调用；同一批必须使用同一个 1–10 的整数，未指定时省略参数并使用默认 10。使用工具的并发调用生成多张变体，不要逐张串行；编辑依赖必须等待对应主图完成。这个上限只用于 Host 排队，不要把 `concurrency` 写入生图提示词或 provider 请求。
 5. 首次成功回复必须直接显示图片：工具返回的 image attachment 会由 DSH 渲染；助手最终文本也必须逐张原样复制工具返回的 `![...](<绝对路径>)` Markdown 图片嵌入，放在普通文本中且不放入反引号。不要只返回路径、普通下载链接或“图片已附上”。Windows 路径使用 `/`，含空格的路径保留 `<...>`。多图逐张嵌入，只展示成功输出并保留 warning；不要为了展示再次生图。
 6. 返回生成或编辑文件的绝对路径，并简要说明实际模型与尺寸意图。预览失败但文件已保存时，明确报告预览警告，不把文件结果判为失败。
-
-仅当交付物是完整科研 PPT 工程时，才遵循 `zerowall-presentation`：先分析主题、页面角色、文献和素材，先保存规格和素材清单并 `presentation_prepare`（有客户 PPTX 时传 `template_path` 提前解析），再用 `presentation_generate_style_candidates` 生成同一代表页的四张风格图，逐张展示返回的 previewMarkdown；等待用户选择后调用 `presentation_select_style`。用户确认样式后，再生成逐页的 originalPrompt、analysisPrompt、combinedPrompt、editablePlanPrompt，并写入提示词 Markdown 文档。提示词文档和来源清单确认前不得启动正式全套页面生成。默认输出分层可编辑 PPTX：先构建并展示代表页，确认文字、样式和编辑边界后，再并发处理全稿；用户明确选择快速预览或图片型交付时，才生成整页 PNG 图片型 PPTX。图片稿还原先调用本地 OCR 和区域拆解，确认代表页及无法安全分离的复杂区域后继续处理。优先使用用户项目图片、文献原图和数据图，保留原字节、来源、原始 prompt、生成回执和组件清单，失败后复用成功资产。单张 PPT 配图直接使用生图工具，不进入这些工程准备步骤。普通图片不调用 media_models/media_import/media_project/media_job；视频、音频交付另走 media-create。交给 PPT 工程的图片保留原字节，原始 prompt 写入素材清单和 speaker notes。
-
-## PPT 风格、选择性修改与恢复
-
-PPT 内容计划的全局 stylePrompt、styleReferenceAssetIds 分别继承到每页；每页同名字段可覆盖，空值可清除继承。四种样式只改变视觉语言、色板、密度和图形系统，不改变事实文字或文献素材；每种一张，不能为四种风格各自生成整套 PPT。选中图自动进入每页 edit_image 的参考图列表；客户母版的配色、字体和布局约束进入四图和正式页提示词。确认后保存每页的原始、分析、组合和可编辑计划提示词；`presentation_confirm_plan` 绑定规格、提示词文档、来源资产和选定样式的 SHA-256。纯风格参考图进入 edit_image 的 input_paths 和来源回执，不自动嵌入成页面事实图，也不要求 assetPlacements。无参考图时使用 generate_image。
-
-用户查看并确认逐页提示词后才调用 presentation_confirm_plan；随后 presentation_generate_templates / presentation_generate_fast 的 templates 项只需 page、output_path、asset_id，可附 reference_asset_ids，省略 prompt，由后端按页绑定已确认 combinedPrompt。不要重复复制、改写或用空字符串代替确认内容；遇到确认缺失或过期时先展示更新内容取得用户确认，不自动跳过。presentation_generate_templates 立即返回 taskId，每页独立生成、写入、检查和渲染。默认并发 10，范围 1–10；确认门禁会阻止未确认或已过期的正式计划。图片型工程先交付 PPTX；用户确认可编辑后，使用 `presentation_write_component_manifest`、`presentation_plan_editable_pages` 和 `presentation_resume_pages`，将文字、形状、表格、图表、原始图片和无法安全切分的 complex-raster 区域分别保留。组件清单记录 bbox、sourceRegion、z-order、OCR 置信度和 fallback，不能拿整页图片冒充完全可编辑。
-
-图片稿还原以还原度为先，重建并发默认 2，可按用户要求设为 1–10（例如 3、4、5），并沿用工程中已确认的设置。通过实际 PPTX 渲染和 `ppt_render(text_probes=true)` 的独立文字探针核对排版，不用生图覆盖文字测量或重画科研证据。`status=complete` 只表示处理完成，质量是否通过另看 `qualityStatus`；存在剩余差异时展示编辑范围和问题，用户接受限制后再继续。
-
-重启后仅保留中断记录，用户明确选择页后用 presentation_resume_pages 手动恢复；复用已完成生图回执和资产。单页失败不丢弃其他页，不重新执行整批计费请求。
 
 ## 凭据与失败处理
 

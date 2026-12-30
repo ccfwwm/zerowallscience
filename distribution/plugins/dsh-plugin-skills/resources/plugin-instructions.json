@@ -72,11 +72,6 @@
       "sha256": "689555de7e5005ae1a264d6e62a1907ca0ad1a0c93279a6ae2110c9f44621c04"
     },
     {
-      "name": "zerowall-presentation",
-      "owner": "@zerowall/dsh-pptcreate",
-      "sha256": "a1ba96e3b4d2a15145be7bf5f7cb6088d559cfa4e0237e735f47c5b7f7f44086"
-    },
-    {
       "name": "pubmed-literature",
       "owner": "@zerowall/dsh-zotero",
       "sha256": "e88992d1d8bc9aeb437d691d5a2775abb49c7337542fcc937ebac790f9f647bc"

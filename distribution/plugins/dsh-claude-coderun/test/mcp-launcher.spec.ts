@@ -71,7 +71,7 @@ describe('Claude MCP directory relay', () => {
     expect(result.code).toBe(0)
     expect(result.stderr).toBe('')
     expect(JSON.parse(result.stdout)).toEqual({ jsonrpc: '2.0', id: 1, result: {
-      cwd: serviceCwd, args: args.slice(1), token: sensitiveSentinel, ownReference: undefined,
+      cwd: await realpath(serviceCwd), args: args.slice(1), token: sensitiveSentinel, ownReference: undefined,
       route: undefined, routeToken: undefined, claude: undefined, dsh: undefined, otherMcp: undefined, unrelatedMcp: undefined,
     } })
   })

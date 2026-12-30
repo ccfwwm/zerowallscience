@@ -16,7 +16,7 @@ Host 提供具备工具执行能力的操作，因此可达地址不能建立调
 
 ### 独立认证与平级 Provider
 
-ConnectionAuthentication 是 Connection 包内的独立 Service，注册名为 `connection.authentication`，通过 `ctx.connection.authentication` 访问。它拥有凭据验证器注册与选择。Connection 保留请求来源策略、Peer 创建和 RPC/Fetch 操作；WebServer 执行路由准入并向 handler 传递选定的 Peer。Gateway 与 RemoteAccess 使用该 Peer 授权操作。
+ConnectionAuthentication 是 Connection 包内的独立 Service，注册名为 `connection:authentication`，通过 `ctx.connection.authentication` 访问。它拥有凭据验证器注册与选择。Connection 保留请求来源策略、Peer 创建和 RPC/Fetch 操作；WebServer 执行路由准入并向 handler 传递选定的 Peer。Gateway 与 RemoteAccess 使用该 Peer 授权操作。
 
 AuthenticationProvider 同步返回已存在且存活的 Peer 或 `undefined`。ConnectionAuthentication 按实际注册顺序尝试 Provider，采用首个存活结果。普通拒绝或已结束 Peer 允许后续 Provider 成功；异常也不阻止后续成功。无人成功时，普通拒绝返回401，存在验证故障则返回503。请求取消终止准入。这是一次选择过程，不是凭据种类之间的优先级或权限等级。
 
@@ -80,6 +80,6 @@ Token 激活失败允许应用缺少该 Provider 继续运行，但不授予受�
 
 新增凭据实现不改变 Gateway 分发或已有 Peer 协议。Provider 初始化、凭据存储、登录交互和会话生命周期仍由产品负责。默认 Token 与 Desktop 使用未来 Remote 产品也能采用的同一接口，但不声称邀请或审批 UI 已经存在。
 
-集中路由准入把此前未分类路由的默认策略设为 `required`，公开端点需要显式声明策略。按实例作用域分发的事件阻止隔离 WebServer 接收另一台服务器的普通监听器，但显式全局监听器仍覆盖应用。即使没有公开原始 Token getter，含凭据的入口 URL 仍属于敏感输出。
+集中路由准入把未分类路由的默认策略设为 `required`，公开端点需要显式声明策略。按实例作用域分发的事件阻止隔离 WebServer 接收另一台服务器的普通监听器，但显式全局监听器仍覆盖应用。即使没有公开原始 Token getter，含凭据的入口 URL 仍属于敏感输出。
 
 本决策只部分扩展浏览器 Token、API connect 与[请求来源策略](2026-07-28-api-browser-trust-boundary.zh.md)记录中的实现归属。原记录继续保留凭据、生命周期和安全规则的独立理由，没有任何一份被完全取代或归档。

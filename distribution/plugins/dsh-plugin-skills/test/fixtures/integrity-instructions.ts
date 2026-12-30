@@ -16,5 +16,5 @@ export async function apply(ctx: Context): Promise<void> {
   const content = (await readFile(fileURLToPath(new URL('../../resources/skills/research-integrity/SKILL.md', import.meta.url)), 'utf8')).split(/---\r?\n/u).slice(2).join('---\n').trim().replaceAll('\r\n', '\n')
   const provider: SkillProvider = { name: 'integrity-fixture', async list() { return [descriptor] }, async get() { return { ...descriptor, content } } }
   ctx.effect(() => ctx.skills.registerProvider(() => provider))
-  await ctx.plugin(SkillsPlugin, { resources: fileURLToPath(new URL('./empty-skills', import.meta.url)) })
+  await ctx.use(SkillsPlugin, { resources: fileURLToPath(new URL('./empty-skills', import.meta.url)) })
 }

@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-sdk-preset",
   "description": "The dsh SDK preset profile bundle: the Web agent presets over the SDK application",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.1",
   "publishConfig": {
     "access": "public"
   },
@@ -26,11 +26,10 @@
   "files": [
     "lib/index.js",
     "cordis.patch.yml",
-    "presets/standard.patch.yml",
-    "presets/chat.patch.yml",
     "presets/ptc.patch.yml",
+    "presets/chat.patch.yml",
+    "presets/standard.patch.yml",
     "presets/minimal.patch.yml",
-    "presets/cordis.patch.yml",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -41,11 +40,10 @@
     "bundle": {
       "patch": [
         "./cordis.patch.yml",
-        "./presets/standard.patch.yml",
-        "./presets/chat.patch.yml",
         "./presets/ptc.patch.yml",
-        "./presets/minimal.patch.yml",
-        "./presets/cordis.patch.yml"
+        "./presets/chat.patch.yml",
+        "./presets/standard.patch.yml",
+        "./presets/minimal.patch.yml"
       ]
     }
   },
@@ -61,6 +59,7 @@
     "@deepseek-ai/dsh-plan-mode": "workspace:*",
     "@deepseek-ai/dsh-plugin-manager": "workspace:*",
     "@deepseek-ai/dsh-plugin-market": "workspace:*",
+    "@deepseek-ai/dsh-progress-updates": "workspace:*",
     "@deepseek-ai/dsh-skill-filesystem": "workspace:*",
     "@deepseek-ai/dsh-terminal": "workspace:*",
     "@deepseek-ai/dsh-terminal-bash": "workspace:*",
@@ -79,14 +78,13 @@
     "@deepseek-ai/dsh-tool-pwsh-persistent": "workspace:*",
     "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
     "@deepseek-ai/dsh-tool-registry-ptc": "workspace:*",
+    "@deepseek-ai/dsh-tool-cua": "workspace:*",
     "@deepseek-ai/dsh-tool-schedule": "workspace:*",
     "@deepseek-ai/dsh-tool-skill": "workspace:*",
     "@deepseek-ai/dsh-tool-subagent": "workspace:*",
     "@deepseek-ai/dsh-tool-subagent-control": "workspace:*",
     "@deepseek-ai/dsh-tool-todo": "workspace:*",
     "@deepseek-ai/dsh-tool-web": "workspace:*",
-    "@deepseek-ai/dsh-tool-workflow": "workspace:*",
-    "@deepseek-ai/dsh-workflow-ptc": "workspace:*",
     "@deepseek-ai/dsh-working-directory-context": "workspace:*"
   },
   "peerDependencies": {

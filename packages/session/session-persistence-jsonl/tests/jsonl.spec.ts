@@ -22,6 +22,7 @@ import {
 import { runLiveWritePathContract } from '../../session-persistence/tests/live-write-contract.ts'
 import { LIVE_WRITE_BATCH_MAX_DELAY_MS, type JsonlSessionHandle, type JsonlHandleStorage } from '../src/storage.ts'
 import { JsonlGenerationSourceChangedError } from '../src/generation.ts'
+import { DURABLE_MKDIR_STAGING_PREFIX } from '../src/win32.ts'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
@@ -53,6 +54,7 @@ const listingProbe = vi.hoisted(() => ({
   maxInFlight: 0,
   paths: [] as string[],
   failures: new Map<string, Error>(),
+  beforeRead: undefined as ((path: string) => Promise<void> | void) | undefined,
 }))
 
 const readTally = vi.hoisted(() => ({
@@ -84,6 +86,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     listingProbe.maxInFlight = Math.max(listingProbe.maxInFlight, listingProbe.inFlight)
     try {
       await new Promise(resolvePromise => setTimeout(resolvePromise, listingProbe.delayMs))
+      await listingProbe.beforeRead?.(path)
       const failure = listingProbe.failures.get(path)
       if (failure !== undefined) throw failure
       return await read()
@@ -342,16 +345,18 @@ afterEach(async () => {
 
 runPersistenceContract('jsonl-none', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-jsonl-'))
-  const instance = async (): Promise<{ persistence: SessionPersistence; dispose: () => Promise<void> }> => {
+  const instance = async (): Promise<{ context: Context; persistence: SessionPersistence; dispose: () => Promise<void> }> => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(JsonlSessionPersistence, { root: dir, compression: 'none' })
+    const fiber = await ctx.use(JsonlSessionPersistence, { root: dir, compression: 'none' })
     return {
+      context: ctx,
       persistence: ctx.sessionPersistence,
       dispose: async () => { await fiber.dispose() },
     }
   }
   const primary = await instance()
   return {
+    context: primary.context,
     persistence: primary.persistence,
     dispose: async () => {
       await primary.dispose()
@@ -372,9 +377,9 @@ runLiveWritePathContract('jsonl', LIVE_WRITE_BATCH_MAX_DELAY_MS, async () => {
   const mount = async (): Promise<Context> => {
     const ctx = new Context()
     liveContexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(JsonlSessionPersistence, { root: dir, compression: 'none' })
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(JsonlSessionPersistence, { root: dir, compression: 'none' })
     return ctx
   }
   return { ctx: await mount(), remount: mount }
@@ -534,7 +539,7 @@ describe('JsonlSessionPersistence: format helpers', () => {
   it('resolves a relative custom root before storing a session', async () => {
     const absoluteRoot = await freshRoot()
     const ctx = new Context()
-    const fiber = await ctx.plugin(JsonlSessionPersistence, {
+    const fiber = await ctx.use(JsonlSessionPersistence, {
       root: relative(process.cwd(), absoluteRoot),
       compression: 'none',
     })
@@ -550,7 +555,7 @@ describe('JsonlSessionPersistence: stored-format refusals', () => {
   beforeEach(async () => {
     root = await freshRoot()
     ctx = new Context()
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   })
   afterEach(async () => { await ctx.fiber.dispose() })
 
@@ -731,7 +736,7 @@ describe('JsonlSessionPersistence: immutable format generations', () => {
   beforeEach(async () => {
     root = await freshRoot()
     ctx = new Context()
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   })
 
   afterEach(async () => { await ctx.fiber.dispose() })
@@ -1251,7 +1256,7 @@ describe('JsonlSessionPersistence: immutable format generations', () => {
     const compressedRoot = await freshRoot()
     const compressed = new Context()
     try {
-      await compressed.plugin(JsonlSessionPersistence, { root: compressedRoot, compression: 'zstd' })
+      await compressed.use(JsonlSessionPersistence, { root: compressedRoot, compression: 'zstd' })
       const header = meta('zstd-location', '/work')
       const handle = await compressed.sessionPersistence.create(header)
       await handle.append(oneTurnLog())
@@ -1418,7 +1423,7 @@ describe('JsonlSessionPersistence: immutable format generations', () => {
   it('refuses a current Zstandard path without a complete header frame', async () => {
     const compressedRoot = await freshRoot()
     const compressed = new Context()
-    await compressed.plugin(JsonlSessionPersistence, { root: compressedRoot, compression: 'zstd' })
+    await compressed.use(JsonlSessionPersistence, { root: compressedRoot, compression: 'zstd' })
     const header = meta('empty-zstd-generation', '/work')
     const path = logPath(compressedRoot, header.cwd, header.id, 'zstd')
     await mkdir(dirname(path), { recursive: true })
@@ -1440,7 +1445,7 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
   beforeEach(async () => {
     root = await freshRoot()
     ctx = new Context()
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   })
   afterEach(async () => { await ctx.fiber.dispose() })
 
@@ -1517,7 +1522,7 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
     await closing
 
     const reopened = new Context()
-    await reopened.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await reopened.use(JsonlSessionPersistence, { root, compression: 'none' })
     await expect(readAll(reopened.sessionPersistence, m.id))
       .resolves.toMatchObject({ events: oneTurnLog() })
     await reopened.fiber.dispose()
@@ -1566,13 +1571,13 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
 
     // A fresh backend over the SAME root reports the same revision…
     const reopenedCtx = new Context()
-    await reopenedCtx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await reopenedCtx.use(JsonlSessionPersistence, { root, compression: 'none' })
     expect((await reopenedCtx.sessionPersistence.stat(m.id))?.revision).toBe(revision)
 
     // …while an identical log in a DIFFERENT root is a different source.
     const otherRoot = await freshRoot()
     const otherCtx = new Context()
-    await otherCtx.plugin(JsonlSessionPersistence, { root: otherRoot, compression: 'none' })
+    await otherCtx.use(JsonlSessionPersistence, { root: otherRoot, compression: 'none' })
     await writeLog(otherCtx.sessionPersistence, m, oneTurnLog())
     expect((await otherCtx.sessionPersistence.stat(m.id))?.revision).not.toBe(revision)
 
@@ -1618,7 +1623,7 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
 
     // Another backend instance over the same root appends behind this one's memo.
     const foreign = new Context()
-    await foreign.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await foreign.use(JsonlSessionPersistence, { root, compression: 'none' })
     const writer = await foreign.sessionPersistence.open(m.id, 'write')
     await writer.append([
       { type: 'turn/start', seq: SessionSeq(6), time: 9, data: { turn: 2 } },
@@ -2059,7 +2064,7 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
 
   it('backend dispose aggregates open-handle close failures into one reported error', async () => {
     const ctx2 = new Context()
-    const fiber = await ctx2.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    const fiber = await ctx2.use(JsonlSessionPersistence, { root, compression: 'none' })
     const reported = vi.spyOn(ctx2.logger, 'error').mockImplementation(() => undefined)
     const handle = await ctx2.sessionPersistence.create(meta('dispose-fail'))
     const failure = new Error('close exploded')
@@ -2440,7 +2445,7 @@ describe('JsonlSessionPersistence: nested Assistant streams', () => {
     root = await freshRoot()
     ctx = new Context()
     // compression: 'none' — these tests assert the textual current row layout.
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   })
   afterEach(async () => { await ctx.fiber.dispose() })
 
@@ -2591,7 +2596,7 @@ describe('JsonlSessionPersistence: edge cases', () => {
   beforeEach(async () => {
     root = await freshRoot()
     ctx = new Context()
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   })
   afterEach(async () => { await ctx.fiber.dispose() })
 
@@ -2835,7 +2840,7 @@ describe('JsonlSessionPersistence: edge cases', () => {
     // opens identify by id across all projects, so a second log would make
     // resume nondeterministic. create scans every project, not just meta.cwd's.
     const ctx2 = new Context()
-    await ctx2.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await ctx2.use(JsonlSessionPersistence, { root, compression: 'none' })
     await expect(ctx2.sessionPersistence.create(meta('dup-id', '/projB')))
       .rejects.toThrow(/already exists/)
     await ctx2.fiber.dispose()
@@ -2843,7 +2848,7 @@ describe('JsonlSessionPersistence: edge cases', () => {
 
   it('list returns nothing when the root directory does not exist', async () => {
     const ctx2 = new Context()
-    await ctx2.plugin(JsonlSessionPersistence, {
+    await ctx2.use(JsonlSessionPersistence, {
       root: join(root, 'does-not-exist-yet'),
       compression: 'none',
     })
@@ -2855,7 +2860,7 @@ describe('JsonlSessionPersistence: edge cases', () => {
     const filePath = join(root, 'not-a-dir')
     await writeFile(filePath, 'x')
     const ctx2 = new Context()
-    await expect(ctx2.plugin(JsonlSessionPersistence, { root: filePath, compression: 'none' })).rejects.toThrow(/ENOTDIR/)
+    await expect(ctx2.use(JsonlSessionPersistence, { root: filePath, compression: 'none' })).rejects.toThrow(/ENOTDIR/)
     await ctx2.fiber.dispose()
   })
 
@@ -2894,7 +2899,7 @@ describe('JsonlSessionPersistence: edge cases', () => {
     ])).rejects.toThrow(/on a closed handle/)
     // Reload the backend so the shared afterEach dispose stays valid.
     ctx = new Context()
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   })
 
   it('accepts well-formed JSON values (null, booleans, nested arrays/objects)', async () => {
@@ -2919,7 +2924,7 @@ describe('JsonlSessionPersistence listing concurrency', () => {
   beforeEach(async () => {
     listingRoot = await mkdtemp(join(tmpdir(), 'dsh-jsonl-listing-'))
     listingCtx = new Context()
-    await listingCtx.plugin(JsonlSessionPersistence, { root: listingRoot, compression: 'none', listConcurrency: 2 })
+    await listingCtx.use(JsonlSessionPersistence, { root: listingRoot, compression: 'none', listConcurrency: 2 })
   })
 
   afterEach(async () => {
@@ -2929,6 +2934,7 @@ describe('JsonlSessionPersistence listing concurrency', () => {
     listingProbe.maxInFlight = 0
     listingProbe.paths.length = 0
     listingProbe.failures.clear()
+    listingProbe.beforeRead = undefined
     await listingCtx.fiber.dispose()
     await rm(listingRoot, { recursive: true, force: true })
   })
@@ -2976,7 +2982,7 @@ describe('JsonlSessionPersistence listing concurrency', () => {
     const directories = [listingRoot, ...projects, ...sessions]
     const cold = new Context()
     try {
-      await cold.plugin(JsonlSessionPersistence, { root: listingRoot, compression: 'none', listConcurrency: 2 })
+      await cold.use(JsonlSessionPersistence, { root: listingRoot, compression: 'none', listConcurrency: 2 })
       listingProbe.active = true
       expect((await cold.sessionPersistence.list()).map(s => s.header.id).sort()).toEqual(['once-a1', 'once-a2', 'once-b1'])
       listingProbe.active = false
@@ -3003,5 +3009,44 @@ describe('JsonlSessionPersistence listing concurrency', () => {
     await expect(listingCtx.sessionPersistence.list()).rejects.toBe(laterSessionFailure)
     listingProbe.failures.set(earlierSession, earlierSessionFailure)
     await expect(listingCtx.sessionPersistence.list()).rejects.toBe(earlierSessionFailure)
+  })
+
+  it('skips durable-mkdir staging directories under the root during listing and lookup', async () => {
+    await seed('/work-a', ['staging-kept'])
+    const staging = join(listingRoot, `${DURABLE_MKDIR_STAGING_PREFIX}cMduhM`)
+    await mkdir(staging)
+    const cold = new Context()
+    try {
+      await cold.use(JsonlSessionPersistence, { root: listingRoot, compression: 'none', listConcurrency: 2 })
+      listingProbe.beforeRead = async (path) => {
+        if (path === staging) await rm(staging, { recursive: true, force: true })
+      }
+      listingProbe.active = true
+      expect((await cold.sessionPersistence.list()).map(s => s.header.id)).toEqual(['staging-kept'])
+      expect(await cold.sessionPersistence.stat(brandString<SessionId>('absent'))).toBeUndefined()
+      listingProbe.active = false
+    } finally {
+      await cold.fiber.dispose()
+    }
+    expect(listingProbe.paths).not.toContain(staging)
+  })
+
+  it('ignores a project directory that vanishes between root discovery and project scan', async () => {
+    await seed('/work-a', ['vanish-kept'])
+    await seed('/work-b', ['vanish-gone'])
+    const vanishedProject = projectDir(listingRoot, '/work-b')
+    const cold = new Context()
+    try {
+      await cold.use(JsonlSessionPersistence, { root: listingRoot, compression: 'none', listConcurrency: 2 })
+      listingProbe.beforeRead = async (path) => {
+        if (path === vanishedProject) await rm(vanishedProject, { recursive: true, force: true })
+      }
+      listingProbe.active = true
+      expect((await cold.sessionPersistence.list()).map(s => s.header.id)).toEqual(['vanish-kept'])
+      listingProbe.active = false
+    } finally {
+      await cold.fiber.dispose()
+    }
+    expect(listingProbe.paths).toContain(vanishedProject)
   })
 })

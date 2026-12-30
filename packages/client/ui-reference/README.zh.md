@@ -29,7 +29,7 @@ Web 用户需要从同一个 `@` 补全菜单提及文件、文件夹或会话�
 
 ### 选择后会插入什么
 
-选择文件会关闭补全，并显示为带文件图标与业务色文件名的原子行内引用。目录行携带两个动词：选定 pick（点击行主体或 Enter）把文件夹本身解析为同类原子引用——文件夹图标、带尾斜杠的标签、以规范 `@dir/` mention 为序列化形式；钻取动作（Tab 或行尾 chevron）则保持带文件夹图标的可编辑路径纯文本，并让菜单在尾部斜杠处保持活跃，用户可以继续进入下一层。选定的文件或文件夹引用携带绝对路径，即列表中的路径与 Session 当前工作目录拼接的结果，因此该目录变化后发出的文本仍指向同一个文件；钻取文本仍相对该目录。Session 的目录未知，或绝对路径无法写成 mention 时，引用保留列表中的写法。包含空白的路径使用 `@"path with spaces"`，用户显式打开的引号会继续保留。
+选择文件会关闭补全，并显示为带文件图标与业务色文件名的原子行内引用。目录行携带两个动词：选定 pick（点击行主体或 Enter）把文件夹本身解析为同类原子引用——文件夹图标、带尾斜杠的标签、以规范 `@dir/` mention 为序列化形式；钻取动作（Tab 或行尾 chevron）则保持带文件夹图标的可编辑路径纯文本，并让菜单在尾部斜杠处保持活跃，用户可以继续进入下一层。选定的文件或文件夹引用携带绝对路径，即列表中的路径与 Session 有效工作目录（选定执行主机时为其 `cwd`，否则为本地工作目录）拼接的结果，因此该目录变化后发出的文本仍指向同一个文件；钻取文本仍相对该目录。Session 的目录未知，或绝对路径无法写成 mention 时，引用保留列表中的写法。包含空白的路径使用 `@"path with spaces"`，用户显式打开的引号会继续保留。
 
 选择会话会插入一个原子的行内引用，其隐藏 `ref` 与剪贴板表示均为宿主返回的规范 `@[label](dsh-session:…)` mention；可见形式为聊天气泡图标加会话标题。发送会经 `session.prompt` 携带该 mention，session-reference 服务会在 `agent/pre-step` 校验它并捕获模型上下文。
 
@@ -58,7 +58,7 @@ Web 用户需要从同一个 `@` 补全菜单提及文件、文件夹或会话�
 
 -----
 
-桌面发行组合通过[按版本维护的软件包补丁](../../../patches/dsh-better-sidebar@0.36.0.patch)接入 `dsh-better-sidebar` 文件行适配。文件行委托同一个可选引用拖动提供者；目录和上传处理仍由该插件拥有。文件落在已注册的桌面端浏览器视口时，应用只接收一次文件地址，网页无法获取该地址。
+桌面发行组合通过[按版本维护的软件包补丁](../../../patches/dsh-better-sidebar@0.37.0.patch)接入 `dsh-better-sidebar` 文件行适配。文件行委托同一个可选引用拖动提供者；目录和上传处理仍由该插件拥有。文件落在已注册的桌面端浏览器视口时，应用只接收一次文件地址，网页无法获取该地址。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
@@ -93,7 +93,7 @@ Web 用户需要从同一个 `@` 补全菜单提及文件、文件夹或会话�
 
 以下页面覆盖建议机制、引用 seam 与输入流水线。
 
-- [ui-input-trigger](../ui-input-trigger/README.zh.md)——该 source 注册进的行内建议机制。
+- [input-trigger](../input-trigger/README.zh.md)——该 source 注册进的行内建议机制。
 - [file-reference](../../context/file-reference/README.zh.md)——`@file` seam 及其提供方约定。
 - [session-reference](../../context/session-reference/README.zh.md)——`@session` seam 与准备后快照的语义。
 - [Web 输入机器与 slash 流水线](../../../.agents/notes/archived/architecture/2026-07-25-web-input-machine-and-slash-pipeline.md)——引用与命令如何共享输入机器。
@@ -122,6 +122,7 @@ Web 用户需要从同一个 `@` 补全菜单提及文件、文件夹或会话�
 - **手打的相对引用跟随 Session 的目录**：手打的 `@相对/路径`，以及选中项携带绝对路径之前发出的引用，按 Session 的当前工作目录读取；该目录变化后，它会指向另一个文件或不存在的路径。
 - **放置 Session 需要可见的输入框**：窄窗口把会话列表显示为覆盖在对话之上的抽屉时，抽屉遮罩盖住各输入框，它们不提供放置目标。放置目标保持拖拽开始时测得的矩形。
 - **会话搜索仍仅使用元数据**：发现流程通过 `ctx.sessionReferenceResolver` 筛选 session id、cwd 与以日志为依据的最新标题；不搜索消息主体或完整 transcript。
+- **远程执行主机的文件访问与预览**：选定的 `@` 引用按 Session 所选执行主机（`session.executionWorkingDirectory()`）解析，且 `pathPresence` 将已打开绑定的主机传给 `workspaceFiles/stat`。侧边栏文件预览打开以及文件右键菜单的**添加到对话**当前仍跟随 Session 的本地工作目录与 `workspaceFiles` 后端。
 
 <a id="dev-note"></a>
 ### 开发备注

@@ -1,3 +1,4 @@
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '../../../../packages/session/session-projection/src/index.ts'
 import { SecretBrokerClient } from '@zerowall/dsh-plugin-ai-cloud/secrets'
@@ -26,7 +27,8 @@ async function fixture() {
   vi.spyOn(SecretBrokerClient.prototype, 'get').mockImplementation(async key => vault.get(key))
   vi.spyOn(SecretBrokerClient.prototype, 'set').mockImplementation(async (key, value) => { vault.set(key, value) })
   vi.spyOn(SecretBrokerClient.prototype, 'delete').mockImplementation(async key => { vault.delete(key) })
-  await ctx.plugin(SessionProjectionRegistry).await()
+  await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
   ctx.provide('credentials', {} as never)
   const replace = vi.fn(async () => { throw new Error('Startup must not reconcile profile configuration') })
   ctx.provide('settings', { describe: () => [], replace } as never)
@@ -34,7 +36,7 @@ async function fixture() {
   ctx.provide('tokenMeter', {} as never)
   ctx.provide('agents', {} as never)
   const start = async () => {
-    const fiber = ctx.plugin({ name: 'environment-lifecycle', inject, apply }, { get: () => z.resolve({}, EnvironmentSettingsSchema)[0] })
+    const fiber = ctx.use({ name: 'environment-lifecycle', inject, apply }, { get: () => z.resolve({}, EnvironmentSettingsSchema)[0] })
     await fiber.await()
     const service = ctx.get('zerowallEnvironment')!
     return { fiber, service }

@@ -18,7 +18,7 @@ export const ACTION = 'enable_official_plugin'
 export const bundle: BundleInfo = {
   name: 'official-search', official: true, optional: true, availability: 'installation',
   enabled: false, installed: false, removable: false, rows: [], overrides: [],
-  meta: { title: { en: 'Search', zh: '搜索' }, description: 'Search past conversations.' },
+  meta: { title: { en: 'Search', zh: '搜索' }, description: 'Search past conversations.', icon: 'data:image/svg+xml,%3Csvg/%3E' },
 }
 export const cardId = brandString<ActionCardId>('card-plugin-1')
 export const proposal = { title: 'Search', brief: 'Search your conversation history.', details: { name: bundle.name } }
@@ -49,15 +49,20 @@ export function logProposal(ctx: Context, agent: Agent, id = 'card-plugin-1', ar
   return brandString<ActionCardId>(id)
 }
 
-export async function fixture() {
+/**
+ * Mount the plugin over a controlled profile manager.
+ * @param profile - name of the Host's profile, which is `desktop` in the Desktop app.
+ * @returns the context, the root agent, the manager mocks and the card helpers.
+ */
+export async function fixture(profile = 'web') {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(RemoteAccess)
-  await ctx.plugin(Skills)
-  await ctx.plugin(SkillTool)
-  const cards = await ctx.plugin(ActionCards)
+  await ctx.use(RemoteAccess)
+  await ctx.use(Skills)
+  await ctx.use(SkillTool)
+  const cards = await ctx.use(ActionCards)
   // Every listing request, so a test can assert what a lookup asked for without reading an untyped mock record.
   const listingRequests: (ListBundlesOptions | undefined)[] = []
   const manager = {
@@ -70,7 +75,8 @@ export async function fixture() {
       { application: 'applied', changed: true, stage: 'enable', target: spec, enabled: true })),
   }
   ctx.provide('pluginManager', manager)
-  const fiber = await ctx.plugin(PluginRecommendations)
+  ctx.provide('profileContext', { name: profile })
+  const fiber = await ctx.use(PluginRecommendations)
   const handle = await ctx.agents.create({ sessionId: brandString<SessionId>('recommendations') })
   const agent = handle.agent
   const events: SessionEvent[] = []

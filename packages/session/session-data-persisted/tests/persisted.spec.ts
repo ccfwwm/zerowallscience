@@ -59,7 +59,7 @@ function stubHandle(header: SessionHeader, read: () => Promise<SessionHandleRead
 async function context(persistence?: Record<string, unknown>): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(SessionStore)
+  await ctx.use(SessionStore)
   if (persistence !== undefined) ctx.provide('sessionPersistence', persistence as never)
   return ctx
 }
@@ -67,7 +67,7 @@ async function context(persistence?: Record<string, unknown>): Promise<Context> 
 /** Persisted service of `context(persistence)`. */
 async function service(persistence?: Record<string, unknown>): Promise<{ ctx: Context; data: PersistedSessionDataService }> {
   const ctx = await context(persistence)
-  await ctx.plugin(PersistedSessionDataService)
+  await ctx.use(PersistedSessionDataService)
   return { ctx, data: ctx.sessionData as PersistedSessionDataService }
 }
 
@@ -150,7 +150,32 @@ describe('create', () => {
     expect(handle.close).toHaveBeenCalledOnce()
   })
 
-  it('stores the complete marked fork log at creation and forwards cancellation', async () => {
+  it('skips storage for already cancelled creation and write opens', async () => {
+    const create = vi.fn()
+    const open = vi.fn()
+    const { data } = await service({ create, open })
+    const signal = AbortSignal.abort('stopped')
+    const header = buildSessionHeader(id('cancelled'))
+    await expect(data.create(header, { signal })).rejects.toBe('stopped')
+    await expect(data.create(header.id, {}, { signal })).rejects.toBe('stopped')
+    await expect(data.open(header.id, { mode: 'write', signal })).rejects.toBe('stopped')
+    expect(create).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('closes a writer even if the provider cancels before returning its promise', async () => {
+    const header = buildSessionHeader(id('sync-cancel'))
+    const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
+    const caller = new AbortController()
+    const { data } = await service({ create: () => {
+      caller.abort('cancelled during create')
+      return Promise.resolve(handle)
+    } })
+    await expect(data.create(header, { signal: caller.signal })).rejects.toBe(caller.signal.reason)
+    await expect.poll(() => handle.close.mock.calls.length).toBe(1)
+  })
+
+  it('validates the complete marked fork log, hands storage the events after the parent prefix, and forwards cancellation', async () => {
     const header = buildSessionHeader(id('fork-create'), { isSeeded: true })
     const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
     const create = vi.fn(() => Promise.resolve(handle))
@@ -162,7 +187,7 @@ describe('create', () => {
     expect(created.snapshotEvents().map(event => event.type)).toEqual(['turn/start', 'turn/end', 'session/end-seed'])
     expect(create).toHaveBeenCalledExactlyOnceWith(created.header, {
       inheritedEventCount: 2,
-      parentSource: { sessionId: 'parent', endSeq: 2, events: created.snapshotEvents() },
+      parentSource: { sessionId: 'parent', endSeq: 2, continuation: created.snapshotEvents().slice(2) },
       signal,
     })
     await created.flush()
@@ -228,6 +253,27 @@ describe('open for writing', () => {
     await opened.close()
     await opened.close()
     expect(handle.close).toHaveBeenCalledOnce()
+  })
+
+  it('stops waiting for a cancelled write open and reports failure to close the late handle', async () => {
+    const header = buildSessionHeader(id('late-open'))
+    const handle = stubHandle(header, () => Promise.reject(new Error('unexpected read')))
+    handle.close.mockRejectedValueOnce(new Error('close failed'))
+    const opening = Promise.withResolvers<SessionHandle>()
+    const { ctx, data } = await service({ open: () => opening.promise })
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+    const caller = new AbortController()
+    const pending = data.open(header.id, { mode: 'write', signal: caller.signal })
+    caller.abort(new Error('cancelled'))
+    try {
+      await expect(pending).rejects.toBe(caller.signal.reason)
+      expect(handle.close).not.toHaveBeenCalled()
+    } finally {
+      opening.resolve(handle)
+    }
+    await expect.poll(() => warn.mock.calls.flat().join(' ')).toMatch(/"late-open".*close failed/)
+    expect(handle.close).toHaveBeenCalledOnce()
+    expect(handle.read).not.toHaveBeenCalled()
   })
 
   it('releases the handle and keeps the open failure when reading fails', async () => {
@@ -454,7 +500,7 @@ describe('open for reading', () => {
     // Message interpreters come from the store; one that throws a non-Error value fails validation.
     ctx.provide('sessions', { get messageProjections() { throw 'interpreters unavailable' } } as never)
     ctx.provide('sessionPersistence', { open: vi.fn(() => Promise.resolve(handle)) } as never)
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(PersistedSessionDataService)
     await expect(ctx.sessionData.open(id('cold-thrown'), { mode: 'read' })).rejects.toMatchObject({
       code: SESSION_DATA_CORRUPT, message: 'unknown error', cause: 'interpreters unavailable',
     })
@@ -573,15 +619,22 @@ describe('fork', () => {
     expect(source.seq).toBe(3)
   })
 
-  it('closes a turn left open at the fork point and bounds the shared prefix by the stored count', async () => {
+  it('closes a turn left open at a stored fork point with the shared prefix ending there', async () => {
     const { ctx, data: persistedService } = await service()
     const create = vi.spyOn(persistedService, 'create')
     const child = await persistedData('read-only', ctx, 'fork-cold', open, 3).fork(id('fork-open'), { at: SessionSeq(2) })
     expect(create.mock.calls[0]?.[1]).toMatchObject({ inheritedEventCount: 3, parentSource: { sessionId: 'fork-cold', endSeq: 3 } })
     expect(child.snapshotEvents().slice(3).map(event => event.type)).toContain('turn/end')
-    // The stored log ends before the fork point: in-memory closers are not part of the shared parent prefix.
-    await persistedData('read-only', ctx, 'fork-repaired', open, 2).fork(id('fork-repair-child'), { at: SessionSeq(2) })
-    expect(create.mock.calls[1]?.[1]).toMatchObject({ parentSource: { sessionId: 'fork-repaired', endSeq: 2 } })
+  })
+
+  it('rejects a fork point that read-only data holds only in memory before creating storage', async () => {
+    const { ctx, data: persistedService } = await service()
+    const create = vi.spyOn(persistedService, 'create')
+    // The stored log ends before the fork point: the event at seq 2 exists in memory only.
+    await expect(persistedData('read-only', ctx, 'fork-repaired', open, 2).fork(id('fork-repair-child'), { at: SessionSeq(2) })).rejects.toMatchObject({
+      name: 'SessionForkError', code: 'INVALID_BOUNDARY', message: 'fork boundary 2 is not stored in session "fork-repaired" (last stored seq: 1)',
+    })
+    expect(create).not.toHaveBeenCalled()
   })
 
   it.each(kinds)('rejects a fork point outside %s data before creating storage', async (kind) => {
@@ -601,7 +654,7 @@ describe('fork', () => {
 describe('with the JSONL backend', () => {
   it('releases the write handle on close so the Session reopens for writing, while views stay readable', async () => {
     const { ctx, data } = await service()
-    await ctx.plugin(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
+    await ctx.use(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
     const created = await data.create(buildSessionHeader(id('reopen')), { seed: turn(0) })
     await created.flush()
     const view = created.readonlyView()
@@ -616,7 +669,7 @@ describe('with the JSONL backend', () => {
     const { ctx, data } = await service()
     const root = await jsonlRoot()
     const absent = await data.create(buildSessionHeader(id('before-backend')), { seed: turn(0) })
-    const first = await ctx.plugin(JsonlPersistence, { root, compression: 'none' })
+    const first = await ctx.use(JsonlPersistence, { root, compression: 'none' })
     // Data created without a backend owns no handle, so a backend mounted later stores nothing for it.
     await absent.flush()
     await absent.close()
@@ -626,7 +679,7 @@ describe('with the JSONL backend', () => {
     await stored.close()
     await first.dispose()
     await expect(data.open(id('reloaded'), { mode: 'read' })).rejects.toBeInstanceOf(SessionPersistenceNotFoundError)
-    await ctx.plugin(JsonlPersistence, { root, compression: 'none' })
+    await ctx.use(JsonlPersistence, { root, compression: 'none' })
     const reopened = await data.open(id('reloaded'), { mode: 'read' })
     expect(reopened.persistedEventCount).toBe(2)
   })
@@ -634,14 +687,14 @@ describe('with the JSONL backend', () => {
   it('refuses to fork data of a reloaded service, while the replacement neither adopts the data nor is reached by it', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
-    const firstService = await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
+    const firstService = await ctx.use(PersistedSessionDataService)
     const first = ctx.sessionData
     const created = await ctx.sessionData.create(buildSessionHeader(id('service-reload')), { seed: turn(0) })
     await created.flush()
     await firstService.dispose()
-    const reloaded = await ctx.plugin(PersistedSessionDataService)
+    const reloaded = await ctx.use(PersistedSessionDataService)
     expect(reloaded.state).toBe(FiberState.ACTIVE)
     expect(ctx.sessionData).not.toBe(first)
     // The data keeps the State Map of the service that created it: a key registered on the
@@ -676,9 +729,9 @@ describe('with the JSONL backend', () => {
   it('refuses to fork data of a service whose fiber restarted in place', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
-    const fiber = await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
+    const fiber = await ctx.use(PersistedSessionDataService)
     const first = ctx.sessionData
     const created = await ctx.sessionData.create(buildSessionHeader(id('service-restart')), { seed: turn(0) })
     await created.flush()
@@ -701,9 +754,9 @@ describe('with the JSONL backend', () => {
   it('refuses to fork data of an unloaded service that nothing replaced, before storage is touched', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
-    const service = await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
+    const service = await ctx.use(PersistedSessionDataService)
     const created = await ctx.sessionData.create(buildSessionHeader(id('service-gone')), { seed: turn(0) })
     await created.flush()
     await service.dispose()
@@ -721,7 +774,7 @@ describe('with the JSONL backend', () => {
 
   it('stores nothing for a created Session that closes before any event is written', async () => {
     const { ctx, data } = await service()
-    await ctx.plugin(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
+    await ctx.use(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
     const created = await data.create(buildSessionHeader(id('never-written')))
     expect([created.seq, created.isEmpty, created.readonlyView().isEmpty]).toEqual([0, true, true])
     await created.close()

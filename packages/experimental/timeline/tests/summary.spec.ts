@@ -1,3 +1,4 @@
+import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Llm, { createSystemMessage, LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -41,11 +42,14 @@ afterEach(async () => {
 async function setup() {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Llm)
+  await ctx.use(Llm)
   const adapter = new Adapter()
   ctx.llm.registerAdapter(['fixture'], adapter)
   const request: StoredRequest = { provider: 'fixture', model: 'summary', messages: [] }
   const input = {
+    slot: AuxiliaryModel.bindSlot(ctx, {
+      id: 'timeline-report', defaultModel: 'auxiliary', defaultEffort: 'inherit', notice: 'history', label: { en: 'Reports' },
+    }),
     draft: reportSchema.parse({
       id: 'report-fixture',
       level: 0,

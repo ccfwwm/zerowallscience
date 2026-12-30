@@ -20,7 +20,7 @@ interface Manifest {
   dsh?: { bundle?: DshBundleManifest }
 }
 
-const bundles = new Map(globSync(['packages/*/*/package.json', 'apps/desktop-host/package.json'], { cwd: root }).map((path) => {
+const bundles = new Map(globSync(['packages/*/*/package.json', 'apps/desktop-host/package.json', 'distribution/plugins/*/package.json', 'distribution/science/package.json', 'apps/desktop-host/node_modules/dsh-free-search/package.json', 'apps/desktop-host/node_modules/dsh-better-sidebar/package.json'], { cwd: root }).map((path) => {
   const manifest = JSON.parse(readFileSync(resolve(root, path), 'utf8')) as Manifest
   return [manifest.name, { dir: dirname(resolve(root, path)), manifest }]
 }))
@@ -33,7 +33,6 @@ function bundle(name: string): { dir: string; patches: ReturnType<typeof loadOve
 
 const lightweight = [
   '@deepseek-ai/dsh-experimental-session-search',
-  '@deepseek-ai/dsh-experimental-ralph-bundle',
   '@deepseek-ai/dsh-experimental-terminal-bundle',
   '@deepseek-ai/dsh-experimental-badge-skill-bundle',
   '@deepseek-ai/dsh-experimental-session-titles-bundle',
@@ -53,41 +52,41 @@ function profileLayers(surface: 'web' | 'desktop'): ReturnType<typeof loadOverla
   const directory = mkdtempSync(join(tmpdir(), 'dsh-bundle-compatibility-'))
   onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
   if (surface === 'desktop') createPluginProfile(directory)
-  else initProfile(directory, PROFILE_TEMPLATES.web!.bundles)
+  else initProfile(directory, PROFILE_TEMPLATES.web.bundles)
   const names = readProfileManifest('test', directory).dsh?.profile?.bundles
   if (names === undefined) throw new Error(`${surface} profile has no bundle list`)
   return names.map(name => bundle(name).patches)
 }
 
 describe.each(['web', 'desktop'] as const)('%s optional bundle overrides', (surface) => {
-  const selectedNames = ['@deepseek-ai/dsh-experimental-badge-skill-bundle', '@deepseek-ai/dsh-experimental-ralph-bundle']
+  const selectedNames = ['@deepseek-ai/dsh-experimental-badge-skill-bundle', '@deepseek-ai/dsh-experimental-terminal-bundle']
 
   it('keeps established selectors for later configuration and disabled overrides', () => {
     const shipped = profileLayers(surface)
-    const config = { subagentProvider: 'spawn', maxRounds: 3 }
+    const config = { enableRunInBackground: false }
     const warnings: string[] = []
     const entries = composeEntries([...shipped, ...selectedNames.map(name => bundle(name).patches), [
       { id: 'skill-badge', disabled: true },
-      { id: 'tool-ralph', config, disabled: true },
+      { id: 'optional-tool-terminal', config, disabled: true },
     ]], warning => warnings.push(warning))
     expect(warnings).toEqual([])
     expect(entries.find(row => row.id === 'skill-badge')).toMatchObject({ name: '@deepseek-ai/dsh-skill-badge', disabled: true })
-    expect(flattenRows(entries).find(row => row.id === 'tool-ralph'))
-      .toMatchObject({ name: '@deepseek-ai/dsh-tool-ralph', config, disabled: true })
-    expect(entries.find(row => row.id === 'optional-ralph')?.isolate).toEqual({ workflowEngine: true })
+    expect(flattenRows(entries).find(row => row.id === 'optional-tool-terminal'))
+      .toMatchObject({ name: '@deepseek-ai/dsh-tool-terminal', config, disabled: true })
+    expect(entries.find(row => row.id === 'optional-persistent-terminals')?.isolate).toEqual({ terminals: true })
   })
 
   it('does not select absent bundles through enable-only row overrides', () => {
     const warnings: string[] = []
     const entries = composeEntries([...profileLayers(surface), [
       { id: 'skill-badge', disabled: false },
-      { id: 'tool-ralph', disabled: false },
+      { id: 'optional-tool-terminal', disabled: false },
     ]], warning => warnings.push(warning))
     expect(warnings).toHaveLength(2)
     expect(warnings.some(warning => warning.includes('skill-badge'))).toBe(true)
-    expect(warnings.some(warning => warning.includes('tool-ralph'))).toBe(true)
+    expect(warnings.some(warning => warning.includes('optional-tool-terminal'))).toBe(true)
     expect(entries.some(row => row.id === 'skill-badge')).toBe(false)
-    expect(flattenRows(entries).some(row => row.id === 'tool-ralph')).toBe(false)
+    expect(flattenRows(entries).some(row => row.id === 'optional-tool-terminal')).toBe(false)
   })
 })
 
@@ -163,6 +162,7 @@ describe('optional bundles', () => {
       '@deepseek-ai/dsh-experimental-forge-session',
       '@deepseek-ai/dsh-experimental-client-ui-forge',
       '@deepseek-ai/dsh-experimental-tool-worktree',
+      '@deepseek-ai/dsh-client-ui-worktree',
     ]) {
       expect(flattenRows(composeEntries(shipped)).some(row => row.name === moduleName)).toBe(false)
       expect(rows.filter(row => row.name === moduleName && row.disabled !== true)).toHaveLength(1)
@@ -201,7 +201,7 @@ describe('optional bundles', () => {
       const warnings: string[] = []
       const composed = composeEntries([...shipped, ...selected], warning => warnings.push(warning))
       expect(warnings).toEqual([])
-      for (const id of ['preset-standard', 'preset-chat', 'preset-cordis', 'preset-ptc', 'preset-minimal']) {
+      for (const id of ['preset-chat', 'preset-ptc', 'preset-standard', 'preset-minimal']) {
         expect(presetRows(composed, id)).toEqual(presetRows(baseline, id))
       }
       const ids = flattenRows(composed).map(row => row.id)
@@ -214,16 +214,17 @@ describe('optional bundles', () => {
     const names = flattenRows(composed).map(row => row.name)
     for (const name of [
       '@deepseek-ai/dsh-tool-session-query',
-      '@deepseek-ai/dsh-tool-ralph', '@deepseek-ai/dsh-tool-terminal',
+      '@deepseek-ai/dsh-tool-terminal',
     ]) expect(names).toContain(name)
-    expect(composed.find(row => row.id === 'optional-ralph')?.isolate).toEqual({ workflowEngine: true })
     expect(composed.find(row => row.id === 'optional-persistent-terminals')?.isolate).toEqual({ terminals: true })
     const search = composed.find(row => row.id === 'optional-session-search')
-    expect(search?.isolate).toEqual({ sessionQuery: true })
+    expect(search?.isolate).toBeUndefined()
     expect(search?.config).toEqual([
-      { id: 'optional-session-query-sqlite', name: '@deepseek-ai/dsh-session-query-sqlite', config: { path: ':memory:', openAt: 'first-search' } },
       { id: 'optional-tool-session-query', name: '@deepseek-ai/dsh-tool-session-query' },
     ])
+    const index = composed.find(row => row.id === 'session-search-sqlite')
+    expect(index?.name).toBe('@deepseek-ai/dsh-session-search-sqlite')
+    expect(index?.config).toEqual({ warmup: true })
     expect(composed.find(row => row.id === 'session-query-sqlite')?.config).toEqual({ path: ':memory:', openAt: 'never' })
     expect(composed.find(row => row.id === 'session-title-llm')?.disabled).toBe(true)
     expect(composed.find(row => row.id === 'optional-session-title-all-prompts')?.name)
@@ -261,7 +262,7 @@ describe('optional bundles', () => {
       walk((row.config as { plugins: PresetRow[] }).plugins)
       return flat
     }
-    for (const id of ['preset-standard', 'preset-cordis', 'preset-ptc']) {
+    for (const id of ['preset-standard', 'preset-ptc']) {
       const plugins = presetPlugins(id)
       for (const plugin of [
         { id: 'time-context', name: '@deepseek-ai/dsh-time-context' },
@@ -272,7 +273,7 @@ describe('optional bundles', () => {
         expect(matches[0]?.disabled).not.toBe(true)
       }
     }
-    for (const id of ['preset-standard', 'preset-cordis', 'preset-ptc']) {
+    for (const id of ['preset-standard', 'preset-ptc']) {
       for (const rowId of ['tool-subagent', 'tool-subagent-fork']) {
         expect(presetPlugins(id).find(plugin => plugin.id === rowId)?.config).not.toHaveProperty('toolFilter')
       }

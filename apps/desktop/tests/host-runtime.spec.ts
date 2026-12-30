@@ -23,10 +23,10 @@ import {
 
 it('keeps pre-9.2 Windows feeds separate from architecture-specific releases', () => {
   expect(hostRuntimeTarget('win32', 'x64', '9.1.14')?.prefix).toBe('stable/host-runtime')
-  expect(hostRuntimeTarget('win32', 'x64', '9.2.0')?.prefix).toBe('stable/host-runtime/dsh-0.3/win-x64')
-  expect(hostRuntimeTarget('linux', 'x64', '9.2.0')?.prefix).toBe('stable/host-runtime/dsh-0.3/linux-x64')
-  expect(hostRuntimeTarget('darwin', 'x64', '9.2.0')?.prefix).toBe('stable/host-runtime/dsh-0.3/mac-x64')
-  expect(hostRuntimeTarget('darwin', 'arm64', '9.2.0')?.prefix).toBe('stable/host-runtime/dsh-0.3/mac-arm64')
+  expect(hostRuntimeTarget('win32', 'x64', '9.2.0')?.prefix).toBe('stable/host-runtime/dsh-0.4/win-x64')
+  expect(hostRuntimeTarget('linux', 'x64', '9.2.0')?.prefix).toBe('stable/host-runtime/dsh-0.4/linux-x64')
+  expect(hostRuntimeTarget('darwin', 'x64', '9.2.0')?.prefix).toBe('stable/host-runtime/dsh-0.4/mac-x64')
+  expect(hostRuntimeTarget('darwin', 'arm64', '9.2.0')?.prefix).toBe('stable/host-runtime/dsh-0.4/mac-arm64')
   expect(hostRuntimeTarget('linux', 'arm64', '9.2.0')).toBeUndefined()
   expect(hostRuntimeTarget('darwin', 'arm64', '9.1.14')).toBeUndefined()
 })

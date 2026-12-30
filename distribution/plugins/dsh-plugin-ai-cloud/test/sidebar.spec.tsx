@@ -22,10 +22,10 @@ describe('AI Cloud navigation', () => {
 
   it('mounts only the account client while keeping the generated cloud remotes', async () => {
     const unmount = vi.fn()
-    const ctx = { remote: { $mount: vi.fn(async () => unmount) }, effect: vi.fn(), plugin: vi.fn() }
+    const ctx = { remote: { $mount: vi.fn(async () => unmount) }, effect: vi.fn(), use: vi.fn() }
     await applyClient(ctx as never)
     expect(ctx.remote.$mount).toHaveBeenCalledOnce()
-    expect(ctx.plugin).toHaveBeenCalledOnce()
-    expect(ctx.plugin).toHaveBeenCalledWith(expect.objectContaining({ apply: applyAccount }))
+    expect(ctx.use).toHaveBeenCalledOnce()
+    expect(ctx.use).toHaveBeenCalledWith(expect.objectContaining({ apply: applyAccount }))
   })
 })

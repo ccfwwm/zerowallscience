@@ -38,8 +38,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
 		const ctx = new Context()
 		try {
 			await mountSystemPrompt(ctx)
-			await ctx.plugin(ToolRuntime)
-			await ctx.plugin(ZeroWallMcpService)
+			await ctx.use(ToolRuntime)
+			await ctx.use(ZeroWallMcpService)
 			vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockResolvedValue(undefined)
 			ctx.tools.register(defineTool({
 				name: 'mcp__zerowallrmcp__r_files',
@@ -77,8 +77,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
 		const ctx = new Context()
 		try {
 			await mountSystemPrompt(ctx)
-			await ctx.plugin(ToolRuntime)
-			await ctx.plugin(ZeroWallMcpService)
+			await ctx.use(ToolRuntime)
+			await ctx.use(ZeroWallMcpService)
 			vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockResolvedValue(undefined)
 			ctx.tools.register(defineTool({
 				name: 'mcp__zerowallrmcp__biomni_artifacts',
@@ -122,8 +122,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(ZeroWallMcpService)
       // Transport behavior is exercised by lifecycle.spec; this fixture supplies the remote tools.
       let connectionChecks = 0
       vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockImplementation(async () => {
@@ -144,7 +144,7 @@ describe('rdatalinux workspace file transfer bridge', () => {
         header: { cwd: root }, snapshotEvents: () => events,
         append: (type: string, data: unknown) => events.push({ type, data }),
       } } as any
-		await ctx.plugin(SkillRegistry)
+		await ctx.use(SkillRegistry)
 		await ctx.systemPrompt.assemble({ scope: owner })
       const result = await executeTool(ctx, {
         signal: new AbortController().signal,
@@ -177,8 +177,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(ZeroWallMcpService)
       // Transport behavior is exercised by lifecycle.spec; this fixture supplies the remote tools.
       vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockResolvedValue(undefined)
       registerConversationProjectBinding(ctx)
@@ -230,8 +230,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(ZeroWallMcpService)
       vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockResolvedValue(undefined)
       ctx.tools.register(defineTool({
         name: 'mcp__zerowallrmcp__r_runtime', description: 'manifest download runtime fixture',
@@ -301,8 +301,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(ZeroWallMcpService)
       vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockResolvedValue(undefined)
       ctx.tools.register(defineTool({
         name: 'mcp__zerowallrmcp__r_runtime', description: 'oversize manifest runtime fixture',
@@ -347,8 +347,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(ZeroWallMcpService)
       vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockResolvedValue(undefined)
       registerConversationProjectBinding(ctx)
       ctx.tools.register(defineTool({
@@ -382,8 +382,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(ZeroWallMcpService)
       vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockResolvedValue(undefined)
       registerConversationProjectBinding(ctx)
       ctx.tools.register(defineTool({
@@ -422,8 +422,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(ZeroWallMcpService)
       // Transport behavior is exercised by lifecycle.spec; this fixture supplies the remote tools.
       vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockResolvedValue(undefined)
       ctx.tools.register(defineTool({
@@ -493,8 +493,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(ZeroWallMcpService)
       // Transport behavior is exercised by lifecycle.spec; this fixture supplies the remote tools.
       vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockResolvedValue(undefined)
       ctx.tools.register(defineTool({
@@ -563,8 +563,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
 		const ctx = new Context()
 		try {
 			await mountSystemPrompt(ctx)
-			await ctx.plugin(ToolRuntime)
-			await ctx.plugin(ZeroWallMcpService)
+			await ctx.use(ToolRuntime)
+			await ctx.use(ZeroWallMcpService)
 			vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockResolvedValue(undefined)
 			ctx.tools.register(defineTool({
 				name: 'mcp__zerowallrmcp__r_runtime',
@@ -616,8 +616,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
 		const ctx = new Context()
 		try {
 			await mountSystemPrompt(ctx)
-			await ctx.plugin(ToolRuntime)
-			await ctx.plugin(ZeroWallMcpService)
+			await ctx.use(ToolRuntime)
+			await ctx.use(ZeroWallMcpService)
 			vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockResolvedValue(undefined)
 			ctx.tools.register(defineTool({
 				name: 'mcp__zerowallrmcp__r_runtime',
@@ -660,8 +660,8 @@ describe('rdatalinux workspace file transfer bridge', () => {
     const ctx = new Context()
     try {
       await mountSystemPrompt(ctx)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(ZeroWallMcpService)
+      await ctx.use(ToolRuntime)
+      await ctx.use(ZeroWallMcpService)
       // Transport behavior is exercised by lifecycle.spec; this fixture supplies the remote tools.
       vi.spyOn(ctx.zerowallMcp, 'ensureConnected').mockResolvedValue(undefined)
       ctx.tools.register(defineTool({
@@ -669,13 +669,13 @@ describe('rdatalinux workspace file transfer bridge', () => {
         description: 'test remote boundary',
         parameters: { action: { type: 'string', required: true }, arguments: { type: 'json', required: true } },
         output: { schema: { type: 'object', additionalProperties: true }, render: () => [{ type: 'text', text: 'ok' }] },
-        execute: async () => ({ path: 'remote.bin', bytes: 1, sha256: createHash('sha256').update('x').digest('hex'), data_base64: Buffer.from('x').toString('base64') }),
+        execute: async () => ({ path: 'remote:bin', bytes: 1, sha256: createHash('sha256').update('x').digest('hex'), data_base64: Buffer.from('x').toString('base64') }),
       }))
       const result = await executeTool(ctx, {
         signal: new AbortController().signal,
         callId: ToolCallId('workspace-download-boundary'),
         name: 'r_files',
-        arguments: { action: 'download_workspace', project_id: 'study-1', remote_path: 'remote.bin', local_path: '../outside/blocked.bin', confirm: true },
+        arguments: { action: 'download_workspace', project_id: 'study-1', remote_path: 'remote:bin', local_path: '../outside/blocked.bin', confirm: true },
         agent: { session: { header: { cwd: root } } } as any,
       })
       expect(result.isError).toBe(true)

@@ -15,7 +15,7 @@ import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
 import { checkpointRowsOf, createLiveSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { CheckpointRows, DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
   }
@@ -31,13 +31,13 @@ const ZERO: TokenUsageProjection = {
 async function harness(): Promise<{
   ctx: Context
   session: Session
-  meterFiber: Awaited<ReturnType<Context['plugin']>>
+  meterFiber: Awaited<ReturnType<Context['use']>>
 }> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  const meterFiber = await ctx.plugin(TokenMeter)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  const meterFiber = await ctx.use(TokenMeter)
   return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('token-usage-harness') }), meterFiber }
 }
 
@@ -45,9 +45,9 @@ async function harness(): Promise<{
 async function replayContext(): Promise<Context> {
   const replayCtx = new Context()
   onTestFinished(() => replayCtx.fiber.dispose())
-  await replayCtx.plugin(MemorySessionDataService)
-  await replayCtx.plugin(SessionProjectionRegistry)
-  await replayCtx.plugin(TokenMeter)
+  await replayCtx.use(MemorySessionDataService)
+  await replayCtx.use(SessionProjectionRegistry)
+  await replayCtx.use(TokenMeter)
   return replayCtx
 }
 
@@ -247,6 +247,39 @@ describe('tokenUsage session projection', () => {
     })
   })
 
+  it('adds the step\'s next attempt after an attempt that reached its finish chunk', async () => {
+    const { ctx, session } = await harness()
+    session.append('turn/start', { turn: 1 })
+    startStep(session, 1, 1)
+    // A streamed sample of the attempt that the finished attempt record repeats.
+    usageChunk(session, { inputTokens: 10, outputTokens: 2, cacheReadTokens: 3 }, 1, 1)
+    session.append('assistant/attempt', {
+      turn: 1,
+      step: 1,
+      stream: [
+        { type: 'chunk', time: 0, chunk: { type: 'usage', usage: { inputTokens: 10, outputTokens: 2, cacheReadTokens: 3 } } },
+        { type: 'chunk', time: 1, chunk: { type: 'finish', reason: { kind: 'max-tokens' } } },
+      ],
+    })
+    expect(projected(ctx, session)).toEqual({
+      uncachedInputTokens: 10,
+      outputTokens: 2,
+      cacheReadTokens: 3,
+      cacheWriteTokens: 0,
+    })
+
+    // No retry record separates the recovered request from the attempt it replaces.
+    finalUsage(session, { inputTokens: 4, outputTokens: 5, cacheReadTokens: 1 }, 1, 1)
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+
+    expect(projected(ctx, session)).toEqual({
+      uncachedInputTokens: 14,
+      outputTokens: 7,
+      cacheReadTokens: 4,
+      cacheWriteTokens: 0,
+    })
+  })
+
   it('accumulates disjoint buckets across steps without adding reasoning twice', async () => {
     const { ctx, session } = await harness()
     startStep(session, 1, 1)
@@ -332,7 +365,7 @@ describe('tokenUsage session projection', () => {
     await meterFiber.dispose()
     expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('tokenUsage')
 
-    await ctx.plugin(TokenMeter)
+    await ctx.use(TokenMeter)
     expect(ctx.sessionProjections.getProjections(session).values).toHaveProperty('tokenUsage')
     // The rows sit at the log end, so the replay views them without folding.
     expect(restoreCheckpoint(await replayContext(), checkpoint, logOf(session)).snapshot.values.tokenUsage).toEqual({
@@ -482,7 +515,7 @@ describe('contextPressure session projection', () => {
     await meterFiber.dispose()
     expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('contextPressure')
 
-    await ctx.plugin(TokenMeter)
+    await ctx.use(TokenMeter)
     expect(ctx.sessionProjections.getProjections(session).values).toHaveProperty('contextPressure')
     // The rows sit at the log end, so the replay views them without folding.
     expect(restoreCheckpoint(await replayContext(), checkpoint, logOf(session)).snapshot.values.contextPressure).toEqual({

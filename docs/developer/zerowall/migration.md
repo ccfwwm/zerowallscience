@@ -45,7 +45,7 @@ Choose the next feature by user value and dependency cost. The source names belo
 | Independent workflows | `pubmed`, `mineru`, `publications`, `zotero-harvest`, `dsh-file-review` | One selected workflow installs independently and completes one real task. |
 | Shared scientific data | `projects`, `research-store`, `research`, `files`, `runs` | Define data ownership and import/backup before moving dependent screens. |
 | Managed execution | `environment`, `execution`, `python`, `mcp`, `singlecell` | Verify external runtime acquisition, cancellation, failure handling, and cleanup. |
-| Additional media and integrations | `images`, `videos`, `dsh-ppt-maker`, `wechat` | Add the remaining user workflows without duplicating current cloud services. |
+| Image workflows | `images` | Generate and edit images through the shared cloud service. |
 
 <a id="implementation"></a>
 

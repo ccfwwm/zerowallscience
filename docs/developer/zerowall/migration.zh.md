@@ -45,7 +45,7 @@ description: "将原项目功能逐个迁移为 DSH 插件，明确独立依赖�
 | 独立业务流程 | `pubmed`、`mineru`、`publications`、`zotero-harvest`、`dsh-file-review` | 每次选一个流程，独立安装并完成一次真实任务。 |
 | 科学共享数据 | `projects`、`research-store`、`research`、`files`、`runs` | 先明确数据归属、导入和备份，再迁移依赖的界面。 |
 | 受管理的执行环境 | `environment`、`execution`、`python`、`mcp`、`singlecell` | 验证外部运行时获取、取消、失败处理和资源清理。 |
-| 其他媒体与集成 | `images`、`videos`、`dsh-ppt-maker`、`wechat` | 补充剩余用户流程，复用现有云服务。 |
+| 图片工作流 | `images` | 通过共享云服务生成和编辑图片。 |
 
 <a id="implementation"></a>
 

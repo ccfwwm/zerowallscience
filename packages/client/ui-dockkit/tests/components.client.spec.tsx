@@ -40,6 +40,7 @@ function spyIntents(): DockIntents & Record<keyof DockIntents, ReturnType<typeof
     addTab: vi.fn(),
     closeTab: vi.fn(),
     duplicateTab: vi.fn(),
+    dropOutside: vi.fn(),
     floatTab: vi.fn(),
     unfloatPane: vi.fn(),
     placeTab: vi.fn(),

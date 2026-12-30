@@ -3,7 +3,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { Context, FiberState, Service } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import type { Entry, EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-hmr'
@@ -89,7 +89,7 @@ export class ConfigEditor extends Service {
     })
     const composed = new Map<string, EntryOptions>()
     if (targets.some(row => row.override === undefined)) {
-      for (const row of flatten(composeEntries([...loaded.profile.layers.map(layer => layer.patches), loaded.profile.patches]))) {
+      for (const row of flatten(composeEntries([loaded.prefix]))) {
         if (!composed.has(row.id)) composed.set(row.id, row)
       }
     }
@@ -109,14 +109,15 @@ export class ConfigEditor extends Service {
     const context = this.ownerContext.profileContext
     const profile = loadProfileDirectory('dsh', context.dir, context.installAnchor)
     const home = loadOptionalPatches('dsh', this.homePatchPath) ?? []
-    const prefix = [...profile.layers.flatMap(layer => layer.patches), ...profile.patches]
+    const bundles = [...profile.layers.map(layer => layer.patches), [...context.defaultPatches ?? []]]
+    const prefix = [...bundles.flat(), ...profile.patches]
     const { index } = applyEntryPatches([], structuredClone([...prefix, ...home]))
-    return { profile, home, index, prefix }
+    return { profile, home, index, prefix, bundles }
   }
 
   /** Select the home patch only when Loader records that it overrides an entry declared below it. */
   private target(entry: Entry, loaded: ReturnType<ConfigEditor['load']>): Target {
-    const bundles = loaded.profile.layers.map(layer => layer.patches)
+    const { bundles } = loaded
     const declaration = loaded.index.entry(entry.options.id)
     const config = loaded.index.key(entry.options.id, 'config')
     const homeStart = loaded.prefix.length
@@ -230,7 +231,7 @@ export class ConfigEditor extends Service {
       const base = inherited(entry, target)
       const next = change(current, base)
       const fiber = entry.fiber
-      if (fiber?.state === FiberState.ACTIVE) fiber.resolveConfig(next)
+      if (fiber?.isReady) fiber.resolveConfig(next)
       else if (requireActive) throw new Error('Configuration plugin is no longer active')
       const home = target.layer === loaded.home ? { prefix: loaded.prefix, patches: loaded.home } : undefined
       await this.commit(beforePatches, new Map([[id, next]]), (document, items) => {

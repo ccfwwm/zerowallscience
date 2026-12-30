@@ -52,12 +52,12 @@ async function fixture(
   }
   new TestRemote()
   const refresh = vi.fn(refreshed)
-  ctx.provide('remote.deepseekChatImport', {
+  ctx.provide('remote:deepseekChatImport', {
     limits: vi.fn((_signal?: AbortSignal) => typeof limits === 'function' ? limits() : Promise.resolve(limits)),
   } as never)
   ctx.provide('sessions', { refresh } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'settings.general.group.data.item': { kind: 'list', scope: 'root' },
     'shell.overlay': { kind: 'list', scope: 'root' },
@@ -157,7 +157,7 @@ it('loads the browser entry through its generated Remote contribution', async ()
   vi.doMock('@deepseek-ai/dsh-deepseek-chat-import/remote', () => ({ default: contribution }))
   const browser = await import('../src/client/index.ts')
   expect(browser.inject).toEqual(inject)
-  const fiber = b.ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
+  const fiber = b.ctx.use({ inject: [...browser.inject], apply: browser.apply })
   await fiber
   expect(b.ctx.slots.entries('settings.general.group.data.item')).toHaveLength(1)
   await fiber.dispose()
@@ -274,7 +274,7 @@ it('reads the signed-in account for its card, and reports an unreadable profile 
   expect(await face.loadAccount()).toBeNull()
   const profile = { status: 'ready', value: { id: 'u1', name: 'Ada', contact: '138****0000', avatarUrl: null } }
   const getProfile = vi.fn<(client: unknown) => Promise<unknown>>(() => Promise.resolve({ ok: true, value: profile }))
-  b.ctx.provide('remote.account', { getProfile } as never)
+  b.ctx.provide('remote:account', { getProfile } as never)
   const ui = accountUi(b.ctx, 'credential-stored')
   await settled()
   expect(await face.loadAccount()).toEqual({ name: 'Ada', contact: '138****0000', avatarUrl: null })

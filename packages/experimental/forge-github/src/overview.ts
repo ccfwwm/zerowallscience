@@ -1,5 +1,6 @@
 /** GitHub writes and reads of the change request overview: review requests, reviewer candidates, branch updates, and auto-merge. */
 
+import { ForgeError } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   AutoMergeRequest, BranchUpdateRequest, ChangeRequestRef, ForgeActionFailure, ForgeFailure, ForgeReviewerCandidate, ForgeReviewersRequest,
 } from '@deepseek-ai/dsh-experimental-forge'
@@ -129,9 +130,13 @@ async function reviewerIds(
   const fields = [...users.map((_, index) => `u${index}: user(login: $u${index}) { id }`),
     ...teams.map((_, index) => `t${index}: organization(login: $o${index}) { team(slug: $t${index}) { id } }`)]
   const query = `query(${declarations.join(', ')}) { ${fields.join(' ')} }`
-  const body = await read(['api', 'graphql', '--hostname', host, '-f', `query=${query}`,
-    ...users.flatMap((login, index) => ['-f', `u${index}=${login}`]),
-    ...teams.flatMap(([organization, slug], index) => ['-f', `o${index}=${organization}`, '-f', `t${index}=${slug}`])], signal)
+  const variables: Record<string, string> = {}
+  for (const [index, login] of users.entries()) variables[`u${index}`] = login
+  for (const [index, [organization, slug]] of teams.entries()) {
+    variables[`o${index}`] = organization
+    variables[`t${index}`] = slug
+  }
+  const body = await read(host, query, variables, signal)
   if (!body.ok) return { code: body.failure.code === 'unauthenticated' ? 'unauthenticated' : 'failed', message: body.failure.message }
   const parsed = z.object({ data: z.record(z.string(), z.unknown()) }).safeParse(body.body)
   if (!parsed.success) return { code: 'failed', message: 'unexpected GitHub response to the reviewer lookup' }
@@ -160,12 +165,12 @@ async function reviewerIds(
  * @param request - update method and the head commit the user confirmed.
  * @param signal - cancellation of both requests.
  * @returns undefined once GitHub accepted the update, `stale` when the head moved, or why GitHub refused.
- * @throws when `request.headSha` is not a full commit object name.
+ * @throws ForgeError `FORGE_INVALID_ARGUMENT` when `request.headSha` is not a full commit object name.
  */
 export async function updateGitHubBranch(
   read: GraphqlReader, write: GraphqlWriter, ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal,
 ): Promise<ForgeActionFailure | undefined> {
-  if (!isCommit(request.headSha)) throw new Error(`forge-github: invalid head commit ${JSON.stringify(request.headSha)}`)
+  if (!isCommit(request.headSha)) throw new ForgeError(`forge-github: invalid head commit ${JSON.stringify(request.headSha)}`, 'FORGE_INVALID_ARGUMENT')
   const id = await pullRequestNode(read, ref, request.headSha, signal)
   if (typeof id !== 'string') return id
   return await write(ref.repository.host, { query: UPDATE_BRANCH_MUTATION, field: 'updatePullRequestBranch', variables: {
@@ -185,7 +190,7 @@ export async function updateGitHubBranch(
  * @param signal - cancellation of every request.
  * @returns undefined once GitHub accepted the change, `stale` when the head moved, or why GitHub refused or did not
  * confirm it.
- * @throws when the head commit of a request that turns auto-merge on is not a full commit object name.
+ * @throws ForgeError `FORGE_INVALID_ARGUMENT` when the head commit of a request that turns auto-merge on is not a full commit object name.
  */
 export async function setGitHubAutoMerge(
   read: GraphqlReader, write: GraphqlWriter, ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal,
@@ -198,7 +203,7 @@ export async function setGitHubAutoMerge(
       variables: { input: { pullRequestId: id } } }, signal)
   }
   const { headSha } = request
-  if (!isCommit(headSha)) throw new Error(`forge-github: invalid head commit ${JSON.stringify(headSha)}`)
+  if (!isCommit(headSha)) throw new ForgeError(`forge-github: invalid head commit ${JSON.stringify(headSha)}`, 'FORGE_INVALID_ARGUMENT')
   const id = await pullRequestNode(read, ref, headSha, signal)
   if (typeof id !== 'string') return id
   const failure = await write(host, { query: ENABLE_AUTO_MERGE_MUTATION, field: 'enablePullRequestAutoMerge', variables: {
@@ -224,10 +229,7 @@ export async function gitHubReviewerCandidates(
 ): Promise<readonly ForgeReviewerCandidate[] | ForgeFailure> {
   const { host, owner, name } = checkedRepository(ref)
   const search = query.trim()
-  const body = await read([
-    'api', 'graphql', '--hostname', host, '-f', `query=${CANDIDATES_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
-    '-F', `number=${ref.number}`, '-f', `search=${search}`,
-  ], signal)
+  const body = await read(host, CANDIDATES_QUERY, { owner, name, number: ref.number, search }, signal)
   if (!body.ok) return body.failure
   const parsed = candidatesSchema.safeParse(body.body)
   if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the reviewer listing' }

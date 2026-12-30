@@ -1,4 +1,4 @@
-import { prepareStoredSession, createLiveSession, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { prepareStoredSession, createLiveSession, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -57,15 +57,15 @@ afterEach(async () => {
 async function bench(options: { readonly stored?: boolean } = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   await mountTestPersistence(ctx)
   if (options.stored !== false) await storeSession(ctx, header, events)
   await installSessionReadTestServices(ctx)
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   const controller = await createSessionTestController(ctx, defaults)
   return { ctx, controller }
 }
@@ -173,7 +173,7 @@ describe('SessionController subagent catalog', () => {
     })
     const summaries: boolean[] = []
     ctx.on('api-session/added', (summary) => { summaries.push(summary.agentAvailable) })
-    const dispose = ctx.agents.register({ id: PARENT, session: parent, status: 'idle', ctx } as Agent)
+    const dispose = registerTestAgent(ctx, { id: PARENT, session: parent, status: 'idle', ctx } as Agent)
     await dispose
     expect(summaries).toEqual([true])
     const available = await controller.list({}, new AbortController().signal)
@@ -196,7 +196,7 @@ describe('SessionController subagent catalog', () => {
     const detach = ctx.sessions.enter(session)
     let entered = true
     try {
-      const disposeAgent = ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+      const disposeAgent = registerTestAgent(ctx, { id: session.id, session, status: 'idle', ctx } as Agent)
       await disposeAgent
       const added = vi.fn()
       ctx.on('api-session/added', added)
@@ -213,10 +213,10 @@ describe('SessionController subagent catalog', () => {
   it('reads registered projections without a subagent provider or catalog key', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     await installSessionReadTestServices(ctx)
     const controller = await createSessionTestController(ctx, defaults)
     const session = await createLiveSession(ctx, { id: PARENT, meta: { cwd: '/workspace' } })

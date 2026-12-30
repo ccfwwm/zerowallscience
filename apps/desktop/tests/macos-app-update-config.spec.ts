@@ -41,7 +41,7 @@ describe('macOS packaged updater configuration', () => {
       provider: 'generic',
       url: update.publicUrl,
       channel: 'stable',
-      updaterCacheDirName: 'deepseek-harness-updater',
+      updaterCacheDirName: 'zerowall-science-updater',
     })
     await writeMacOSAppUpdateConfig(paths.resourcesDir, update, 'zerowall-science-updater')
     await expect(verifyMacOSAppUpdateConfig(paths.appPath, update, 'zerowall-science-updater')).resolves.toBeUndefined()

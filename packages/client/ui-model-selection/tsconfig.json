@@ -12,6 +12,9 @@
       "path": "../../core/agent"
     },
     {
+      "path": "../../team/agent-team"
+    },
+    {
       "path": "../../util/text-search"
     },
     {
@@ -30,7 +33,7 @@
       "path": "../store"
     },
     {
-      "path": "../ui-commands"
+      "path": "../commands"
     },
     {
       "path": "../ui-conversation/tsconfig.client.json"

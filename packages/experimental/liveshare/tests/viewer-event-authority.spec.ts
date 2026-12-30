@@ -28,10 +28,10 @@ describe('viewer forwarded interactions', () => {
   it('forwards a reader only Session notifications about the shared Session and its own forks', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(TypertRegistry)
-    await ctx.plugin(RemoteAccessService)
+    await ctx.use(TypertRegistry)
+    await ctx.use(RemoteAccessService)
     ctx.provide('connection', { rpc: { intercept: () => () => {} } } as never)
-    await ctx.plugin(TypertGateway, {})
+    await ctx.use(TypertGateway, {})
     const ownChild: ForkRecord = {
       childSessionId: 'own-child', shareId: 'share', sourceSessionId: 'source', boundary: 1, creator: actor, createdAt: '',
     }
@@ -71,7 +71,7 @@ describe('viewer forwarded interactions', () => {
       gateway: ctx.typertGateway, sharedSessionIds: () => ['source'], connection: readers.connection,
     })
     onTestFinished(async () => {
-      read.close()
+      void read.close()
       await readers.dispose()
     })
     const owner = new Peer(ctx, { principal: { kind: 'owner' } })
@@ -106,13 +106,13 @@ describe('viewer forwarded interactions', () => {
   it('keeps an Owner approval from the viewer and refuses the viewer\u2019s result for it', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(TypertRegistry)
-    await ctx.plugin(RemoteAccessService)
+    await ctx.use(TypertRegistry)
+    await ctx.use(RemoteAccessService)
     let dispatch: GatewayRpc | undefined
     ctx.provide('connection', {
       rpc: { intercept: (_path: string, _claims: unknown, handler: GatewayRpc) => { dispatch = handler; return () => {} } },
     } as never)
-    await ctx.plugin(TypertGateway, {})
+    await ctx.use(TypertGateway, {})
     const outcome = Promise.withResolvers<unknown>()
     const queued = Promise.withResolvers<undefined>()
     const subject = { ctx }
@@ -142,7 +142,7 @@ describe('viewer forwarded interactions', () => {
       gateway: ctx.typertGateway, sharedSessionIds: () => ['source'], connection: readers.connection,
     })
     onTestFinished(async () => {
-      read.close()
+      void read.close()
       await readers.dispose()
     })
 

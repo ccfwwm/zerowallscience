@@ -1,19 +1,7 @@
 /**
- * The agent-preset chip in the composer tool row of a started Session.
- *
- * A Session normally fixes its preset before its first turn, on the
- * new-session screen ({@link AgentPresetSeat}). A Session whose turns were
- * written without a preset, such as an imported conversation, opens with
- * turns and no recorded preset. This chip offers the choice there until a
- * turn starts under the recorded preset; the session header names the preset
- * afterwards ({@link AgentPresetLabel}).
- *
- * Nothing else on the screen says that such a Session can change its preset,
- * so a notice above the chip says it (`ComposerPresetNotice`). The
- * notice shows in every such Session until the user closes it or picks a
- * preset from this chip; from then on it stays away in this browser. A click
- * on the notice, or typing in the editor it covers, hides it in that Session
- * only, until the page reloads.
+ * Offers a preset until a turn runs under the recorded choice. Closing the notice or selecting a preset
+ * dismisses it browser-wide. Typing through it hides it only for that Session until reload.
+ * @see [Use this package](../../README.md#use-this-package)
  */
 
 import { useCallback, useEffect } from 'react'
@@ -24,7 +12,8 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import type { AgentPresetSeatInjected } from './AgentPresetSeat.tsx'
-import { presetDisplayText } from './locales.ts'
+import { isBuiltInPreset, presetDisplayText } from './locales.ts'
+import { currentPreset } from './settings-store.ts'
 import { PresetPicker } from './PresetPicker.tsx'
 import css from './AgentPresetComposerSeat.module.css'
 
@@ -56,9 +45,8 @@ export type AgentPresetComposerSeatProps =
  */
 export function AgentPresetComposerSeat({
   sessionId, useSessions, useSessionRetainInfo, load, select, dismissRefusal, dismissComposerNotice, yieldComposerNotice,
-  useAgentPresetSeat, useDeveloperTools, useComposerNoticeDismissed, useComposerNoticeYielded, t,
+  useAgentPresetSeat, useComposerNoticeDismissed, useComposerNoticeYielded, t,
 }: AgentPresetComposerSeatProps) {
-  const developerTools = useDeveloperTools(value => value)
   const noticeDismissed = useComposerNoticeDismissed(value => value)
   const noticeYielded = useComposerNoticeYielded(sessions => sessions.includes(sessionId))
   const state = useAgentPresetSeat(snapshot => snapshot)
@@ -84,15 +72,13 @@ export function AgentPresetComposerSeat({
 
   if (!offered) return null
 
-  const chosen = state.options.find(option => option.id === state.current)
-  const name = chosen === undefined ? state.current : presetDisplayText(chosen, t).name
-  // The notice names Standard mode and Chat mode, so it shows only where the menu offers both.
-  const namesOfferedPresets = state.options.some(option => option.id === 'standard')
-    && state.options.some(option => option.id === 'chat')
+  const name = presetDisplayText(currentPreset(state, state.current), t).name
+  // The notice names Agent Mode and Chat mode, so it shows only where the menu offers both.
+  const namesOfferedPresets = state.options.some(option => option.id === 'ptc' && isBuiltInPreset(option))
+    && state.options.some(option => option.id === 'chat' && isBuiltInPreset(option))
   return (
     <PresetPicker
       state={state}
-      developerTools={developerTools}
       select={pick}
       dismissRefusal={dismissRefusal}
       hint={t('composerSeatHint')}

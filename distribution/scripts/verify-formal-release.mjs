@@ -1,28 +1,25 @@
 /** Verify the complete formal ZeroWall package closure without touching the registry. */
-import { readdir, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
+import { satisfies, valid } from 'semver'
 import { join } from 'node:path'
 import { assertMinimumCompatibility } from './plugin-compatibility.mjs'
+import { catalogIcons, releasePackageDirectories, retiredPackages } from './release-packages.mjs'
 
 const root = new URL('../..', import.meta.url).pathname.replace(/^\/(?:[A-Za-z]:)/u, match => match.slice(1))
-const pluginRoot = join(root, 'distribution', 'plugins')
 const desktop = JSON.parse(await readFile(join(root, 'apps/desktop/package.json'), 'utf8'))
 const host = JSON.parse(await readFile(join(root, 'apps/desktop-host/package.json'), 'utf8'))
 const science = JSON.parse(await readFile(join(root, 'distribution/science/package.json'), 'utf8'))
 const release = JSON.parse(await readFile(join(root, 'apps/desktop/config/zerowall-release.json'), 'utf8'))
 const dsh = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version
-if (host.version !== dsh || release.hostRuntime.version !== desktop.version) throw new Error('Desktop release versions disagree')
+if (host.version !== dsh || valid(release.hostRuntime.version) === null || valid(desktop.version) === null) throw new Error('Desktop release versions disagree')
 const pins = { ...host.dependencies, ...host.optionalDependencies }
 const formalVersions = new Map(Object.entries(pins).filter(([name]) => name.startsWith('@zerowall/')))
 if (desktop.devDependencies[science.name] !== science.version || pins[science.name] !== science.version) throw new Error('Science version mismatch')
-for (const name of ['dsh-wechat', '@zerowall/dsh-plugin-online-catalog']) {
-  if (pins[name] || science.zerowall.defaultBundles.includes(name) || science.peerDependencies[name]) throw new Error('Retired plugin ' + name)
+for (const name of retiredPackages) {
+  if (pins[name] || science.zerowall.defaultBundles.includes(name) || science.peerDependencies[name]
+    || science.peerDependenciesMeta[name] || host.dsh.installation.profileOverrides.includes(name)) throw new Error('Retired plugin ' + name)
 }
-const directories = await readdir(pluginRoot, { withFileTypes: true })
-const packagePaths = []
-for (const directory of directories) {
-  if (directory.isDirectory() && directory.name !== 'dsh-plugin-online-catalog') packagePaths.push(join(pluginRoot, directory.name, 'package.json'))
-}
-packagePaths.push(join(root, 'distribution', 'science', 'package.json'))
+const packagePaths = (await releasePackageDirectories(root)).map(directory => join(directory, 'package.json'))
 
 const packages = []
 for (const path of packagePaths) {
@@ -53,8 +50,15 @@ for (const path of packagePaths) {
   packages.push(source.name)
 }
 if (packages.length !== formalVersions.size || new Set(packages).size !== packages.length) throw new Error('Incomplete plugin set')
-const market = JSON.parse(await readFile(join(root, 'market/dsh-0.3/index.json'), 'utf8'))
-const expected = new Set(host.dsh.installation.profileOverrides)
+const market = JSON.parse(await readFile(join(root, 'market/dsh-0.4/index.json'), 'utf8'))
+await catalogIcons(root, market.plugins)
+const expected = new Set()
+for (const name of host.dsh.installation.profileOverrides) {
+  if (name.startsWith('@zerowall/')) expected.add(name)
+  else if (valid(pins[name]) === null || !science.peerDependencies[name] || !satisfies(pins[name], science.peerDependencies[name])) {
+    throw new Error('Unpinned or incompatible registry plugin ' + name)
+  }
+}
 for (const plugin of market.plugins) {
   const entry = plugin.versions[0]
   if (plugin.versions.length > 1) {

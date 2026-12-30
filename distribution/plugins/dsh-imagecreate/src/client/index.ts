@@ -9,11 +9,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { ImageSettingsFeedback, ImageSettingsPanel, type ImageSettingsFace } from './settings.js'
 import { NS, en, zh } from './settings-locales.js'
 
-export const inject = ['uiConversation', 'slots', 'locale', 'remote.zerowallImageSettings']
+export const inject = ['uiConversation', 'slots', 'locale', 'remote:zerowallImageSettings']
 export function apply(ctx: ClientContext): void {
   registerImageToolViews(ctx)
   ctx.effect(() => ctx.locale.register(NS, { en, zh }))
-  const remote = ctx.get('remote.zerowallImageSettings')
+  const remote = ctx.get('remote:zerowallImageSettings')
+  if (!remote) throw new Error('Missing remote service zerowallImageSettings')
   let toast: boolean | undefined
   const listeners = new Set<() => void>()
   const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }

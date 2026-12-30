@@ -217,7 +217,7 @@ describe('prompt section', () => {
   it('places the scholarly policy after the local-library policy', async () => {
     // The two policy sections share one band and take one slot each.
     lane = await setupHostLane(undefined, { commands: true })
-    await lane.ctx.plugin(ScholarlyService, {})
+    await lane.ctx.use(ScholarlyService, {})
     await withBandProbes(lane.ctx, PROMPT_BAND_CEILING, (assembly) => {
       const positionOf = (name: string): number => sectionPosition(assembly, name)
       expect(positionOf(SCHOLARLY_PROMPT_SECTION_NAME)).toBeGreaterThan(positionOf('zotero:policy'))

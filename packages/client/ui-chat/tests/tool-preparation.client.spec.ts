@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createAssistantMessage, createToolResultMessage, type LlmAttemptId, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm/src/message.ts'
+import type { LlmAttemptId, ToolCallId, StreamChunk } from '@deepseek-ai/dsh-llm/types'
 import { AssistantStreamAccumulator } from '@deepseek-ai/dsh-llm/assistant-stream'
-import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session/types'
 import type { SessionAssistantSettlementEntry, SessionEventLikeEntry, SessionLiveEventEntry } from '@deepseek-ai/dsh-api-session-controller/client'
 import { ConversationNodeAssembler } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -105,6 +105,11 @@ describe('Tool preparation and durable replay', () => {
   it('keeps Assistant state unchanged for parameter-only deltas while the Tool reader advances', () => {
     const update = vi.fn<typeof assistantDefinition.update>((...values) => assistantDefinition.update(...values))
     const h = harness(opening, false, toolDefinition, { ...assistantDefinition, update })
+    h.assembler.append(delta(2.01, first, '', null))
+    const unnamed: unknown = update.mock.results.at(-1)!.value
+    h.assembler.append(delta(2.02, first, ' ', null))
+    expect(update.mock.results.at(-1)!.value).toBe(unnamed)
+    expect(h.phases()).toEqual([])
     h.assembler.append(delta(2.1, first, '{"file_path":"hello.txt","content":"he'))
     const before: unknown = update.mock.results.at(-1)!.value
     const view = h.tools()[0]!.data.root.args
@@ -112,9 +117,9 @@ describe('Tool preparation and durable replay', () => {
     h.assembler.append(delta(2.2, first, 'llo"}', null))
     expect(update.mock.results.at(-1)!.value).toBe(before)
     expect(view.text('content')).toBe('hello')
-    expect(before).toMatchObject({ blocks: [{ kind: 'tool-call', name: 'write', argsRaw: '' }], firstTokenTime: 2.1 })
+    expect(before).toMatchObject({ blocks: [{ kind: 'tool-call', name: 'write', argsRaw: '' }] })
     h.assembler.append(blockEnd(2.3, args))
-    expect(update.mock.results.at(-1)!.value).toMatchObject({ blocks: [{ argsRaw: args }], firstTokenTime: 2.1 })
+    expect(update.mock.results.at(-1)!.value).toMatchObject({ blocks: [{ argsRaw: args }] })
   })
 
   it('accepts a complete tool block before tool/call when no deltas were observed', () => {

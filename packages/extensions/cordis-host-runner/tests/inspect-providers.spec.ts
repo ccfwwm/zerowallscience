@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRegistry, { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { describe, expect, it } from 'vitest'
-import { queryServiceApi } from '../src/api-catalog.ts'
+import { queryEventApi, queryServiceApi } from '../src/api-catalog.ts'
 import DynamicCordisRunnerService from '../src/index.ts'
 import { hostInspectProviders } from '../src/inspect-providers.ts'
 
@@ -20,15 +20,21 @@ import { hostInspectProviders } from '../src/inspect-providers.ts'
 async function host(): Promise<Context> {
   const ctx = new Context()
   // The tool registry injects `systemPrompt`; nothing under test registers a prompt section.
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRegistry)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRegistry)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
 describe('the first-party Host inspect providers', () => {
+  it('includes the request header reason type when inspecting Session events', () => {
+    expect(queryEventApi('session/event')).toHaveProperty('referencedTypes', expect.arrayContaining([
+      expect.objectContaining({ name: 'RequestHeaderReason' }),
+    ]))
+  })
+
   it('exposes Schedule submission, candidate text, and persistence acknowledgement', () => {
     const result = queryServiceApi('schedule')
     const acknowledgement: unknown = expect.stringContaining(
@@ -49,7 +55,7 @@ describe('the first-party Host inspect providers', () => {
 
   it('registers with the runner and withdraws on disposal', async () => {
     const ctx = await host()
-    const fiber = ctx.plugin(DynamicCordisRunnerService, {})
+    const fiber = ctx.use(DynamicCordisRunnerService, {})
     await fiber
     const registry = ctx.cordisInspect
 
@@ -62,7 +68,7 @@ describe('the first-party Host inspect providers', () => {
 
   it('answers the Runtime version query with the running DSH version', async () => {
     const ctx = await host()
-    await ctx.plugin(DynamicCordisRunnerService, {})
+    await ctx.use(DynamicCordisRunnerService, {})
     const agent = { ctx } as never
     const signal = new AbortController().signal
     expect(await ctx.cordisInspect.query('host', 'Runtime', 'getVersion', undefined, agent, signal)).toEqual({ version: (createRequire(import.meta.url)('@deepseek-ai/dsh-app-boot/package.json') as { version: string }).version })
@@ -71,10 +77,10 @@ describe('the first-party Host inspect providers', () => {
 
   it('lists the tools an Agent can call directly from its root', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRegistry)
     const tool = (name: string): ToolDefinition => defineTool({
       name, description: name, parameters: {},
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },

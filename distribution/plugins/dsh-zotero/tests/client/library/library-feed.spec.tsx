@@ -227,7 +227,7 @@ describe('instance preferences', () => {
     expect(readLibraryState('S1')).toBeUndefined()
     localStorage.setItem(libraryStorageKey('S1'), JSON.stringify({ version: 2 }))
     expect(readLibraryState('S1')).toBeUndefined()
-    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('quota')
     })
     expect(() =>

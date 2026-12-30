@@ -18,22 +18,22 @@ import { checkpointRowsOf, createDetachedSession, createUnpublishedSession, Memo
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
+import type { ExecHostPolicyService } from '@deepseek-ai/dsh-exec-host-policy'
 import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 async function mounted(config: { mode?: 'read-only' | 'workspace-write' | 'danger-full-access'; workspaceRoot?: string; additionalWritableRoots?: string[] } = {}) {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SandboxPolicyService, config)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SandboxPolicyService, config)
   return ctx
 }
 
 let fixtureCtx: Context
 beforeEach(async () => {
   fixtureCtx = new Context()
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
 })
 afterEach(async () => {
   await fixtureCtx.fiber.dispose()
@@ -78,9 +78,9 @@ describe('SandboxPolicyService', () => {
   it.each(['relative/workspace', '/invalid\0root'])('rejects an invalid deployment workspace root at load: %j', async (workspaceRoot) => {
     const ctx = new Context()
     try {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await expect(ctx.plugin(SandboxPolicyService, { workspaceRoot }))
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await expect(ctx.use(SandboxPolicyService, { workspaceRoot }))
         .rejects.toThrow('sandbox-policy: workspace root must be an absolute execution-world path')
       expect(ctx.get('sandboxPolicy')).toBeUndefined()
     } finally {
@@ -124,9 +124,9 @@ describe('SandboxPolicyService', () => {
   it('rejects a relative additional writable root at load', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await expect(ctx.plugin(SandboxPolicyService, { additionalWritableRoots: ['relative/extra'] }))
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await expect(ctx.use(SandboxPolicyService, { additionalWritableRoots: ['relative/extra'] }))
         .rejects.toThrow('sandbox-policy: writable directories must be absolute execution-world paths without NUL bytes')
       expect(ctx.get('sandboxPolicy')).toBeUndefined()
     } finally {
@@ -201,18 +201,18 @@ describe('SandboxPolicyService', () => {
     const ctx = new Context()
     // Config validation runs when the fiber activates, and the policy seam
     // requires the projection registry (mandatory injection) to activate.
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     // schemastery rejects the union violation when the plugin loads.
-    await expect(ctx.plugin(SandboxPolicyService, { mode: 'yolo' as never })).rejects.toThrow()
+    await expect(ctx.use(SandboxPolicyService, { mode: 'yolo' as never })).rejects.toThrow()
   })
 
   it('disposes the service and context contribution from a child fiber (HMR safety)', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    const fiber = await ctx.plugin(SandboxPolicyService, {})
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    const fiber = await ctx.use(SandboxPolicyService, {})
     expect(ctx.sandboxPolicy).toBeDefined()
     expect(await policyContext(ctx, await session(fixtureCtx, 'sess-hmr'))).toContain('read-only')
     await fiber.dispose()
@@ -248,7 +248,7 @@ describe('session writable-root registrations', () => {
     const ctx = await mounted({ mode: 'workspace-write', additionalWritableRoots: ['/shared'] })
     onTestFinished(() => ctx.fiber.dispose())
     const active = await session(fixtureCtx, 'duplicates')
-    const fiber = await ctx.plugin({
+    const fiber = await ctx.use({
       inject: ['sandboxPolicy'],
       apply(scope: Context) {
         scope.sandboxPolicy.registerWritableRoot(active, '/memory')
@@ -282,7 +282,7 @@ describe('session writable-root registrations', () => {
   it('updates request context without changing read-only policy or the stable prompt', async ({ onTestFinished }) => {
     const ctx = await mounted({ mode: 'workspace-write' })
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SystemPrompt)
+    await ctx.use(SystemPrompt)
     const active = await session(fixtureCtx, 'context', '/workspace')
     const before = await ctx.systemPrompt.assemble({ agent: agentFor(active) })
     const remove = ctx.sandboxPolicy.registerWritableRoot(active, '/memory')
@@ -302,10 +302,10 @@ describe('session writable-root registrations', () => {
 describe('sandbox:policy request context', () => {
   async function promptMounted(config: { mode?: 'read-only' | 'workspace-write' | 'danger-full-access'; workspaceRoot?: string; additionalWritableRoots?: string[] } = {}): Promise<Context> {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(SandboxPolicyService, config)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(SandboxPolicyService, config)
     return ctx
   }
 
@@ -347,11 +347,11 @@ describe('sandbox:policy request context', () => {
     ['the model cannot switch hosts', false, { id: 'build', cwd: '/srv/app' }, '/srv/app'],
     ['the model can switch hosts', true, { id: 'build', cwd: '/srv/app' }, '/projects/current'],
     ['this machine is selected', false, undefined, '/projects/current'],
-    ['no tool-exec-host service reports the mode', undefined, { id: 'build', cwd: '/srv/app' }, '/projects/current'],
-  ] as const)('roots workspace-write at a selected execution host only while it is the only machine (%s)', async (name, allowHostSwitch, selected, root) => {
+    ['no exec-host-policy service reports the mode', undefined, { id: 'build', cwd: '/srv/app' }, '/projects/current'],
+  ] as const)('roots workspace-write at a selected execution host only while it is the only machine (%s)', async (name, canSwitch, selected, root) => {
     const ctx = await promptMounted({ mode: 'workspace-write', workspaceRoot: '/fallback', additionalWritableRoots: ['/projects/shared'] })
     ctx.provide('workingDirectory', { get: () => '/projects/current', host: () => selected } satisfies Pick<WorkingDirectoryService, 'get' | 'host'>)
-    if (allowHostSwitch !== undefined) ctx.provide('toolExecHosts', { allowHostSwitch } satisfies Pick<ToolExecHostService, 'allowHostSwitch'>)
+    if (canSwitch !== undefined) ctx.provide('execHostPolicy', { canSwitchHosts: () => canSwitch } satisfies Pick<ExecHostPolicyService, 'canSwitchHosts'>)
     const text = await policyContext(ctx, await session(fixtureCtx, `sess-host-${name.replaceAll(' ', '-')}`, '/projects/current'))
     expect(text).toContain(`may modify files under the session workspace: ${JSON.stringify(root)}.`)
     // Calls on an execution host carry no extra writable directories of this machine.
@@ -424,5 +424,39 @@ describe('the sandbox/mode session kit', () => {
     const modeEvents = session.snapshotEvents().filter(e => e.type === 'sandbox/mode')
     expect(modeEvents).toHaveLength(1)
     expect(modeEvents[0]?.data).toEqual({ mode: 'danger-full-access' })
+  })
+})
+
+describe('execution-scoped sandbox mode inheritance', () => {
+  it('inherits execution-scoped mode via parent token, yields to explicit mode, and cleans up on release', async ({ onTestFinished }) => {
+    const ctx = await mounted({ mode: 'read-only' })
+    onTestFinished(() => ctx.fiber.dispose())
+    const active = await session(fixtureCtx, 'exec-inherit')
+    const parentToken = Symbol('run_code')
+
+    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('read-only')
+
+    const release = ctx.sandboxPolicy.registerExecutionMode(parentToken, 'workspace-write')
+    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('workspace-write')
+    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken, mode: 'danger-full-access' }).mode).toBe('danger-full-access')
+
+    release()
+    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('read-only')
+  })
+
+  it('prefers parent execution mode over a non-default session override and restores session mode on release', async ({ onTestFinished }) => {
+    const ctx = await mounted({ mode: 'read-only' })
+    onTestFinished(() => ctx.fiber.dispose())
+    const active = await session(fixtureCtx, 'exec-session-override')
+    setSandboxMode(active, 'workspace-write')
+    const parentToken = Symbol('run_code')
+
+    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('workspace-write')
+
+    const release = ctx.sandboxPolicy.registerExecutionMode(parentToken, 'danger-full-access')
+    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('danger-full-access')
+
+    release()
+    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('workspace-write')
   })
 })

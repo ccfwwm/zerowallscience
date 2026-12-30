@@ -15,7 +15,8 @@ import type SkillRegistry from './registry.js'
 import { z } from 'zod'
 import configSchema from '@deepseek-ai/schemastery'
 import type { CatalogSkill, ManagedSkill, SkillsRequest, SkillsResponse, ResearchIntegrityFinding, ResearchIntegrityRequest } from '../shared/types.js'
-import { parseInstruction, prepareImport, publishImport, type PreparedImport } from './importer.js'
+import { importMarket, marketRelease, recognizeLegacy, type MarketAccess, type Selection } from './market.js'
+import { skillHash, instructionDiff, parseInstruction, prepareImport, publishImport, type PreparedImport } from './importer.js'
 import { executeIntegrityReport } from './integrity-reports.js'
 
 export const name = 'zerowall-skills'
@@ -38,9 +39,9 @@ const legacyCellGemma = new Set([
   '63770524264865d6d6db216a3f60cde101387125056554180b61fd8eef5440dd', // 2.0.0
 ])
 
-const requestSchema = z.object({ action: z.enum(['list', 'detail', 'set-enabled', 'set-topic', 'preview', 'install', 'remove', 'activate']), cwd: z.string().optional(), id: z.string().optional(), name: z.string().optional(), enabled: z.boolean().optional(), topic: z.string().optional(), source: z.string().optional(), scope: z.enum(['workspace', 'global']).optional(), replace: z.boolean().optional() })
-const importSchema = z.object({ id: z.string(), name: z.string(), description: z.string(), path: z.string(), root: z.string(), source: z.string(), cwd: z.string().optional(), commit: z.string().optional() })
-const stateSchema = z.object({ version: z.literal(1), overrides: z.record(z.string(), z.boolean()), workspaceOverrides: z.record(z.string(), z.record(z.string(), z.boolean())), topics: z.array(z.string()), imports: z.array(importSchema) })
+const requestSchema = z.object({ action: z.enum(['list', 'detail', 'set-enabled', 'set-topic', 'preview', 'install', 'remove', 'restore', 'activate']), cwd: z.string().optional(), id: z.string().optional(), name: z.string().optional(), enabled: z.boolean().optional(), topic: z.string().optional(), source: z.string().optional(), scope: z.enum(['workspace', 'global']).optional(), replace: z.boolean().optional() })
+const importSchema = z.object({ id: z.string(), name: z.string(), description: z.string(), path: z.string(), root: z.string(), source: z.string(), market: marketRelease.optional(), cwd: z.string().optional(), commit: z.string().optional() })
+const stateSchema = z.object({ version: z.literal(1), overrides: z.record(z.string(), z.boolean()), workspaceOverrides: z.record(z.string(), z.record(z.string(), z.boolean())), topics: z.array(z.string()), imports: z.array(importSchema), removed: z.array(z.string()).default([]) })
 type State = z.infer<typeof stateSchema>
 type Imported = State['imports'][number]
 
@@ -49,8 +50,9 @@ declare module '@deepseek-ai/cordis' { interface Context { zerowallSkills: Skill
 /** Owns durable management changes and the lifecycle of its provider and registry policy. */
 export class SkillsManagement extends TypertRemoteService {
   static inject = ['skills']
-  private state: State = { version: 1, overrides: {}, workspaceOverrides: {}, topics: [], imports: [] }
+  private state: State = { version: 1, overrides: {}, workspaceOverrides: {}, topics: [], imports: [], removed: [] }
   private catalog: CatalogSkill[] = []
+  private byName = new Map<string, CatalogSkill>()
   private readonly root: string
   private readonly resources: string
   private readonly providerOwners: Readonly<Record<string, string>>
@@ -71,7 +73,7 @@ export class SkillsManagement extends TypertRemoteService {
     const ownFile = fileURLToPath(import.meta.url).replace(/\.asar([\\/])/u, '.asar.unpacked$1')
     const packageRoot = ownFile.endsWith('.ts') ? resolve(dirname(ownFile), '../..') : resolve(dirname(ownFile), '..')
     this.resources = resolve(config.resources ?? join(packageRoot, 'resources'))
-    this.ready = this.initialize()
+    this.ready = this.initialize(join(packageRoot, 'resources'))
     void this.ready.catch(error => host.logger.error(`Skill management could not initialize: ${String(error)}`))
     host.effect(() => this.registry.registerProvider(control => {
       this.providerControl = control
@@ -95,12 +97,14 @@ export class SkillsManagement extends TypertRemoteService {
     })
   }
 
-  private async initialize(): Promise<void> {
+  private async initialize(packaged: string): Promise<void> {
     await mkdir(this.root, { recursive: true })
     const parsed: unknown = JSON.parse(await readFile(join(this.resources, 'catalog.json'), 'utf8'))
-    this.catalog = z.array(z.object({ name: z.string(), path: z.string(), description: z.string(), topic: z.string(), core: z.boolean(), license: z.string(), capabilityId: z.string(), requirements: z.array(z.string()), revision: z.string().optional(), source: z.string().optional(), sourceHash: z.string().optional(), sha256: z.string().optional(), runtime: z.object({ gpu: z.boolean(), docker: z.boolean(), network: z.boolean(), credentials: z.boolean() }).optional() })).parse(parsed)
+    this.catalog = z.array(z.object({ name: z.string(), path: z.string(), description: z.string(), topic: z.string(), core: z.boolean(), license: z.string(), capabilityId: z.string(), requirements: z.array(z.string()), version: z.string().optional(), notes: z.record(z.string(), z.string()).optional(), invocation: z.object({ modelInvocable: z.boolean(), userInvocable: z.boolean() }).optional(), revision: z.string().optional(), source: z.string().optional(), sourceHash: z.string().optional(), sha256: z.string().optional(), runtime: z.object({ gpu: z.boolean(), docker: z.boolean(), network: z.boolean(), credentials: z.boolean() }).optional() })).parse(parsed)
+    this.byName = new Map(this.catalog.map(row => [row.name, row]))
     try { this.state = stateSchema.parse(JSON.parse(await readFile(join(this.root, 'state.json'), 'utf8'))) }
     catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error }
+    await recognizeLegacy(dirname(this.root), packaged, this.state.imports)
     this.providerControl?.invalidate()
     this.policyControl?.invalidate()
   }
@@ -115,14 +119,22 @@ export class SkillsManagement extends TypertRemoteService {
     const global = this.state.overrides[name]
     if (global !== undefined) return global
     if (candidate.provider !== 'zerowall-curated') return true
-    const curated = this.catalog.find(row => row.name === candidate.name)
+    const curated = this.byName.get(candidate.name)
     if (curated) return (options.invocation === 'user' && candidate.invocation.userInvocable
       || options.invocation === 'model' && candidate.invocation.modelInvocable) || curated.core || this.state.topics.includes(curated.topic) || (cwd !== undefined && this.automatic.get(cwd)?.has(candidate.name) === true)
     return false
   }
 
   private async candidates(options: SkillViewOptions): Promise<SkillCandidate[]> {
-    const entries = await Promise.all(this.catalog.map(row => this.candidate(row.name, row.description, join(this.resources, row.path), 'bundled', BUNDLED_SKILL_RANK, { topic: row.topic, license: row.license })))
+    const removed = new Set(this.state.removed)
+    const entries = await Promise.all(this.catalog.filter(row => !removed.has(row.name)).map(row => {
+      const path = join(this.resources, row.path)
+      const metadata = { topic: row.topic, license: row.license }
+      if (!row.invocation) return this.candidate(row.name, row.description, path, 'bundled', BUNDLED_SKILL_RANK, metadata)
+      return { name: row.name, description: row.description, path, source: 'bundled', provider: 'zerowall-curated',
+        rank: BUNDLED_SKILL_RANK, locator: path, resourceBase: { kind: 'directory' as const, path: dirname(path) },
+        invocation: row.invocation, metadata }
+    }))
     const cwd = options.cwd ? resolve(options.cwd) : undefined
     for (const row of this.state.imports) {
       if (row.cwd && row.cwd !== cwd) continue
@@ -133,11 +145,7 @@ export class SkillsManagement extends TypertRemoteService {
 
   private async candidate(name: string, description: string, path: string, source: string, rank: number, metadata: Record<string, unknown>): Promise<SkillCandidate> {
     const content = await readFile(path, 'utf8')
-    const { invocation, metadata: frontmatter } = parseInstruction(content)
-    const details = frontmatter.metadata
-    if (details && typeof details === 'object' && 'version' in details && typeof details.version === 'string') {
-      metadata.version = details.version
-    }
+    const { invocation } = parseInstruction(content)
     if (source === 'user-dsh' && name === 'zerowall-cellgemma' && this.catalog.some(row => row.name === name)
       && legacyCellGemma.has(createHash('sha256').update(content.replaceAll('\r\n', '\n')).digest('hex'))) {
       rank = BUNDLED_SKILL_RANK + 1
@@ -157,8 +165,7 @@ export class SkillsManagement extends TypertRemoteService {
   }
 
   private async runtimeContent(candidate: SkillCandidate, content: string): Promise<string> {
-    const row = this.catalog.find(entry => join(this.resources, entry.path) === candidate.path)
-      ?? this.catalog.find(entry => entry.name === candidate.name)
+    const row = this.byName.get(candidate.name)
     const notes: string[] = []
     if (row?.requirements.length) {
       const management = this.host.get('zerowallPythonManagement')
@@ -193,23 +200,85 @@ export class SkillsManagement extends TypertRemoteService {
     const input = requestSchema.parse(request)
     await this.ready
     if (input.action === 'list' || input.action === 'detail') return this.read(input)
-    let answer: SkillsResponse = {}
-    const operation = this.queue.then(async () => {
+    return this.enqueue(() => this.mutate(input))
+  }
+
+  private async enqueue<T>(task: () => Promise<T>): Promise<T> {
+    await this.ready
+    const operation = this.queue.then(() => {
       if (this.disposed) throw new Error('Skill management is shutting down.')
-      answer = await this.mutate(input)
+      return task()
     })
-    this.queue = operation.catch(() => undefined)
-    await operation
-    return answer
+    this.queue = operation.then(() => undefined, () => undefined)
+    return operation
+  }
+
+  private async marketInventory() {
+    await this.ready
+    const inventory = await this.registry.inventory()
+    if (!inventory.complete) throw new Error('Skill discovery is incomplete. Refresh before installing.')
+    const imported = new Map(this.state.imports.filter(row => !row.cwd).map(row => [row.path, row]))
+    const installed = new Map<string, { name: string; origin: 'market' | 'bundled' | 'local' | 'removed'; version?: string }>()
+    for (const name of this.state.removed) installed.set(name, { name, origin: 'removed' })
+    for (const { effective, skill } of inventory.entries) {
+      if (!effective) continue
+      const { name } = skill
+      const row = skill.path && imported.get(skill.path)
+      if (row && row.market) installed.set(name, { name, origin: 'market', version: row.market.version })
+      else if (skill.provider === 'zerowall-curated' && skill.source === 'bundled') {
+        installed.set(name, { name, origin: 'bundled', version: this.byName.get(name)?.version })
+      } else installed.set(name, { name, origin: 'local' })
+    }
+    return installed
+  }
+
+  private async verifyCurrent(name: string): Promise<void> {
+    const prior = this.state.imports.find(row => !row.cwd && row.name === name)
+    if (prior && (!prior.market || prior.market.hash !== await skillHash(dirname(prior.path)))) {
+      throw new Error('Review the locally modified skill in Skills before updating: ' + name)
+    }
+    const bundled = this.byName.get(name)
+    if (!prior && bundled?.sha256 && !this.state.removed.includes(name)) {
+      const content = await readFile(join(this.resources, bundled.path))
+      if (createHash('sha256').update(content).digest('hex') !== bundled.sha256) throw new Error('Bundled instructions have local changes: ' + name)
+    }
+  }
+
+  /** Only the desktop host supplies authenticated archives. No remote method can assert market ownership. */
+  readonly market: MarketAccess = {
+    installed: async () => [...(await this.marketInventory()).values()],
+    install: (path: string, names: readonly string[], releases: readonly Selection[]) => this.enqueue(async () => {
+      const installed = await this.marketInventory()
+      const selected = new Set(releases.map(row => row.name))
+      for (const name of selected) {
+        if (installed.get(name)?.origin === 'local') throw new Error('A local skill has this name: ' + name)
+        await this.verifyCurrent(name)
+      }
+      const rows = await importMarket(this.root, path, names, releases)
+      const next = structuredClone(this.state)
+      next.imports = [...next.imports.filter(row => row.cwd || !selected.has(row.name)), ...rows]
+      next.removed = next.removed.filter(name => !selected.has(name))
+      for (const name of selected) {
+        if (!this.byName.has(name) && next.overrides[name] === undefined) next.overrides[name] = true
+      }
+      await this.save(next)
+    }),
+    remove: (name: string, version: string) => this.enqueue(async () => {
+      const row = this.state.imports.find(item => !item.cwd && item.name === name && item.market?.version === version)
+      if (!row) throw new Error('The selected market installation changed. Refresh Skills.')
+      await this.verifyCurrent(name)
+      await this.mutate({ action: 'remove', id: row.id })
+    }),
   }
 
   private async read(input: SkillsRequest): Promise<SkillsResponse> {
     const snapshot = await this.registry.inventory({ cwd: input.cwd })
+    const imports = new Map(this.state.imports.map(row => [row.path, row]))
     const entries: ManagedSkill[] = snapshot.entries.filter(entry =>
       entry.skill.source !== 'bundled' || typeof entry.metadata?.compatibilityAliasFor !== 'string',
     ).map(entry => {
-      const imported = this.state.imports.find(row => row.path === entry.skill.path)
-      const curated = entry.skill.provider === 'zerowall-curated' ? this.catalog.find(row => row.name === entry.skill.name) : undefined
+      const imported = entry.skill.path ? imports.get(entry.skill.path) : undefined
+      const curated = entry.skill.provider === 'zerowall-curated' ? this.byName.get(entry.skill.name) : undefined
       const owner = entry.skill.source === 'bundled' && !imported && !curated
         ? (typeof entry.metadata?.ownerPackage === 'string' ? entry.metadata.ownerPackage : this.providerOwners[entry.skill.provider]) : undefined
       const cwd = input.cwd ? resolve(input.cwd) : undefined
@@ -217,7 +286,9 @@ export class SkillsManagement extends TypertRemoteService {
       const onDemand = curated !== undefined && !curated.core && explicit === undefined && !this.state.topics.includes(curated.topic)
         && entry.skill.invocation.modelInvocable
       return { id: imported?.id ?? `${entry.skill.provider}:${entry.skill.path ?? entry.skill.name}`, name: entry.skill.name, description: entry.skill.description, source: entry.skill.source, provider: entry.skill.provider, kind: owner ? 'plugin-instructions' : 'standalone', ...(owner ? { ownerPackage: owner } : {}), revision: curated?.revision,
-        ...(typeof entry.metadata?.version === 'string' ? { version: entry.metadata.version } : {}), topic: curated?.topic ?? this.catalog.find(row => row.name === entry.skill.name)?.topic
+        ...(imported?.market && { version: imported.market.version, notes: imported.market.notes }),
+        ...(curated && !imported && { bundled: true, version: curated.version, notes: curated.notes }),
+        topic: curated?.topic ?? this.byName.get(entry.skill.name)?.topic
           ?? (owner ? 'plugin' : 'imported'), enabled: entry.enabled, onDemand, effective: entry.effective, removable: imported !== undefined, ...(entry.skill.path ? { path: entry.skill.path } : {}), ...(curated ? { license: curated.license } : {}), requirements: curated?.requirements ?? [] }
     })
     if (input.action === 'detail') {
@@ -226,6 +297,11 @@ export class SkillsManagement extends TypertRemoteService {
       if (item.path) return { entries: [item], content: await readFile(item.path, 'utf8'), complete: snapshot.complete }
       const loaded = await this.registry.get(item.name, { cwd: input.cwd })
       return { entries: [item], content: loaded?.content ?? '', complete: snapshot.complete }
+    }
+    for (const name of this.state.removed) {
+      const row = this.byName.get(name)
+      if (row) entries.push({ ...row, id: 'removed:' + name, provider: 'zerowall-curated', kind: 'standalone',
+        source: 'bundled', removed: true, enabled: false, effective: false, removable: false })
     }
     return { entries, complete: snapshot.complete }
   }
@@ -239,7 +315,7 @@ export class SkillsManagement extends TypertRemoteService {
       const row = (await this.read({ action: 'list', cwd: input.cwd })).entries?.find(entry => entry.name === input.name && entry.effective)
       if (!row || (!row.onDemand && !row.enabled)) throw new Error('This skill is disabled. Enable it manually in Skills settings before using it.')
       if (row.enabled) return { status: 'already-enabled' }
-      const curated = this.catalog.find(entry => entry.name === input.name)
+      const curated = this.byName.get(input.name!)
       if (!curated) throw new Error('Only bundled optional skills support automatic activation.')
       const cwd = resolve(input.cwd)
       const selected = this.automatic.get(cwd) ?? new Set<string>()
@@ -251,8 +327,18 @@ export class SkillsManagement extends TypertRemoteService {
     if (input.action === 'preview') {
       if (!input.source?.trim()) throw new Error('Select a skill source.')
       if (this.previews.size >= 8) throw new Error('Finish or restart the existing import previews before adding more.')
-      const names = new Set((await this.registry.inventory({ cwd: input.cwd })).entries.map(row => row.skill.name))
-      const prepared = await prepareImport(input.source, join(this.root, 'staging'), names)
+      const inventory = await this.registry.inventory({ cwd: input.cwd })
+      const current = new Map(inventory.entries.filter(row => row.effective).map(row => [row.skill.name, row.skill.path]))
+      const prepared = await prepareImport(input.source, join(this.root, 'staging'), new Set(current.keys()))
+      try {
+        for (const skill of prepared.preview.skills) {
+          const path = current.get(skill.name)
+          if (path) skill.diff = instructionDiff(await readFile(path, 'utf8'), await readFile(join(prepared.root, skill.relativePath), 'utf8'))
+        }
+      } catch (error) {
+        await rm(prepared.directory, { recursive: true, force: true })
+        throw error
+      }
       this.previews.set(prepared.preview.id, prepared)
       return { preview: prepared.preview }
     }
@@ -295,6 +381,10 @@ export class SkillsManagement extends TypertRemoteService {
       try { await this.save(next) }
       catch (error) { throw new Error('Import files were retained but management state could not be saved. Preview and retry.', { cause: error }) }
       return { installed: [...names], status: 'installed-disabled' }
+    } else if (input.action === 'restore' || (input.action === 'remove' && input.name)) {
+      if (!input.name || !this.byName.has(input.name)) throw new Error('Select a bundled skill.')
+      next.removed = next.removed.filter(name => name !== input.name)
+      if (input.action === 'remove') next.removed.push(input.name)
     } else if (input.action === 'remove') {
       const row = next.imports.find(entry => entry.id === input.id)
       if (!row) throw new Error('Only user-imported skills can be removed here.')
@@ -316,7 +406,7 @@ export class SkillsManagement extends TypertRemoteService {
  */
 export function apply(ctx: Context, config: Config): void {
   const searchLimit = config.searchLimit ?? 10
-  ctx.plugin(SkillsManagement, config)
+  ctx.use(SkillsManagement, config)
   ctx.inject(['zerowallSkills', 'tools', 'workingDirectory'], scope => {
     scope.effect(() => scope.tools.register(defineTool({
       name: 'skills_manage',

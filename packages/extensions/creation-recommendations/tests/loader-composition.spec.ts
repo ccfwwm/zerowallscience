@@ -28,7 +28,7 @@ import * as ActionCards from '@deepseek-ai/dsh-action-cards'
 import type { SubagentActivation, SubagentActivationSpec } from '@deepseek-ai/dsh-subagent'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as Recommendations from '../src/index.ts'
-import { writeBundle } from './fixture.ts'
+import { deliverBundle } from './fixture.ts'
 
 it.each(['portable-bundle', 'foreign-nested-row'] as const)('validates and installs through pnpm/HMR: %s', async (scenario) => {
   const home = await mkdtemp(join(tmpdir(), 'dsh-creation-loader-'))
@@ -66,18 +66,18 @@ it.each(['portable-bundle', 'foreign-nested-row'] as const)('validates and insta
     ctx.provide('subagents', { startActivation: async (spec: SubagentActivationSpec): Promise<SubagentActivation & { childId: SessionId }> => {
       starts.push(spec)
       const instructions = JSON.parse(spec.prompt.find(block => block.type === 'text')!.text) as { packageName: string }
-      await writeBundle(spec.cwd!, instructions.packageName)
+      const directory = await deliverBundle(spec.cwd!, instructions.packageName)
       if (scenario === 'foreign-nested-row') {
-        await writeFile(join(spec.cwd!, 'cordis.patch.yml'), JSON.stringify([{ insert: [{
+        await writeFile(join(directory, 'cordis.patch.yml'), JSON.stringify([{ insert: [{
           id: instructions.packageName + ':group', name: instructions.packageName, group: true,
           config: [{ id: 'access', name: instructions.packageName }],
         }] }]))
       } else {
-        await rename(join(spec.cwd!, 'index.js'), join(spec.cwd!, 'runtime.mjs'))
-        await symlink('./runtime.mjs', join(spec.cwd!, 'index.js'))
+        await rename(join(directory, 'index.js'), join(directory, 'runtime.mjs'))
+        await symlink('./runtime.mjs', join(directory, 'index.js'))
       }
       return { childId: spec.childId!, name: 'agent-1', dispose: async () => {},
-        result: Promise.resolve({ output: [], stopReason: 'completed', structured: { ready: true } }) }
+        result: Promise.resolve({ output: [], stopReason: 'completed' }) }
     } })
     Object.assign(ctx.loader.builtins, {
       sessions: Sessions, sessionData: PersistedSessionDataService, projections: Projections, llm: Llm, prompt: SystemPrompt, tools: Tools,
@@ -85,10 +85,10 @@ it.each(['portable-bundle', 'foreign-nested-row'] as const)('validates and insta
       access: Access, manager: PluginManager, actionCards: ActionCards, recommendations: Recommendations,
     })
   })
-  await ctx.plugin(Timer)
-  await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
+  await ctx.use(Timer)
+  await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
   await ctx.hmr.runExclusive(async () => {})
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(AgentLoop, {})
   const block = JSON.stringify({ action: 'create_personalized_page', title: 'Counter',
     brief: 'Keep a counter in the right sidebar.', details: { slot: 'sidebar-right' } })
   const adapter = new MockAdapter([
@@ -96,7 +96,11 @@ it.each(['portable-bundle', 'foreign-nested-row'] as const)('validates and insta
     textResponse(`After you click Create below, I will build it in the background.\n\n\`\`\`action-card\n${block}\n\`\`\`\n`),
   ])
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('creation-live'), { provider: 'mock', model: 'mock' }, { cwd: home })
+  const { agent } = await ctx.agents.create({
+    sessionId: brandString<SessionId>('creation-live'),
+    agentOptions: { provider: 'mock', model: 'mock' },
+    meta: { cwd: home },
+  })
   agent.followup(createUserMessage({ content: [{ type: 'text', text: 'I want a counter that stays visible.' }], source: { kind: 'user' } }))
   await vi.waitFor(() => { expect(agent.session.snapshotEvents().some(event => event.type === 'turn/end')).toBe(true) })
   // The card comes from the block that ends the answer; no request declares a card tool.
@@ -120,7 +124,7 @@ it.each(['portable-bundle', 'foreign-nested-row'] as const)('validates and insta
   }
   await vi.waitFor(() => { expect(receipt()?.phase).toBe('installed') }, { timeout: 20_000 })
   expect(receipt()?.data?.application).toBe('applied')
-  expect(starts[0]?.agentPreset).toBe('cordis')
+  expect(starts[0]?.agentPreset).toBe('ptc')
   expect(starts[0]?.cwd?.startsWith(join(home, '.dsh-created-plugins'))).toBe(true)
   await rm(starts[0]!.cwd!, { recursive: true })
   const name = receipt()?.data?.bundleName

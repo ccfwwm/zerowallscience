@@ -11,16 +11,19 @@ import { McpSettingsTab, type McpServerInput, type McpActions } from './McpConne
 import { NS, unwrapRemoteResult } from '@zerowall/dsh-plugin-environment/client-helpers'
 import { registerKetcherTab } from './KetcherTab.js'
 
-export const inject = ['slots', 'locale', 'remote', 'remote.zerowallMcp', 'remote.zerowallPythonManagement', 'uiWorkspace', 'betterSidebar']
+export const inject = ['slots', 'locale', 'remote', 'remote:zerowallMcp', 'remote:zerowallPythonManagement', 'uiWorkspace', 'betterSidebar']
 
 export function apply(ctx: ClientContext): void {
   // Capture the dotted remote through reflection while this plugin fiber owns
   // the dependency. Slot callbacks run later in renderer fibers and must not
   // read `ctx.remote.zerowallMcp` directly.
-  const mcpRemote = ctx.get('remote.zerowallMcp')
+  const mcpRemote = ctx.get('remote:zerowallMcp')
+  if (!mcpRemote) throw new Error('Missing MCP management service')
   registerKetcherTab(ctx, mcpRemote)
   const t = ctx.locale.bind(NS)
-  const python = createPythonManagementClient(ctx.get('remote.zerowallPythonManagement'), () => ctx.uiWorkspace.pickDirectory())
+  const management = ctx.get('remote:zerowallPythonManagement')
+  if (!management) throw new Error('Missing Python management service')
+  const python = createPythonManagementClient(management, () => ctx.uiWorkspace.pickDirectory())
   const actions: McpActions = {
     ...python,
       listMcpServers: async () => unwrapRemoteResult('zerowall.mcp.list', await mcpRemote.list()),

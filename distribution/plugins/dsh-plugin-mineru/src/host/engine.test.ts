@@ -1,6 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { realpath, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
@@ -16,7 +16,7 @@ let cwd: string
 let stop: AbortController
 let engines: MineruEngine[]
 beforeEach(async () => {
-  cwd = await mkdtemp(join(tmpdir(), 'mineru-engine-'))
+  cwd = await mkdtemp(join(await realpath(tmpdir()), 'mineru-engine-'))
   ctx = new Context()
   ctx.provide('sessions', { get: () => ({ header: { cwd }, snapshotEvents: () => [] }) } as never)
   stop = new AbortController()

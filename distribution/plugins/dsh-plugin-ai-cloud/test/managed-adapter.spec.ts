@@ -28,6 +28,16 @@ it.each<StreamChunk>([
   expect(await collect([generated, finish])).toEqual([generated, finish])
 })
 
+it.each([
+  ['invalid_api_key', 'AUTH'], ['rate_limit_exceeded', 'RATE_LIMIT'], ['insufficient_quota', 'QUOTA'],
+  ['overloaded_error', 'SERVER'], ['unsupported_parameter', 'INVALID_REQUEST'],
+])('classifies wrapped gateway errors by code: %s', async (code, expected) => {
+  const message = JSON.stringify({ error: { type: 'gateway_error', code } })
+  const chunks = await collect([{ type: 'finish', reason: { kind: 'error', failure: { code: 'PI_AI_ERROR', message } } }])
+  expect(chunks[0]).toMatchObject({ reason: { failure: { code: expected } } })
+  expect(managedRetryPolicy.retryableCodes).not.toContain('PI_AI_ERROR')
+})
+
 it('stops a repeated line response before the model exhausts its token budget', async () => {
   const chunks = await collect([
     ...Array.from({ length: 40 }, (_, index) => ({ type: 'text-delta', index, text: 'ACTL6B\n' } as StreamChunk)),

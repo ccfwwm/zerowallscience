@@ -308,7 +308,7 @@ describe('zotero_export tool', () => {
         { foregroundWaitMs: 20 },
         {
           compose: async (ctx) => {
-            await ctx.plugin(TestJobRegistry)
+            await ctx.use(TestJobRegistry)
           },
         },
       )
@@ -348,7 +348,7 @@ describe('zotero_export tool', () => {
         { foregroundWaitMs: 1000 },
         {
           compose: async (ctx) => {
-            await ctx.plugin(TestJobRegistry)
+            await ctx.use(TestJobRegistry)
           },
         },
       )

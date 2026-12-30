@@ -269,7 +269,7 @@ describe('approval-gate failure arms', () => {
 
   it('maps an aborted ask onto the harness abort code', async () => {
     const lane = await approvalLane({ writeEnabled: true })
-    await lane.ctx.plugin(AbortingQuestions)
+    await lane.ctx.use(AbortingQuestions)
     const result = await lane.runTool('zotero_create_note', { markdown: 'x' })
     expect(result.isError).toBe(true)
     if (!result.isError) throw new Error('unreachable')
@@ -390,7 +390,7 @@ describe('approval-gate failure arms', () => {
 
   it('covers the ask-plan approval contract directly', async () => {
     const lane = await approvalLane({ writeEnabled: true })
-    await lane.ctx.plugin(ApprovingQuestions)
+    await lane.ctx.use(ApprovingQuestions)
     const scripted = lane.ctx.get('userQuestions') as unknown as ApprovingQuestions
     const agent = { id: 'agent-1' } as never
     const exec = {
@@ -412,7 +412,7 @@ describe('approval-gate failure arms', () => {
 
   it('answers false when the answer carries no selection', async () => {
     const lane = await approvalLane({ writeEnabled: true })
-    await lane.ctx.plugin(ApprovingQuestions)
+    await lane.ctx.use(ApprovingQuestions)
 
     const scripted = lane.ctx.get('userQuestions') as unknown as ApprovingQuestions
     scripted.answers = [[]]

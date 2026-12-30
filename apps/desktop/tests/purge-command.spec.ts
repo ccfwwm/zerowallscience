@@ -33,6 +33,12 @@ it('forwards the documented pnpm purge command through both package scripts to t
   await mkdir(join(directory, 'node_modules/@deepseek-ai'), { recursive: true })
   const publisher = join(directory, 'node_modules/@deepseek-ai/dsh-desktop-publisher')
   await mkdir(publisher)
+  const desktopModule = join(directory, 'node_modules/desktop')
+  await mkdir(join(desktopModule, 'scripts'), { recursive: true })
+  await mkdir(join(desktopModule, 'config'))
+  for (const name of ['scripts/zerowall-release-config.mjs', 'config/zerowall-release.json']) {
+    await copyFile(join(root, 'apps/desktop', name), join(desktopModule, name))
+  }
   await writeFile(join(publisher, 'package.json'), JSON.stringify({ type: 'module', exports: { './*': './*' } }))
   await copyFile(join(root, 'apps/desktop-publisher/src/desktop-auto-update-environment.mjs'), join(publisher, 'desktop-auto-update-environment.mjs'))
   await writeFile(join(publisher, 'desktop-cos.ts'), "export const createDesktopCos = () => { throw new Error('unexpected COS') }")
@@ -45,7 +51,6 @@ it('forwards the documented pnpm purge command through both package scripts to t
     'desktop-package-environment.mjs': "export const loadDesktopPackageEnvironment = () => ({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production' })",
     'desktop-upload-plan.ts': "export const createDesktopUploadPlan = () => { throw new Error('unexpected installer read') }",
     'desktop-upload-run.ts': "export const uploadDesktopRelease = () => { throw new Error('unexpected upload') }",
-    'desktop-release-tag.ts': "export const desktopReleaseTag = () => { throw new Error('unexpected tag') }; export const tagDesktopRelease = desktopReleaseTag",
     'desktop-edgeone.ts': `
       import assert from 'node:assert/strict'
       export class DesktopPurgeError extends Error {}

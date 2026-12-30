@@ -297,6 +297,10 @@ export interface RegistryAttempt {
 
 /** One published version newer than the installed one. */
 export interface PluginVersion {
+  /** Additional installation bundles to confirm in the same transaction. */
+  readonly linkedUpdates?: readonly { readonly name: string; readonly version: string }[]
+  /** First unsatisfied package and version requirement. */
+  readonly dependencyConflict?: string
   readonly version: string
   /** The registry's publication time, as an ISO 8601 string. */
   readonly publishedAt?: string

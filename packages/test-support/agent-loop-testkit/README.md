@@ -31,6 +31,8 @@ This package gives an AgentLoop test a working service topology and keeps the ch
 
 ### Drive a production Agent
 
+When the test already mounts AgentLoop, use `createTestAgent(ctx, sessionId, agentOptions?, meta?)` to create an Agent owned by the test context. Use `ctx.agents.create()` directly when the test needs to dispose the handle earlier.
+
 Use `mountAgentLoopTestHarness()` when the test covers durable Inbox events, projection recovery or validation, live Inbox notifications, or loop-driver claims. Mount any load-order-sensitive consumers after the prerequisites and before creating the Agent. The context owns the loop and every Agent returned by the harness.
 
 ```ts
@@ -63,7 +65,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const ctx = new Context()
-await ctx.plugin(MemorySessionDataService)
+await ctx.use(MemorySessionDataService)
 ```
 
 ### Prepare Session fixtures
@@ -85,12 +87,12 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const ctx = new Context()
-await ctx.plugin(MemorySessionDataService)
+await ctx.use(MemorySessionDataService)
 
 const draft = await createUnpublishedSession(ctx, { id: SessionId('draft') })
 draft.append('turn/start', { turn: 1 })
 
-await ctx.plugin(SessionStore)
+await ctx.use(SessionStore)
 const live = await createLiveSession(ctx, { id: SessionId('live') })
 live.append('turn/start', { turn: 1 })
 ```
@@ -108,6 +110,8 @@ const agent = {
   model: unsupportedModel(),
 }
 ```
+
+With `AgentRegistry` mounted, `await registerTestAgent(ctx, agent)` publishes a fixture implementing the full runtime `Agent` interface with source `startup` and waits for its serial `agent/created` listeners. Calling the returned disposer or disposing the calling scope removes the Agent from the registry. `await registerScopedAgent(ctx, session)` builds and registers such a fixture over one Session, with a `ctx` that carries the Agent's own scope, so a registration through it, such as a tool restriction, applies to that Agent alone. `await scopedAgent(ctx, session)` builds the same fixture without registering it, for a caller that enters and announces the Agent itself.
 
 ### When to use it
 

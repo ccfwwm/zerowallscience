@@ -120,7 +120,6 @@ export function AiCloudAccountButton(props: Props) {
   const [resetCooldown, setResetCooldown] = useState(0)
   const authPending = useRef(false)
   const refreshPending = useRef(false)
-  const cancelAutoRestore = useRef(() => {})
   const formEdited = useRef(false)
   const configRequest = useRef(0)
   const [codeNotice, setCodeNotice] = useState<string>()
@@ -242,8 +241,8 @@ export function AiCloudAccountButton(props: Props) {
   useEffect(() => {
     if (firstCheck.current) return
     firstCheck.current = true
-    void refresh()
-  }, [refresh])
+    void refresh(!props.managed)
+  }, [refresh, props.managed])
 
   useEffect(() => {
     if (props.automaticPrompt === false || (props.managed && !surface?.startupReady)) return
@@ -266,8 +265,12 @@ export function AiCloudAccountButton(props: Props) {
     if (props.managed && account?.status === 'signedIn') setOpen(false)
   }, [account?.status, props.automaticPrompt])
 
-  // Automatic online/focus retries are intentionally absent. Remote account
-  // work is user initiated through login, relogin, billing, or model sync.
+  useEffect(() => {
+    if (account?.status !== 'signedIn' || (props.managed && !open && !account.lowBalance)) return
+    const update = () => { if (document.visibilityState === 'visible') void refresh() }
+    window.addEventListener('focus', update)
+    return () => window.removeEventListener('focus', update)
+  }, [account?.status, account?.lowBalance, props.managed, open, refresh])
 
   useEffect(() => {
     if (!open) return
@@ -335,7 +338,6 @@ export function AiCloudAccountButton(props: Props) {
     if (forgotMode && resetCooldown > 0) return
     if (!forgotMode && registering && password.length < 6) { setFieldError({ field: 'password', text: props.t('account.passwordHint') }); return }
     if (!forgotMode && registering && !/^[0-9]{6}$/.test(code.trim())) { setFieldError({ field: 'code', text: props.t('account.invalidCode') }); return }
-    cancelAutoRestore.current()
     ++identityRevision.current
     const revision = formRevision.current
     authPending.current = true
@@ -416,7 +418,6 @@ export function AiCloudAccountButton(props: Props) {
   const logout = async () => {
     ++identityRevision.current
     ++formRevision.current
-    cancelAutoRestore.current()
     ++modelSyncRequest.current; setSyncingModels(false)
     setBusy(true)
     setError(undefined)
@@ -442,7 +443,6 @@ export function AiCloudAccountButton(props: Props) {
 
   const relogin = async () => {
     if (busy || relogging || authPending.current) return
-    cancelAutoRestore.current()
     const identity = ++identityRevision.current
     const revision = formRevision.current
     authPending.current = true
@@ -474,7 +474,6 @@ export function AiCloudAccountButton(props: Props) {
   const switchGateway = async (baseUrl: string) => {
     ++modelSyncRequest.current; setSyncingModels(false)
     if (authPending.current) return
-    cancelAutoRestore.current()
     ++identityRevision.current
     const request = ++configRequest.current
     ++formRevision.current

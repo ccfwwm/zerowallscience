@@ -9,7 +9,7 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import { createLiveSession, unsupportedModel, createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedModel, createInboxStub, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SubagentActivation, SubagentStartRequest } from '../src/types.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -21,10 +21,10 @@ function parentStore(ctx: Context): Promise<WeakMap<Agent, Agent>> {
   if (existing !== undefined) return existing
   onTestFinished(() => ctx.fiber.dispose())
   const ready = (async () => {
-    if (ctx.get('sessions') === undefined) await ctx.plugin(SessionStore)
-    if (ctx.get('sessionData') === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
-    if (ctx.get('agents') === undefined) await ctx.plugin(AgentRegistry)
+    if (ctx.get('sessions') === undefined) await ctx.use(SessionStore)
+    if (ctx.get('sessionData') === undefined) await ctx.use(PersistedSessionDataService)
+    if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
+    if (ctx.get('agents') === undefined) await ctx.use(AgentRegistry)
     return new WeakMap<Agent, Agent>()
   })()
   parents.set(ctx, ready)
@@ -49,13 +49,14 @@ export async function externalTestParent(ctx: Context, cwd?: string): Promise<Ag
     inbox,
     send: (message, target) => { inbox.append(target, message) },
     followup: (message) => { inbox.append('next-turn', message) },
+    wake: () => {},
     steer: (message) => { inbox.append('next-step', message) },
     inject: (message) => { inbox.append('next-step', message) },
     cancel: (_cause, options) => { if (!options?.keepInbox) inbox.clear() },
     whenIdle: () => Promise.resolve(),
     runMaintenance: task => task(new AbortController().signal),
   }
-  ctx.agents.register(parent)
+  registerTestAgent(ctx, parent)
   return parent
 }
 

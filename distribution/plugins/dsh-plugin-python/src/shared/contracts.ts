@@ -13,7 +13,7 @@ export interface PythonDependencyTask {
   ownerPid?: number | undefined
   underlyingTaskId?: (string) | undefined
   requestId: string
-  /** True when the desktop startup reconciler owns this task and may resume it. */
+  /** Legacy task metadata retained for older clients. */
   automatic?: boolean | undefined
   action: 'check_manifest' | 'preview_sync' | 'apply_sync' | 'sync' | 'install_package' | 'uninstall_package' | 'install_runtime'
   layer: PythonDependencyLayer

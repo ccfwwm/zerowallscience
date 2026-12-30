@@ -4,7 +4,8 @@ import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import type { PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
-import { formatFatalDiagnostic } from './fatal-diagnostic.ts'
+import { credentialsDocumentFailureOf } from '@deepseek-ai/dsh-credentials-local/document-recovery'
+import { formatFatalDiagnostic, formatFatalMessage } from './fatal-diagnostic.ts'
 import { auditBusinessStartup, loadLayeredEnv, reportSkippedBundles } from '@deepseek-ai/dsh-app-boot'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { runProfile } from '@deepseek-ai/dsh/profile-boot'
@@ -58,7 +59,7 @@ async function main(): Promise<void> {
   if (receiverPath !== undefined && !isAbsolute(receiverPath)) throw new Error('--frame-receiver-path must be absolute')
   const primarySource = process.argv[4] || join(runtimeDir, '..', 'runtime', 'primary-runtime')
   process.env.DSH_PRIMARY_RUNTIME = await configurePythonRuntime(primarySource, resolveDshHome())
-  configureDesktopRuntime(dirname(primarySource), pnpm ?? join(primarySource, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))
+  const toolNode = configureDesktopRuntime(dirname(primarySource), pnpm ?? join(primarySource, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))
   const { profile, installAnchor } = loadDesktopProfile(runtimeDir, projectDir)
   const history = await prepareDesktopHistory(resolveDshHome(), process.env.ZEROWALL_RETRY_HISTORY === '1')
   reportSkippedBundles('dsh', profile)
@@ -71,11 +72,10 @@ async function main(): Promise<void> {
     args: ['--no-open', '--host', '127.0.0.1', '--port', '0'],
     ...(pnpm === undefined ? {} : {
       packageManager: {
-        command: process.execPath,
+        command: toolNode,
         args: ['--expose-internals', pnpm],
         env: {
-          ELECTRON_RUN_AS_NODE: '1',
-          DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+          DSH_DESKTOP_NODE_EXECUTABLE: toolNode,
           PATH: `${nodeBin ?? ''}${delimiter}${process.env.PATH ?? ''}`,
         },
       },
@@ -149,10 +149,10 @@ async function main(): Promise<void> {
     void (async () => {
       try {
         if (stopping !== undefined || control.updateTasks === undefined) throw new Error('desktop update: Host is unavailable')
-        const active = await control.updateTasks(message.action as 'inspect' | 'lock' | 'unlock')
-        await send({ type: 'update-tasks', requestId: message.requestId, active })
+        const work = await control.updateTasks(message.action as 'inspect' | 'lock' | 'unlock')
+        await send({ type: 'update-tasks', requestId: message.requestId, work })
       } catch (error) {
-        await send({ type: 'update-tasks', requestId: message.requestId, active: true,
+        await send({ type: 'update-tasks', requestId: message.requestId, work: null,
           error: error instanceof Error ? error.message : String(error) })
       }
     })().catch((error: unknown) => { console.error(error) })
@@ -182,11 +182,11 @@ async function main(): Promise<void> {
   control.updateTasks = installDesktopUpdateTaskControl(ctx)
   control.quitInspection = installDesktopQuitInspection(ctx)
   if (receiverPath !== undefined) ctx.provide('desktopFrameReceiver', { path: receiverPath })
-  await ctx.plugin(sharedTexture)
+  await ctx.use(sharedTexture)
   installPlatformSessionPublisher(ctx, (session) => {
     if (process.connected) process.send?.({ type: 'platform-session', session })
   })
-  await ctx.plugin(DesktopAuthentication, { readSecret: () => secret }).await()
+  await ctx.use(DesktopAuthentication, { readSecret: () => secret })
   if (!canPublish()) return
   const admission = ctx.connection.authentication.authenticate({
     headers: { cookie: `dsh-desktop-session=${secret}` },
@@ -201,12 +201,20 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
   main().catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = formatFatalMessage(error)
     // The shell receives the complete inspected error here, not through stderr:
     // stderr bytes and this IPC message race, and the shell reports the first
     // failure it sees.
     const diagnostic = formatFatalDiagnostic(error)
-    if (process.connected) process.send?.({ type: 'fatal', message, diagnostic }, (error) => { if (error !== null) console.error(error) })
+    // The credential store is a required startup entry, so its rejection of the document arrives here
+    // inside the startup failure; the shell offers its specific recovery only when the Host names the document.
+    const credentialsDocument = credentialsDocumentFailureOf(error)
+    if (process.connected) {
+      process.send?.(
+        { type: 'fatal', message, diagnostic, ...credentialsDocument === undefined ? {} : { credentialsDocument } },
+        (error) => { if (error !== null) console.error(error) },
+      )
+    }
     console.error(error)
     process.exitCode = 1
     if (process.connected) process.disconnect()

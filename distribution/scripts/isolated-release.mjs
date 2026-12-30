@@ -1,4 +1,5 @@
 /** Load the exact release archives outside the monorepo, without falling back to workspace links. */
+import { pnpmInvocation } from '../../scripts/pnpm-invocation.ts'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -20,5 +21,6 @@ for (const { name } of packages) {
 await writeFile(join(cwd, 'package.json'), JSON.stringify({ private: true, dependencies, packageManager: 'pnpm@11.28.5' }))
 await writeFile(join(cwd, 'pnpm-workspace.yaml'), JSON.stringify({ overrides }))
 if (!process.env.npm_execpath) throw new Error('Invoke with pnpm')
-execFileSync(process.execPath, [process.env.npm_execpath, 'install', '--no-frozen-lockfile', '--ignore-scripts'], { cwd, stdio: 'inherit' })
+const install = pnpmInvocation(['install', '--no-frozen-lockfile', '--ignore-scripts'])
+execFileSync(install.command, install.args, { cwd, stdio: 'inherit' })
 execFileSync(process.execPath, ['distribution/scripts/check-plugin-install.mjs', cwd], { stdio: 'inherit' })

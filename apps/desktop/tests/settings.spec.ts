@@ -23,8 +23,8 @@ it('creates a discoverable version 1 default file on first launch without touchi
   const { userData, path } = fixture()
   rmSync(join(userData, 'desktop'), { recursive: true })
   writeFileSync(join(userData, 'keybindings.json'), 'existing shortcuts\n')
-  expect(await readDesktopSettings(userData)).toEqual({ updates: { allowTestAuthPopupWindow: false } })
-  expect(readFileSync(path, 'utf8')).toBe('{\n  "version": "1",\n  "updates": {\n    "allowTestAuthPopupWindow": false\n  }\n}\n')
+  expect(await readDesktopSettings(userData)).toEqual({ linuxTrayEnabled: true, updates: { allowTestAuthPopupWindow: false } })
+  expect(readFileSync(path, 'utf8')).toBe('{\n  "version": "1",\n  "updates": {\n    "allowTestAuthPopupWindow": false,\n    "channel": "stable"\n  }\n}\n')
   expect(readFileSync(join(userData, 'keybindings.json'), 'utf8')).toBe('existing shortcuts\n')
 })
 
@@ -42,7 +42,7 @@ it('migrates unversioned documents to version 1 and resets legacy nightly prefer
 it('loads explicit opt-in and opt-out on version 1 documents without rewriting them or changing an earlier snapshot', async () => {
   const { userData, path } = fixture()
   for (const allow of [true, false]) {
-    const raw = JSON.stringify({ version: '1', updates: { allowTestAuthPopupWindow: allow }, custom: 'preserve' })
+    const raw = JSON.stringify({ version: '1', updates: { allowTestAuthPopupWindow: allow, channel: 'develop' }, custom: 'preserve' })
     writeFileSync(path, raw)
     expect((await readDesktopSettings(userData)).updates.allowTestAuthPopupWindow).toBe(allow)
     expect(readFileSync(path, 'utf8')).toBe(raw)
@@ -107,7 +107,7 @@ it('creates startup settings when the preference is changed before a settings fi
   rmSync(path, { force: true })
   writeDesktopLaunchAtLogin(userData, true)
   expect((await readDesktopSettings(userData)).startup?.launchAtLogin).toBe(true)
-  expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ version: '1', startup: { launchAtLogin: true } })
+  expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ version: '1', startup: { launchAtLogin: true }, updates: { channel: 'stable' } })
 })
 
 it('does not replace malformed settings when persisting a login preference', () => {

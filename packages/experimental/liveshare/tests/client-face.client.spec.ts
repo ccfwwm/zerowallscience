@@ -47,12 +47,12 @@ async function mountFace() {
   ctx.provide('remote', {
     $mount: async () => {
       mounts += 1
-      ctx.provide('remote.liveshareShares', shares as never)
+      ctx.provide('remote:liveshareShares', shares as never)
       return async () => {}
     },
     liveshareShares: shares,
   } as never)
-  const fiber = ctx.plugin(liveshare)
+  const fiber = ctx.use(liveshare)
   await fiber.await()
   return { ctx, fiber, registered, dictionaryReleased, mounts: () => mounts }
 }

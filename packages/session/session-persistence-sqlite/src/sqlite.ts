@@ -13,7 +13,9 @@ import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, KNOWN_SESSION_EVENT_TYPES, SessionLogOffset, SessionId as sessionIdentity } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
-import { assertContiguous, materializeAppendBatch, validateStoredEvents, SessionAlreadyExistsError,
+import {
+  SESSION_FORK_INHERITED_COUNT_MISMATCH, assertContiguous, checkForkSource, materializeAppendBatch, validateStoredEvents,
+  SessionAlreadyExistsError,
   SessionAlreadyOwnedError, SessionFormatUnsupportedError, SessionHandleClosedError, SessionPersistenceCorruptionError,
   SessionPersistenceNotFoundError, SessionPersistenceRevision, SessionReadOnlyError,
   sessionFormatVersionRefusal } from '@deepseek-ai/dsh-session-persistence'
@@ -174,6 +176,8 @@ export interface SqliteStoreOptions {
   readonly coldAfterDays?: number
   /** Report maintenance failures without treating the hot database as unavailable. */
   readonly reportArchive: (error: unknown) => void
+  /** Notify derived observers after a Session's durable SQLite rows commit or restore from cold storage. */
+  readonly notifyFlushed: (id: SessionId) => void
 }
 
 /** Session persistence over private predecessor-linked Segments in one SQLite database. */
@@ -196,6 +200,7 @@ export class SqliteStore {
   private readonly recovery: Recovery
   private readonly coldAfterMs: number | undefined
   private readonly reportArchive: SqliteStoreOptions['reportArchive']
+  private readonly notifyFlushed: SqliteStoreOptions['notifyFlushed']
   private readonly archiveDirectory: string
   private readonly archiveStop = new AbortController()
   private archiving: Promise<void> | undefined
@@ -240,6 +245,7 @@ export class SqliteStore {
       ? options.coldAfterDays * 86_400_000
       : undefined
     this.reportArchive = options.reportArchive
+    this.notifyFlushed = options.notifyFlushed
     this.archiveDirectory = `${this.path}.cold`
     this.published = options.publish
     this.acquireCreationLease = options.acquireCreationLease
@@ -745,7 +751,10 @@ export class SqliteStore {
         this.statement(db, 'cold/touch').run(now, header.id, now)
         return true
       })
-      if (restored) await this.removeArchive(locator.archive)
+      if (restored) {
+        await this.removeArchive(locator.archive)
+        this.notifyFlushed(header.id)
+      }
       return events
     } catch (error: unknown) {
       if (isBusy(error)) throw this.lockOutcome(error)
@@ -866,6 +875,20 @@ export class SqliteStore {
 
     const meta = materializeHeader(header, options?.inheritedEventCount)
     const inheritedCount = options?.inheritedEventCount ?? 0
+    const forkSource = options?.parentSource === undefined
+      ? undefined
+      : {
+        source: options.parentSource,
+        events: materializeAppendBatch(options.parentSource.continuation),
+        signal: options.signal,
+      }
+    if (forkSource !== undefined) {
+      const mismatch = checkForkSource(meta.id, meta, inheritedCount, {
+        endSeq: forkSource.source.endSeq,
+        continuation: forkSource.events,
+      })
+      if (mismatch !== undefined) throw new HarnessError(mismatch, SESSION_FORK_INHERITED_COUNT_MISMATCH)
+    }
     if (this.creating.has(meta.id) || this.pendingCreates.has(meta.id) || this.writers.has(meta.id)) {
       throw new SessionAlreadyExistsError(meta.id)
     }
@@ -875,8 +898,8 @@ export class SqliteStore {
       await this.assertRoutingDatabase()
       this.check()
       options?.signal?.throwIfAborted()
-      if (options?.parentSource !== undefined) {
-        return await this.createFork(meta, inheritedCount, options.parentSource, options.signal)
+      if (forkSource !== undefined) {
+        return await this.createFork(meta, inheritedCount, forkSource.source, forkSource.events, forkSource.signal)
       }
       this.pendingCreates.set(meta.id, {
         header: meta,
@@ -894,13 +917,12 @@ export class SqliteStore {
 
   /** Share the parent's persisted prefix and commit the child's remaining events under one creation lease. */
   private async createFork(header: SessionHeader, inheritedCount: number,
-    source: NonNullable<SessionPersistenceCreateOptions['parentSource']>, signal?: AbortSignal): Promise<SqliteSessionHandle> {
+    source: NonNullable<SessionPersistenceCreateOptions['parentSource']>, events: readonly SessionEvent[],
+    signal?: AbortSignal): Promise<SqliteSessionHandle> {
     // A live parent writer drains its admitted events first so the shared prefix is durable.
     const writer = this.writers.get(source.sessionId)
     if (writer !== undefined) await (writer.closeCompletion ?? writer.flush())
     signal?.throwIfAborted()
-    const events = materializeAppendBatch(source.events.slice(source.endSeq))
-    assertContiguous(header.id, events, source.endSeq)
     const encoded = await this.encodeBatch(events)
     const db = await this.database()
     const handle = await this.admit(header, 'write', inheritedCount, false,
@@ -1039,6 +1061,7 @@ export class SqliteStore {
       throw new HarnessError('Session history committed, but routing publication failed; close and reopen the Session',
         'SESSION_STORAGE_PUBLICATION', { cause: error })
     }
+    this.notifyFlushed(id)
   }
 
   /** Hold both database-wide Session ownership and the root's artifact/creation guards. */
@@ -1418,10 +1441,18 @@ export class SqliteStore {
   /**
    * Register live-event and durability listeners for the provider lifetime.
    * @param ctx - owning parent scope, disposed after injected consumers.
-   * @param beforeClose - optional admitted-import settlement before handle teardown.
+   * @param beforeClose - admitted-import settlement before handle teardown.
+   * @param afterClose - callback invoked after handles close.
    */
-  install(ctx: Context, beforeClose?: () => Promise<void>): void {
-    ctx.effect(() => async () => { await beforeClose?.(); await this.close() })
+  install(ctx: Context, beforeClose: () => Promise<void>, afterClose: () => void): void {
+    ctx.effect(() => async () => {
+      try {
+        await beforeClose()
+        await this.close()
+      } finally {
+        afterClose()
+      }
+    })
     ctx.on('session/event', (session, event) => {
       const handle = this.writers.get(session.id)
       if (handle !== undefined) void handle.receive(event).catch((error: unknown) => {

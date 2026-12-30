@@ -54,40 +54,6 @@
       },
       "versions": [
         {
-          "version": "0.2.3",
-          "publishTimestamp": 1798376587,
-          "source": {
-            "type": "npm"
-          },
-          "engines": {
-            "dsh": ">=0.3.0-rc.4"
-          },
-          "releaseNotes": {
-            "zh": "登录后加密保存 API Key 和模型列表。日常启动使用本地缓存，手动同步或密钥失效时再更新。",
-            "en": "Store the API key securely and reuse the local model list. Refresh on sign-in, manual sync or an invalid key."
-          }
-        },
-        {
-          "version": "0.2.2",
-          "publishTimestamp": 1798346768,
-          "source": {
-            "type": "npm"
-          },
-          "engines": {
-            "dsh": ">=0.3.0-rc.4"
-          }
-        },
-        {
-          "version": "0.2.1",
-          "publishTimestamp": 1798070400,
-          "source": {
-            "type": "npm"
-          },
-          "engines": {
-            "dsh": ">=0.3.0-rc.4"
-          }
-        },
-        {
           "version": "0.2.0",
           "publishTimestamp": 1797120000,
           "source": {
@@ -216,30 +182,6 @@
       },
       "versions": [
         {
-          "version": "0.2.2",
-          "publishTimestamp": 1798376587,
-          "source": {
-            "type": "npm"
-          },
-          "engines": {
-            "dsh": ">=0.3.0-rc.4"
-          },
-          "releaseNotes": {
-            "zh": "CellGemma 支持批量提交、按任务恢复和并行下载结果。网络中断后可继续查询任务。",
-            "en": "Submit CellGemma batches, resume interrupted jobs and download results in parallel."
-          }
-        },
-        {
-          "version": "0.2.1",
-          "publishTimestamp": 1798346917,
-          "source": {
-            "type": "npm"
-          },
-          "engines": {
-            "dsh": ">=0.3.0-rc.4"
-          }
-        },
-        {
           "version": "0.2.0",
           "publishTimestamp": 1797120000,
           "source": {
@@ -319,20 +261,6 @@
         "zh": "管理科研工作流，自动补充 OCR，生成默认 10 条重点、内嵌证据的论文核验报告，支持 Word/PDF 导出。"
       },
       "versions": [
-        {
-          "version": "0.2.1",
-          "publishTimestamp": 1798376587,
-          "source": {
-            "type": "npm"
-          },
-          "engines": {
-            "dsh": ">=0.3.0-rc.4"
-          },
-          "releaseNotes": {
-            "zh": "识别内置技能的版本，在更新中心单独升级技能并保留原有启用设置。",
-            "en": "Detect bundled skill versions, update skills independently and preserve enablement."
-          }
-        },
         {
           "version": "0.2.0",
           "publishTimestamp": 1797120000,

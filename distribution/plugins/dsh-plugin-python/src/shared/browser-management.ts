@@ -28,7 +28,7 @@ export function createPythonManagementClient(remote: PythonManagementRemote, cho
     return result.status
   }
   const install = async () => {
-    await request({ action: 'install_runtime', requestId: crypto.randomUUID(), confirm: true })
+    await request({ action: 'install_runtime', layer: 'core', requestId: crypto.randomUUID(), confirm: true })
     return status()
   }
   const api: Pick<ZeroWallDesktopApi, 'pythonEnvironment' | 'chooseDirectory' | 'copyText' | 'revealPath' | 'rollbackMcpEnvironment'> = {

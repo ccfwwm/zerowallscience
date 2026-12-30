@@ -22,16 +22,21 @@ it('keeps file-tool instructions in PTC and limits the program guidance to avail
 })
 
 it('places observation chapters before simulated input with screenshots in their own chapter', () => {
+  expect(COMMON_GUIDANCE.match(/^## .+$/gm)).toEqual(['## Accessibility tree', '## Screenshots', '## Simulated mouse', '## Simulated keyboard'])
   for (const catalog of [COMMON_GUIDANCE, GUIDANCE, PROGRAM_GUIDANCE]) {
-    expect(catalog.match(/^## .+$/gm)).toEqual(['## Accessibility tree', '## Screenshots', '## Simulated mouse', '## Simulated keyboard'])
+    const headings = catalog.match(/^## .+$/gm)
+    if (catalog !== COMMON_GUIDANCE) {
+      expect(headings).toEqual(['## Accessibility tree', '## Screenshots', '## Simulated mouse', '## Simulated keyboard', '## Platform rules'])
+    }
     const screenshots = catalog.slice(catalog.indexOf('## Screenshots'), catalog.indexOf('## Simulated mouse'))
     expect(screenshots).toContain('- getScreenshot() -> Image')
     expect(catalog.slice(catalog.indexOf('## Simulated mouse'))).not.toContain('- getScreenshot(')
   }
 })
 
-it('prefixes concise platform guidance before the shared catalog', () => {
-  expect(GUIDANCE.startsWith(`${PLATFORM_GUIDANCE}\n\nUse cua`)).toBe(true)
+it('places concise platform guidance after the shared catalog', () => {
+  expect(GUIDANCE.startsWith('Use cua')).toBe(true)
+  expect(GUIDANCE).toContain(`\n\n## Platform rules\n\n${PLATFORM_GUIDANCE}`)
   expect(PLATFORM_GUIDANCE).not.toContain('##')
 })
 
@@ -47,6 +52,10 @@ it.each(['raw', 'standalone'] as const)('explains when macOS mouse input needs a
   expect(instructions).toContain('Omitting the option or passing false uses the provider default.')
   expect(instructions).toContain("direction: 'down' | 'up', options?: { useSystemInput?: boolean }")
   expect(instructions).toContain('Pass useSystemInput: true on each down')
+  const motion = instructions.split('\n').find(line => line.startsWith('- mouseMove('))
+  expect(motion).toContain('On macOS, moveBy sends relative motion events. Use it for applications that consume relative motion, such as games with mouse capture. For ordinary windows and menus, use absolute coordinates or element IDs instead.')
+  expect(motion).toContain('For moveBy, the pointer must already be over that window. It stays in place even with useSystemInput: true.')
+  expect(COMMON_GUIDANCE).not.toContain('games with mouse capture')
   const click = instructions.split('\n').find(line => line.startsWith('- click('))
   expect(click).toContain('With useSystemInput: true, the app must be in front and the click point unobscured.')
   const drag = instructions.split('\n').find(line => line.startsWith('- drag('))
@@ -81,7 +90,7 @@ it('states the macOS accessibility, keyboard, and mouse levels', () => {
   expect(pressKey).toContain(COMMON_GUIDANCE.split('\n').find(line => line.startsWith('- pressKey(')))
   expect(GUIDANCE).toContain('W down, D down, D up, W up')
   const hover = GUIDANCE.split('\n').find(line => line.startsWith('- mouseMove('))
-  expect(hover).toContain('By default macOS uses accessibility hover and returns HOVER_UNAVAILABLE without moving the pointer if hover is not supported at the target.')
+  expect(hover).toContain('For positions and elements, macOS defaults to accessibility hover and returns HOVER_UNAVAILABLE if unavailable. On macOS, moveBy sends relative motion events. Use it for applications that consume relative motion, such as games with mouse capture. For ordinary windows and menus, use absolute coordinates or element IDs instead.')
   for (const internal of ['AXShowAlternateUI', 'AXShowDefaultUI']) expect(hover).not.toContain(internal)
   const click = GUIDANCE.split('\n').find(line => line.startsWith('- click('))
   expect(click).toContain('The window can be in the background.')
@@ -106,6 +115,7 @@ it.each(['raw', 'standalone'] as const)('documents the default window release an
   const catalog = macosGuidance(mode, true, true)
   const entry = catalog.split('\n').find(line => line.startsWith('- toggleMouse('))
   expect(entry).toContain('By default the window receives the events, even a release outside it, and the system button stays up.')
+  expect(entry).not.toContain('moveBy')
   expect(entry).toContain('Pass useSystemInput: true on each down to hold multiple system buttons in the same window.')
 })
 
@@ -142,7 +152,7 @@ it.each([GUIDANCE, PROGRAM_GUIDANCE])('keeps action schema guidance focused on i
 })
 
 it('documents option fields and return fields', () => {
-  for (const token of ['includeMenus', 'details', 'maxElements', 'maxDepth', 'relative', 'mouseButton', 'clickCount', 'holdMs', 'modifiers', 'format', 'prefix', 'suffix', 'selectionType']) expect(COMMON_GUIDANCE).toContain(token)
+  for (const token of ['includeMenus', 'details', 'maxElements', 'maxDepth', 'normalized', 'mouseButton', 'clickCount', 'holdMs', 'modifiers', 'format', 'prefix', 'suffix', 'selectionType']) expect(COMMON_GUIDANCE).toContain(token)
   for (const token of ['dispatched', 'foregroundChanged', 'hoverRoute', 'systemPointerMoved', 'path', 'width', 'height', 'windowId']) expect(COMMON_GUIDANCE).toContain(token)
 })
 

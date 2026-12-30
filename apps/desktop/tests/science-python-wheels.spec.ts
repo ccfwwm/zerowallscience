@@ -11,7 +11,7 @@ vi.mock('../../../scripts/primary-runtime/prepare.ts', () => ({ preparePrimaryRu
 vi.mock('../scripts/desktop-build-paths.mjs', async importOriginal => ({
   ...await importOriginal<typeof import('../scripts/desktop-build-paths.mjs')>(),
   resolveDesktopBuildTarget: () => state.target,
-  resolveDesktopTargetBuildPaths: () => ({ runtime: join(state.root, 'runtime'), downloads: join(state.root, 'downloads') }),
+  desktopTargetBuildPaths: () => ({ runtime: join(state.root, 'runtime'), downloads: join(state.root, 'downloads') }),
 }))
 beforeEach(() => {
   state.root = mkdtempSync(join(tmpdir(), 'desktop-online-python-'))

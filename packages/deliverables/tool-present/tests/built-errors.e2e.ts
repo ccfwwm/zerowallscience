@@ -19,7 +19,7 @@ import ToolRuntime from './packages/core/tools/lib/index.js'
 import { NativeToolRegistry } from './packages/core/tools/lib/pipeline.js'
 import { executeToolFixture } from './packages/test-support/tool-testkit/lib/index.js'
 import { SESSION_FORMAT_VERSION } from './packages/core/session/lib/index.js'
-import { createUnpublishedSession, MemorySessionDataService } from './packages/test-support/agent-loop-testkit/lib/index.js'
+import { createUnpublishedSession, MemorySessionDataService, registerTestAgent } from './packages/test-support/agent-loop-testkit/lib/index.js'
 import * as Present from './packages/deliverables/tool-present/lib/index.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -28,21 +28,21 @@ const root = await mkdtemp(join(tmpdir(), 'present-built-'))
 const ctx = new Context()
 ctx.provide('workingDirectory', { ensure: () => Promise.resolve(root) })
 try {
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
   ctx.tools.setRoot(new NativeToolRegistry())
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  await ctx.plugin(Present, { maxFiles: 2 })
-  const scope = ctx.plugin(() => {})
+  await ctx.use(AgentRegistry)
+  await ctx.use(LocalFileSystem, { cwd: root })
+  await ctx.use(Present, { maxFiles: 2 })
+  const scope = ctx.use(() => {})
   const session = await createUnpublishedSession(ctx, {
     id: 'built-present', seed: [], header: { version: SESSION_FORMAT_VERSION, id: 'built-present', createdAt: 0, cwd: root, isSeeded: false },
   })
   session.append('turn/start', { turn: 1 })
   const owner = { id: 'built-present', session, ctx: scope.ctx, options: {}, status: 'idle' }
-  await ctx.agents.register(owner)
+  await registerTestAgent(ctx, owner)
   const events = []
   ctx.on('tools/result', (_exec, result) => events.push(result))
   let n = 0

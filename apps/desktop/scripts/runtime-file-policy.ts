@@ -1,11 +1,12 @@
 /** Desktop-only omissions from already installed production npm packages. */
+import { RETIRED_DESKTOP_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
 
 /**
  * Identify build, diagnostic and other-platform files omitted from the immutable Desktop runtime.
  * Unrecognized assets and target runtime binaries are retained. Paths name the copied
  * node_modules tree, including nested package containers.
  * @param path - Path relative to the production node_modules directory.
- * @param target - Platform and architecture of the Electron Node runtime.
+ * @param target - Platform and architecture of the standalone Host Node runtime.
  * @param officeEngine - Engine selected from the installed kit manifest.
  * @returns Omission reason, or undefined when the entry must be copied.
  */
@@ -24,16 +25,17 @@ export function desktopRuntimeFileExclusion(
   const packageParts = parts.slice(parts.lastIndexOf('node_modules') + 1)
   const nameParts = packageParts[0]?.startsWith('@') ? 2 : 1
   const name = packageParts.slice(0, nameParts).join('/')
-  if (target.platform === 'linux' && target.arch === 'x64' && ['sharp', '@img/sharp-linux-x64', '@img/sharp-libvips-linux-x64'].includes(name)) {
-    return 'replaced by the Linux Electron sharp distribution'
-  }
   const entry = packageParts.slice(nameParts).join('/')
+  if (name === '@deepseek-ai/dsh-cua-macos' && entry.startsWith('native/bin/')) {
+    const platform = packageParts[nameParts + 2]
+    if (platform !== `${target.platform}-${target.arch}`) return 'Computer Use helper for another target'
+  }
   if (name === 'zod' && /^(?:src|(?:v3|v4)\/(?:tests|benchmarks))(?:\/|$)/u.test(entry)) return 'Zod source and development fixtures'
   if (name === 'react-icons' && entry && !/^(?:lib(?:\/|$)|package\.json$|LICENSE|README)/u.test(entry)) return 'icon sets compiled into the sidebar client'
   if (name === 'figlet' && /^(?:fonts|importable-fonts)\//u.test(entry) && !/\/(?:Big|Standard)\.(?:flf|js)$/u.test(entry)) return 'unused CLI banner fonts'
-  if (['@zerowall/dsh-plugin-skills', '@zerowall/dsh-pptcreate'].includes(name) && /^(?:test|tests|workflow-tests|coverage)(?:\/|$)/u.test(entry)) return 'plugin development fixtures'
+  if (RETIRED_DESKTOP_PLUGINS.has(name)) return 'retired Desktop plugin'
+  if (name === '@zerowall/dsh-plugin-skills' && /^(?:test|tests|workflow-tests|coverage)(?:\/|$)/u.test(entry)) return 'plugin development fixtures'
   if (name === '@zerowall/dsh-plugin-python' && /^resources\/runtime\/wheels(?:\/|$)/u.test(entry)) return 'Python extensions downloaded after launch'
-  if (name === '@zerowall/dsh-pptcreate' && entry.endsWith('.onnx')) return 'OCR models downloaded after launch'
   if (name.startsWith('@deepseek-ai/libreoffice-kit-')) {
     if (name !== `@deepseek-ai/libreoffice-kit-${officeEngine}`) return 'LibreOffice other platform'
   }
@@ -55,6 +57,6 @@ export function desktopRuntimeFileExclusion(
     if (platform !== undefined && platform !== `${target.platform}-${target.arch}`) return 'node-pty other platform'
     if (file.endsWith('.pdb')) return 'node-pty debug symbols'
   }
-  if (name === '@koromix/koffi-win32-x64' && entry === 'win32_x64/koffi.lib') return 'Koffi import library'
+  if (file === 'koffi.lib') return 'Koffi import library'
   return undefined
 }

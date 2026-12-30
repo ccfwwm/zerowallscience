@@ -510,5 +510,5 @@ export const Config = EnvironmentSettingsSchema.volatile()
 export const inject = ['settings', 'llm', 'tokenMeter', 'credentials', 'sessionProjections', 'agents']
 export async function apply(ctx: Context, config: { get(): EnvironmentSettingsValue }): Promise<void> {
   ctx.effect(() => installWindowsShellPath(process.env, process.platform), 'zerowall-environment: Windows Shell PATH')
-  await ctx.plugin(ZeroWallEnvironmentService, config.get()).await()
+  await ctx.use(ZeroWallEnvironmentService, config.get())
 }

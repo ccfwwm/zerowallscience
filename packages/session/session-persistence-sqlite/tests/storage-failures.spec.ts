@@ -57,14 +57,14 @@ it('preserves seeded history and SQLite storage across provider replacement', as
   const createChild = async () => {
     const writer = await storage.create({ ...header('child'), isSeeded: true }, { inheritedEventCount: request.endSeq,
       parentSource: { sessionId: request.sourceId, endSeq: request.endSeq,
-        events: [event(0), { type: 'session/end-seed', seq: SessionSeq(1), time: 0, data: { inherited: true } }] } })
+        continuation: [{ type: 'session/end-seed', seq: SessionSeq(1), time: 0, data: { inherited: true } }] } })
     await writer.close()
   }
   await createChild()
   await expect(createChild()).rejects.toBeInstanceOf(SessionAlreadyExistsError)
   const other = new Context()
   onTestFinished(() => other.fiber.dispose())
-  await other.plugin(plugin, { root, compression: 'none' })
+  await other.use(plugin, { root, compression: 'none' })
   const reader = await other.sessionPersistence.open(child, 'read')
   expect((await reader.read()).events.map(item => item.seq)).toEqual([0, 1])
   await reader.close()
@@ -360,7 +360,7 @@ it('refuses a fork when another creator commits the child after its initial meta
   })
   const options = { inheritedEventCount: SessionLogOffset(2), parentSource: {
     sessionId: parent.id, endSeq: SessionLogOffset(2),
-    events: [event(0), event(1), { type: 'session/end-seed', seq: SessionSeq(2), time: 0, data: { inherited: true } } satisfies SessionEvent],
+    continuation: [{ type: 'session/end-seed', seq: SessionSeq(2), time: 0, data: { inherited: true } } satisfies SessionEvent],
   } }
   const creation = logs.create({ ...header('child'), isSeeded: true }, options)
   const settled = creation.then(() => undefined, (error: unknown) => error)
@@ -653,9 +653,9 @@ it('reports listener failures and joins successful consumer teardown through the
   const { SessionStore } = await import('@deepseek-ai/dsh-session-store')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  logs.install(ctx)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  logs.install(ctx, async () => {}, () => {})
   const session = await createLiveSession(ctx, { id: header().id })
   const writer = await logs.create(session.header)
   const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
@@ -887,7 +887,7 @@ it('forks an earlier ancestor prefix and refuses invalid ancestry during cut sel
 
 it('ignores events from a Session without a persistence writer', async () => {
   const { ctx, storage } = await fixture()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   const session = await createLiveSession(ctx, { id: header().id })
   session.append('turn/start', { turn: 1 })
   await storage.flush()

@@ -24,8 +24,8 @@ import {
 import type { DesktopPaths } from './paths.ts'
 import type { DesktopRelease } from './release.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
-import { businessGenerationDependencies, resetBusinessUpdate, initProfile, readProfileManifest, writeProfileBundles, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
-import { PROFILE_TEMPLATES, type ProfileTemplate } from '@deepseek-ai/dsh-official-bundles'
+import { resetBusinessUpdate, initProfile, readProfileManifest, writeProfileBundles, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
+import { PROFILE_TEMPLATES, RETIRED_DESKTOP_PLUGINS as retiredPlugins, type ProfileTemplate } from '@deepseek-ai/dsh-official-bundles'
 import {
   DESKTOP_REQUIRED_BUNDLES,
   ZEROWALL_DEFAULT_BUNDLES,
@@ -73,10 +73,12 @@ export class DesktopProjectManager {
   /**
    * @param paths - Electron-owned package state and reserved desktop profile paths.
    * @param runtime - location of the bundled application runtime.
+   * @param readRelease - Validate and reuse the immutable bundled release for this launch.
    */
   constructor(
     readonly paths: DesktopPaths,
     readonly runtime: { readonly dsh: string },
+    private readonly readRelease: () => DesktopRelease = () => readDesktopRuntime(runtime.dsh).release,
   ) {}
 
   /**
@@ -101,10 +103,9 @@ export class DesktopProjectManager {
   async applyRelease(): Promise<void> {
     await this.withLock(() => {
       // Validation only: an unreadable or mismatched runtime descriptor stops preparation before the Host starts.
-      readDesktopRuntime(this.runtime.dsh)
+      this.readRelease()
       migrateProfileSettings(this.paths.profile)
       removeRetiredNotification(this.paths.profile)
-      retireObsoleteBusinessUpdate(this.paths.profile)
       createPluginProfile(this.paths.profile)
       removeLinkProjections(this.paths.profile)
     })
@@ -288,12 +289,7 @@ function reconcileDefaultPlugins(projectDir: string, enable: boolean): void {
   writeFileAtomicSync(path, JSON.stringify(manifest, undefined, 2) + '\n', { mode: 0o600 })
 }
 
-const retiredPlugins = new Set([
-  'dsh-wechat',
-  '@zerowall/dsh-plugin-online-catalog',
-  '@huanlin/dsh-plugin-better-locale',
-  '@zerowall/dsh-computer-use-win',
-])
+const retiredEntryIds = new Set([...retiredPlugins, 'ppt-maker', 'videos'])
 const requiredEntries = new Set([
   '@ccfwwm/dsh-plugin-ai-cloud', '@ccfwwm/dsh-plugin-brand-ui',
   '@zerowall/dsh-plugin-ai-cloud', '@zerowall/dsh-plugin-brand-ui', 'web-search-free', 'better-sidebar',
@@ -302,7 +298,7 @@ const requiredEntries = new Set([
 function reconcileDesktopEntries(path: string): void {
   if (!existsSync(path)) return
   const original = readFileSync(path, 'utf8')
-  if (![...retiredPlugins, ...requiredEntries].some(name => original.includes(name))) return
+  if (![...retiredEntryIds, ...requiredEntries].some(name => original.includes(name))) return
   const document = parseDocument(original, {
     customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => value }],
   })
@@ -318,7 +314,8 @@ function reconcileDesktopEntries(path: string): void {
       entry.set('disabled', false)
       changed = true
     }
-    if (typeof name === 'string' && retiredPlugins.has(name) && entry.get('disabled') !== true) {
+    const retired = typeof name === 'string' ? retiredPlugins.has(name) : name === undefined && typeof id === 'string' && retiredEntryIds.has(id)
+    if (retired && entry.get('disabled') !== true) {
       entry.set('disabled', true)
       changed = true
     }
@@ -330,15 +327,6 @@ function reconcileDesktopEntries(path: string): void {
   const backup = path + '.before-zerowall-9.2'
   if (!existsSync(backup)) writeFileSync(backup, original, { flag: 'wx', mode: 0o600 })
   writeFileAtomicSync(path, String(document), { mode: 0o600 })
-}
-
-/** Drop an active business-update generation that can no longer be resolved by this Desktop release. */
-function retireObsoleteBusinessUpdate(projectDir: string): void {
-  const dependencies = businessGenerationDependencies(projectDir)
-  const obsolete = Object.keys(dependencies).filter(name => retiredPlugins.has(name))
-  if (obsolete.length === 0) return
-  resetBusinessUpdate(projectDir)
-  console.warn(`desktop project: ignored obsolete business update packages: ${obsolete.join(', ')}`)
 }
 
 /** Retain selection order and user overrides for every active bundle. */

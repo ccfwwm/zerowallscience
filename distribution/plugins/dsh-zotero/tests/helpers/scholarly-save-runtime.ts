@@ -14,10 +14,10 @@ import { createScholarlyHttp } from '../../src/scholarly/transport/http.js'
 export async function scholarlySaveReceipt(outcome: ZoteroCreateItemOutcome) {
   const ctx = new Context()
   await mountSessionServices(ctx)
-  await ctx.plugin(SystemPrompt, {})
-  const runtime = ctx.plugin(ToolRuntime, {})
+  await ctx.use(SystemPrompt, {})
+  const runtime = ctx.use(ToolRuntime, {})
   await runtime
-  await ctx.plugin(NativeExecutor)
+  await ctx.use(NativeExecutor)
   let writes = 0
   const tool = createScholarlySaveToZoteroTool({
     http: createScholarlyHttp({

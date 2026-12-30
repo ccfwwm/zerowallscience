@@ -16,22 +16,17 @@ async function setup(home?: string, providerOwners: Record<string, string> = {})
   const resources = join(root, 'resources')
   await mkdir(resources, { recursive: true })
   const rows = ['core-one', 'topic-one', 'topic-two'].map((name, index) => ({ name, path: `${name}.md`, description: name, topic: index ? 'optional' : 'core', core: !index, license: 'MIT', capabilityId: name, requirements: [] }))
-  if (!home) for (const row of rows) await writeFile(join(resources, row.path), `---\nname: ${row.name}\ndescription: ${row.name}\nmetadata:\n  version: "1.2.3"\n---\nBody\n`)
+  if (!home) for (const row of rows) await writeFile(join(resources, row.path), `---\nname: ${row.name}\ndescription: ${row.name}\n---\nBody\n`)
   if (!home) await writeFile(join(resources, 'catalog.json'), JSON.stringify(rows))
   const ctx = new Context()
-  await ctx.plugin(SkillRegistry)
-  const fork = ctx.plugin(SkillsManagement, { home: root, resources, providerOwners })
+  await ctx.use(SkillRegistry)
+  const fork = ctx.use(SkillsManagement, { home: root, resources, providerOwners })
   await fork
   disposers.push(() => fork.dispose())
   await ctx.zerowallSkills.request({ action: 'list' })
   return { root, ctx, service: ctx.zerowallSkills }
 }
 describe('shared management policy', () => {
-  it('reports the file version even when a bundled skill is disabled', async () => {
-    const { service } = await setup()
-    const { entries } = await service.request({ action: 'list' })
-    expect(entries?.find(row => row.name === 'topic-one')).toMatchObject({ version: '1.2.3', enabled: false, effective: true })
-  })
   it('keeps bundled aliases callable without listing them or bypassing disablement', async () => {
     const { ctx, service } = await setup()
     const { createImageSkillProvider } = await import('../../dsh-imagecreate/src/host/skill.js')
@@ -229,4 +224,39 @@ describe('shared management policy', () => {
       expect((await ctx.skills.list()).find(row => row.name === name)?.invocation).toEqual(expected)
     }
   })
+})
+
+it('lists indexed skills without opening instruction bodies and keeps workspace choices across removal and restoration', async () => {
+  const first = await setup()
+  const catalog = join(first.root, 'resources/catalog.json')
+  const rows = JSON.parse(await readFile(catalog, 'utf8'))
+  rows[1].version = '1.0.0'
+  rows[1].invocation = { modelInvocable: true, userInvocable: true }
+  await writeFile(catalog, JSON.stringify(rows))
+  const file = join(first.root, 'resources/topic-one.md')
+  const original = await readFile(file)
+  await rm(file)
+  const { service } = await setup(first.root)
+  const name = 'topic-one'
+  const cwd = join(first.root, 'workspace')
+  expect((await service.request({ action: 'list' })).entries).toContainEqual(expect.objectContaining({ name, bundled: true, version: '1.0.0' }))
+  await writeFile(file, original)
+  await service.request({ action: 'set-enabled', name, enabled: false, scope: 'workspace', cwd })
+  await service.request({ action: 'remove', name })
+  expect((await service.request({ action: 'list' })).entries).toContainEqual(expect.objectContaining({ name, removed: true }))
+  await service.request({ action: 'restore', name })
+  expect((await service.request({ action: 'list', cwd })).entries).toContainEqual(expect.objectContaining({ name, enabled: false, effective: true }))
+  expect(await readFile(file)).toEqual(original)
+})
+
+it('shows the changed part of a local replacement and refuses implicit replacement', async () => {
+  const { root, service } = await setup()
+  const source = join(root, 'local.md')
+  const previous = await readFile(join(root, 'resources/core-one.md'), 'utf8')
+  await writeFile(source, previous.replace('Body', 'Changed body'))
+  const result = await service.request({ action: 'preview', source })
+  expect(result.preview?.skills[0]?.diff).toEqual({ before: 'Body', after: 'Changed body', truncated: false })
+  await expect(service.request({ action: 'install', id: result.preview?.id })).rejects.toThrow('conflicts')
+  await service.request({ action: 'install', id: result.preview?.id, replace: true })
+  expect(await readFile(join(root, 'resources/core-one.md'), 'utf8')).toBe(previous)
 })

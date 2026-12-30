@@ -23,21 +23,10 @@ import type {
 import type { ComposerKeyboard } from '../contract/draft-editor.ts'
 import type { ComposerBlocks } from '../contract/composer-blocks.ts'
 import type { InputSubmitMode } from '../contract/composer-submission.ts'
-import type { PopupDismissFace } from './facade.ts'
+import type { CommandPopup } from '@deepseek-ai/dsh-client-commands/client'
 import { SessionInputShell } from './facade.ts'
 import { reportMessageSubmission } from './submission-analytics.ts'
 import { readConversationDraft } from '../stores.ts'
-
-/** Structural command face for per-session popup resolution. */
-interface CommandFace {
-  popupFor(actx: Context): PopupDismissFace
-}
-
-/** Optional input-trigger service resolved without importing its implementation. */
-interface InputTriggerServiceFace {
-  /** @param actx - Session scope. @returns that Session's trigger provider. */
-  sessionOf(actx: Context): InputTriggerController
-}
 
 /** Attachment-send face resolved lazily to keep hub/service construction acyclic. */
 interface ConversationAttachmentFace {
@@ -313,12 +302,9 @@ export class InputHub implements SessionInputResolver {
     const session = binding.session.getSnapshot()
     const shell = this.shellFor(binding)
     const input = shell.snapshot
-    const inbox = binding.session.projections.faceOf('inbox').getSnapshot() as InboxState | undefined
     if (session.running || session.removed || session.openState !== 'open' || session.subagent !== null
-      || session.pendingSubmissions.length > 0 || input.phase !== 'plain'
+      || session.inbox.hasUnsettled || input.phase !== 'plain'
       || input.draft.trim() !== '' || input.attachmentIds.length > 0
-      || (inbox?.['next-turn'].length ?? 0) > 0
-      || inbox?.['next-step'].some(message => message.source.kind === 'user')
       || this.conversation().blocks.storeFor(id).getSnapshot() !== undefined) return
     shell.submit('queue', 'click', true)
   }
@@ -374,14 +360,8 @@ export class InputHub implements SessionInputResolver {
   }
 
   /**
-   * Submit every still-pending queued message through QueueDock Steer, in FIFO
-   * request order — the same operation as the queue dock's per-row button.
-   * An Agent stopping before a command (`session/steer-unavailable`) or a row already
-   * claimed by the agent (`session/queue-item-not-found`) converges silently, while a
-   * genuine failure surfaces as one composer notice. Repeated triggers
-   * (e.g. two rapid empty-draft chords) rely on that `session/queue-item-not-found`
-   * convergence: the snapshot may still list a row the host already steered,
-   * and the duplicate Steer is a silent no-op.
+   * Submit pending rows in FIFO order. An Agent may stop or claim a row before its request arrives,
+   * including during a repeated gesture. Ignore those two outcomes and report other failures once.
    * @param session - the addressed host session.
    * @param shell - the resident shell (notice outlet).
    */
@@ -400,14 +380,13 @@ export class InputHub implements SessionInputResolver {
 
   private controller(actx: Context): InputTriggerController | undefined {
     if (this.sessions().sessionOf(actx) === undefined) return undefined
-    const inputTriggers = this.rootCtx.get('inputTriggers') as InputTriggerServiceFace | undefined
+    const inputTriggers = this.rootCtx.get('inputTriggers')
     return inputTriggers?.sessionOf(actx)
   }
 
-  private popup(actx: Context): PopupDismissFace | undefined {
+  private popup(actx: Context): CommandPopup | undefined {
     if (this.sessions().sessionOf(actx) === undefined) return undefined
-    const command = this.rootCtx.get('commandUi') as CommandFace | undefined
-    return command?.popupFor(actx)
+    return this.rootCtx.get('commandUi')?.popupFor(actx)
   }
 
   private sessions(): ISessions {

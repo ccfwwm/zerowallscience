@@ -223,3 +223,21 @@ it.each([
     expect(requests[1]).toHaveProperty(protocol === 'responses' ? 'max_output_tokens' : 'max_completion_tokens', 4096)
   }
 })
+
+it('withholds credentials from unknown routes and discards reads crossing an account switch', async () => {
+  const ctx = new Context()
+  contexts.push(ctx)
+  new LlmRuntime(ctx)
+  let resolveKey!: (value: string) => void
+  const key = new Promise<string>(resolve => { resolveKey = resolve })
+  const get = vi.fn(() => key)
+  const controller = new AiCloudLlmController(ctx, { secrets: { get, set: async () => {}, delete: async () => {} } })
+  await controller.update({ ...defaultSnapshot, email: 'one@example.test' }, false)
+  const resolver = ctx.zerowallAiCloudCredentialResolver
+  await expect(resolver.resolve(route('404'), 'gpt-6.2-sol')).resolves.toBeUndefined()
+  expect(get).not.toHaveBeenCalled()
+  const pending = resolver.resolve(route('1'), 'gpt-6.2-sol')
+  await controller.update({ ...defaultSnapshot, email: 'two@example.test' }, false)
+  resolveKey('old-key')
+  await expect(pending).resolves.toBeUndefined()
+})

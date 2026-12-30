@@ -35,7 +35,7 @@ kind: "package-reference"
 
 浏览器宽度低于 768px 时，挂载到 body 的面板铺满 CSS 布局视口并覆盖遮罩，不额外留出安全区边距。面板保持固定布局高度，不测量软键盘；获得焦点的控件依赖浏览器原生的视口平移来露出。
 
-任意宽度的 Windows、macOS 桌面窗口及较宽的浏览器窗口中，设置面板使用[框架共享的浮层起点](../ui-layout/README.zh.md#window-chrome-seat)，视口边距至少为 24px。遮罩不绘制 Windows 顶栏区域，覆盖整个视口的模态层仍阻挡背景点击。Linux 窗口沿用浏览器布局。
+任意宽度的 Windows、Linux、macOS 桌面窗口及较宽的浏览器窗口中，设置面板使用[框架共享的浮层起点](../ui-layout/README.zh.md#window-chrome-seat)，视口边距至少为 24px。遮罩不绘制 Windows 和 Linux 顶栏区域，覆盖整个视口的模态层仍阻挡背景点击。
 
 页面重连到运行另一个 release 的 Host 时，会弹出**服务版本变化**对话框，画出两条线：**服务**从 Host 之前的 release（灰色）指向它当前的 release，用细的绿色实线箭头连接，表示 Host 已经切换；**页面**从页面启动时的 release 指向 Host 的 release（灰色），用同样细的灰色虚线箭头连接，表示要刷新后才完成。每行两端版本号不同时显示版本号，否则显示 commit。页面不应用该 release 的任何插件更新。**刷新以加载新版本**加载它；**暂不刷新**、关闭按钮、点击遮罩和 Escape 都让页面保持自己的 release，并不再为该 Host release 提示。Host 回到页面的 release 时，对话框关闭，热更新恢复。
 
@@ -50,11 +50,11 @@ kind: "package-reference"
 
 Web 与桌面端的通用设置底部显示当前发布版本，使用构建注入的 `DSH_CLIENT_VERSION` 元数据和当前语言；缺少版本元数据的局部构建不显示该行。在桌面端且每日构建尚未解锁时，连续点击五次**当前版本**会弹出风险确认对话框（初始焦点位于**取消**），确认后解锁**每日构建**选项并立即切换至 `nightly`。
 
-代码工作工具开关控制 [ui-settings](../ui-settings/README.zh.md#use-this-package) 定义的共享偏好 `ui-settings.enabled`。Web 和桌面端均提供此开关，立即跟随已接受的变更，并在写入完成前禁用重复输入。写入失败时显示本地化的重试提示。在桌面端，通过此开关做出的变更会经可选的[产品埋点](../product-analytics/README.zh.md)服务报告携带新值的 `code_work_view_toggle`，时间戳取点击时刻。只有改变已知值、且写入后偏好等于所请求值的写入才会报告；请求当前值、原值未知、写入失败以及在其他位置修改偏好均不报告。
+「显示代码工作视图」不影响会话模式的选择。该开关控制 [ui-settings](../ui-settings/README.zh.md#use-this-package) 定义的共享偏好 `ui-settings.enabled`。Web 和桌面端均提供此开关，立即跟随已接受的变更，并在写入完成前禁用重复输入。写入失败时显示本地化的重试提示。在桌面端，通过此开关做出的变更会经可选的[产品埋点](../product-analytics/README.zh.md)服务报告携带新值的 `code_work_view_toggle`，时间戳取点击时刻。只有改变已知值、且写入后偏好等于所请求值的写入才会报告；请求当前值、原值未知、写入失败以及在其他位置修改偏好均不报告。
 
 「通用」页面渲染 `settings.general.group` 列表，并统一提供标题、适配主题的卡片和间距。分组注册项提供唯一的 `id`、本地化的 `label`（字符串或跟随语言的函数）以及升序排列的 `order`。分组 outlet 或设置行子 outlet 为空时隐藏卡片，但不阻止后续贡献；条件渲染的空行不留下分隔线。每项功能拥有自己的设置行文案、控件和设置写入。
 
-分组组件直接渲染设置行子 outlet 时，页面在每个设置行注册项的最后一个 DOM 根元素上绘制分割线，并清除最后一个非空注册项的底线。返回 `null` 的注册项不产生分割线。插件负责同一注册项内部的布局和分割线，包括 Fragment 的多个根元素；需要自动分割线时应返回元素根节点，而不是纯文本或仅有 portal 的内容。
+分组组件直接渲染设置行子 outlet 时，页面在相邻两个设置行注册项之间绘制一条分割线，并清除每个注册项最后一个 DOM 根元素自带的底线。返回 `null` 的注册项不产生分割线。插件负责同一注册项内部的布局和分割线，包括 Fragment 的多个根元素；需要自动分割线时应返回元素根节点，而不是纯文本或仅有 portal 的内容。
 
 注册到已有分组的设置行 slot 即可选择位置：
 
@@ -111,7 +111,11 @@ ctx.slots.inject('settings.general.group.acme.item', () => ctx.slots.register({
 
 引导账本按升序投影，每次只挂载一个步骤。注册方持有持久化完成状态、能力就绪状态、文案、变更操作与可见包装，因此独立注册的流程无法堆叠，外壳也不会成为第二个配置事实来源。可见步骤自行持有弹窗框架与应用根节点 `inert` 生命周期。
 
-访问控制：设置外壳与 `settings.open` 快捷键只在当前 Peer 可以调用 `settings/describe` 时注册。owner 始终有权限。
+### 从其他插件打开设置
+
+其他 Client 插件通过 `ctx.get` 读取可选的 `settingsNavigation` 服务，调用 `open({ section })` 打开设置并切到某个 `settings.section` id；未知 id 会打开默认分区。该服务随设置外壳存在，因此当前 Peer 无权限时不存在。
+
+访问控制：设置外壳、`settingsNavigation` 与 `settings.open` 快捷键只在当前 Peer 可以调用 `settings/describe` 时注册。owner 始终有权限。
 
 -----
 

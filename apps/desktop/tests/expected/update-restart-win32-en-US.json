@@ -1,8 +1,8 @@
 {
-  "message": "Tasks are still in progress",
-  "detail": "Updating will stop the tasks in progress and restart the app. Continue?",
+  "message": "Sessions in progress",
+  "detail": "Updating will interrupt ongoing sessions and restart the app. Continue?",
   "buttons": [
-    "Stop tasks and update",
+    "Interrupt sessions and update",
     "Update later"
   ]
 }

@@ -31,6 +31,7 @@ describe('sandbox context façade — escape surface is closed', () => {
     ['ctx.extend()', 'ctx.extend({})'],
     ['ctx.isolate()', 'ctx.isolate("x")'],
     ['ctx.intercept()', 'ctx.intercept("x", {})'],
+    ['ctx.use()', 'ctx.use({ apply() {} })'],
     ['ctx.plugin()', 'ctx.plugin({ apply() {} })'],
     ['ctx.set()', 'ctx.set("tools", 1)'],
     ['ctx.mixin()', 'ctx.mixin("x", [])'],
@@ -119,7 +120,7 @@ describe('sandbox context façade — escape surface is closed', () => {
     // The return guard's Promise arm only fires for a HOST-realm Promise (a vm-realm one is not
     // `instanceof` the host `Promise`).
     const harness = await setup()
-    harness.ctx.plugin({
+    harness.ctx.use({
       name: 'host-async-svc',
       apply(c) { c.provide('hostAsync', { grab: async () => 'host-fetched' }) },
     })
@@ -196,6 +197,34 @@ describe('sandbox context façade — inject gate on services', () => {
     `)).resolves.toBeTruthy()
   })
 
+  it('resolves a legacy dot-separated declaration and property read (P19)', async () => {
+    // Cordis normalizes the declaration to `probe:child`; the façade must
+    // normalize the requested property name the same way before gating it.
+    const harness = await setup()
+    harness.ctx.provide('probe:child', { ping: () => 'pong' })
+    await expect(mount(harness, `
+      return {
+        name: 'associated-consumer',
+        inject: ['probe.child', 'tools'],
+        apply(ctx) {
+          harness.registerTool(ctx, harness.defineTool({
+            name: 'probe_child_ping',
+            description: 'pings the associated child service',
+            parameters: {},
+            output: {
+              schema: { type: 'string' },
+              render(_args, value) { return [{ type: 'text', text: value }] },
+            },
+            async execute() { return ctx['probe.child'].ping() },
+          }))
+        },
+      }
+    `)).resolves.toBeTruthy()
+    const result = await call(harness.ctx, 'probe_child_ping', {})
+    expect(result.isError).toBe(false)
+    expect(text(result)).toBe('pong')
+  })
+
   it('a cross-package consumer must declare the provider — the undeclared path is refused, not left as a zombie tool', async () => {
     // Without declared inject, Cordis cannot park the consumer when its provider stops. The
     // façade refuses access up front instead of leaving a zombie tool.
@@ -222,6 +251,26 @@ describe('sandbox context façade — inject gate on services', () => {
     const called = await call(harness.ctx, 'greet_undeclared', { n: 'x' })
     expect(called.isError).toBe(true)
     expect(text(called)).toContain('service "greeter" is not injected')
+  })
+
+  it('gates ctx.std.<name> on the std:<name> declaration and keeps the namespace read-only', async () => {
+    const harness = await setup()
+    harness.ctx.provide('std:probe', { ping: () => 'pong' })
+    const undeclared = await runTouching(harness, 'const p = ctx.std.probe')
+    expect(undeclared).toContain('service "std:probe" is not injected')
+    expect(undeclared).toContain('inject: [\'std:probe\', …]')
+    await expect(mount(harness, `
+      return { name: 'std-writer', inject: ['std:probe'], apply(ctx) { ctx.std.probe = 1 } }
+    `)).rejects.toThrow('sandbox ctx is read-only; cannot assign "std.probe"')
+    await expect(mount(harness, `
+      return {
+        name: 'std-reader',
+        inject: ['std:probe'],
+        apply(ctx) {
+          if (ctx.std.probe.ping() !== 'pong' || !('probe' in ctx.std) || ('other' in ctx.std)) throw new Error('bad std view')
+        },
+      }
+    `)).resolves.toBeTruthy()
   })
 })
 

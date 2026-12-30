@@ -90,8 +90,8 @@ async function harness(initiallyAllowed: boolean, driven = false) {
     pendingInteractions: createSnapshotStore<ReadonlyMap<SessionId, SessionPendingInteraction>>(new Map()),
   } as never)
   const report = vi.spyOn(console, 'error').mockImplementation(() => {})
-  await ctx.plugin({ inject, apply }).await()
-  const status = ctx.get('uiSession.sessionStatus') as UiSessionStatus
+  await ctx.use({ inject, apply }).await()
+  const status = ctx.get('uiSession:sessionStatus') as UiSessionStatus
   const ready = () => status.readingReady.getSnapshot()
   return { ctx, opened, allowed, requested, report, ready, status, streams }
 }

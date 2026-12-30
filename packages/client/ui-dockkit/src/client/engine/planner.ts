@@ -1,19 +1,10 @@
 /**
- * Intent planning: each interaction, as a pure function from the current state to
- * the operations that carry it out.
- *
- * Planners mint the ids their operations create and enforce the interaction
- * limits, but they hold no state and apply nothing. That split is what lets the
- * same intent vocabulary serve two embeddings — a `DockController` that keeps the
- * state itself, and a host store that keeps it and only needs the operations —
- * without either one reimplementing `openContent`'s identity lookup, `dropTab`'s
- * region resolution, or the floating cascade.
- *
- * A planner returning no operations means the intent changes nothing; the caller
- * records nothing and notifies nobody.
+ * Plans layout operations without applying them so both controller and external store can use the same
+ * rules. Mint IDs in the plan and return no operations for unchanged intent.
+ * @see [The two layers](../../../README.md#the-two-layers)
  */
 import type {
-  DockMode, DockZone, FloatRect, LayoutOp, LayoutState, PaneId, PaneNode, SplitId, TabId, TabRecord,
+  DockMode, DockZone, FloatRect, LayoutOp, LayoutState, PaneId, PaneNode, SplitId, TabId, TabOpenMode, TabRecord,
 } from '../contract/types.ts'
 import { canSplit, clampSizes, FLOAT_DEFAULT_SIZE, zoneSplit } from './constraints.ts'
 import type { TabFactory } from './initial.ts'
@@ -47,16 +38,18 @@ export interface OpenContentInput {
   /** Strip slot in the target pane; defaults to its end. */
   readonly index?: number
   /**
-   * Whether a tab already showing this (kind, contentId) is focused instead of
+   * Whether a tab already showing this (kind, contentId) is reused instead of
    * a second one being opened. Defaults to `true`.
    */
   readonly revealIfOpened?: boolean
+  /** Defaults to foreground. Both background modes preserve the selected pane and tab. */
+  readonly openMode?: TabOpenMode
 }
 
 /** An intent that both acts and names the tab it settled on. */
 export interface PlannedTab {
   readonly ops: readonly LayoutOp[]
-  /** The tab the intent focused or created. */
+  /** The tab the intent reused or created. */
   readonly tabId: TabId
 }
 
@@ -183,17 +176,20 @@ export function planAddTab(
 }
 
 /**
- * Open content, or focus the tab already showing it.
+ * Open or reuse a tab, selecting it only for a foreground open.
  * @param state - current layout.
  * @param mint - id source for a newly opened tab.
  * @param input - identity, copy, and optional placement.
  * @returns the operations plus the tab they settle on.
  */
 export function planOpenContent(state: LayoutState, mint: Mint, input: OpenContentInput): PlannedTab {
+  const { openMode = 'foreground' } = input
   const existing = input.revealIfOpened === false
     ? undefined
     : findContentTab(state, input.contentId, input.kind)
-  if (existing !== undefined) return { ops: [{ type: 'focusTab', tabId: existing }], tabId: existing }
+  if (existing !== undefined) {
+    return { ops: openMode === 'foreground' ? [{ type: 'focusTab', tabId: existing }] : NOTHING, tabId: existing }
+  }
   const paneId = input.paneId ?? activeDockPaneId(state)
   const tab: TabRecord = {
     id: mint('tab'),
@@ -202,7 +198,7 @@ export function planOpenContent(state: LayoutState, mint: Mint, input: OpenConte
     title: input.title,
   }
   return {
-    ops: [{ type: 'openTab', paneId, tab, index: input.index ?? getPane(state, paneId).tabs.length }],
+    ops: [{ type: openMode === 'foreground' ? 'openTab' : 'insertTab', paneId, tab, index: input.index ?? getPane(state, paneId).tabs.length }],
     tabId: tab.id,
   }
 }

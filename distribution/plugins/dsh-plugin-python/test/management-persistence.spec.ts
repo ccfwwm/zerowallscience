@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PythonManagement, type Config } from '../src/host/management.js'
 import { UvRuntime } from '../src/host/uv-runtime.js'
+import { OcrModels } from '../src/host/ocr-models.js'
 
 const roots: string[] = []
 const contexts: Context[] = []
@@ -25,14 +26,40 @@ async function fixture() {
 
 async function mount(config: Config) {
   const ctx = new Context(); contexts.push(ctx)
-  const fiber = ctx.plugin({ name: 'python-settings-fixture', apply(ctx: Context) { new PythonManagement(ctx, { ...config }) } })
+  const fiber = ctx.use({ name: 'python-settings-fixture', apply(ctx: Context) { new PythonManagement(ctx, { ...config }) } })
   await fiber
   const service = ctx.zerowallPythonManagement
-  await service.ready()
   return { service, fiber }
 }
 
-it('persists a confirmed package index and loads it before the next startup preparation', async () => {
+it('keeps Python and OCR idle through startup and status reads until a consumer requests them', async () => {
+  const f = await fixture()
+  const models = vi.spyOn(OcrModels.prototype, 'prepare').mockResolvedValue(join(f.root, 'ocr'))
+  const { service } = await mount(f.config)
+  const status = await service.request({ action: 'status', requestId: 'status' })
+  expect(status).toMatchObject({ status: { phase: 'idle' }, ocr: { phase: 'idle' } })
+  expect(f.prepare).not.toHaveBeenCalled()
+  expect(models).not.toHaveBeenCalled()
+  await service.ready()
+  expect(f.prepare).toHaveBeenCalledOnce()
+  expect(models).not.toHaveBeenCalled()
+  vi.stubEnv('ZEROWALL_OCR_ACTIVE_MODELS_ROOT', undefined)
+  try {
+    await expect(service.readyOcr()).resolves.toMatchObject({ modelRoot: join(f.root, 'ocr') })
+    expect(models).toHaveBeenCalledOnce()
+  } finally { vi.unstubAllEnvs() }
+})
+
+it('prepares core dependencies alone on a confirmed core request', async () => {
+  const f = await fixture()
+  const models = vi.spyOn(OcrModels.prototype, 'prepare').mockResolvedValue(join(f.root, 'ocr'))
+  const { service } = await mount(f.config)
+  await service.request({ action: 'install_runtime', layer: 'core', requestId: 'core', confirm: true })
+  expect(f.prepare).toHaveBeenCalledOnce()
+  expect(models).not.toHaveBeenCalled()
+})
+
+it('persists a confirmed package index and loads it before the first preparation', async () => {
   const f = await fixture(); const first = await mount(f.config)
   await first.service.request({ action: 'configure', requestId: 'configure', mirrorUrl: 'https://packages.example.org/simple', confirm: true })
   const saved = JSON.parse(await readFile(join(f.config.environmentRoot, 'settings.json'), 'utf8'))
@@ -40,6 +67,7 @@ it('persists a confirmed package index and loads it before the next startup prep
   await first.fiber.dispose()
   f.prepare.mockImplementation(function(this: UvRuntime) { expect(this.config.indexUrl).toBe(saved.indexUrl); return Promise.resolve({ root: 'active', executable: 'python', sitePackages: 'packages', snapshotRoot: 'active' }) })
   const second = await mount(f.config)
+  await second.service.ready()
   const status = await second.service.request({ action: 'status', requestId: 'status' })
   expect(status.mirrorUrl).toBe(saved.indexUrl)
 })
@@ -83,7 +111,7 @@ it('reports malformed saved configuration without including its contents and lea
   const body = '{"indexUrl":"https://user:private-value@example.org/?token=secret"'
   const file = join(f.config.environmentRoot, 'settings.json'); await writeFile(file, body)
   const ctx = new Context(); contexts.push(ctx)
-  const fiber = ctx.plugin({ name: 'python-settings-fixture', apply(ctx: Context) { new PythonManagement(ctx, { ...f.config }) } }); await fiber
+  const fiber = ctx.use({ name: 'python-settings-fixture', apply(ctx: Context) { new PythonManagement(ctx, { ...f.config }) } }); await fiber
   await expect(ctx.zerowallPythonManagement.ready()).rejects.toThrow('Python settings are invalid')
   expect(f.prepare).not.toHaveBeenCalled()
   expect(await readFile(file, 'utf8')).toBe(body)

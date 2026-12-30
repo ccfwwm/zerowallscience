@@ -9,6 +9,7 @@ import WebServer from '@deepseek-ai/dsh-host-webserver'
 import * as Connection from '@deepseek-ai/dsh-client-connection'
 import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { WebSocketServer } from 'ws'
 import { assertOfficeSkillsLoadable, smokeDesktopRuntime } from '../scripts/smoke-runtime.ts'
 import { runtimeFixture } from './runtime-fixture.ts'
 
@@ -36,10 +37,10 @@ afterEach(() => {
 })
 
 const loadedSkills = [
-  { name: 'office', bytes: 1317 },
-]
+  'office', 'office-docx', 'office-academic-docx', 'office-pptx', 'office-xlsx', 'office-render', 'office-recalculate', 'office-export-pdf',
+].map(name => ({ name, bytes: 1317 }))
 
-it('uses the private readiness Cookie for every packaged runtime HTTP probe', async () => {
+it('uses the private readiness Cookie for owner requests and checks anonymous rejection', async () => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-smoke-auth-'))
   const ctx = new Context()
   onTestFinished(async () => {
@@ -59,9 +60,21 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
   }))
   const secret = Buffer.alloc(32, 7).toString('base64url')
   const cookie = `dsh-desktop-session=${secret}`
-  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 }).await()
-  await ctx.plugin(Connection).await()
-  await ctx.plugin(DesktopAuthentication, { readSecret: () => secret }).await()
+  await ctx.use(WebServer, { host: '127.0.0.1', port: 0 }).await()
+  await ctx.use(Connection).await()
+  await ctx.use(DesktopAuthentication, { readSecret: () => secret }).await()
+  const sockets = new WebSocketServer({ noServer: true })
+  ctx.effect(() => () => { sockets.close() })
+  ctx.effect(() => ctx.webServer.registerUpgrade({
+    path: '/sidebar/ws/agent-opens',
+    handler: (request, socket, head, peer) => {
+      if (peer?.principal.kind !== 'owner' || request.headers.cookie !== cookie) {
+        socket.destroy()
+        return
+      }
+      sockets.handleUpgrade(request, socket, head, client => sockets.emit('connection', client, request))
+    },
+  }))
   const requests: { path: string | undefined; cookie: string | undefined }[] = []
   ctx.on('webserver/request', async (request, _response, next) => {
     requests.push({ path: request.url, cookie: request.headers.cookie })
@@ -71,6 +84,7 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
     handler(request, response) {
       const path = request.url
       if (path === '/') response.end('<html>packaged fixture</html>')
+      else if (path === '/sidebar/bundle/editor.js') response.writeHead(200, { 'content-type': 'text/javascript' }).end()
       else if (path === '/desktop-smoke') response.end('plugin route ready')
       else if (path === '/desktop-smoke-install') response.end('{}')
       else if (path === '/desktop-smoke-installed') response.end('installed plugin ready')
@@ -106,11 +120,12 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
   vi.spyOn(console, 'log').mockImplementation(() => {})
   await smokeDesktopRuntime(join(root, 'payload'), process.execPath, runtime, {}, resources)
   expect(requests.map(request => request.path)).toEqual([
-    '/', '/desktop-smoke', '/desktop-smoke-install', '/desktop-smoke-installed', '/desktop-smoke-skills',
+    '/', '/sidebar/bundle/editor.js', '/sidebar/bundle/editor.js', '/desktop-smoke', '/desktop-smoke-install', '/desktop-smoke-installed', '/desktop-smoke-skills',
     '/desktop-smoke-office/docx', '/desktop-smoke-office/xlsx', '/desktop-smoke-office/pptx',
     '/desktop-smoke-office-operations/docx', '/desktop-smoke-office-operations/xlsx', '/desktop-smoke-office-operations/pptx',
   ])
-  expect(requests.every(request => request.cookie === cookie)).toBe(true)
+  expect(requests[2]?.cookie).toBeUndefined()
+  expect(requests.every((request, index) => index === 2 || request.cookie === cookie)).toBe(true)
   expect(boundary.stop).toHaveBeenCalledOnce()
   expect(smokeHome).toBeDefined()
   expect(existsSync(smokeHome!)).toBe(false)
@@ -128,8 +143,8 @@ describe('assertOfficeSkillsLoadable', () => {
     )
   })
 
-  it('rejects results missing the office skill', () => {
-    const results = [{ name: 'office-docx', bytes: 4543 }]
+  it.each(loadedSkills)('rejects results missing the $name skill', ({ name }) => {
+    const results = loadedSkills.filter(skill => skill.name !== name)
     expect(() => { assertOfficeSkillsLoadable(results) }).toThrow(
       `desktop runtime: packaged Office skills are not loadable: ${JSON.stringify(results)}`,
     )

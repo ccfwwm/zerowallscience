@@ -89,11 +89,11 @@ const NS = 'zotero'
  * reveal resolved attachments in the right sidebar.
  *
  * `remote` is the gateway this plugin mounts its own namespace through
- * (`ctx.remote.$mount`). `remote.zotero` is deliberately **absent** here: a
+ * (`ctx.remote.$mount`). `remote:zotero` is deliberately **absent** here: a
  * fiber parks until every declared name resolves, and this plugin is what
  * creates that namespace, so naming it here would park the entry before it
  * could ever mount. The namespace is declared by the UI fiber instead:
- * `ctx.inject(['remote.zotero', …], registerUi)` in `apply`, the official
+ * `ctx.inject(['remote:zotero', …], registerUi)` in `apply`, the official
  * consumer form (`docs/cookbook/adding-a-remote-api.md`, mirrored by
  * `packages/experimental/client-ui-voice-input/src/client/mount.ts` and
  * `packages/experimental/client-ui-claude-code-mods/src/client/mount.ts`).
@@ -555,7 +555,7 @@ function registerLibraryPanelSurfaces(ctx: ClientContext, surfaces: UiSurfaces):
  * tool cards, the `/zotero` command-input projection, the bundle configuration
  * page, the plugin-manager cards, and the conversation tab.
  *
- * Runs on a fiber that declares `remote.zotero`, so the namespace is readable
+ * Runs on a fiber that declares `remote:zotero`, so the namespace is readable
  * through the official dotted form (`ctx.remote.zotero`), the same shape the
  * harness's own client plugins use.
  * @param ctx - the browser plugin context, scoped to the declared services.
@@ -615,7 +615,7 @@ function registerUi(ctx: ClientContext): void {
  * reads it.
  *
  * The two steps are ordered and one owns the other: `$mount` publishes
- * `remote.zotero`, then the UI fiber declares that name and is parked until it
+ * `remote:zotero`, then the UI fiber declares that name and is parked until it
  * resolves. An assembly failure is **not** swallowed: a mount that rejects, or
  * a namespace that never appears, rejects this entry and the harness reports
  * the plugin as failed to load, because a browser half whose status strip can
@@ -637,7 +637,7 @@ export async function apply(ctx: ClientContext): Promise<() => Promise<void>> {
   const disposeRemote = await ctx.remote.$mount(ZOTERO_REMOTE)
   const ui = ctx.inject(
     [
-      'remote.zotero',
+      'remote:zotero',
       'locale',
       'slots',
       'configForms',

@@ -35,10 +35,10 @@ async function boot(providerId: string): Promise<ZoteroServiceType> {
   mock = await MockZotero.start()
   ctx = new Context()
   await mountSessionServices(ctx)
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeExecutor).await()
-  await ctx.plugin(ZoteroService, { baseUrl: mock.baseUrl, provider: providerId })
+  await ctx.use(SystemPrompt, {})
+  await ctx.use(ToolRuntime, {})
+  await ctx.use(NativeExecutor)
+  await ctx.use(ZoteroService, { baseUrl: mock.baseUrl, provider: providerId })
   return ctx.zotero
 }
 

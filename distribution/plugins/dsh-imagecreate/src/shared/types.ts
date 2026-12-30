@@ -1,4 +1,4 @@
-/** Persisted image defaults shared by generation, editing and presentation consumers. */
+/** Persisted image defaults shared by image generation and editing. */
 export interface ImageModelSelection {
   providerId: string
   groupId: string

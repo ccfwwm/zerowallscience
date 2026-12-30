@@ -11,13 +11,13 @@ export { Config } from '../cloud/host/index.js'
  * @param config - Validated AI Cloud settings.
  */
 export function apply(ctx: Context, config: AiCloudConfig): void {
-  ctx.plugin(account)
-  ctx.plugin(cloud, config)
-  ctx.plugin(ZeroWallImages)
+  ctx.use(account)
+  ctx.use(cloud, config)
+  ctx.use(ZeroWallImages)
 }
 export { AiCloudClient, ZeroWallAccountService } from '../account/host/index.js'
 export type { AccountSecretStore } from '../account/host/index.js'
 export { ZeroWallImages } from '../cloud/host/images.js'
-export { AiCloudMediaService, downloadImageBytes, normalizeGeminiImageSize, mediaTarget, publicReferenceURL, normalizeMediaReferences } from '../cloud/host/index.js'
+export { AiCloudMediaService, downloadImageBytes, normalizeGeminiImageSize, publicReferenceURL, normalizeMediaReferences } from '../cloud/host/index.js'
 export { resolveImageProtocol, uniqueMediaModels } from '../account/shared/types.js'
-export type { ZeroWallMedia, MediaRequest, MediaTask, MediaSelection, ZeroWallMediaJobs } from '../cloud/shared/media.js'
+export type { ZeroWallMedia, MediaRequest, MediaTask, MediaSelection } from '../cloud/shared/media.js'

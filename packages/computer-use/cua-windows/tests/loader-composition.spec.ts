@@ -57,7 +57,7 @@ vi.mock('../src/windows-host.ts', async original => ({
   ...await original<typeof import('../src/windows-host.ts')>(), windowsHost: () => 'windows',
 }))
 
-async function setup(allow: boolean, history: number | 'off' = 30_000) {
+async function setup(allow: boolean, history: number | 'off' = 30_000, simulateUserInput = false) {
   native.connect.mockReset().mockImplementation(fixtureChannel)
   native.request.mockReset().mockResolvedValue([])
   native.cleanup.mockReset().mockResolvedValue({})
@@ -69,13 +69,14 @@ async function setup(allow: boolean, history: number | 'off' = 30_000) {
   })
   const configPath = join(directory, 'provider.yml')
   const profile = await readFile(new URL('./fixtures/provider.yml', import.meta.url), 'utf8')
-  await writeFile(configPath, profile + `    recentActivityWindowMs: ${history}\n` + (allow ? '    blockSystemInput: false\n' : ''))
+  const simulation = simulateUserInput ? '    simulateUserInput: true\n' : ''
+  await writeFile(configPath, profile + simulation + `    recentActivityWindowMs: ${history}\n` + (allow ? '' : '    blockSystemInput: true\n'))
   await mountAgentLoopTestDependencies(ctx)
   await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(ComputerUseRegistry)
-  await ctx.plugin(SubprocessLocal)
+  await ctx.use(ComputerUseRegistry)
+  await ctx.use(SubprocessLocal)
   ctx.baseUrl = `${pathToFileURL(directory).href}/`
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   Object.assign(ctx.loader.builtins, { include: Include, 'windows-provider': WindowsProvider })
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
@@ -99,6 +100,8 @@ async function setup(allow: boolean, history: number | 'off' = 30_000) {
 it.each([false, true])('shows and dispatches explicit Windows system input only when allowed=%s', async (allow) => {
   const { ctx, agent, call } = await setup(allow)
   expect(ctx.tools.get('cua', agent)).toBeDefined()
+  expect(ctx.tools.get('cua')).toBe(ctx.tools.get('cua', agent))
+  expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
   const prompt = await ctx.systemPrompt.assemble({ scope: agent })
   const promptText = prompt.sections.find(section => section.name === 'computer-use:dsh-cua')?.text
   if (promptText === undefined) throw new Error('Windows CUA prompt section is missing')
@@ -120,7 +123,7 @@ it.each([false, true])('shows and dispatches explicit Windows system input only 
   expect((await call({ method: 'getCapabilities', params: {} })).value).toMatchObject({ platform: 'windows', systemInput: allow })
   expect(ctx.cuaAccess.systemInputConfiguration().blocked).toBe(!allow)
 
-  await ctx.plugin(UserQuestions)
+  await ctx.use(UserQuestions)
   const ask = vi.spyOn(ctx.userQuestions, 'ask').mockImplementation(async ({ questions }) => ({
     answers: [{ id: questions[0]!.id, selected: ['Allow for this session'] }],
   }))
@@ -136,8 +139,16 @@ it.each([false, true])('shows and dispatches explicit Windows system input only 
   native.request.mockClear()
   if (allow) {
     const params = { ...key, useSystemInput: true }
-    expect((await call({ method: 'pressKey', params })).isError).toBe(false)
+    native.request.mockRejectedValueOnce(new NativeError('FOREGROUND_DENIED', 'Windows refused foreground access'))
+    const deniedActivate = await call({ method: 'pressKey', params })
+    expect(deniedActivate.isError).toBe(true)
+    expect(JSON.stringify(deniedActivate.content)).toContain('SYSTEM_INPUT_APPROVED')
+    expect(JSON.stringify(deniedActivate.content)).toContain('FOREGROUND_DENIED: Windows refused foreground access')
     expect(ask.mock.calls.map(([request]) => request.questions[0]?.id)).toEqual(['cua-system-input'])
+    expect(native.request).toHaveBeenCalledExactlyOnceWith('activate', { appHandle: 'app' }, expect.any(AbortSignal))
+    native.request.mockClear()
+    expect((await call({ method: 'pressKey', params })).isError).toBe(false)
+    expect(ask).toHaveBeenCalledTimes(1)
     expect(native.request).toHaveBeenCalledExactlyOnceWith('pressKey', params, expect.any(AbortSignal), expect.any(String), undefined)
   } else {
     for (const useSystemInput of [false, true]) {
@@ -198,7 +209,7 @@ it('rejects invalid input and forwards application searches with the Windows pro
 it.each(['USER_ACTIVE', 'DESKTOP_QUEUE_TIMEOUT', 'INPUT_GAP_TIMEOUT'])(
   'preserves %s without a second Host dispatch or an extra activity reminder', async (code) => {
     const { ctx, call, step } = await setup(true, 'off')
-    await ctx.plugin(UserQuestions)
+    await ctx.use(UserQuestions)
     ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
     native.request.mockResolvedValueOnce({ appHandle: 'editor', name: 'Editor', running: true,
       authorization: { id: 'a'.repeat(64), name: 'Editor' } })
@@ -214,7 +225,7 @@ it.each(['USER_ACTIVE', 'DESKTOP_QUEUE_TIMEOUT', 'INPUT_GAP_TIMEOUT'])(
   })
 
 async function selectEditor(f: Awaited<ReturnType<typeof setup>>) {
-  await f.ctx.plugin(UserQuestions)
+  await f.ctx.use(UserQuestions)
   f.ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
   native.request.mockResolvedValueOnce({ appHandle: 'app-one', name: 'Editor', running: true,
     authorization: { id: 'a'.repeat(64), name: 'Editor' } })
@@ -232,9 +243,21 @@ it('lets unrelated tools run without starting a native watch reader', async () =
   expect(native.connect).not.toHaveBeenCalled()
 })
 
+it.each([30_000, 'off'] as const)('simulates user input across Sessions of the enabled provider with watches %s', async (history) => {
+  const f = await setup(false, history, true)
+  await selectEditor(f)
+  expect(native.connect.mock.calls.at(-1)?.[0]).toMatchObject({ simulateUserInput: true })
+  const peer = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-windows-loader-peer') })
+  const batch = await f.ctx.tools.execute({ agent: peer.agent, signal: new AbortController().signal,
+    calls: [{ type: 'tool-call', id: brandString<ToolCallId>('peer'), name: 'cua', arguments: '{"method":"listApps","params":{}}' }] })
+  expect(batch.results[0]?.result.isError).toBe(false)
+  expect(native.connect.mock.calls.map(([options]) => options.simulateUserInput)).toEqual([true, true])
+})
+
 it('skips activity collection on a connection with watches off', async () => {
   const f = await setup(false, 'off')
   await selectEditor(f)
+  expect(native.connect.mock.calls[0]?.[0]).not.toHaveProperty('simulateUserInput')
   native.request.mockResolvedValueOnce({ dispatched: true })
   await f.call({ method: 'show', params: { appHandle: 'app-one', windowId: '4' } })
   native.request.mockClear()

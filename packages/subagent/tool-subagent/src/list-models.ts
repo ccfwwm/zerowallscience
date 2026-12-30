@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type LlmRuntime from '@deepseek-ai/dsh-llm'
 import type { LlmProviderInfo } from '@deepseek-ai/dsh-llm'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
-import { parentAgentOptionsForDelegation, SubagentError } from '@deepseek-ai/dsh-subagent'
+import { SubagentError } from '@deepseek-ai/dsh-subagent'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ModelSelectionPolicy } from './model-selection.ts'
 import type {} from './model-selection-settings.ts'
@@ -43,15 +43,15 @@ async function listSubagentModels(
   exec: ToolRunContext,
 ): Promise<string> {
   if (exec.agent === undefined) throw new ToolContextUnavailableError('list_subagent_models requires a calling agent')
-  const routes = ctx.get('subagentModelSelection')?.allowedRoutes()
+  const selection = exec.agent.model.current()
+  const routes = ctx.get('subagentModelSelection')?.allowedRoutes(selection)
   let policy = routes === undefined ? undefined : { routes }
   const selectionEnabled = policy !== undefined
   if (policy === undefined) {
-    const { provider, model } = parentAgentOptionsForDelegation(exec.agent)
-    if (provider === undefined || model === undefined) {
+    if (selection === undefined) {
       throw new ToolContextUnavailableError('cannot discover child LLM routes without a parent provider and model')
     }
-    policy = { routes: [{ provider, model }] }
+    policy = { routes: [selection] }
   }
   const { signal } = exec
   const llm = ctx.get('llm')

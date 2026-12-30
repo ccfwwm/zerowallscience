@@ -30,6 +30,8 @@ State-sensitive cases use Workspace, admission, attachment, and model-stream bar
 
 Plugin-manager and HMR lifecycle switches wait up to `PLUGIN_TOGGLE_SETTLE_MS` (10 seconds) for the Host's profile write and the store's follow-up inventory read, the two steps that republish `aria-checked`; that constant's JSDoc records the measured chain.
 
+Viewport changes call `settleResponsiveLayout` from `support.ts` before reading controls, geometry, or cleanup state: the frame's width observer and the Plugins workspace's compact query commit independently after `setViewportSize`.
+
 Explicit scrolling uses `scrollIntoView` from `support.ts`: it resolves the locator again when its old element detaches and checks connection in the same browser task as native scrolling. Scenarios retain their visibility and geometry assertions after scrolling.
 
 Question-composer resize assertions wait for overflow, the clipping mask, and toggle visibility to agree after CSS scroll timelines update.
@@ -37,6 +39,8 @@ Question-composer resize assertions wait for overflow, the clipping mask, and to
 [The snapshot after closing a sidebar pane](shortcuts-panels.e2e.ts) moves the pointer outside the controls and waits for hover tooltips to close before capture. Keyboard focus remains on the pane.
 
 [The same-origin terminal case](sidebar-terminal.e2e.ts) waits for the UI-triggered Host close operation before checking process termination. It also checks the first window's process, saved bindings and layout after reload.
+
+The fullscreen terminal case waits for `terminalController.watch()` to report more columns for the same terminal ID. It compares the published rows and columns with the output of `stty size` in that shell.
 
 ## These are Host-face tests
 

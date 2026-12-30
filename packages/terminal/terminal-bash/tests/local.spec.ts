@@ -1,5 +1,5 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,7 +38,7 @@ class PassthroughSandbox extends SandboxProvider {
 
 async function stubAgent(ctx: Context, rawId: string): Promise<Agent> {
   const id = brandString<SessionId>(rawId)
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const session = await createUnpublishedSession(ctx, { id })
   const agent: Agent = {
     id, options: {}, session, model: unsupportedModel(),
@@ -46,7 +46,7 @@ async function stubAgent(ctx: Context, rawId: string): Promise<Agent> {
     status: 'idle',
     ctx: scope.ctx,
     send: () => {},
-    followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
+    followup: () => {}, steer: () => {}, inject: () => {}, wake: () => {}, cancel() {},
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
@@ -64,14 +64,14 @@ async function harness(
   // The Agents' Sessions record no directory, so the directory service's default is their workspace.
   provideWorkingDirectoryFixture(ctx, root)
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(TerminalSessionService)
-  await ctx.plugin(PassthroughSandbox)
-  await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: root })
-  await ctx.plugin(LocalSubprocessRuntime)
-  const fiber = await ctx.plugin(ptyLocal, {
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(TerminalSessionService)
+  await ctx.use(PassthroughSandbox)
+  await ctx.use(SandboxPolicyService, { mode, workspaceRoot: root })
+  await ctx.use(LocalSubprocessRuntime)
+  const fiber = await ctx.use(ptyLocal, {
     shellDialect: dialect,
     pollIntervalMs: 10,
     exactProbeAfterMs: 20,
@@ -84,7 +84,7 @@ async function harness(
     maxReadBytes: 16_384,
   })
   const agent = await stubAgent(ctx, `agent-${mode}`)
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, root, agent, fiber, sandbox: ctx.sandbox as PassthroughSandbox }
 }
 

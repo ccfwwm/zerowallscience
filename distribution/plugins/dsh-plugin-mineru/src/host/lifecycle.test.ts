@@ -16,9 +16,10 @@ async function mount(environment?: { ready(): Promise<void>; readVariable(name: 
   ctx.provide('attachments', {} as never)
   if (environment) ctx.provide('zerowallEnvironment', environment as never)
   ctx.provide('systemPrompt', { tools: () => () => {} } as never)
-  await ctx.plugin(ToolsService).await()
-  await ctx.plugin(SkillRegistry).await()
-  const fiber = ctx.plugin({ name: 'mineru-composition', inject, Config, apply }, DEFAULTS)
+  await ctx.use(ToolsService)
+  await ctx.use(await import('@deepseek-ai/dsh-tool-registry-native'))
+  await ctx.use(SkillRegistry)
+  const fiber = ctx.use({ name: 'mineru-composition', inject, Config, apply }, DEFAULTS)
   await fiber.await()
   return { ctx, fiber }
 }

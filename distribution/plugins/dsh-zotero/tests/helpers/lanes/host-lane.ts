@@ -107,16 +107,16 @@ export async function setupHostLane(
       configureCalls.push(config)
     }
   }
-  await ctx.plugin(StubSettings, undefined)
+  await ctx.use(StubSettings, undefined)
   await mountSessionServices(ctx)
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeExecutor).await()
-  if (options.commands === true) await ctx.plugin(StubCommands)
-  if (options.typert === true) await ctx.plugin(TypertRegistry)
+  await ctx.use(SystemPrompt, {})
+  await ctx.use(ToolRuntime, {})
+  await ctx.use(NativeExecutor)
+  if (options.commands === true) await ctx.use(StubCommands)
+  if (options.typert === true) await ctx.use(TypertRegistry)
   if (options.compose !== undefined) await options.compose(ctx)
   const entry: Options = { baseUrl: mock.baseUrl, ...config }
-  const zoteroFiber = ctx.plugin(ZoteroService, entry)
+  const zoteroFiber = ctx.use(ZoteroService, entry)
   await zoteroFiber
   let callCounter = 0
   return {

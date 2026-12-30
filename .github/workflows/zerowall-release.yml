@@ -1,7 +1,7 @@
 name: ZeroWall Science desktop
 on:
   push:
-    branches: [main]
+    branches: [main, 'build/zerowall-9.3.1']
   workflow_dispatch:
     inputs:
       operation:
@@ -24,6 +24,7 @@ concurrency:
   group: zerowall-${{ inputs.operation == 'promote' && 'production' || (github.event_name == 'push' && 'installer-verification' || github.ref) }}
   cancel-in-progress: false
 env:
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
   CI: '1'
   NODE_OPTIONS: --max-old-space-size=6144
   DSH_CLIENT_TITLE: ZeroWall Science
@@ -90,6 +91,8 @@ jobs:
       - run: node distribution/scripts/restore-mcp-assets.mjs
       - run: node distribution/scripts/sync-update-policy.mjs --check
       - run: pnpm run zerowall:verify-formal
+      - name: Verify the Ciyuan project cards and login renewal
+        run: pnpm --filter @zerowall/dsh-plugin-ai-cloud exec vitest run test/project-tabs.spec.tsx test/account-host.spec.ts
       - name: Verify the Skills registry and the shipped instruction files
         run: |
           node distribution/plugins/dsh-plugin-skills/scripts/sync-registry.mjs --check
@@ -144,7 +147,7 @@ jobs:
 
   build-macos:
     needs: inputs
-    if: needs.inputs.outputs.previous == '' && inputs.operation != 'promote'
+    if: github.ref == 'refs/heads/main' && needs.inputs.outputs.previous == '' && inputs.operation != 'promote'
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -192,10 +195,15 @@ jobs:
           PATH="$tools:$PATH" node -e "require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'])"
       - run: pnpm install --frozen-lockfile
       - name: Resolve the Desktop version from the checked-out manifest
-        run: echo "DSH_CLIENT_VERSION=$(node -p \"require('./apps/desktop/package.json').version\")" >> "$GITHUB_ENV"
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          test -n "$version"
+          echo "DSH_CLIENT_VERSION=$version" >> "$GITHUB_ENV"
       - run: node distribution/scripts/restore-mcp-assets.mjs
       - run: node distribution/scripts/sync-update-policy.mjs --check
       - run: pnpm run zerowall:verify-formal
+      - name: Verify the Ciyuan project cards and login renewal
+        run: pnpm --filter @zerowall/dsh-plugin-ai-cloud exec vitest run test/project-tabs.spec.tsx test/account-host.spec.ts
       - name: Verify the Skills registry and the shipped instruction files
         run: |
           node distribution/plugins/dsh-plugin-skills/scripts/sync-registry.mjs --check

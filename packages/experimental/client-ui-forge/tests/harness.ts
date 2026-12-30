@@ -1,44 +1,40 @@
 import { execFile } from 'node:child_process'
 import { statSync } from 'node:fs'
 import type { Stats } from 'node:fs'
-import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { chmod, writeFile } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
 import { promisify } from 'node:util'
-import { expect } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
-import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
-import { createLiveSession, createUnpublishedSession, createInboxStub, MemorySessionDataService, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ForgeService, { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
-  ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ForgeActionFailure, ForgeCommitList, ForgeFailure,
-  ForgeProvider,
-  ForgeReadiness, ForgeRepository, MergeRequest,
+  ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeActionProvider, ForgeCodeProvider, ForgeCommitList,
+  ForgeDiscussionProvider, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRepository, ForgeReviewProvider, ForgeStatusProvider,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { GH_COMMANDS } from '@deepseek-ai/dsh-experimental-forge-github/src/commands.ts'
 import ForgeSessionService from '@deepseek-ai/dsh-experimental-forge-session'
 import WorktreeService from '@deepseek-ai/dsh-experimental-worktree'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
-import { createAssistantMessage, createToolResultMessage, createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
-import SandboxProvider from '@deepseek-ai/dsh-sandbox'
+import { createAssistantMessage, createToolResultMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
-import type { ConfinedArgv, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
-import SessionStore, { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
-import type { Session, SessionEvent, UserMessage } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import type { Session } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import ForgePanelController from '../src/index.ts'
-import type { Config, ForgePanelState, ForgeWorktreeState } from '../src/index.ts'
-import { CREATED_RECORD } from '@deepseek-ai/dsh-experimental-worktree'
-import { forgeWorktreeProjection, WORKTREE_RECORD } from '../src/worktree.ts'
+import type { Config, ForgePanelState } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { RecordingSandbox, sessionAgent, turnHolder } from '../../worktree/tests/session-harness.ts'
+import type { SandboxRecord, TestAgent } from '../../worktree/tests/session-harness.ts'
+
+export { commitAt, hold, rejectionOf, scratch, sendPrompt, startTurn } from '../../worktree/tests/session-harness.ts'
+export type { SandboxRecord } from '../../worktree/tests/session-harness.ts'
 
 const execute = promisify(execFile)
 
@@ -60,66 +56,17 @@ const GIT = (process.env.PATH ?? '').split(delimiter)
   .map(directory => join(directory, process.platform === 'win32' ? 'git.exe' : 'git'))
   .find(executableFile) ?? 'git'
 
-async function runGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv = {}): Promise<string> {
+/** Run the real Git CLI for fixtures, isolated from the developer's configuration. */
+export async function git(cwd: string, ...args: string[]): Promise<string> {
   const result = await execute(GIT, ['-c', 'core.hooksPath=/dev/null', ...args], {
     cwd,
     env: {
       ...process.env,
       GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '', GIT_CONFIG_PARAMETERS: '', GIT_CONFIG_COUNT: '0',
       GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined,
-      ...env,
     },
   })
   return result.stdout.trim()
-}
-
-/** Run the real Git CLI for fixtures, isolated from the developer's configuration. */
-export async function git(cwd: string, ...args: string[]): Promise<string> {
-  return await runGit(cwd, args)
-}
-
-/**
- * Commit one new file on the checked-out branch with a fixed author and committer date.
- * @param repo - repository path.
- * @param file - new file name inside `repo`; its content is its name.
- * @param date - ISO 8601 author and committer date.
- * @returns the new commit's object name.
- */
-export async function commitAt(repo: string, file: string, date: string): Promise<string> {
-  await writeFile(join(repo, file), `${file}\n`)
-  await git(repo, 'add', file)
-  await runGit(repo, ['commit', '-m', file], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date })
-  return await git(repo, 'rev-parse', 'HEAD')
-}
-
-/**
- * List the local branches of a repository.
- * @param repo - repository path.
- * @returns short branch names in ref name order.
- */
-export async function branches(repo: string): Promise<string[]> {
-  return (await git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/')).split('\n')
-}
-
-/**
- * Await an operation that must fail.
- * @param operation - operation expected to reject.
- * @returns the rejection reason.
- * @throws when the operation fulfills.
- */
-export async function rejectionOf(operation: Promise<unknown>): Promise<unknown> {
-  try {
-    await operation
-  } catch (error: unknown) {
-    return error
-  }
-  throw new Error('the operation fulfilled')
-}
-
-/** A private temporary directory removed by the returned disposer. */
-export async function scratch(prefix: string): Promise<{ path: string; remove: () => Promise<void> }> {
-  const path = await realpath(await mkdtemp(join(tmpdir(), prefix)))
-  return { path, remove: () => rm(path, { recursive: true, force: true }) }
 }
 
 /**
@@ -150,7 +97,7 @@ export async function plainSession(cwd: string): Promise<Session> {
   const id = brandString<SessionId>('forge-git')
   const ctx = new Context()
   try {
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     return await createUnpublishedSession(ctx, {
       id,
       header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd },
@@ -170,13 +117,13 @@ export async function plainSession(cwd: string): Promise<Session> {
  */
 export async function gitContext(record: SandboxRecord, root: string, real = false): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  await ctx.plugin(LocalSubprocessRuntime)
-  if (real) await ctx.plugin(LocalSandbox)
-  else await ctx.plugin(RecordingSandbox, record)
-  await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: root })
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(LocalFileSystem, { cwd: root })
+  await ctx.use(LocalSubprocessRuntime)
+  if (real) await ctx.use(LocalSandbox)
+  else await ctx.use(RecordingSandbox, record)
+  await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: root })
   return ctx
 }
 
@@ -192,59 +139,9 @@ export async function script(path: string, body: string): Promise<string> {
   return path
 }
 
-/**
- * Confinements seen by the recording sandbox; a set `failure` is thrown instead of confining, and a set `gate`
- * delays each recorded confinement until the promise it returns for the argv settles.
- */
-export interface SandboxRecord {
-  readonly calls: { argv: readonly string[]; policy: SandboxPolicy }[]
-  failure: unknown
-  gate: ((argv: readonly string[]) => Promise<void> | undefined) | undefined
-}
-
 /** A fresh record without failure or gate. */
 export function sandboxRecord(): SandboxRecord {
   return { calls: [], failure: undefined, gate: undefined }
-}
-
-/** Sandbox double that records each confinement in its plugin config and returns the argv unchanged. */
-export class RecordingSandbox extends SandboxProvider {
-  constructor(ctx: Context, private readonly record: SandboxRecord) {
-    super(ctx)
-  }
-
-  async confine(argv: readonly string[], policy: SandboxPolicy): Promise<ConfinedArgv> {
-    if (this.record.failure !== undefined) throw this.record.failure
-    this.record.calls.push({ argv, policy })
-    await this.record.gate?.(argv)
-    return { argv: [...argv], enforcement: 'full', denialSignatures: [], runnerFailureRules: [] }
-  }
-}
-
-/** Confinements held by {@link hold}. */
-export interface Hold {
-  /** Settles when the first matching command reaches the sandbox. */
-  readonly reached: Promise<void>
-  /** Let every held and later matching command run. */
-  readonly release: () => void
-}
-
-/**
- * Hold each confinement whose argv contains `argument` until released; other confinements keep the record's previous gate.
- * @param record - sandbox record whose gate is wrapped.
- * @param argument - exact argv element that selects the held commands, such as a Git subcommand.
- * @returns the arrival signal and the release.
- */
-export function hold(record: SandboxRecord, argument: string): Hold {
-  const reached: PromiseWithResolvers<void> = Promise.withResolvers()
-  const released: PromiseWithResolvers<void> = Promise.withResolvers()
-  const previous = record.gate
-  record.gate = (argv) => {
-    if (!argv.includes(argument)) return previous?.(argv)
-    reached.resolve()
-    return released.promise
-  }
-  return { reached: reached.promise, release: () => { released.resolve() } }
 }
 
 /** Repository served by {@link FakeProvider}. */
@@ -290,6 +187,9 @@ export function snapshot(ref: ChangeRequestRef): ChangeRequestSnapshot {
   }
 }
 
+/** A group of a provider whose members a test may add, replace, or delete. */
+export type Writable<T> = { -readonly [K in keyof T]: T[K] }
+
 /** Provider for `https://fake.test/<owner>/<name>.git` remotes and `https://fake.test/<owner>/<name>/pull/<n>` URLs. */
 export class FakeProvider implements ForgeProvider {
   readonly forge = 'fake'
@@ -304,7 +204,7 @@ export class FakeProvider implements ForgeProvider {
   readonly overrides = new Map<number, Partial<ChangeRequestSnapshot>>()
   readinessImpl: (host: string, signal: AbortSignal) => Promise<ForgeReadiness> = () => Promise.resolve({ state: 'ready', message: null, signIn: null })
   /** Every action in call order, such as `ready 7` or `merge 7 squash <sha>`. */
-  readonly actions: string[] = []
+  readonly calls: string[] = []
   /** Outcome of the next actions; undefined reports success. */
   actionResult: ForgeActionFailure | undefined
   /** Patches or failures the change request diff returns, by number; others return a not-found failure. */
@@ -323,13 +223,52 @@ export class FakeProvider implements ForgeProvider {
   readonly commitLists = new Map<number, ForgeCommitList | ForgeFailure>()
   /** Patches or failures between two commits by `<base>..<head>`; others return a not-found failure. */
   readonly comparisons = new Map<string, string | ForgeFailure>()
-  /** Commit listing; a test deletes it to stand for a provider that does not read commits. */
-  commits?: (ref: ChangeRequestRef, signal: AbortSignal) => Promise<ForgeCommitList | ForgeFailure> = (ref: ChangeRequestRef) =>
-    Promise.resolve(this.commitLists.get(ref.number) ?? { code: 'not-found', message: `no commits of #${ref.number}` })
-  /** Comparison of two commits. */
-  compare?: (ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal) => Promise<string | ForgeFailure> =
-    (_ref: ChangeRequestRef, base: string, head: string) =>
-      Promise.resolve(this.comparisons.get(`${base}..${head}`) ?? { code: 'not-found', message: `no comparison ${base}..${head}` })
+
+  readonly status: Writable<ForgeStatusProvider> = {
+    fetch: (refs) => {
+      this.fetches.push(refs.map(ref => ref.number))
+      return Promise.resolve(new Map(refs.map(ref => [
+        changeRequestKey(ref), this.failures.get(ref.number) ?? { ...snapshot(ref), ...this.overrides.get(ref.number) },
+      ])))
+    },
+  }
+
+  readonly actions: Writable<ForgeActionProvider> = {
+    markReady: (ref) => {
+      this.calls.push(`ready ${ref.number}`)
+      return Promise.resolve(this.actionResult)
+    },
+    changeState: (ref, change) => {
+      this.calls.push(`state ${ref.number} ${change}`)
+      return Promise.resolve(this.actionResult)
+    },
+    merge: (ref, request) => {
+      this.calls.push(`merge ${ref.number} ${request.method} ${request.headSha}`)
+      return Promise.resolve(this.actionResult)
+    },
+  }
+
+  /** Code reads; a test deletes `history` to stand for a provider that does not read commits. */
+  readonly code: Writable<ForgeCodeProvider> = {
+    diff: (ref, headSha) => {
+      this.diffs.push(ref.number)
+      this.diffHeads.push(headSha)
+      return Promise.resolve(this.patches.get(ref.number) ?? { code: 'not-found', message: `no diff of #${ref.number}` })
+    },
+    fileText: (_ref, commit, path) =>
+      Promise.resolve(this.texts.get(`${commit}:${path}`) ?? { code: 'not-found', message: `no ${path} at ${commit}` }),
+    fileUrl: (ref, commit, path) => `${pullUrl(ref.number)}/files/${commit}/${path}`,
+    history: {
+      commits: ref => Promise.resolve(this.commitLists.get(ref.number) ?? { code: 'not-found', message: `no commits of #${ref.number}` }),
+      compare: (_ref, base, head) =>
+        Promise.resolve(this.comparisons.get(`${base}..${head}`) ?? { code: 'not-found', message: `no comparison ${base}..${head}` }),
+    },
+  }
+
+  /** Review reads and writes, empty until a test adds members. */
+  readonly review: Writable<ForgeReviewProvider> = {}
+  /** Description, activity, and comments, empty until a test adds members. */
+  readonly discussion: Writable<ForgeDiscussionProvider> = {}
 
   repositoryFromRemote(url: string): ForgeRepository | undefined {
     const [, host = '', owner = '', name = ''] = /^https:\/\/([a-z.]+\.test)\/([^/]+)\/([^/]+?)\.git$/.exec(url) ?? []
@@ -345,13 +284,6 @@ export class FakeProvider implements ForgeProvider {
     return `https://fake.test/${ref.repository.owner}/${ref.repository.name}/pull/${ref.number}`
   }
 
-  fetch(refs: readonly ChangeRequestRef[]): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>> {
-    this.fetches.push(refs.map(ref => ref.number))
-    return Promise.resolve(new Map(refs.map(ref => [
-      changeRequestKey(ref), this.failures.get(ref.number) ?? { ...snapshot(ref), ...this.overrides.get(ref.number) },
-    ])))
-  }
-
   findByHead(repository: ForgeRepository, branch: string): Promise<readonly ChangeRequestRef[]> {
     this.lookups.push(`${repository.owner}/${repository.name} ${branch}`)
     return Promise.resolve((this.heads.get(branch) ?? []).map(number => ({ repository, number })))
@@ -361,178 +293,6 @@ export class FakeProvider implements ForgeProvider {
     this.probes.push(host)
     return this.readinessImpl(host, signal)
   }
-
-  markReady(ref: ChangeRequestRef): Promise<ForgeActionFailure | undefined> {
-    this.actions.push(`ready ${ref.number}`)
-    return Promise.resolve(this.actionResult)
-  }
-
-  changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange): Promise<ForgeActionFailure | undefined> {
-    this.actions.push(`state ${ref.number} ${change}`)
-    return Promise.resolve(this.actionResult)
-  }
-
-  merge(ref: ChangeRequestRef, request: MergeRequest): Promise<ForgeActionFailure | undefined> {
-    this.actions.push(`merge ${ref.number} ${request.method} ${request.headSha}`)
-    return Promise.resolve(this.actionResult)
-  }
-
-  diff(ref: ChangeRequestRef, headSha: string, _signal: AbortSignal): Promise<string | ForgeFailure> {
-    this.diffs.push(ref.number)
-    this.diffHeads.push(headSha)
-    return Promise.resolve(this.patches.get(ref.number) ?? { code: 'not-found', message: `no diff of #${ref.number}` })
-  }
-
-  fileText(_ref: ChangeRequestRef, commit: string, path: string, _signal: AbortSignal): Promise<string | ForgeFailure> {
-    return Promise.resolve(this.texts.get(`${commit}:${path}`) ?? { code: 'not-found', message: `no ${path} at ${commit}` })
-  }
-
-  fileUrl(ref: ChangeRequestRef, commit: string, path: string): string {
-    return `${pullUrl(ref.number)}/files/${commit}/${path}`
-  }
-}
-
-/** An Agent double that counts the turns it would start. */
-export interface TestAgent extends Agent {
-  /** Turns the Agent would have started: a wake while idle, or one latched behind maintenance and replayed when it ends. */
-  readonly wakes: number
-}
-
-/**
- * An idle Agent double that delivers like the Agent loop: `followup` queues the message for the next turn, `steer`
- * and `inject` for the next step, each announces it with `agent/inbox/inserted`, and every delivery but `inject`
- * then wakes the Agent. A wake during maintenance waits and replays when the task ends while a message is still
- * pending; it drives no turns and leaves the inbox to the caller. It runs one maintenance task at a time, refusing
- * another synchronously while one runs, and `cancel` clears the inbox unless told to keep it and aborts the running
- * task's signal with its cause.
- * @param ctx - composition that owns the Agent scope.
- * @param session - Session the Agent drives.
- * @returns the Agent, not yet registered.
- */
-export function testAgent(ctx: Context, session: Session): TestAgent {
-  const scope = ctx.plugin(() => {})
-  const inbox = createInboxStub()
-  let maintenance: Maintenance | undefined
-  let wakes = 0
-  const wake = (): void => {
-    if (maintenance === undefined) wakes++
-    else if (!maintenance.disposed) maintenance.latched = true
-  }
-  const agent: TestAgent = {
-    id: session.id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(), inbox,
-    get wakes() { return wakes },
-    send(message, target, wakeup) {
-      inbox.append(target, message)
-      agentEvents(ctx, agent).emit('agent/inbox/inserted', { message })
-      if (wakeup) wake()
-    },
-    followup(message) { agent.send(message, 'next-turn', true) },
-    steer(message) { agent.send(message, 'next-step', true) },
-    inject(message) { agent.send(message, 'next-step', false) },
-    cancel(cause, options = {}) {
-      if (options.keepInbox !== true) inbox.clear()
-      if (maintenance === undefined) return
-      if (cause.kind === 'disposed') maintenance.disposed = true
-      maintenance.abort.abort(cause)
-    },
-    async whenIdle() {
-      while (maintenance !== undefined) await maintenance.done
-    },
-    runMaintenance(task) {
-      if (maintenance !== undefined) throw new Error(`agent "${session.id}" already has active work`)
-      const current: Maintenance = { abort: new AbortController(), latched: false, disposed: false, done: Promise.resolve() }
-      maintenance = current
-      const running = task(current.abort.signal).finally(() => {
-        maintenance = undefined
-        if (current.latched && !current.disposed && inbox.nextTurn.length + inbox.nextStep.length > 0) wakes++
-      })
-      current.done = running.then(() => undefined, () => undefined)
-      return running
-    },
-  }
-  return agent
-}
-
-/** The maintenance task an {@link testAgent} runs, and the wake it latched. */
-interface Maintenance {
-  readonly abort: AbortController
-  /** Whether a delivery woke the Agent during the task. */
-  latched: boolean
-  /** Whether the Agent's disposal aborted the task, which drops the latched wake. */
-  disposed: boolean
-  /** Settles once the task ends, whatever its outcome. */
-  done: Promise<void>
-}
-
-/** A user prompt. */
-export function prompt(text: string): UserMessage {
-  return createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
-}
-
-/**
- * Queue a user prompt for the next turn and wake the Agent, as the Web Session Remote does.
- * @param agent - receiving Agent.
- * @param text - prompt text.
- */
-export function sendPrompt(agent: Agent, text: string): void {
-  agent.followup(prompt(text))
-}
-
-/**
- * Match the directory notice that entering `path` queues.
- * @param path - directory the notice names.
- * @returns an asymmetric matcher for the notice message.
- */
-export function notice(path: string): unknown {
-  const text: unknown = expect.stringContaining(JSON.stringify(path))
-  return expect.objectContaining({ role: 'user', source: { kind: 'working-directory' }, content: [{ type: 'text', text }] })
-}
-
-/** One step proposal of the Agent loop. */
-export interface StepProposal {
-  readonly turn: number
-  readonly step: number
-  /** Messages removed from the inbox for the step; none when omitted. */
-  readonly messages?: UserMessage[]
-  /** Decision of the listeners after the panel's; entering with `messages` when omitted. */
-  readonly decision?: PreStepDecision
-  /** Turn cancellation; a fresh signal when omitted. */
-  readonly signal?: AbortSignal
-}
-
-/**
- * Run the `agent/pre-step` waterfall that the Agent loop runs before it enters a step.
- * @param ctx - composition whose listeners decide.
- * @param agent - Agent that proposes the step.
- * @param proposal - turn, step, messages, and the decision after the panel's listener.
- * @returns the decision the listeners compose.
- */
-export async function proposeStep(ctx: Context, agent: Agent, proposal: StepProposal): Promise<PreStepDecision> {
-  const messages = proposal.messages ?? []
-  const decision: PreStepDecision = proposal.decision ?? { kind: 'enter', messages }
-  return await agentEvents(ctx, agent).waterfall('agent/pre-step', {
-    modelSelection: { provider: 'mock', model: 'mock' }, messages, turn: proposal.turn, step: proposal.step,
-    signal: proposal.signal ?? new AbortController().signal,
-  }, () => Promise.resolve(decision))
-}
-
-/**
- * Append the start of a turn, as the Agent loop does before it proposes the turn's first step.
- * @param session - live Session receiving the event.
- * @param turn - turn number.
- */
-export function startTurn(session: Session, turn: number): void {
-  session.append('turn/start', { turn })
-}
-
-/**
- * Append the start of a step, as the Agent loop does after an entered proposal.
- * @param session - live Session receiving the event.
- * @param turn - turn number.
- * @param step - step number within the turn.
- */
-export function startStep(session: Session, turn: number, step = 1): void {
-  session.append('step/start', { turn, step })
 }
 
 /** A booted composition without the panel Remote, with one live Session and its idle Agent. */
@@ -542,25 +302,22 @@ export interface Runtime {
   readonly sandbox: SandboxRecord
   readonly session: Session
   readonly agent: TestAgent
-  /** Data of the Session's worktree records in log order. */
-  readonly records: unknown[]
-  /** Data of the worktree service's creation records for the Session, in log order. */
-  readonly created: unknown[]
   /** Fiber of the worktree service, or undefined when it is not mounted. */
-  readonly worktrees: ReturnType<Context['plugin']> | undefined
+  readonly worktrees: ReturnType<Context['use']> | undefined
 }
 
 /** A {@link Runtime} with the panel Remote. */
 export interface Bench extends Runtime {
   /** Fiber of the panel Remote. */
-  readonly panel: ReturnType<Context['plugin']>
-  /** Reads the `forgeWorktree` projection without holding a registration, so the panel's own registration decides its lifetime. */
-  readonly worktreeStates: ProjectionHandle<ForgeWorktreeState>
+  readonly panel: ReturnType<Context['use']>
 }
 
 /** Optional services of a {@link runtime} or {@link bench}. */
 export interface BenchOptions {
-  /** Mount the worktree service. */
+  /**
+   * Mount the worktree service, and make a message entering the next-turn queue wait for the Session's worktree as
+   * the worktree surfaces' Host does, which the panel Remote leaves to that package.
+   */
   readonly worktrees?: boolean
 }
 
@@ -575,36 +332,31 @@ export async function runtime(cwd: string, options: BenchOptions = {}): Promise<
   const provider = new FakeProvider()
   const sandbox = sandboxRecord()
   try {
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(LocalFileSystem, { cwd })
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(RecordingSandbox, sandbox)
-    await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: cwd })
-    await ctx.plugin(WorkingDirectoryService)
-    await ctx.plugin(ForgeService, { activeIntervalMs: 60_000, idleIntervalMs: 60_000, maxBackoffMs: 60_000, fetchTimeoutMs: 1_000 })
-    await ctx.plugin({ inject: ['forge'], apply(child: Context) { child.forge.register(provider) } })
-    await ctx.plugin(ForgeSessionService, {})
+    await ctx.use(SessionStore)
+    await ctx.use(AgentRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(LocalFileSystem, { cwd })
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(RecordingSandbox, sandbox)
+    await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: cwd })
+    await ctx.use(WorkingDirectoryService)
+    await ctx.use(ForgeService, { activeIntervalMs: 60_000, idleIntervalMs: 60_000, maxBackoffMs: 60_000, fetchTimeoutMs: 1_000 })
+    await ctx.use({ inject: ['forge'], apply(child: Context) { child.forge.register(provider) } })
+    await ctx.use(ForgeSessionService, {})
     // forge-github registers these commands in a real composition; the projection re-registers with them.
-    await ctx.plugin({ inject: ['forgeSession'], apply(child: Context) { child.forgeSession.registerCommands(GH_COMMANDS) } })
+    await ctx.use({ inject: ['forgeSession'], apply(child: Context) { child.forgeSession.registerCommands(GH_COMMANDS) } })
     await new Promise((resolve) => { setImmediate(resolve) })
-    const worktrees = options.worktrees === true ? ctx.plugin(WorktreeService, {}) : undefined
-    if (worktrees !== undefined) await worktrees
+    const worktrees = options.worktrees === true ? ctx.use(WorktreeService, {}) : undefined
+    if (worktrees !== undefined) {
+      await worktrees
+      await ctx.use(turnHolder)
+    }
     const session = await createLiveSession(ctx, { id: brandString<SessionId>(`forge-panel-${Math.random().toString(36).slice(2)}`), meta: { cwd } })
-    const records: unknown[] = []
-    const created: unknown[] = []
-    ctx.on('session/event', (target: Session, event: SessionEvent) => {
-      const record = pluginRecordOf(event)
-      if (target !== session) return
-      if (record?.type === WORKTREE_RECORD) records.push(record.data)
-      if (record?.type === CREATED_RECORD) created.push(record.data)
-    })
-    const agent = testAgent(ctx, session)
-    await ctx.agents.register(agent)
-    return { ctx, provider, sandbox, session, agent, records, created, worktrees }
+    const agent = sessionAgent(ctx, session)
+    await registerTestAgent(ctx, agent)
+    return { ctx, provider, sandbox, session, agent, worktrees }
   } catch (error) {
     await ctx.fiber.dispose()
     throw error
@@ -620,16 +372,14 @@ export async function runtime(cwd: string, options: BenchOptions = {}): Promise<
  */
 export async function bench(cwd: string, config: Config = {}, options: BenchOptions = {}): Promise<Bench> {
   const base = await runtime(cwd, options)
-  const panel = base.ctx.plugin(ForgePanelController, config)
+  const panel = base.ctx.use(ForgePanelController, config)
   try {
     await panel
   } catch (error) {
     await base.ctx.fiber.dispose()
     throw error
   }
-  const worktreeStates = await base.ctx.sessionProjections.register(forgeWorktreeProjection)
-  await worktreeStates.dispose()
-  return { ...base, panel, worktreeStates }
+  return { ...base, panel }
 }
 
 /** A panel stream reader that keeps every state it has pulled. */

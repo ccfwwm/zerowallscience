@@ -15,7 +15,7 @@ import type {
   JobErrorCode, JobEvent, JobEventFilter, JobHandle, JobHooks, JobKind, JobOutcome, JobOutputSource, JobSpec, JobView,
 } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry, { type Config as JobsConfig } from '@deepseek-ai/dsh-jobs-local'
-import { createDetachedSession, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, unsupportedModel, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 vi.mock('node:crypto', async (importOriginal) => {
@@ -28,7 +28,6 @@ const randomUuid = vi.mocked(randomUUID)
 declare module '@deepseek-ai/dsh-jobs' {
   interface JobKindMap {
     'test-task': 'test-task'
-    workflow: 'workflow'
   }
 }
 
@@ -36,7 +35,7 @@ const agentScopeDisposers = new WeakMap<Agent, () => Promise<void>>()
 
 async function stubAgent(ctx: Context, rawId: string, presetScope?: ScopeKey): Promise<Agent> {
   const id = brandString<SessionId>(rawId)
-  const scopeFiber = ctx.plugin(() => {})
+  const scopeFiber = ctx.use(() => {})
   // `presetScope` reproduces what `agentPresets.compose` does: the agent gets
   // its own key parented to the standing mount's, so the registry's chain walk
   // reaches that preset's layer.
@@ -59,6 +58,7 @@ async function stubAgent(ctx: Context, rawId: string, presetScope?: ScopeKey): P
     followup: () => {},
     steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
     inject: () => {},
+    wake: () => {},
     cancel() {},
     runMaintenance: <T>(job: (signal: AbortSignal) => Promise<T>) => job(new AbortController().signal),
     whenIdle() { return Promise.resolve() },
@@ -76,7 +76,7 @@ async function disposeAgentScope(agent: Agent): Promise<void> {
 /** Register a stub agent so the registry can resolve it as a live owner. */
 async function liveAgent(ctx: Context, rawId: string, presetScope?: ScopeKey): Promise<Agent> {
   const agent = await stubAgent(ctx, rawId, presetScope)
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 
@@ -121,10 +121,10 @@ function producer(overrides: ProducerOverrides = {}) {
 
 async function harness(config: JobsConfig = {}) {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(LocalJobRegistry, config)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(LocalJobRegistry, config)
   ctx.jobs.attachController('test-controller')
   return ctx
 }
@@ -145,7 +145,7 @@ function collect(ctx: Context, filter: JobEventFilter = { owners: 'all' }, types
  * @param ctx - the context whose scope should own the controller.
  */
 async function attachControllerIn(ctx: Context): Promise<void> {
-  await ctx.plugin({
+  await ctx.use({
     inject: ['jobs'],
     apply(pluginCtx: Context) { pluginCtx.jobs.attachController('tool-jobs') },
   })
@@ -185,7 +185,7 @@ describe('LocalJobRegistry.start', () => {
 
   it('refuses to register while no job controller serves the owner', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalJobRegistry)
+    await ctx.use(LocalJobRegistry)
     expect(() => ctx.jobs.start(producer().spec))
       .toThrow('background jobs unavailable: no job controller serves this agent (load @deepseek-ai/dsh-tool-jobs in its composition)')
     expect(() => ctx.jobs.start(producer().spec)).toThrow(expect.objectContaining(jobError('JOB_CONTROLLER_UNAVAILABLE')))
@@ -193,10 +193,10 @@ describe('LocalJobRegistry.start', () => {
 
   it('refuses an owner whose own composition attaches no controller', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(LocalJobRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(LocalJobRegistry)
     // Two standing preset mounts over one registry; only the first loads the
     // job controls. The second must not inherit the first's open gate.
     const withControls = createScope(ctx, {})
@@ -216,10 +216,10 @@ describe('LocalJobRegistry.start', () => {
 
   it('lets a controller attached without a scope serve every owner', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(LocalJobRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(LocalJobRegistry)
     // The host-plane composition's own controls: no scope, so the global layer
     // holds them and every owner's read includes it.
     await attachControllerIn(ctx)
@@ -240,14 +240,14 @@ describe('LocalJobRegistry.start', () => {
     'rejects invalid maxConcurrentJobsPerOwner config: %s',
     async (maxConcurrentJobsPerOwner) => {
       const ctx = new Context()
-      await expect(ctx.plugin(LocalJobRegistry, { maxConcurrentJobsPerOwner }))
+      await expect(ctx.use(LocalJobRegistry, { maxConcurrentJobsPerOwner }))
         .rejects.toThrow()
     },
   )
 
   it('rejects a non-positive pump interval', async () => {
     const ctx = new Context()
-    await expect(ctx.plugin(LocalJobRegistry, { pumpPollMs: 0 })).rejects.toThrow()
+    await expect(ctx.use(LocalJobRegistry, { pumpPollMs: 0 })).rejects.toThrow()
   })
 
   it('accepts the largest safe integer limit', async () => {
@@ -314,7 +314,7 @@ describe('LocalJobRegistry.start', () => {
   it('buckets by exact owner: a same-session replacement and the unowned bucket count separately', async () => {
     const ctx = await harness({ maxConcurrentJobsPerOwner: 1 })
     const oldOwner = await stubAgent(ctx, 'shared-session')
-    const detachOld = await ctx.agents.register(oldOwner)
+    const detachOld = await registerTestAgent(ctx, oldOwner)
     const oldTask = producer({ owner: oldOwner })
     ctx.jobs.start(oldTask.spec)
 
@@ -325,7 +325,7 @@ describe('LocalJobRegistry.start', () => {
     // instance starts with its own bucket even while the old job runs on.
     await detachOld()
     const replacement = await stubAgent(ctx, 'shared-session')
-    await ctx.agents.register(replacement)
+    await registerTestAgent(ctx, replacement)
     expect(() => ctx.jobs.start(producer({ owner: replacement }).spec)).not.toThrow()
 
     ctx.jobs.start(producer().spec)
@@ -344,7 +344,6 @@ describe('LocalJobRegistry.start', () => {
     expect(second).toMatch(/^bash-[0-9a-f]{16}$/)
     expect(second).not.toBe(first)
     expect(ctx.jobs.start(producer({ kind: 'test-task' }).spec)).toMatch(/^test-task-[0-9a-f]{16}$/)
-    expect(ctx.jobs.start(producer({ kind: 'workflow' }).spec)).toMatch(/^workflow-[0-9a-f]{16}$/)
   })
 
   it('retries a short UUID collision without replacing a live job', async () => {
@@ -457,7 +456,7 @@ describe('LocalJobRegistry reads and settlement', () => {
   it('unregisters event listeners with the contributing fiber (HMR safety)', async () => {
     const ctx = await harness()
     const seen: string[] = []
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
+    const fiber = await ctx.use(Object.assign((inner: Context) => {
       inner.jobs.events.subscribe({ owners: 'all' }, event => void seen.push(event.type))
     }, { inject: ['jobs'] }))
     await fiber.dispose()
@@ -778,7 +777,7 @@ describe('LocalJobRegistry owner isolation', () => {
 
   it('rejects an owned registration when no agent registry is mounted', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalJobRegistry)
+    await ctx.use(LocalJobRegistry)
     ctx.jobs.attachController('test-controller')
     expect(() => ctx.jobs.start({ ...producer().spec, owner: brandString<SessionId>('a') }))
       .toThrow('background job ownership requires the agent registry')
@@ -800,7 +799,7 @@ describe('LocalJobRegistry owner isolation', () => {
     expect(ctx.jobs.list(ghost.id)).toEqual([])
 
     // A later valid registration must still attach cleanup for the live instance.
-    await ctx.agents.register(ghost)
+    await registerTestAgent(ctx, ghost)
     const cancels: (string | undefined)[] = []
     let settle!: (outcome: JobOutcome) => void
     const id = ctx.jobs.start({
@@ -821,10 +820,10 @@ describe('LocalJobRegistry owner isolation', () => {
   it('binds a session id to the agent that is live now, and reads stay keyed by that id', async () => {
     const ctx = await harness()
     const staleOwner = await stubAgent(ctx, 'owner')
-    const unregisterStale = await ctx.agents.register(staleOwner)
+    const unregisterStale = await registerTestAgent(ctx, staleOwner)
     await unregisterStale()
     const currentOwner = await stubAgent(ctx, 'owner')
-    await ctx.agents.register(currentOwner)
+    await registerTestAgent(ctx, currentOwner)
 
     const current = producer({ owner: currentOwner })
     const id = ctx.jobs.start(current.spec)
@@ -911,7 +910,7 @@ describe('LocalJobRegistry owner cleanup', () => {
   it('does not let an old scope cleanup cancel a same-session replacement job', async () => {
     const ctx = await harness()
     const oldOwner = await stubAgent(ctx, 'owner')
-    const detachOld = await ctx.agents.register(oldOwner)
+    const detachOld = await registerTestAgent(ctx, oldOwner)
     const cancels: string[] = []
 
     function start(label: string): JobId {
@@ -930,7 +929,7 @@ describe('LocalJobRegistry owner cleanup', () => {
     start('old job')
     await detachOld()
     const replacement = await stubAgent(ctx, 'owner')
-    await ctx.agents.register(replacement)
+    await registerTestAgent(ctx, replacement)
     const replacementId = start('replacement job')
 
     await disposeAgentScope(oldOwner)
@@ -943,10 +942,10 @@ describe('LocalJobRegistry owner cleanup', () => {
 
   it('registers owner cleanup on the agent scope rather than the jobs fiber', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    const tasksFiber = await ctx.plugin(LocalJobRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    const tasksFiber = await ctx.use(LocalJobRegistry)
     ctx.jobs.attachController('test-controller')
     const owner = await liveAgent(ctx, 'owner')
     const ownerCleanupEffects = () => owner.ctx.fiber.getEffects()
@@ -1011,11 +1010,11 @@ describe('LocalJobRegistry owner cleanup', () => {
 describe('LocalJobRegistry disposal', () => {
   it('cancels live jobs, awaits settlement, and announces the teardown to outside subscribers', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    const fiber = await ctx.plugin(LocalJobRegistry)
-    await ctx.plugin(Object.assign((inner: Context) => {
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    const fiber = await ctx.use(LocalJobRegistry)
+    await ctx.use(Object.assign((inner: Context) => {
       inner.jobs.attachController('test-controller')
     }, { inject: ['jobs'] }))
 
@@ -1043,10 +1042,10 @@ describe('LocalJobRegistry disposal', () => {
 
   it('force-fails a throwing cancel so service disposal does not await producer done', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    const fiber = await ctx.plugin(LocalJobRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    const fiber = await ctx.use(LocalJobRegistry)
     ctx.jobs.attachController('test-controller')
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const seen = collect(ctx, { owners: 'all' }, ['settled'])
@@ -1082,10 +1081,10 @@ describe('LocalJobRegistry disposal', () => {
 
   it('detaches owner effects from still-live agent scopes when the service unloads', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    const tasksFiber = await ctx.plugin(LocalJobRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    const tasksFiber = await ctx.use(LocalJobRegistry)
     ctx.jobs.attachController('test-controller')
     const owner = await liveAgent(ctx, 'owner')
     let settle!: (outcome: JobOutcome) => void
@@ -1109,14 +1108,14 @@ describe('LocalJobRegistry disposal', () => {
 
   it('drops a scoped layer when its registrations dispose', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(LocalJobRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(LocalJobRegistry)
     const standing = createScope(ctx, {})
     // One mount contributes both kinds into the same layer, as `tool-jobs`
     // does; unloading it must leave nothing serving the agents that joined it.
-    const mount = await standing.ctx.plugin({
+    const mount = await standing.ctx.use({
       inject: ['jobs'],
       apply(pluginCtx: Context) {
         pluginCtx.jobs.attachController('tool-jobs')
@@ -1134,10 +1133,10 @@ describe('LocalJobRegistry disposal', () => {
 
   it('detaching the last controller re-arms the register fence', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalJobRegistry)
+    await ctx.use(LocalJobRegistry)
     const detachA1 = ctx.jobs.attachController('a')
     const detachA2 = ctx.jobs.attachController('a') // duplicate name counts independently
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
+    const fiber = await ctx.use(Object.assign((inner: Context) => {
       inner.jobs.attachController('b')
     }, { inject: ['jobs'] }))
 
@@ -1250,7 +1249,7 @@ describe('LocalJobRegistry events', () => {
     const bob = await liveAgent(ctx, 'bob', scopeOf(otherMount.ctx))
     const everyone = collect(ctx, { owners: 'all' }, ['output'])
     const scoped: string[] = []
-    await mount.ctx.plugin({
+    await mount.ctx.use({
       inject: ['jobs'],
       apply(scopedCtx: Context) {
         scopedCtx.jobs.events.subscribe({ owners: 'scope' }, (event) => {
@@ -1697,5 +1696,40 @@ describe('owned job Session lifecycle records', () => {
       append.mockRestore()
       warn.mockRestore()
     }
+  })
+
+  it('tracks attached foreground state and promotes via detach', async () => {
+    const alice = await liveAgent(ctx, 'detach-alice')
+    const bob = await liveAgent(ctx, 'detach-bob')
+    const seen: Array<{ type: string; attached: true | undefined }> = []
+    ctx.jobs.events.subscribe({ owners: 'all' }, (event) => {
+      if (event.type !== 'output') seen.push({ type: event.type, attached: event.job.attached })
+    })
+
+    const p = producer({ owner: alice, cancel: () => { p.settle({ status: 'killed' }) } })
+    const id = ctx.jobs.start({ ...p.spec, attached: true })
+    expect(ctx.jobs.get(id, alice.id).attached).toBe(true)
+    expect(() => { ctx.jobs.detach(id, bob.id) }).toThrow(expect.objectContaining(jobError('JOB_FOREIGN_SESSION')))
+    expect(() => { ctx.jobs.detach(brandString<JobId>('bash-missing'), alice.id) })
+      .toThrow(expect.objectContaining(jobError('JOB_NOT_FOUND')))
+
+    ctx.jobs.detach(id, alice.id)
+    expect(ctx.jobs.get(id, alice.id).attached).toBeUndefined()
+    // Second detach is an idempotent no-op and emits no duplicate event.
+    ctx.jobs.detach(id, alice.id)
+    expect(seen).toEqual([
+      { type: 'registered', attached: true },
+      { type: 'detached', attached: undefined },
+    ])
+  })
+
+  it('projects a trimmed description when non-empty and omits blank ones', () => {
+    const described = producer({ cancel: () => { described.settle({ status: 'killed' }) } })
+    const idWithDesc = ctx.jobs.start({ ...described.spec, description: '  Build workspace packages  ' })
+    expect(ctx.jobs.get(idWithDesc).description).toBe('Build workspace packages')
+
+    const blank = producer({ cancel: () => { blank.settle({ status: 'killed' }) } })
+    const idBlank = ctx.jobs.start({ ...blank.spec, description: '   ' })
+    expect(ctx.jobs.get(idBlank).description).toBeUndefined()
   })
 })

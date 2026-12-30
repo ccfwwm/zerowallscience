@@ -34,7 +34,7 @@ it('offers a new workflow in the update prompt and installs it through the updat
     const scaffold = await launchWebScaffold({ profile: { hmr: false, packages: [], bundles: ['@deepseek-ai/dsh-experimental-plugin-market-bundle'] },
       extraOverlayPath: [fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)), overlay] })
     try {
-      const unregister = scaffold.ctx.pluginMarket.registerSkillInstaller({ installed: async () => installed ? [{ name }] : [],
+      const unregister = scaffold.ctx.pluginMarket.registerSkillInstaller({ installed: async () => installed ? [name] : [],
         install: async (path, names) => {
           expect(names).toEqual([name])
           expect(await readFile(path)).toEqual(archive)

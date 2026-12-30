@@ -15,8 +15,8 @@ const requestSchema = z.object({ source: z.object({
   channel: z.enum(['nightly', 'stable', 'develop']),
   runnerName: z.string(), target: desktopPublishTargetSchema, preset: z.enum(['test', 'production']),
   qualification: z.enum(['signed', 'notarized', 'unsigned', 'unnotarized', 'appimage']),
-}).refine(source => source.target !== 'linux-x64' || (source.preset === 'test' && source.channel === 'nightly' && source.qualification === 'appimage'),
-  'Linux publication requires a test nightly AppImage').refine(source => source.preset === 'test' || /^(?:main|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef),
+}).refine(source => source.target !== 'linux-x64' || source.qualification === 'appimage',
+  'Linux publication requires an AppImage').refine(source => source.preset === 'test' || /^(?:main|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef),
   'Production source must be main or dsh-v*') })
 const jobsSchema = z.array(z.object({ name: z.string(), runner_name: z.string().nullable(), conclusion: z.string().nullable() }))
 
@@ -29,7 +29,7 @@ export interface DesktopPublishRoute {
   readonly channel: 'nightly' | 'stable' | 'develop'
   readonly runnerName: string
   readonly runnerLabel: string
-  readonly target: 'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'
+  readonly target: keyof typeof desktopPackageWorkflows
   readonly preset: 'test' | 'production'
 }
 

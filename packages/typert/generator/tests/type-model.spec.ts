@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { TypertAnalysisError, WorkspaceAnalyzer, WorkspaceCaches } from '../src/analyzer.ts'
-import { FaceModelEmitter } from '../src/emitter.ts'
+import { TypertAnalysisError, WorkspaceAnalyzer, WorkspaceCaches } from '../src/compiler/analyzer.ts'
+import { FaceModelEmitter } from '../src/emit/emitter.ts'
 import type {
   KeywordTypeName,
   MemberModel,
@@ -15,8 +15,8 @@ import type {
   TypeOperatorName,
   TypeTargetModel,
   WorkspaceModel,
-} from '../src/model.ts'
-import { TypeGraphRenderer } from '../src/renderer.ts'
+} from '../src/model/model.ts'
+import { TypeGraphRenderer } from '../src/model/renderer.ts'
 import { WorkspaceTypertGenerator } from '../src/workspace.ts'
 import { copyFixture, emptyWorkspace, pristineFixture, useMemoryWorkspaces } from './type-model-workspace.ts'
 
@@ -938,6 +938,38 @@ describe('WorkspaceAnalyzer', { timeout: 60_000 }, () => {
     )
   })
 
+  it('checks selected source files before projection unless diagnostics are disabled', () => {
+    const root = copyFixture('typert-source-diagnostics-')
+    const file = 'packages/host/src/index.ts'
+    const entry = join(root, file)
+    writeFileSync(entry, `${readFileSync(entry, 'utf8')}\nexport function run(): string { return 123 }\n`)
+    const project = vi.fn(() => ({ roots: [], read: () => 0 }))
+    expect(() => new WorkspaceAnalyzer({ root }).analyzeSources(project)).toThrow(
+      /typert\(host\): packages\/host\/src\/index\.ts:\d+:\d+: TypeScript TS2322/,
+    )
+    expect(project).not.toHaveBeenCalled()
+    expect(new WorkspaceAnalyzer({ root, checkDiagnostics: false }).analyzeSources()[0]?.files).toContain(file)
+    // Client imports the Host entry, but it does not own its diagnostics.
+    expect(new WorkspaceAnalyzer({ root, packages: ['@fixture/client'] }).analyzeSources()[0]?.files)
+      .toContain('packages/client/src/index.ts')
+  })
+
+  it('checks Client sources against the current virtual declarations on every read', () => {
+    const root = copyFixture('typert-client-diagnostics-')
+    const file = 'packages/client/src/index.ts'
+    const proxy = './packages/client/lib/proxy.d.ts'
+    writeFileSync(join(root, file), "import { value } from '../lib/proxy.js'\nexport const result: string = value\n")
+    const analyzer = new WorkspaceAnalyzer({ root, faces: ['client'], checkDiagnostics: true, rejectBuildOutputs: true })
+    const read = (source: string) => analyzer.analyzeSources(undefined, new Map([[proxy, source]]))
+    expect(() => read('export declare const value: number')).toThrow(
+      /typert\(client\): packages\/client\/src\/index\.ts:2:\d+: TypeScript TS2322/,
+    )
+    expect(() => read('export declare const value: ')).toThrow(
+      /typert\(client\): packages\/client\/lib\/proxy\.d\.ts:1:\d+: TypeScript TS1110/,
+    )
+    expect(read('export declare const value: string')[0]?.files).toContain(file)
+  })
+
   it('retains every authored part of a merged interface', () => {
     const root = copyFixture('typert-merged-declaration-')
     const sourcePath = join(root, 'packages/host/src/models.ts')
@@ -1127,6 +1159,24 @@ describe('WorkspaceAnalyzer', { timeout: 60_000 }, () => {
       .toEqual({ faces: [], crossFaceLinks: [] })
   })
 
+  it('exempts a virtual Client declaration only in its own source pass and releases the host on rejection', () => {
+    const root = copyFixture('typert-virtual-declaration-')
+    const file = 'packages/client/lib/proxy.d.ts'
+    const entry = join(root, 'packages/client/src/index.ts')
+    mkdirSync(dirname(join(root, file)))
+    writeFileSync(join(root, file), 'export interface Stale {}\n')
+    writeFileSync(entry, `${readFileSync(entry, 'utf8')}\nimport '../lib/proxy.js'\n`)
+    const caches = new WorkspaceCaches()
+    const release = vi.spyOn(caches, 'releaseHost')
+    const analyzer = new WorkspaceAnalyzer({ root, caches, faces: ['client'], rejectBuildOutputs: true })
+    expect(() => analyzer.analyzeSources()).toThrow(file)
+    const [client] = analyzer.analyzeSources(undefined, new Map([[file, 'export interface Fresh {}\n']]))
+    expect(client?.declarations.filter(item => item.at.file === file).map(item => item.name)).toEqual(['Fresh'])
+    expect(() => analyzer.analyzeSources()).toThrow(file)
+    expect(release.mock.calls).toEqual([['client'], ['client'], ['client']])
+    expect(new WorkspaceAnalyzer({ root, faces: ['client'] }).analyzeSources()).toHaveLength(1)
+  })
+
   it('reads aggregate options and references without expanding include patterns', () => {
     const root = copyFixture('typert-aggregate-include-')
     const aggregatePath = join(root, 'tsconfig.host.json')
@@ -1229,6 +1279,26 @@ describe('WorkspaceAnalyzer', { timeout: 60_000 }, () => {
     })
   })
 
+  it('isolates shared project entries without dropping ordinary Host project files', () => {
+    const root = copyFixture('typert-dual-source-')
+    configureDualRuntimeClient(root, false)
+    const clientEntry = join(root, 'packages/client/src/client.ts')
+    writeFileSync(clientEntry, `${readFileSync(clientEntry, 'utf8')}\nimport '../lib/proxy.js'\n`)
+    const proxy = 'packages/client/lib/proxy.d.ts'
+    mkdirSync(join(root, 'packages/client/lib'))
+    writeFileSync(join(root, proxy), 'export interface Stale {}\n')
+    const local = 'packages/host/src/local.ts'
+    writeFileSync(join(root, local), 'interface Job { run(): void }\nfunction use(job: Job) { job.run() }\n')
+    const analyzer = new WorkspaceAnalyzer({ root, rejectBuildOutputs: true })
+    const [host, client] = analyzer.analyzeSources(undefined, new Map([[proxy, 'export interface Fresh {}\n']]))
+    expect(host?.files).toContain('packages/client/src/index.ts')
+    expect(host?.files).not.toContain('packages/client/src/client.ts')
+    expect(host?.calls.some(call => call.at.file === local)).toBe(true)
+    expect(host?.typeUses.some(use => use.at.file === local && use.enclosing === 'use')).toBe(true)
+    expect(client?.files).toContain('packages/client/src/client.ts')
+    expect(client?.files).not.toContain('packages/client/src/index.ts')
+  })
+
   it('confines explicit face projects to their selected Typert face', () => {
     const root = copyFixture('typert-split-project-')
     configureDualRuntimeClient(root, true)
@@ -1241,6 +1311,73 @@ describe('WorkspaceAnalyzer', { timeout: 60_000 }, () => {
       { face: 'client', name: 'ClientOnlyMarker' },
       { face: 'host', name: 'HostOnlyMarker' },
     ])
+  })
+
+  it('scopes package exports to the project of each face in a shared split package', () => {
+    const root = copyFixture('typert-shared-split-')
+    const packageRoot = join(root, 'packages/shared')
+    mkdirSync(join(packageRoot, 'src'), { recursive: true })
+    writeFileSync(join(packageRoot, 'package.json'), JSON.stringify({
+      name: '@fixture/shared',
+      private: true,
+      type: 'module',
+      exports: {
+        '.': {
+          types: './lib/types/index.d.ts',
+          default: './lib/index.js',
+        },
+        './types': {
+          types: './lib/types/types.d.ts',
+          default: './lib/types.js',
+        },
+      },
+    }, null, 2))
+    writeFileSync(join(packageRoot, 'tsconfig.json'), JSON.stringify({
+      files: [],
+      references: [
+        { path: './tsconfig.host.json' },
+        { path: './tsconfig.client.json' },
+      ],
+    }, null, 2))
+    const project = {
+      extends: '../../tsconfig.base.json',
+      compilerOptions: { rootDir: 'src', outDir: 'lib/types' },
+    }
+    writeFileSync(join(packageRoot, 'tsconfig.host.json'), JSON.stringify({
+      ...project,
+      files: ['src/index.ts', 'src/types.ts'],
+    }, null, 2))
+    writeFileSync(join(packageRoot, 'tsconfig.client.json'), JSON.stringify({
+      ...project,
+      files: ['src/types.ts'],
+    }, null, 2))
+    writeFileSync(join(packageRoot, 'src/types.ts'), [
+      '/** Shared vocabulary. @typert object */',
+      'export interface SharedVocabulary { readonly value: string }',
+      '',
+    ].join('\n'))
+    writeFileSync(join(packageRoot, 'src/index.ts'), "export type { SharedVocabulary } from './types.ts'\n")
+
+    const hostAggregatePath = join(root, 'tsconfig.host.json')
+    const hostAggregate = JSON.parse(readFileSync(hostAggregatePath, 'utf8')) as {
+      references: { path: string }[]
+    }
+    hostAggregate.references.push({ path: './packages/shared/tsconfig.host.json' })
+    writeFileSync(hostAggregatePath, `${JSON.stringify(hostAggregate, null, 2)}\n`)
+    const clientAggregatePath = join(root, 'tsconfig.client.json')
+    const clientAggregate = JSON.parse(readFileSync(clientAggregatePath, 'utf8')) as {
+      references: { path: string }[]
+    }
+    clientAggregate.references.push({ path: './packages/shared/tsconfig.client.json' })
+    writeFileSync(clientAggregatePath, `${JSON.stringify(clientAggregate, null, 2)}\n`)
+
+    const model = new WorkspaceAnalyzer({ root }).analyze()
+    const subpaths = (face: 'host' | 'client'): string[] =>
+      model.faces.find(entry => entry.face === face)?.packages
+        .find(entry => entry.name === '@fixture/shared')?.exports
+        .map(exported => exported.subpath) ?? []
+    expect(subpaths('host')).toEqual(['.', './types'])
+    expect(subpaths('client')).toEqual(['./types'])
   })
 
   it('accepts package export forms while skipping artifact-only rows and unexported packages', { timeout: 180_000 }, () => {

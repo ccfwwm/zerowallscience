@@ -59,7 +59,7 @@ export class StubApproval extends Service {
 export async function approvalLane(config: Options): Promise<HostLane> {
   return await setupHostLane(config, {
     compose: async (ctx) => {
-      await ctx.plugin(StubApproval)
+      await ctx.use(StubApproval)
     },
   })
 }

@@ -24,13 +24,13 @@ it.runIf(process.env.ZEROWALL_LIVE_WORKFLOW_TESTS === '1' && Boolean(process.env
     const broker = vi.spyOn(SecretBrokerClient.prototype, 'get').mockImplementation(async name =>
       name === 'zerowall.mcp.rdatalinux_authorization' ? process.env.R_PLATFORM_MCP_AUTHORIZATION : undefined)
     try {
-      for (const plugin of [LlmRuntime, SessionStore, SessionProjections, SystemPrompt, Tools, AgentRegistry]) await ctx.plugin(plugin).await()
+      for (const plugin of [LlmRuntime, SessionStore, SessionProjections, SystemPrompt, Tools, AgentRegistry]) await ctx.use(plugin)
       const harness = await mountAgentLoopTestHarness(ctx)
-      await ctx.plugin(Store).await()
+      await ctx.use(Store)
       ctx.zerowallMcpConfigurationStore.createMcpServer({ name: 'R live check', serverName: 'zerowallrmcp',
         transport: 'streamable-http', enabled: true, url: 'https://rmcp.chengxunkeji.cn/r-platform/mcp',
         headerRefs: { Authorization: 'R_PLATFORM_MCP_AUTHORIZATION' }, failOnStartupError: true })
-      await ctx.plugin(Mcp, { toolLoading: 'on-demand' }).await()
+      await ctx.use(Mcp, { toolLoading: 'on-demand' })
       const agent = await harness.create(SessionId('workflow-route-live'), { provider: 'fixture', model: 'fixture' }, { cwd: root })
       const signal = AbortSignal.timeout(100_000)
       const admitted = ToolStep.capture(ctx.tools, agent)

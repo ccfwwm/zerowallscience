@@ -20,17 +20,19 @@ describe('plan-mode activation', () => {
       release.resolve(undefined)
       await ctx.fiber.dispose()
     })
-    await memory.plugin(MemorySessionDataService)
+    await memory.use(MemorySessionDataService)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(AgentLoop, {})
     const adapter = new MockAdapter([textResponse('ready')])
     ctx.llm.registerAdapter(['mock'], adapter)
     const seed = await createUnpublishedSession(memory, { id: brandString<SessionId>('plan-seed') })
     seed.append('plan/mode', { active })
-    const { agent } = await ctx.agents.create({
-      sessionId: brandString<SessionId>('initial-plan'), seed: seed.snapshotEvents(),
-      agentOptions: { provider: 'mock', model: 'mock' },
-    })
+    const data = await ctx.sessionData.create(
+      brandString<SessionId>('initial-plan'),
+      undefined,
+      { seed: seed.snapshotEvents() },
+    )
+    const { agent } = await ctx.agents.createFromData(data, { agentOptions: { provider: 'mock', model: 'mock' } })
     const register = ctx.sessionProjections.register.bind(ctx.sessionProjections)
     const spy = vi.spyOn(ctx.sessionProjections, 'register').mockImplementation(async (definition) => {
       const handle = await register(definition)
@@ -41,7 +43,7 @@ describe('plan-mode activation', () => {
       return handle
     })
     onTestFinished(() => { spy.mockRestore() })
-    const fiber = ctx.plugin(PlanModeController, { section: 'Plan the work before executing it.' })
+    const fiber = ctx.use(PlanModeController, { section: 'Plan the work before executing it.' })
     await entered.promise
     const errors: unknown[] = []
     ctx.on('agent/error', ({ error }) => { errors.push(error) })

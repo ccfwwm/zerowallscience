@@ -58,7 +58,7 @@ async function standInAgent(id: SessionId, cwd: string): Promise<Omit<Agent, 'ct
       nextTurn: [], nextStep: [], clear: unsupported, append: unsupported,
       prepend: unsupported, replace: unsupported, remove: unsupported, splice: unsupported,
     },
-    send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel: () => {},
+    send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, wake: () => {}, cancel: () => {},
     whenIdle: () => Promise.resolve(),
     runMaintenance: task => task(new AbortController().signal),
   }
@@ -85,20 +85,20 @@ beforeEach(async ({ onTestFinished }) => {
   mkdirSync(deploymentRoot)
   writeFileSync(join(root, 'file.txt'), 'original\n')
   provideWorkingDirectoryFixture(ctx, root)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: deploymentRoot })
-  await ctx.plugin(SandboxedFileSystem, { cwd: deploymentRoot })
-  await ctx.plugin(FsObservationPolicy)
-  await ctx.plugin(ToolFs)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: deploymentRoot })
+  await ctx.use(SandboxedFileSystem, { cwd: deploymentRoot })
+  await ctx.use(FsObservationPolicy)
+  await ctx.use(ToolFs)
   if (!(ctx.fs instanceof SandboxedFileSystem)) throw new Error('the fixture requires the sandboxed filesystem')
   backend = ctx.fs
   const key = await standInAgent(brandString<SessionId>('liveshare-policy-session'), root)
   let minted: Scope | undefined
-  await ctx.plugin(Object.assign(
+  await ctx.use(Object.assign(
     (inner: Context) => { minted = createScope(inner, key) },
     { inject: ['tools', 'fs', 'systemPrompt'] },
   ))
@@ -118,7 +118,7 @@ async function install(kind: AccessKind): Promise<void> {
   if (kind === 'source') {
     const access = installSourceSessionAccess({
       sessionId: agent.id, context: scope.ctx, scope: agent,
-      grantedRoot: await ctx.fs.resolve(root), cwd: root, fs: ctx.fs, tools: ctx.tools,
+      grantedRoot: await ctx.fs.resolve(root), cwd: root, fs: ctx.fs,
       describe: describeTool,
       write: { mayWrite: () => admitted },
       resolvePolicy: () => ctx.sandboxPolicy.resolve({ session: agent.session }),
@@ -129,8 +129,7 @@ async function install(kind: AccessKind): Promise<void> {
       },
     })
     disposeAccess = () => { access.dispose() }
-    expect(access.readConfined).toBe(true)
-    expect(access.writeConfined).toBe(true)
+    expect(access.tier).toBe('write')
   } else {
     disposeAccess = await installForkEnforcementForAgent(ctx, agent.id, scope.ctx, agent.session, {
       forks, describe: describeTool, write: true, authorized: () => admitted,
@@ -157,7 +156,7 @@ function intentBarrier() {
     entered.resolve(undefined)
     await released.promise
     return next()
-  }, true)
+  }, { prepend: true })
   return { entered: entered.promise, release: () => { released.resolve(undefined) }, dispose }
 }
 
@@ -233,14 +232,14 @@ describe('LiveShare current write policy', () => {
     let refreshes = 0
     const access = installSourceSessionAccess({
       sessionId: agent.id, context: scope.ctx, scope: agent,
-      grantedRoot: await ctx.fs.resolve(root), cwd: root, fs: ctx.fs, tools: ctx.tools,
+      grantedRoot: await ctx.fs.resolve(root), cwd: root, fs: ctx.fs,
       describe: describeTool,
       write: { mayWrite: () => { mayWriteChecks += 1; return tier === 'write' } },
       refreshAuthorization: async () => { refreshes += 1 },
       resolvePolicy: () => ctx.sandboxPolicy.resolve({ session: agent.session }),
     })
     disposeAccess = () => { access.dispose() }
-    expect(access.writeConfined).toBe(true)
+    expect(access.tier).toBe('write')
     const path = join(root, 'file.txt')
     expect((await call('read', { file_path: path })).isError).toBe(false)
     const refreshesBefore = refreshes

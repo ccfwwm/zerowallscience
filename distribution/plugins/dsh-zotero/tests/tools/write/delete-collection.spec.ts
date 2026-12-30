@@ -217,7 +217,7 @@ describe('zotero_delete_collection preview', () => {
     await lane.teardown()
     lane = await approvalLane({ writeEnabled: true })
     resetApprovalStub()
-    await lane.ctx.plugin(ApprovingQuestions)
+    await lane.ctx.use(ApprovingQuestions)
     const scripted = lane.ctx.get('userQuestions') as unknown as ApprovingQuestions
 
     lane.mock.route('GET', '/api/users/0/collections', (_req, res, helpers) => {

@@ -26,13 +26,13 @@ Status: implemented
 
 `ReadonlySessionData` 是一个 Session 经校验、深冻结的 header、继承的分叉切点、已提交事件日志以及由日志派生的读取。`readEvents(range)` 与 `readonlyView()` 是稳定读法；`eventAt` 与 `snapshotEvents` 仍是过渡读法，只给投影注册表使用。`SessionData` 增加由 `Session` 类驱动的写侧：校验之后的 `append(events)`、把存储尚未收到的事件写出的 `flush()`，以及幂等的 `close()`——释放写句柄而视图保持可读。可写数据由取得它的一方拥有，在拆除时以 `close()` 释放；它在任何 `Session` 被构造之前就已存在，并且可以被持久地写入种子。
 
-数据层的状态计算是[Session 状态归属](2026-12-07-session-state-ownership.zh.md)的 State Map：一个 `SessionStateDefinition<K, S>`——一个 `key`、一个 `init(header, inheritedEventCount)`，以及一个纯函数 `apply(state, event)`（事件不改变状态时返回同一引用）——登记到服务上，经 `getState(key)` 按 key 读取，它对数据的已提交事件做增量折叠。`apply` 是纯转移：事件改变状态时它只分配下一个状态对象，从不冻结该对象。`getState` 返回数据内部持有的引用，不做冻结；调用方必须把返回的状态视为只读。需要不可变内核视图的代码通过 `Session.requestHeader()` 或 `Session.requestContext()` 读取。本次变更交付的是收定义的 `evaluateState(definition)`：按定义对象为键的本地折叠，不涉及登记；State Map 取代了它。
+数据层的状态计算是[Session 状态归属](2026-12-07-session-state-ownership.zh.md)的 State Map：一个 `SessionStateDefinition<K, S>`——一个 `key`、一个 `init(header, inheritedEventCount)`，以及一个纯函数 `apply(state, event)`（事件不改变状态时返回同一引用）——登记到服务上，经 `getState(key)` 按 key 读取，它对数据的已提交事件做增量折叠。`apply` 是纯转移：事件改变状态时它只分配下一个状态对象，从不冻结该对象。`getState` 返回数据内部持有的引用，不做冻结；调用方必须把返回的状态视为只读。需要不可变内核视图的代码通过 `Session.requestHeader()` 或 `Session.requestContext()` 读取。
 
 ### 持久化 provider
 
 `PersistedSessionDataService extends SessionDataService`；它实现 protected `createData(header, options)` 钩子与写入/读取 `open` 重载。
 
-- 基类的 `create(id, meta, options)` 先用 `buildSessionHeader` 构建当前格式头部，`create(header, options)` 接受完整头部；provider 的 protected `createData(header, options)` 用 `checkSessionLog` 校验 id、header 与 seed，该校验已不再重放 surface。对分叉子会话，它先追加继承的种子标记并运行 `validateSessionLog`，因为存储会在创建时收到完整的子日志，绝不能存下无法重放的日志。随后它创建存储句柄；没有挂载后端时则完全留在内存中。
+- 基类的 `create(id, meta, options)` 先用 `buildSessionHeader` 构建当前格式头部，`create(header, options)` 接受完整头部；provider 的 protected `createData(header, options)` 用 `checkSessionLog` 校验 id、header 与 seed，该校验已不再重放 surface。对分叉子会话，它先追加继承的种子标记并运行 `validateSessionLog`，因为存储会在创建时提交完整的子日志，绝不能存下无法重放的日志；它只把父前缀之后的事件交给存储，后端从父会话的已存储日志取得该前缀。随后它创建存储句柄；没有挂载后端时则完全留在内存中。
 - `open(id, { mode: 'write' })` 先取得写句柄，从而排除对同一 id 的并发恢复。它读取已存日志，用 `interruptedTurnClosers` 为被中断的最后一轮合成 closers，校验修补后的日志，并在任何 Session 存在之前把 closers 写盘。
 - `open(id, { mode: 'read' })` 读取完整日志后立即释放句柄，只在内存里关闭被中断的最后一轮，完成校验，并把校验失败映射为带 `SESSION_DATA_CORRUPT` 错误码的 `HarnessError`。它返回记录 `persistedEventCount` 的快照。
 
@@ -40,7 +40,7 @@ Status: implemented
 
 ### Agent 会话从数据开始
 
-`AgentLoop.createAgent` 与 `AgentLoop.create` 调用 `ctx.sessionData.create(id, meta, options)`（由服务构建 header），并把结果交给 `ctx.sessions.prepare(data, { mode: 'create' })`；随后 loop 在自己的有序事务内负责 flush、enter、announce 与 agent teardown。`resume` 以写模式打开已存数据，用 `mode: 'restore'` 准备，刷新后初始化 Agent。Store 的 `create(data, { mode })` 为 loop 之外的调用方提供同步 enter/announce 便利；调用方仍负责数据 flush 与 close。
+`AgentFactory.start` 通过 `ctx.sessionData.create(id, meta, options)` 新建数据，接管调用方传给 `ctx.agents.createFromData` 的可写数据，或以可写方式打开已存储的数据。循环调用 `ctx.sessions.prepare(data, { mode })` 时，新建和接管数据用 `'create'`，重新打开数据用 `'restore'`。循环负责刷盘、登记、发布与拆除。循环外的调用方也使用 `prepare`，执行 `await data.flush()` 后依次调用 `ctx.sessions.enter(session)` 和 `ctx.sessions.announce(session)`。调用方负责后续刷盘，并在拆除后调用 `data.close()`。
 
 surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独立校验一份日志，不再接触 surface；Session Store 里的 `replaySurfaceEvents` 驱动校验器。因此对于有多处非法的日志，最先报告的错误可能与先前逐事件交错的校验不同。
 
@@ -78,7 +78,7 @@ surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独�
 - Session Store 通过稳定键读取两项请求状态。
 - 四个私有折叠字段与两段手写循环由两个内核状态定义取代；类保留 `frozenHeader` 与 `frozenContext`，以便把每个新内核状态只冻结一次，随后把同一个对象交给读者。
 - 持久化格式没有任何变化：header、事件、标记与 closers 的写出方式与之前完全相同。
-- 本系列同时携带一个单独评审过的 PR 带来的空种子行为变化，记录在它自己的升级指南中。
+- 本系列同时携带空种子行为变化，记录在它自己的[升级指南](../../../../docs/upgrade-guide/v0.2.3-alpha.3/session-empty-seed/guide.zh.md)中。
 
 ## 相关
 

@@ -44,7 +44,7 @@ async function bench(
   const openSession = vi.fn<(sessionId: string) => void>()
   const ctx = new Context()
   provideViewerLocale(ctx, language)
-  const fiber = ctx.plugin({
+  const fiber = ctx.use({
     inject: [...inject],
     apply,
   })
@@ -209,7 +209,7 @@ describe('viewer page state lifetime', () => {
   it('leaves the page stores to the mount that replaced it', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('the share is not read here'))))
     const page = await bench()
-    const successor = page.ctx.plugin({ inject: [...inject], apply })
+    const successor = page.ctx.use({ inject: [...inject], apply })
     await successor.await()
     // The replaced page's delayed teardown must not wipe what its successor already read.
     viewerCapabilities.set({ mode: 'write' })
@@ -259,20 +259,20 @@ describe('viewer session plugin', () => {
         try {
           listRows(page, { ownFork: false, shared: false })
           await vi.waitFor(() => {
-            expect(page.blocks.get(SHARED)?.reason).toBe(dictionary['viewer.writeUnavailableNote'])
+            expect(page.blocks.get(SHARED)?.reason).toBe(dictionary['viewer.driveUnavailableNote'])
           })
           const reason = page.blocks.get(SHARED)!.reason
           const editor = render(createElement(DraftEditor, {
             classNames: {}, editor: null, scrollRef: createRef<HTMLDivElement>(), editable: false,
             editorDisabled: true, phase: 'inert', placeholderText: reason, ariaLabel: reason,
-            placeholderSessionId: undefined, renderSlotChain: (_key, _owner, options) => options?.fallback,
+            placeholderSessionId: undefined, renderSlot: () => null, renderSlotChain: (_key, _owner, options) => options?.fallback,
             workspaceTrigger: false, workspacePickerOpen: false, onWorkspaceKeyDown: () => {},
             hint: null, showPlaceholder: true,
           }))
-          expect(editor.getByRole('textbox', { name: dictionary['viewer.writeUnavailableNote'] }).getAttribute('contenteditable'))
+          expect(editor.getByRole('textbox', { name: dictionary['viewer.driveUnavailableNote'] }).getAttribute('contenteditable'))
             .toBe('false')
           expect(editor.container.querySelector('[data-composer-placeholder]')?.textContent)
-            .toBe(dictionary['viewer.writeUnavailableNote'])
+            .toBe(dictionary['viewer.driveUnavailableNote'])
           expect(page.openSession).toHaveBeenCalledWith(SHARED)
           expect(viewerStatus.getSnapshot()).toBe('ready')
           expect(document.getElementById('liveshare-viewer-status')?.style.display).toBe('none')
@@ -300,7 +300,7 @@ describe('viewer session plugin', () => {
       admitted = true
       window.dispatchEvent(new Event('focus'))
       await vi.waitFor(() => { expect(viewerStatus.getSnapshot()).toBe('ready') })
-      expect(page.blocks.get(SHARED)?.reason).toBe(zh['viewer.readonlyNote'])
+      expect(page.blocks.get(SHARED)?.reason).toBe(zh['viewer.driveUnavailableNote'])
       expect(document.getElementById('liveshare-viewer-status')?.style.display).toBe('none')
     } finally { await page.fiber.dispose() }
   })
@@ -414,8 +414,9 @@ describe('viewer session plugin', () => {
       expect(page.blocks.get(SHARED)?.reason).toBe('分享已停止')
       expect(page.blocks.get(CHILD)?.reason).toBe('分享已停止')
 
-      // Expiry reads the same way, and a deployment that cannot fork at all leaves the shared Session
-      // stating that it is read-only.
+      // Expiry reads the same way. A deployment that cannot fork at all does not make a blocked shared
+      // Session claim it is read-only; the missing prompt states sending is unavailable without naming
+      // a cause and asks the viewer to refresh.
       publishViewerCapabilities({
         capabilities: { sessionMode: 'view', sessionModeReason: 'share-expired' },
       })
@@ -423,7 +424,7 @@ describe('viewer session plugin', () => {
       publishViewerCapabilities({
         capabilities: { sessionMode: 'view', sessionModeReason: 'fork-not-implemented' },
       })
-      expect(page.blocks.get(SHARED)?.reason).toContain('仅可查看')
+      expect(page.blocks.get(SHARED)?.reason).toBe(zh['viewer.driveUnavailableNote'])
     } finally {
       await page.fiber.dispose()
     }

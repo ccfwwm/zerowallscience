@@ -29,7 +29,7 @@ export const inject = ['remote'];
 export async function apply(ctx, config) {
   const dispose = await ctx.remote.$mount(contribution);
   ctx.effect(() => dispose);
-  await ctx.plugin(feature, config).await();
+  await ctx.use(feature, config);
 }`,
     resolveDir: root, sourcefile: 'client-entry.js', loader: 'js',
   } : undefined

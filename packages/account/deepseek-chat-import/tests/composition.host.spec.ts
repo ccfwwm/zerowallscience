@@ -9,12 +9,11 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import * as AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentHandle, CreateAgentFromDataOptions } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
 import * as SessionStore from '@deepseek-ai/dsh-session-store'
-import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import * as SessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
@@ -27,12 +26,14 @@ import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import * as TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import * as Workspace from '@deepseek-ai/dsh-workspace'
 import * as DeepseekChatImport from '../src/index.ts'
-import type { AccountExportSource } from '../src/account-export.ts'
 import { ACCOUNT_PATH, UPLOAD_PATH } from '../src/protocol.ts'
-import { CLIENT, fileHost, finishedTask, scriptedAccount } from './helpers/account-source.ts'
+import { CLIENT, fileHost } from './helpers/account-source.ts'
+import { finishedWire, harnessApi, unfinishedWire } from './helpers/harness-api.ts'
+import type { BusinessApiAccount } from '../../deepseek-account/tests/business-api-stand-in.ts'
 import type { ExportSessionFile } from '../src/format.ts'
 import type { DeepseekChatImportLine } from '../src/types.ts'
 import type { PeerId, Principal, RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface PrincipalMap {
@@ -67,12 +68,12 @@ function chat(id: string, leafAt: number): ExportSessionFile {
 }
 
 /**
- * Boot the plugin rows through the Loader with stand-ins for the Connection route registry, the attachment store, and,
- * when `account` is given, the DeepSeek account service.
+ * Boot the plugin rows through the Loader with stand-ins for the Connection route registry and the attachment store.
+ * When `account` is given, the composition also has that stand-in as the DeepSeek account service.
  */
 async function boot(
   saveImage: (input: SaveImageAttachment) => Promise<ImageAttachmentRef> = () => Promise.reject(new Error('unused')),
-  account?: AccountExportSource,
+  account?: BusinessApiAccount,
 ) {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-deepseek-import-loader-')))
   const workspacePath = join(root, 'project')
@@ -128,8 +129,7 @@ async function boot(
     },
   } as never)
   context.provide('attachments', { saveImage } as never)
-  if (account !== undefined) context.provide('deepseekAccount', account as never)
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-session-store', SessionStore],
@@ -157,27 +157,27 @@ async function boot(
   await context.loader.await()
 
   const ctx = context
-  // Stands in for the agent loop: constructs, enters, and announces the Session the import hands over.
+  if (account !== undefined) ctx.provide('deepseekAccount', account.service as never)
   ctx.agents.setFactory({
-    createAgent: () => Promise.reject(new Error('the import creates Agents from data only')),
-    resume: () => Promise.reject(new Error('the import creates Agents from data only')),
-    createFromData: async (ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle> => {
-      const session = ctx.sessions.prepare(data, { mode: options.mode })
+    async start(ownerCtx, request) {
+      if (request.kind !== 'data') throw new Error('the import creates Agents from data only')
+      const { data } = request
+      const session = ctx.sessions.prepare(data, { mode: 'create' })
       // As the agent loop does: store the seed and markers before the Session enters the store.
       await data.flush()
       const leave = ctx.sessions.enter(session)
       ctx.sessions.announce(session)
       const agent = {} as Agent
       Object.assign(agent, { id: session.id, session, status: 'idle', ctx: ownerCtx })
-      await ctx.agents.register(agent)
+      await registerTestAgent(ctx, agent)
       return { agent, dispose: async () => { leave(); await data.close() } }
     },
   })
   const workspace = await ctx.workspaceRegistry.create(workspacePath)
-  const post = (body: Uint8Array): Promise<Response> => {
+  const post = (body: Uint8Array, workspaceId: string = workspace.id): Promise<Response> => {
     const route = routes.get(UPLOAD_PATH)
     if (route === undefined) throw new Error('upload route is not registered')
-    return route.fetch(new Request(`http://127.0.0.1${UPLOAD_PATH}?workspaceId=${workspace.id}`, {
+    return route.fetch(new Request(`http://127.0.0.1${UPLOAD_PATH}?workspaceId=${workspaceId}`, {
       method: 'POST', body: new Uint8Array(body), headers: { 'content-type': 'application/octet-stream' },
     }))
   }
@@ -284,6 +284,9 @@ it('imports an uploaded archive through the registered route into a chosen Works
   }))).text()).rejects.toThrow('registry broken')
   expect(logged).toHaveBeenCalledWith('deepseek-chat-import: import failed', new Error('registry broken'))
   lookup.mockRestore()
+  // An id the registry holds no Workspace for is answered before the archive is read.
+  expect(await lines(await post(new Uint8Array(4097), 'unregistered')))
+    .toEqual([{ type: 'outcome', outcome: { ok: false, error: { reason: 'workspace-not-found', message: 'workspace unregistered does not exist' } } }])
   expect(await lines(await post(new Uint8Array(4097))))
     .toEqual([{ type: 'outcome', outcome: { ok: false, error: { reason: 'too-large', message: 'the archive exceeds 4096 bytes' } } }])
 
@@ -337,8 +340,12 @@ it('imports the export of the signed-in account through the registered account r
   })
   const host = await fileHost((response) => { response.writeHead(200, { 'content-length': String(archive.byteLength) }).end(archive) })
   closers.push(host.close)
-  const account = scriptedAccount({ requests: ['exists'], tasks: [{ status: 'running' }, finishedTask(host.url, 1_700_000_000_000)] })
-  const { ctx, workspace, workspacePath, postAccount } = await boot(undefined, account.source)
+  const api = await harnessApi()
+  closers.push(api.close)
+  api.answers.export = { bizCode: 2 }
+  api.answers.download = [{ bizData: unfinishedWire('PENDING') }, { bizData: finishedWire(host.url, 1_700_000_000) }]
+  api.account.signIn()
+  const { ctx, workspace, workspacePath, postAccount } = await boot(undefined, api.account)
   expect(ctx.get('deepseekChatImport')?.limits(new AbortController().signal)).toEqual({ maxUploadBytes: 4096, maxSessions: 1, account: true })
 
   const answer = await lines(await postAccount())
@@ -365,7 +372,13 @@ it('imports the export of the signed-in account through the registered account r
     await handle.close()
   }
   expect(ctx.workspaceRegistry.get(workspace.id)?.sessionIds).toEqual([sessionId])
-  expect(account.calls.map(([operation, client]) => [operation, client.version])).toEqual([
-    ['request', '1.2.3'], ['task', '1.2.3'], ['task', '1.2.3'],
+  // The sign-in went to the two export routes of the Harness API, each time with the requesting UI.
+  expect(api.requests.map(request => [request.url, request.token, request.locale])).toEqual([
+    ['/api/v0/chat_history/export', 'test-account-token', CLIENT.locale],
+    ['/api/v0/chat_history/download', 'test-account-token', CLIENT.locale],
+    ['/api/v0/chat_history/download', 'test-account-token', CLIENT.locale],
+  ])
+  expect(api.account.asked.map(asked => [asked.domain, asked.client.version])).toEqual([
+    ['harness', '1.2.3'], ['harness', '1.2.3'], ['harness', '1.2.3'],
   ])
 })

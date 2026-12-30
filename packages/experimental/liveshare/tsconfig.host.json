@@ -18,6 +18,7 @@
     { "path": "../../core/agent-default-model" },
     { "path": "../../core/scope" },
     { "path": "../../core/tools" },
+    { "path": "../../boot/plugin-manager" },
     { "path": "../../fs/fs" },
     { "path": "../../llm/llm" },
     { "path": "../../sandbox/sandbox" },
@@ -33,7 +34,7 @@
     { "path": "../../session/session-projection" },
     { "path": "../../session/working-directory" },
     { "path": "../liveshare-protocol/tsconfig.host.json" },
-    { "path": "../../client/modules" },
+    { "path": "../../client/modules/tsconfig.host.json" },
     { "path": "../../host/frontend-static" },
     {
       "path": "../../util/error"

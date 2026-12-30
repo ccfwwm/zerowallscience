@@ -259,7 +259,7 @@ export function apply(ctx: Context, config: ImageSettingsConfig = {}): void {
 
   ctx.tools.register(protocolTool(defineTool({
     name: 'generate_image',
-    description: '生成独立 PNG 与真实回执，适用于普通生图和 PPT/报告配图。从当前对话提取尺寸及画面要求，尺寸已给出就直接调用，不重复确认。GPT/OpenAI 必须用 size 和 quality，质量取用户指定值或当前环境值；确实缺少尺寸时先询问，不能静默传 auto。模型、分组与协议实时读取环境，Gemini 使用 image_size 和 aspect_ratio。修改已有图使用 edit_image。',
+    description: '生成独立 PNG 与真实回执，适用于普通生图和报告配图。从当前对话提取尺寸及画面要求，尺寸已给出就直接调用，不重复确认。GPT/OpenAI 必须用 size 和 quality，质量取用户指定值或当前环境值；确实缺少尺寸时先询问，不能静默传 auto。模型、分组与协议实时读取环境，Gemini 使用 image_size 和 aspect_ratio。修改已有图使用 edit_image。',
     parameters: {
       prompt: { type: 'string', required: true, description: 'Detailed image-generation prompt.' },
       output_path: { type: 'string', required: true, description: 'New PNG path inside the current session working directory.' },

@@ -66,6 +66,8 @@ export interface MarketEngines {
 
 /** One installable version of a plugin. */
 export interface MarketVersion {
+  /** Minimum versions of other independently managed installation bundles. */
+  readonly requires?: Readonly<Record<string, string>>
   /** Exact SemVer version, unique within its plugin. */
   readonly version: string
   /** Publish time of `version` in Unix seconds. */

@@ -9,29 +9,9 @@ import { fileURLToPath } from 'node:url'
 import { finished } from 'node:stream/promises'
 import { expect, it, onTestFinished } from 'vitest'
 
-interface BootMessage {
-  packageManager: { command: string; args: string[]; env: Record<string, string> }
-  python: { executable: string; sitePackages: string; dependenciesRoot: string; wheelhouse: string; bytes: string }
-}
+const hostDirectory = fileURLToPath(new URL('../../desktop-host/', import.meta.url))
 
-const hostCases = [
-  { event: 'disconnect', phase: 'credentials', fail: false },
-  { event: 'shutdown', phase: 'credentials', fail: false },
-  { event: 'invalid-credential', phase: 'credentials', fail: true },
-  { event: 'disconnect', phase: 'startup', fail: false },
-  { event: 'disconnect', phase: 'startup', fail: true },
-  { event: 'shutdown', phase: 'startup', fail: false },
-  { event: 'shutdown', phase: 'startup', fail: true },
-].map(fixture => ({ ...fixture, brokenRuntime: false }))
-
-it.each([
-  ...hostCases,
-  { event: 'disconnect', phase: 'startup', fail: true, brokenRuntime: true },
-])('settles $event during $phase (failure: $fail, runtime missing: $brokenRuntime)', async ({
-  event, phase, fail, brokenRuntime,
-}) => {
-  const root = mkdtempSync(join(tmpdir(), 'desktop-disconnect-'))
-  onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
+function installPayload(root: string, brokenRuntime: boolean) {
   const home = join(root, '便携版 数据')
   const primarySource = join(root, '安装 资源', 'primary-runtime')
   const digest = 'a'.repeat(64)
@@ -47,8 +27,17 @@ it.each([
     payloadDigest: digest, python: '3.12.14', pythonPackages: {},
   }))
   const wheelhouse = join(root, 'operator-wheels')
+  const pnpm = join(root, 'bundled-pnpm.mjs')
+  const nodeBin = join(root, 'bin')
+  const bundledNode = join(primarySource, 'dependencies', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
+  mkdirSync(dirname(bundledNode), { recursive: true })
+  writeFileSync(bundledNode, 'offline Node carrier')
+  writeFileSync(pnpm, '')
+  return { home, primarySource, installed, pythonSuffix, packagesSuffix, wheelhouse, pnpm, nodeBin, bundledNode }
+}
+
+function installHost(root: string, profileBoot: string): string {
   const modules = join(root, 'node_modules', '@deepseek-ai')
-  const hostDirectory = fileURLToPath(new URL('../../desktop-host/', import.meta.url))
   const manifest = JSON.parse(readFileSync(join(hostDirectory, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }
   const stubbed = new Set(['@deepseek-ai/dsh-app-boot', '@deepseek-ai/dsh'])
   for (const name of Object.keys(manifest.dependencies)) {
@@ -72,7 +61,38 @@ it.each([
     export const businessGenerationDependencies = () => ({});
   `)
   writeFileSync(join(modules, 'dsh', 'package.json'), '{"type":"module","exports":{"./profile-boot":"./profile-boot.js"}}')
-  writeFileSync(join(modules, 'dsh', 'profile-boot.js'), `
+  writeFileSync(join(modules, 'dsh', 'profile-boot.js'), profileBoot)
+  const entry = join(root, 'index.js')
+  copyFileSync(join(hostDirectory, 'lib', 'index.js'), entry)
+  return entry
+}
+
+interface BootMessage {
+  packageManager: { command: string; args: string[]; env: Record<string, string> }
+  python: { executable: string; sitePackages: string; dependenciesRoot: string; wheelhouse: string; bytes: string }
+}
+
+const hostCases = [
+  { event: 'disconnect', phase: 'credentials', fail: false },
+  { event: 'shutdown', phase: 'credentials', fail: false },
+  { event: 'invalid-credential', phase: 'credentials', fail: true },
+  { event: 'disconnect', phase: 'startup', fail: false },
+  { event: 'disconnect', phase: 'startup', fail: true },
+  { event: 'shutdown', phase: 'startup', fail: false },
+  { event: 'shutdown', phase: 'startup', fail: true },
+].map(fixture => ({ ...fixture, brokenRuntime: false }))
+
+it.each([
+  ...hostCases,
+  { event: 'disconnect', phase: 'startup', fail: true, brokenRuntime: true },
+])('settles $event during $phase (failure: $fail, runtime missing: $brokenRuntime)', async ({
+  event, phase, fail, brokenRuntime,
+}) => {
+  const root = mkdtempSync(join(tmpdir(), 'desktop-disconnect-'))
+  onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
+  const { home, primarySource, installed, pythonSuffix, packagesSuffix, wheelhouse, pnpm, nodeBin, bundledNode } =
+    installPayload(root, brokenRuntime)
+  const entry = installHost(root, `
     import { readFileSync, writeFileSync } from 'node:fs';
     export function runProfile(options) {
       process.send({ type: 'booting', packageManager: options.packageManager, python: {
@@ -87,7 +107,7 @@ it.each([
           process.off('disconnect', settle);
           process.off('message', onMessage);
           if (${String(fail)}) { reject(new Error('fixture boot failure')); return; }
-          resolve({ ctx: { plugin: async () => {}, effect: () => {}, on: () => {}, inject: () => {},
+          resolve({ ctx: { use: async () => {}, effect: () => {}, on: () => {}, inject: () => {},
             connection: { authenticatedUrl: value => value }, webServer: { port: 19387 } },
             shutdown: { shutdown: async () => writeFileSync(${JSON.stringify(join(root, 'stopped'))}, 'stopped') } });
         };
@@ -97,14 +117,6 @@ it.each([
       });
     }
   `)
-  const entry = join(root, 'index.js')
-  copyFileSync(join(hostDirectory, 'lib', 'index.js'), entry)
-  const pnpm = join(root, 'bundled-pnpm.mjs')
-  const nodeBin = join(root, 'bin')
-  const bundledNode = join(primarySource, 'dependencies', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
-  mkdirSync(dirname(bundledNode), { recursive: true })
-  writeFileSync(bundledNode, 'offline Node carrier')
-  writeFileSync(pnpm, '')
   const child = fork(entry, [root, root, primarySource, pnpm, nodeBin], {
     execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     env: { ...process.env, DSH_HOME: home, DSH_PYTHON_EXECUTABLE: 'stale-interpreter',
@@ -161,9 +173,10 @@ it.each([
       child.once('exit', (code) => { reject(new Error(`Host exited before ${phase}: ${String(code)} ${stderr}`)) })
     })
     if (phase === 'startup') {
-      expect(boot?.packageManager.command).toBe(process.execPath)
+      expect(boot?.packageManager.command).toBe(bundledNode)
       expect(boot?.packageManager.args).toEqual(['--expose-internals', pnpm])
-      expect(boot?.packageManager.env.ELECTRON_RUN_AS_NODE).toBe('1')
+      expect(boot?.packageManager.env.ELECTRON_RUN_AS_NODE).toBeUndefined()
+      expect(boot?.packageManager.env.DSH_DESKTOP_NODE_EXECUTABLE).toBe(bundledNode)
       expect(boot?.packageManager.env.PATH).toBe(`${nodeBin}${delimiter}${process.env.PATH ?? ''}`)
       expect(boot?.python).toEqual({
         executable: join(installed, ...pythonSuffix), sitePackages: join(installed, ...packagesSuffix),
@@ -203,4 +216,55 @@ it.each([
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
     await Promise.all([exited, drained])
   }
+})
+
+it('names the rejected credentials document in the fatal event of a failed startup', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'desktop-credentials-'))
+  onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
+  const { home, primarySource, pnpm, nodeBin } = installPayload(root, false)
+  const document = join(root, '.credentials.yaml')
+  // Startup fails the way the required-entry audit fails it: the provider's own bundle rejects the document and the
+  // rejection is a cause of the startup error. The Host identifies it through another module of the provider package.
+  const entry = installHost(root, `
+    import { parseCredentialsDocument } from '@deepseek-ai/dsh-credentials-local';
+    export async function runProfile() {
+      try {
+        parseCredentialsDocument('version: 1\\nrefs:\\n  1key: sk-fixture-value\\n', ${JSON.stringify(document)});
+      } catch (error) {
+        throw new Error('dsh: startup failed: 1 required plugin did not activate', {
+          cause: new AggregateError([new Error('another entry failed'), error], 'Plugin activation failures'),
+        });
+      }
+    }
+  `)
+  const child = fork(entry, [root, root, primarySource, pnpm, nodeBin], {
+    execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { ...process.env, DSH_HOME: home },
+  })
+  let stderr = ''
+  child.stderr!.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk })
+  const exited = new Promise<number | null>(resolve => child.once('exit', resolve))
+  const drained = finished(child.stderr!, { cleanup: true })
+  const messages: unknown[] = []
+  child.on('message', (message) => {
+    messages.push(message)
+    if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'starting') {
+      child.send({ type: 'desktop-auth', secret: randomBytes(32).toString('base64url') })
+    }
+  })
+  onTestFinished(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    await Promise.all([exited, drained])
+  })
+  const exitCode = await exited
+  expect(child.signalCode).toBeNull()
+  expect(exitCode, stderr).toBe(1)
+  await drained
+  expect(messages).toContainEqual(expect.objectContaining({
+    type: 'fatal',
+    credentialsDocument: { path: document, issue: { kind: 'entry', section: 'refs', line: 3, column: 3 } },
+    // The report keeps the provider's own text, which ends with the recovery advice.
+    diagnostic: expect.stringContaining('Fix the file, or rename it to start with no saved credentials') as string,
+  }))
+  expect(messages).not.toContainEqual(expect.objectContaining({ type: 'ready' }))
+  expect(`${JSON.stringify(messages)}${stderr}`).not.toContain('sk-fixture-value')
 })

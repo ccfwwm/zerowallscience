@@ -1,6 +1,7 @@
 /** Build a signed immutable Host Runtime archive and feed pointer. */
 import { createHash, createPrivateKey, sign } from 'node:crypto'
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { cp, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { c as createTar } from 'tar'
@@ -10,7 +11,8 @@ const { values } = parseArgs({ options: {
   runtime: { type: 'string' }, output: { type: 'string' }, version: { type: 'string' }, product: { type: 'string' },
   dsh: { type: 'string' }, protocol: { type: 'string' }, electron: { type: 'string' }, abi: { type: 'string' },
   libreoffice: { type: 'string' }, pnpm: { type: 'string' }, platform: { type: 'string' }, arch: { type: 'string' },
-  python: { type: 'string' },
+  python: { type: 'string' }, component: { type: 'string' }, 'host-node': { type: 'string' },
+  'node-version': { type: 'string' }, tools: { type: 'string' },
   'archive-url': { type: 'string' }, 'key-file': { type: 'string' }, 'key-id': { type: 'string' },
 } })
 
@@ -52,7 +54,7 @@ const runtimeVersion = version('version', values.version)
 const productVersion = version('product', values.product)
 const dshVersion = version('dsh', values.dsh)
 const descriptor = JSON.parse(await readFile(join(runtime, 'desktop-runtime.json'), 'utf8'))
-if (descriptor.release.hostRuntimeVersion !== undefined && descriptor.release.hostRuntimeVersion !== runtimeVersion) {
+if (!values.component && descriptor.release.hostRuntimeVersion !== undefined && descriptor.release.hostRuntimeVersion !== runtimeVersion) {
   throw new Error('host runtime release: bundled and published runtime versions differ')
 }
 const platform = required('platform', values.platform)
@@ -86,8 +88,60 @@ await requireAbsent(latestPath, 'latest feed')
 const stagingDir = await mkdtemp(join(join(output, 'releases'), `.${runtimeVersion}.staging-`))
 try {
   const archivePath = join(stagingDir, 'host-runtime.tgz')
-  await createTar({ gzip: true, file: archivePath, cwd: dirname(runtime), portable: true, mtime: new Date(0) }, [basename(runtime)])
-  const archive = await readFile(archivePath)
+  let components
+  let source = runtime
+  if (values.component !== undefined) {
+    if (!['dsh', 'frontend', 'host-node', 'tool-node', 'pnpm', 'python', 'office'].includes(values.component)) {
+      throw new Error('host runtime release: unrecognized component')
+    }
+    const frontend = JSON.parse(await readFile(join(runtime, 'node_modules/@deepseek-ai/dsh-web-frontend/package.json'), 'utf8'))
+    const tools = values.tools === undefined ? undefined : await realpath(values.tools)
+    const host = values['host-node'] === undefined ? undefined : resolve(values['host-node'])
+    if (tools && (isWithin(tools, await realpath(keyPath)) || isWithin(tools, await realpath(output)))) throw new Error('Tool sources overlap output or signing key')
+    const signingFile = await stat(keyPath)
+    const checkInput = async path => {
+      const file = await stat(path)
+      if (!file.isFile() || (file.dev === signingFile.dev && file.ino === signingFile.ino)) {
+        throw new Error('Only regular files distinct from the signing key can be packaged')
+      }
+    }
+    if (host) {
+      if (!(await lstat(host)).isFile()) throw new Error('Host executable must be a regular file')
+      await checkInput(host)
+    }
+    const primary = tools && JSON.parse(await readFile(join(tools, 'runtime.json'), 'utf8'))
+    if (primary && (primary.arch !== arch || primary.platform !== platform || primary.python !== values.python
+      || primary.pnpm !== values.pnpm)) throw new Error('host runtime release: wrong tool runtime')
+    if (values.component === 'host-node' && !host || ['tool-node', 'python', 'pnpm'].includes(values.component) && !tools) {
+      throw new Error('host runtime release: requested component payload missing')
+    }
+    components = {
+      target: values.component, frontend: version('frontend', frontend.version),
+      hostNode: version('node-version', host ? values['node-version'] : descriptor.release.nodeVersion),
+      toolNode: version('tool-node', primary?.node ?? descriptor.release.nodeVersion),
+      includeHostNode: host !== undefined, includeTools: tools !== undefined,
+    }
+    if (tools || host) {
+      source = join(stagingDir, 'runtime')
+      await cp(runtime, source, { recursive: true, errorOnExist: true, force: false })
+      if (tools) await cp(tools, join(source, 'tools/primary-runtime'), {
+        recursive: true, dereference: true, errorOnExist: true, force: false,
+        async filter(path) {
+          const item = await lstat(path)
+          if (item.isDirectory()) return true
+          if (item.isSymbolicLink() && !isWithin(tools, await realpath(path))) throw new Error('Tool link leaves the runtime directory')
+          await checkInput(path)
+          return true
+        },
+      })
+      if (host) await cp(host, join(source, 'host-node', platform === 'win32' ? 'node.exe' : 'node'), { errorOnExist: true, force: false })
+    }
+  }
+  await createTar({ gzip: true, file: archivePath, cwd: dirname(source), portable: true, mtime: new Date(0) }, [basename(source)])
+  if (source !== runtime) await rm(source, { recursive: true })
+  const archiveHash = createHash('sha256')
+  for await (const chunk of createReadStream(archivePath)) archiveHash.update(chunk)
+  const payload = { path: '.update/host-runtime.tgz', bytes: (await stat(archivePath)).size, sha256: archiveHash.digest('hex') }
   const manifestBody = {
     schemaVersion: 1,
     product: 'zerowall-science',
@@ -102,14 +156,15 @@ try {
     libreOfficeKitVersion: required('libreoffice', values.libreoffice),
     pnpmVersion: version('pnpm', values.pnpm),
     pythonVersion: version('python', values.python),
-    payload: { path: '.update/host-runtime.tgz', bytes: archive.byteLength, sha256: digest(archive) },
+    ...components === undefined ? {} : { components },
+    payload,
   }
   const manifest = signedBody(manifestBody, key)
   await writeFile(join(stagingDir, 'host-runtime.json'), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' })
   const feedBody = { schemaVersion: 1, product: 'zerowall-science', manifest, archiveUrl }
   const feed = signedBody(feedBody, key)
   await writeFile(join(stagingDir, 'release.json'), `${JSON.stringify({ schemaVersion: 1, runtimeVersion, productVersion,
-    archive: { path: basename(archivePath), bytes: archive.byteLength, sha256: digest(archive) },
+    archive: { ...payload, path: basename(archivePath) },
     manifest: { path: 'host-runtime.json', sha256: digest(Buffer.from(JSON.stringify(manifest, null, 2) + '\n')) },
   }, null, 2)}\n`, { flag: 'wx' })
   await requireAbsent(archiveDir, `release ${runtimeVersion}`)

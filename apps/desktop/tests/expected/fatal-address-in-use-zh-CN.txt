@@ -3,4 +3,4 @@ ZeroWall Science 无法使用
 有其他正在运行的 DSH（如其他 dsh web、桌面端），无法同时启动，请退出其他正在运行的 DSH 后重启。
 诊断报告未能保存，反馈问题时可提供此窗口的截图。
 退出
-重启
+重启 zerowallscience

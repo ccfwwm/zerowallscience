@@ -13,7 +13,6 @@ export type DesktopUpdateFailureKind =
   | 'install'
   | 'install-network'
   | 'stop-failed'
-  | 'tasks-changed'
   | 'tasks-unavailable'
   | 'fullscreen-timeout'
 
@@ -40,6 +39,7 @@ export interface HostRuntimeUpdateState {
   readonly phase: 'idle' | 'checking' | 'available' | 'downloading' | 'extracting' | 'verifying' | 'staged' | 'error'
   readonly activeVersion?: string
   readonly candidateVersion?: string
+  readonly changes?: readonly { readonly name: string; readonly from: string; readonly to: string }[]
   readonly message?: string
   readonly downloadedBytes?: number
   readonly totalBytes?: number
@@ -56,7 +56,7 @@ export interface DesktopUpdateBridge {
   restart?(): Promise<void>
   dismiss?(): Promise<void>
   website?(): Promise<void>
-  hostRuntimeCheck(): Promise<void>
+  hostRuntimeCheck(component?: string): Promise<void>
   hostRuntimeStage(): Promise<void>
   hostRuntimeRestart(): Promise<void>
   subscribe(listener: (state: DesktopUpdatePresentation) => void): () => void

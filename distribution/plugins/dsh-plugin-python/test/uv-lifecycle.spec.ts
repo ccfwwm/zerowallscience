@@ -340,6 +340,16 @@ it('cancels a repair before publication and retains the damaged generation for d
   expect(entries.filter(name => name.startsWith('.discarded-'))).toHaveLength(1)
 })
 
+it('reopens a verified topic after restart without installing packages or downloading an interpreter', async () => {
+  const f = await fixture()
+  const topic = await f.runtime.ensureCapability('skill-report', ['six'])
+  const restarted = f.restart()
+  f.command.mockClear()
+  expect(await restarted.resolveCapability('skill-report')).toEqual(topic)
+  expect(f.command.mock.calls.some(([, args, downloads]) => downloads || args[0] === 'venv' || args[1] === 'install')).toBe(false)
+  expect(await restarted.resolveCapability('skill-core')).toEqual(await f.runtime.prepare())
+})
+
 it('resolves capabilities without starting preparation or installing a missing topic', async () => {
   const f = await fixture()
   await expect(f.runtime.resolveCapability('skill-core')).rejects.toThrow('SKILL_DEPENDENCIES_MISSING')

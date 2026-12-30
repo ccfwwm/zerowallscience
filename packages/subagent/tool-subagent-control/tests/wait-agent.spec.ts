@@ -2,11 +2,12 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { agentCarrier, emitAgentEvent } from '@deepseek-ai/dsh-agent'
+import { emitAgentEvent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
+import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
@@ -25,8 +26,8 @@ async function setup() {
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true, systemPrompt: { includeRuntimeContext: false } })
   const harness = await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(SubagentRuntime)
-  const fiber = await ctx.plugin(control)
+  await ctx.use(SubagentRuntime)
+  const fiber = await ctx.use(control)
   const handle = await ctx.agents.create({ sessionId: brandString<SessionId>('waiting') })
   const other = await harness.create(brandString<SessionId>('other'))
   return { ctx, harness, fiber, handle, agent: handle.agent, other }
@@ -170,7 +171,7 @@ describe('wait_agent', () => {
       const { ctx, agent, handle, fiber } = await setup()
       vi.useFakeTimers()
       const listeners = () => ['agent/inbox/inserted', 'agent/disposed'].map(name =>
-        ctx.events.dispatch('emit', [agentCarrier(agent), name, { agent }]).length)
+        ctx.events.dispatch('emit', [scopeTarget(agent, agent), name, { agent }]).length)
       const baseline = listeners()
       const controller = new AbortController()
       const { result } = await startWait(ctx, agent, { timeout_ms: 10_000 }, controller.signal)
@@ -212,7 +213,7 @@ describe('wait_agent', () => {
       return execute(args, exec)
     })
     const { result } = await startWait(ctx, agent)
-    expect(await result).toMatchObject({ isError: true, error: { message: 'cannot create effect on inactive context' } })
+    expect(await result).toMatchObject({ isError: true, error: { message: 'fiber is not live' } })
     await disposal
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -301,7 +302,7 @@ describe('wait_agent', () => {
     expect(await result).toMatchObject({ isError: true, error: { info: { code: 'WAIT_UNAVAILABLE' } } })
     expect(vi.getTimerCount()).toBe(0)
     expect(ctx.tools.get('wait_agent')).toBeUndefined()
-    await ctx.plugin(control)
+    await ctx.use(control)
     agent.inject(input())
     expect(await (await startWait(ctx, agent)).result).toMatchObject({ isError: false, value: { timedOut: false } })
   })

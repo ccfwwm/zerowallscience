@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate'
 import { parse as parseToml } from 'smol-toml'
 import { load as parseYaml } from 'js-yaml'
+import { indexReleases, suiteMembers } from '../plugins/dsh-plugin-skills/scripts/releases.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -144,9 +145,7 @@ export async function main() {
     title: { en: 'Science research skills', zh: '科学研究技能套装' },
     description: { en: '40 scientific skills for literature, databases, genomics and proteins. Requires Python plugin 0.1.4 or later; dependencies are prepared on demand.', zh: '40 项文献、数据库、基因组与蛋白质科研技能。需要 Python 插件 0.1.4 或更新版本，运行依赖按需准备。' },
     url: `https://zerowall.chengxunkeji.cn/stable/catalog/skills/science-research/${source.version}.zip`, bytes: built.archive.length, sha256: digest(built.archive), names: built.revisions.map(row => row.name) }
-  catalog.skills = [...catalog.skills.filter(row => row.id !== 'science-research'), row]
-  await writeFile(catalogPath, json(catalog))
-  await writeFile(resolve(root, 'market/catalog/science-research/manifest.json'), json({ ...source, archive: { bytes: row.bytes, sha256: row.sha256 }, skills: built.revisions }))
+  const prior = catalog.skills.find(entry => entry.id === row.id)
   const resources = resolve(root, 'distribution/plugins/dsh-plugin-skills/resources')
   const bundledRoot = resolve(resources, 'skills/science-research')
   for (const [path, content] of Object.entries(built.files)) {
@@ -155,7 +154,8 @@ export async function main() {
     await writeFile(target, content)
   }
   const bundledCatalogPath = resolve(resources, 'catalog.json')
-  const bundledCatalog = JSON.parse(await readFile(bundledCatalogPath, 'utf8')).filter(entry => entry.topic !== 'science-research')
+  const previous = JSON.parse(await readFile(bundledCatalogPath, 'utf8'))
+  const bundledCatalog = previous.filter(entry => entry.topic !== 'science-research')
   for (const revision of built.revisions) {
     const content = strFromU8(built.files[revision.name + '/SKILL.md'])
     const frontmatter = parseYaml(/^---\n([\s\S]*?)\n---/u.exec(content)[1])
@@ -164,8 +164,14 @@ export async function main() {
       description: frontmatter.description, topic: 'science-research', core: false,
       license: 'Apache-2.0; see skills/science-research/licenses/SKILL_LICENSES.md',
       capabilityId: revision.capabilityId ?? 'base', requirements: capability?.requirements ?? [],
-      source: source.url, sha256: revision.instructionSha256 })
+      source: source.url, sha256: revision.instructionSha256, version: source.version })
   }
+  await indexReleases(resources, bundledCatalog, previous)
+  row.members = suiteMembers({ ...row, members: prior?.members }, bundledCatalog)
+  if (prior) Object.assign(prior, row)
+  else catalog.skills.push(row)
+  await writeFile(catalogPath, json(catalog))
+  await writeFile(resolve(root, 'market/catalog/science-research/manifest.json'), json({ ...source, archive: { bytes: row.bytes, sha256: row.sha256 }, skills: built.revisions }))
   await writeFile(bundledCatalogPath, json(bundledCatalog))
   console.log(json({ archive: destination, bytes: row.bytes, sha256: row.sha256, skills: row.names.length, capabilities: built.capabilities.capabilities.length }))
 }

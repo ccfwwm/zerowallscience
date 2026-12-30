@@ -1,12 +1,7 @@
 /**
- * The controller's admission gate for archived Sessions: an archived
- * Session, or a subagent descendant of one, must not run a model step until
- * it is restored. The work a Session still runs is reported and stopped by
- * its owners — the Agent registry (`turn`), the job registry seam (`job`),
- * the Subagent runtime (`subagent`), and the Schedule plugin (`schedule`) —
- * through the Workspace registry's archive-admission events. The Subagent
- * runtime also checks its retained ancestry before each step, so a released
- * intermediate Session cannot hide an archived ancestor.
+ * Prevent archived Sessions and their descendants from running model steps. Check retained ancestry too
+ * because an intermediate Session may already have been released.
+ * @see [Use this package](../README.md#use-this-package)
  */
 
 import type { Context, Plugin } from '@deepseek-ai/cordis'
@@ -15,7 +10,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-workspace'
 
 /**
- * The gate as a plugin for `ctx.plugin(...)`: it loads once the Agent
+ * The gate as a plugin for `ctx.use(...)`: it loads once the Agent
  * registry, Session store, and Workspace registry are available and unwinds
  * with the plugin's fiber. A late waking delivery to an archived Session — a
  * subagent settlement, a queued follow-up — proposes a step the gate rejects,

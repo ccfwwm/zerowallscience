@@ -1,12 +1,14 @@
 /** Pack and inspect the exact owned npm archives used by the Desktop distribution. */
 import { createHash } from 'node:crypto'
+import { pnpmInvocation } from '../../scripts/pnpm-invocation.ts'
 import { execFileSync } from 'node:child_process'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { packedJson, packedManifest, tarballFiles } from '../../scripts/release/tarball.ts'
 import { assertMinimumCompatibility } from './plugin-compatibility.mjs'
+import { releasePackageDirectories } from './release-packages.mjs'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const formalVersion = value => typeof value === 'string' && /^\d+\.\d+\.\d+$/u.test(value)
 const { values } = parseArgs({ options: { output: { type: 'string' }, packages: { type: 'string' } } })
@@ -15,14 +17,15 @@ const selection = values.packages ? new Set(values.packages.split(/[,\s]+/u).fil
 const manager = process.env.npm_execpath
 if (!manager?.includes('pnpm')) throw new Error('Run this script with pnpm run zerowall:pack')
 await mkdir(destination, { recursive: true })
-const directories = [...(await readdir(join(root, 'distribution/plugins'))).filter(name => name !== 'dsh-plugin-online-catalog').map(name => join(root, 'distribution/plugins', name)), join(root, 'distribution/science')]
+const directories = await releasePackageDirectories(root)
 const records = []
 const sources = new Map()
 for (const directory of directories) {
   const source = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'))
   if (selection && !selection.has(source.name)) continue
   if (source.name?.startsWith('@zerowall/')) sources.set(source.name, source)
-  execFileSync(process.execPath, [manager, '--config.ignore-scripts=true', 'pack', '--pack-destination', destination], { cwd: directory, env: { ...process.env, npm_config_ignore_scripts: 'true' }, stdio: 'pipe' })
+  const pack = pnpmInvocation(['--config.ignore-scripts=true', 'pack', '--pack-destination', destination])
+  execFileSync(pack.command, pack.args, { cwd: directory, env: { ...process.env, npm_config_ignore_scripts: 'true' }, stdio: 'pipe' })
   const filename = source.name.replace('@', '').replace('/', '-') + '-' + source.version + '.tgz'
   const archive = join(destination, filename)
   const entries = tarballFiles(archive)
@@ -44,7 +47,6 @@ for (const directory of directories) {
     if (plugin.version !== manifest.version) throw new Error(source.name + ' plugin metadata must match its package version')
     if (plugin.profiles?.includes('preview')) throw new Error(source.name + ' plugin metadata must not declare preview as a release profile')
   }
-  if (manifest.name === '@zerowall/dsh-pptcreate' && entries.some(entry => entry.endsWith('.onnx'))) throw new Error('PPT npm archives must download OCR models after launch.')
   if (manifest.name === '@zerowall/dsh-plugin-skills' && entries.some(entry => entry.includes('/plugin-help/'))) throw new Error('Plugin instructions must be shipped by their owner, without duplicate plugin-help resources.')
   if (manifest.name === '@zerowall/dsh-plugin-python') {
     for (const target of ['darwin-arm64', 'darwin-x64', 'linux-x64']) {

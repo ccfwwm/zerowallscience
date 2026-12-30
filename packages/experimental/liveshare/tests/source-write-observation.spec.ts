@@ -83,6 +83,7 @@ async function standInAgent(id: SessionId, cwd: string): Promise<Omit<Agent, 'ct
     status: 'idle',
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject: () => {},
     cancel: () => {},
@@ -101,18 +102,18 @@ beforeEach(async () => {
 
   ctx = new Context()
   provideWorkingDirectoryFixture(ctx, root)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  await ctx.plugin(FsPolicy)
-  await ctx.plugin(ToolFs)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(LocalFileSystem, { cwd: root })
+  await ctx.use(FsPolicy)
+  await ctx.use(ToolFs)
 
   const key = await standInAgent(brandString<SessionId>(session), root)
   let minted: Scope | undefined
-  await ctx.plugin(Object.assign(
+  await ctx.use(Object.assign(
     (inner: Context) => { minted = createScope(inner, key) },
     { inject: ['tools', 'fs', 'systemPrompt'] },
   ))
@@ -121,7 +122,7 @@ beforeEach(async () => {
   scopeKey = key
   shared = Object.assign(key, { ctx: scope.ctx })
   access = await install(ctx.fs)
-  expect(access.readConfined).toBe(true)
+  expect(access.tier).toBe('write')
 })
 
 /** Install the source-session access layer over one filesystem view of the shared Session. */
@@ -134,7 +135,6 @@ async function install(over: ForkEnforcementFs): Promise<SourceSessionAccessInst
     cwd: root,
     resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: root, sessionId: shared.session.id }),
     fs: over,
-    tools: ctx.tools,
     describe: describeTool,
     write: { mayWrite: () => true },
   })
@@ -189,7 +189,7 @@ describe('bounded write under the observation policy', () => {
   it('confines a turn of the owner while the layer is installed', async () => {
     // The sandbox belongs to the Session, so a turn no viewer started reads and writes through the same
     // bounded path. Disposing the layer is what restores the deployment's own tools.
-    expect(access?.readConfined).toBe(true)
+    expect(access?.tier).toBe('write')
     const path = join(root, 'file.txt')
     const outside = join(dirname(root), 'owner-outside.txt')
 
@@ -228,7 +228,7 @@ describe('bounded write under the observation policy', () => {
     expect(read.isError).toBe(false)
     // Another writer changes the file directly, as a concurrent owner write would.
     const target = await ctx.fs.resolve(join(root, 'file.txt'))
-    await ctx.fs.writeText(target, 'someone else\n')
+    await ctx.fs.writeText(target, 'someone else\n', { createMode: 0o644 })
 
     const result = await call('write', { file_path: join(root, 'file.txt'), content: 'viewer\n' })
 

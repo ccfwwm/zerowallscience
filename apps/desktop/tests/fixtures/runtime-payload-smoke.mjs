@@ -1,4 +1,4 @@
-/** Exercise filtered Desktop native and HTML dependencies under its Electron Node runtime. */
+/** Exercise filtered Desktop native and HTML dependencies under the standalone Host Node runtime. */
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -14,11 +14,21 @@ const runtime = process.argv[2]
 assert.ok(runtime, 'Pass the filtered resources/dsh directory')
 const root = resolve(runtime)
 const descriptor = JSON.parse(readFileSync(join(root, 'desktop-runtime.json'), 'utf8'))
-assert.equal(process.versions.node, descriptor.release.nodeVersion, 'Run with the Electron Node runtime version')
+assert.equal(process.versions.electron, undefined)
+assert.equal(process.env.ELECTRON_RUN_AS_NODE, undefined)
+assert.equal(process.versions.node, descriptor.release.nodeVersion, 'Run with the Host Node runtime version')
 assert.equal(process.platform, descriptor.platform)
 assert.equal(process.arch, descriptor.arch)
 const resourcesRuntime = process.argv[3] ?? join(dirname(root), 'runtime')
+const versions = JSON.parse(readFileSync(join(resourcesRuntime, 'versions.json'), 'utf8'))
+assert.equal(versions.node, process.versions.node)
+assert.equal(versions.nodeAbi, process.versions.modules)
 const requireRuntime = createRequire(join(root, 'package.json'))
+if (root.endsWith(join('app.asar.unpacked', 'dsh')) && (process.platform === 'darwin' || process.platform === 'win32')) {
+  const native = join(dirname(root), 'lib', 'native', `${process.platform}-${process.arch}`)
+  assert.equal(typeof requireRuntime(join(native, 'shared-texture-hop.node')).connect, 'function')
+  assert.equal(typeof requireRuntime(join(native, 'frame-forwarding.node')).create, 'function')
+}
 const scratch = mkdtempSync(join(tmpdir(), 'dsh-runtime-payload-'))
 
 /** Spawn only a fixed Node program and await the terminal's drained exit event. */
@@ -27,12 +37,12 @@ async function checkPty() {
   const script = join(scratch, 'pty.cjs')
   writeFileSync(script, "process.stdout.write('runtime-payload-pty-ok\\n')\n", { flag: 'wx', mode: 0o600 })
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => (
-    /^(?:path|systemroot|windir|comspec|ELECTRON_RUN_AS_NODE)$/iu.test(name)
+    /^(?:path|systemroot|windir|comspec)$/iu.test(name)
   )))
   Object.assign(env, { HOME: scratch, USERPROFILE: scratch, TMP: scratch, TEMP: scratch, TMPDIR: scratch })
   env.DSH_DESKTOP_NODE_EXECUTABLE = process.execPath
   env.PATH = `${join(resourcesRuntime, 'bin')}${delimiter}${env.PATH ?? env.Path ?? ''}`
-  // A Windows GUI executable needs a console-owning shell when launched inside ConPTY.
+  // On Windows exercise the package-script launcher under ConPTY.
   const executable = process.platform === 'win32' ? process.env.ComSpec : process.execPath
   const args = process.platform === 'win32' ? ['/d', '/c', 'node', script] : [script]
   // Mirror the product's Windows allocation: the console host node-pty ships.

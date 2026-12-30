@@ -16,6 +16,7 @@ import { PluginPackages } from '@deepseek-ai/dsh-app-boot'
 import DeepSeekLlmApiExtensionRegistry from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 import * as PluginInventory from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const contexts: Context[] = []
 const roots: string[] = []
@@ -47,17 +48,17 @@ async function harness(
   const ctx = new Context()
   contexts.push(ctx)
   ctx.baseUrl = pathToFileURL(join(root, 'cordis.yml')).href
-  await ctx.plugin(Loader)
-  if (packageService) await ctx.plugin(PluginPackages)
+  await ctx.use(Loader)
+  if (packageService) await ctx.use(PluginPackages)
   ctx.loader.builtins.include = Include
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentPresets, { default: 'fixture' })
-  await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentPresets, { default: 'fixture' })
+  await ctx.use(DeepSeekLlmApiExtensionRegistry)
   const inventory = enabled === undefined
-    ? ctx.plugin(PluginInventory)
-    : ctx.plugin(PluginInventory, { enabled })
+    ? ctx.use(PluginInventory)
+    : ctx.use(PluginInventory, { enabled })
   await inventory
   return { ctx, root, disposeInventory: () => inventory.dispose() }
 }
@@ -197,7 +198,7 @@ describe('DeepSeek plugin package inventory', () => {
 
     const id = brandString<SessionId>('bare-agent')
     const agentScope = createScope(ctx, {})
-    await ctx.agents.register({ id, ctx: agentScope.ctx, session: { id } } as unknown as Agent)
+    await registerTestAgent(ctx, { id, ctx: agentScope.ctx, session: { id } } as unknown as Agent)
     const bare = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint, sessionId: id })
     expect(bare.fields.dsh_plugin_packages?.packages).toEqual([{ name: 'host-only', version: '3.0.0' }])
   })
@@ -262,12 +263,12 @@ describe('DeepSeek plugin package inventory', () => {
   it('supports a direct embedding whose context has no base URL', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(Loader)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-    await ctx.plugin(PluginInventory)
+    await ctx.use(Loader)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(DeepSeekLlmApiExtensionRegistry)
+    await ctx.use(PluginInventory)
     ctx.loader.builtins.noop = () => {}
     await ctx.loader.create({ name: 'cordis:noop' })
     const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })
@@ -312,7 +313,7 @@ describe('DeepSeek plugin package inventory', () => {
     await ctx.agentPresets.mount(agentScope.ctx)
     const id = brandString<SessionId>('preset-agent')
     const agent = { id, ctx: agentScope.ctx, session: { id } } as unknown as Agent
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const modules = ctx.agentPresets.inspectCompositions(agentScope.ctx)
       .flatMap(row => row.modules).filter(row => row.moduleName === 'preset-only/plugin.mjs')
     expect(modules.map(row => row.useHostBase)).toEqual([true, false])

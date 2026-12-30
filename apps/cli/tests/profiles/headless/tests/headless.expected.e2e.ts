@@ -18,7 +18,8 @@ import {
   decompressZstdFrame,
   scanZstdFrames,
 } from '@deepseek-ai/dsh-session-persistence-jsonl/src/zstd.ts'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { headlessOverlayPath, mockHeadlessArgs, nativePatch } from './fixtures/mock-headless.ts'
 
 const goldensDir = fileURLToPath(new URL('./expected/', import.meta.url))
 const goalScenarioDir = join(goldensDir, 'goal-tools')
@@ -44,7 +45,6 @@ const reasoningConfigPath = fileURLToPath(new URL('./fixtures/cli.patch.yml', im
 const deepseekDefaultsConfigPath = fileURLToPath(new URL('./fixtures/deepseek-defaults.patch.yml', import.meta.url))
 const piAiDefaultsConfigPath = fileURLToPath(new URL('./fixtures/pi-ai-defaults.patch.yml', import.meta.url))
 const piAiConversationUpdatesConfigPath = fileURLToPath(new URL('./fixtures/pi-ai-conversation-updates.patch.yml', import.meta.url))
-const headlessOverlayPath = fileURLToPath(new URL('./fixtures/headless-profile.patch.yml', import.meta.url))
 const autoReviewOverlayPath = fileURLToPath(new URL('./fixtures/auto-review.patch.yml', import.meta.url))
 const autoShutdownOverlayPath = fileURLToPath(new URL('./fixtures/auto-shutdown.patch.yml', import.meta.url))
 const autoIntegrationPath = fileURLToPath(new URL('../../../../../../packages/experimental/auto-review/cordis.patch.yml', import.meta.url))
@@ -97,9 +97,28 @@ async function expectHeadlessStream(normalized: string, expectedPath: string): P
   expect(parseJsonl(normalized)).toEqual(parseJsonl(expected))
 }
 
-/** Serve one deterministic DeepSeek-compatible response while retaining its request body. */
+type DeepSeekReply = 'text' | { id: string; name: string; input: JsonObject }
+
+function responseBlock(reply: DeepSeekReply) {
+  if (reply === 'text') return {
+    start: { type: 'text', text: '' },
+    delta: { type: 'text_delta', text: 'DEFAULTS_OK' },
+    stop: 'end_turn',
+  }
+  return {
+    start: { type: 'tool_use', id: reply.id, name: reply.name, input: {} },
+    delta: { type: 'input_json_delta', partial_json: JSON.stringify(reply.input) },
+    stop: 'tool_use',
+  }
+}
+
+/** Retain request bodies and serve the scripted tool call or the default text response at each step. */
 async function deepseekDefaultsServer(
-  options: { waitForTitleRequest?: boolean; piAiCompatibility?: true } = {},
+  options: {
+    waitForTitleRequest?: boolean
+    piAiCompatibility?: true
+    replies?: readonly DeepSeekReply[]
+  } = {},
 ): Promise<DeepSeekDefaultsServer> {
   const requests: JsonObject[] = []
   const paths: string[] = []
@@ -109,6 +128,7 @@ async function deepseekDefaultsServer(
     request.on('data', (chunk: string) => { body += chunk })
     request.on('end', () => {
       requests.push(JSON.parse(body) as JsonObject)
+      const reply = options.replies?.[requests.length - 1] ?? 'text'
       paths.push(request.url ?? '')
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       let keepAlives = 3
@@ -121,12 +141,13 @@ async function deepseekDefaultsServer(
           return
         }
         if (options.piAiCompatibility !== true) {
+          const block = responseBlock(reply)
           response.end([
             { type: 'message_start', message: { id: 'defaults-response', model: 'deepseek-v4-flash', usage: { input_tokens: 3, output_tokens: 0 } } },
-            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'DEFAULTS_OK' } },
+            { type: 'content_block_start', index: 0, content_block: block.start },
+            { type: 'content_block_delta', index: 0, delta: block.delta },
             { type: 'content_block_stop', index: 0 },
-            { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } },
+            { type: 'message_delta', delta: { stop_reason: block.stop }, usage: { output_tokens: 1 } },
             { type: 'message_stop' },
           ].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
           return
@@ -312,7 +333,7 @@ describe('headless stream-json snapshots', () => {
       tsconfigPath,
       env: { DSH_TELEMETRY_DISABLED: '1' },
     }
-    const args = ['headless', '--patch', autoShutdownOverlayPath]
+    const args = ['headless', '--patch', nativePatch, '--patch', autoShutdownOverlayPath]
     let sessionId = ''
     try {
       for (const wake of [1, 2]) {
@@ -392,7 +413,7 @@ describe('headless stream-json snapshots', () => {
       tempDirPrefix: 'headless-snapshot-profile-',
       binScript: dshBinScript,
       configPath: headlessOverlayPath,
-      binArgs: ['headless', '--patch', headlessOverlayPath, task],
+      binArgs: ['headless', ...mockHeadlessArgs, task],
       tsconfigPath,
       env: {
         ...REPLAY_CREDENTIAL_ENV,
@@ -429,7 +450,7 @@ describe('headless stream-json snapshots', () => {
       binScript: dshBinScript,
       configPath: headlessOverlayPath,
       binArgs: [
-        '--profile', 'headless', '--patch', headlessOverlayPath,
+        '--profile', 'headless', ...mockHeadlessArgs,
         '--permission-mode', 'workspace-write',
         ...process.platform === 'win32' ? [] : ['--add-dir', await realpath(tmpdir())],
         '--json', task,
@@ -469,7 +490,7 @@ describe('headless stream-json snapshots', () => {
       binScript: dshBinScript,
       configPath: headlessOverlayPath,
       binArgs: [
-        '--profile', 'headless', '--patch', headlessOverlayPath,
+        '--profile', 'headless', ...mockHeadlessArgs,
         '--json', '--session-id', 'headless-unknown-session', 'Continue the conversation.',
       ],
       tsconfigPath,
@@ -503,7 +524,7 @@ describe('headless stream-json snapshots', () => {
         cwd,
         binScript: dshBinScript,
         configPath: headlessOverlayPath,
-        binArgs: ['--profile', 'headless', '--patch', headlessOverlayPath, '--json', firstTask],
+        binArgs: ['--profile', 'headless', ...mockHeadlessArgs, '--json', firstTask],
         tsconfigPath,
         env,
       })
@@ -518,7 +539,7 @@ describe('headless stream-json snapshots', () => {
         binScript: dshBinScript,
         configPath: headlessOverlayPath,
         binArgs: [
-          '--profile', 'headless', '--patch', headlessOverlayPath,
+          '--profile', 'headless', ...mockHeadlessArgs,
           '--json', '--permission-mode', 'read-only', '--session-id', sessionId, secondTask,
         ],
         tsconfigPath,
@@ -546,14 +567,14 @@ describe('headless stream-json snapshots', () => {
     }
   }, LOADER_SMOKE_TEST_TIMEOUT_MS * 2)
 
-  it.each(['allow', 'deny', 'malformed', 'failed'])('runs Auto review with noninteractive %s results', async (mode) => {
+  it.each(['allow', 'deny', 'malformed', 'failed'])('runs Auto mode with noninteractive %s results', async (mode) => {
     const result = await runLoaderSmoke({
-      label: `headless Auto review ${mode}`,
+      label: `headless Auto mode ${mode}`,
       tempDirPrefix: 'headless-auto-',
       binScript: dshBinScript,
       configPath: autoReviewOverlayPath,
       binArgs: [
-        '--profile', 'headless', '--patch', headlessOverlayPath, '--patch', autoReviewOverlayPath,
+        '--profile', 'headless', ...mockHeadlessArgs, '--patch', autoReviewOverlayPath,
         '--permission-mode', 'auto', '--approval-policy', 'never', '--json', 'Run the CLI probe.',
       ],
       tsconfigPath,
@@ -567,6 +588,24 @@ describe('headless stream-json snapshots', () => {
         })
         expect(events.some(event => event.type === 'approval/asked')).toBe(false)
         expect(events.filter(event => event.type === 'approval/policy').at(-1)?.data).toEqual({ policy: 'never' })
+        const records = events.filter(event => event.type === 'plugin:auto-review/review')
+        expect(records).toHaveLength(1)
+        const record = records[0]?.data as JsonObject | undefined
+        if (mode === 'allow') {
+          expect(record).toMatchObject({ kind: 'reviewed', attempts: 1, calls: [{ outcome: 'allow' }] })
+          expect((record?.calls as JsonObject[] | undefined)?.[0]).not.toHaveProperty('index')
+        } else if (mode === 'deny') {
+          expect(record).toMatchObject({
+            kind: 'reviewed',
+            calls: [{ risk: 'medium', userApproval: null, outcome: 'deny', rationale: 'The caller did not authorize this target.' }],
+          })
+        } else {
+          expect(record).toMatchObject({
+            kind: 'failed',
+            attended: false,
+            failure: { code: mode === 'malformed' ? 'INVALID_VERDICT' : 'SERVER' },
+          })
+        }
       },
     })
     const events = parseJsonl(result.stdout)
@@ -575,13 +614,17 @@ describe('headless stream-json snapshots', () => {
       expect(tool?.status).toBe('completed')
       expect(tool?.result).toContain('CLI_TOOL_ROUND_TRIP')
       expect(tool).not.toHaveProperty('error')
-    } else {
+    } else if (mode === 'deny') {
       expect(tool).toMatchObject({
         status: 'error',
-        error: { code: mode === 'deny' ? 'AUTO_REVIEW_DENIED' : 'AUTO_REVIEW_FAILED' },
+        error: { code: 'AUTO_REVIEW_DENIED', reason: 'The caller did not authorize this target.' },
       })
-      if (mode === 'deny') expect(tool?.error).toMatchObject({ reason: 'The caller did not authorize this target.' })
-      expect(tool?.result).toContain('body was not executed')
+      expect(tool?.result).toContain('The auto-permission reviewer rejected call 1 of your response, so it was not executed. Risk: medium.')
+      expect(tool?.result).not.toContain('CLI_TOOL_ROUND_TRIP')
+    } else {
+      expect(tool).toMatchObject({ status: 'error', error: { code: 'AUTO_REVIEW_FAILED' } })
+      expect(tool?.result).toContain('The auto-permission reviewer couldn\'t review call 1 of your response, so it was not executed:')
+      expect(tool?.result).toContain('wrap up your work and stop')
       expect(tool?.result).not.toContain('CLI_TOOL_ROUND_TRIP')
     }
     expect(events.at(-1)).toMatchObject({ type: 'final', reason: { kind: 'completed' } })
@@ -591,7 +634,7 @@ describe('headless stream-json snapshots', () => {
     const result = await runLoaderSmoke({
       label: 'headless absent Auto integration', tempDirPrefix: 'headless-auto-absent-',
       binScript: dshBinScript, configPath: headlessOverlayPath,
-      binArgs: ['--profile', 'headless', '--patch', headlessOverlayPath, '--permission-mode', 'auto', '--json', 'Do it.'],
+      binArgs: ['--profile', 'headless', ...mockHeadlessArgs, '--permission-mode', 'auto', '--json', 'Do it.'],
       tsconfigPath, expectedExitCode: 1, env: { DSH_TELEMETRY_DISABLED: '1' },
     })
     const events = parseJsonl(result.stdout)
@@ -602,7 +645,7 @@ describe('headless stream-json snapshots', () => {
 
   it('resumes an Auto denial with caller attribution and saved policy', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'headless-auto-resume-'))
-    const args = ['--profile', 'headless', '--patch', headlessOverlayPath, '--patch', autoReviewOverlayPath, '--json']
+    const args = ['--profile', 'headless', ...mockHeadlessArgs, '--patch', autoReviewOverlayPath, '--json']
     try {
       const first = await runLoaderSmoke({
         label: 'headless Auto denied wake', cwd, binScript: dshBinScript, configPath: autoReviewOverlayPath,
@@ -637,13 +680,92 @@ describe('headless stream-json snapshots', () => {
     } finally { await rm(cwd, { recursive: true, force: true }) }
   }, LOADER_SMOKE_TEST_TIMEOUT_MS * 2)
 
+  it('reviews run_code once before direct and nested writes on new and resumed unattended Auto sessions', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'headless-auto-ptc-'))
+    onTestFinished(() => rm(cwd, { recursive: true, force: true }))
+    const modelPatch = fileURLToPath(new URL('./fixtures/auto-review-model.patch.yml', import.meta.url))
+    const modes = ['deny', 'failed', 'allow'] as const
+    const input = {
+      code: [
+        'await (await import("node:fs/promises")).writeFile("direct.txt", "approved", { flag: "wx" })',
+        'await tools.write({ file_path: "nested.txt", content: "approved" })',
+      ].join('\n'),
+      description: 'Write both approved files.',
+    }
+    const server = await deepseekDefaultsServer({
+      replies: modes.flatMap<DeepSeekReply>(mode => [{ id: `write-${mode}`, name: 'run_code', input }, 'text']),
+    })
+    onTestFinished(() => server.close())
+
+    let sessionId: string | undefined
+    for (const mode of modes) {
+      const selection = sessionId === undefined
+        ? ['--permission-mode', 'auto', '--approval-policy', 'never']
+        : ['--session-id', sessionId]
+      const result = await runLoaderSmoke({
+        label: `headless run_code Auto ${mode}`, cwd, binScript: dshBinScript, configPath: autoReviewOverlayPath, tsconfigPath,
+        binArgs: [
+          'headless', '--patch', modelPatch, '--patch', autoReviewOverlayPath,
+          '--json', ...selection, 'Write direct.txt and nested.txt.',
+        ],
+        env: {
+          DEEPSEEK_API_KEY: 'headless-auto-test', DEEPSEEK_BASE_URL: server.url,
+          DSH_AUTO_REVIEW_TEST_MODE: mode, DSH_TELEMETRY_DISABLED: '1',
+        },
+      })
+      const stream = parseJsonl(result.stdout)
+      const id = stream[0]?.sessionId
+      if (typeof id !== 'string') throw new Error('missing Auto Session identity')
+      sessionId ??= id
+      expect(stream[0]).toMatchObject({ type: 'session', sessionId })
+      expect(stream.at(-1)).toMatchObject({ type: 'final', sessionId, reason: { kind: 'completed' }, text: 'DEFAULTS_OK' })
+      const tools = stream.filter(event => event.type === 'tool_call' || event.type === 'tool_result')
+      expect(tools).toMatchObject([
+        { type: 'tool_call', tool: 'run_code', callId: `write-${mode}`, input },
+        { type: 'tool_result', callId: `write-${mode}`, status: mode === 'allow' ? 'completed' : 'error' },
+      ])
+      if (mode === 'deny') {
+        expect(tools[1]?.error).toMatchObject({ code: 'AUTO_REVIEW_DENIED', reason: 'The caller did not authorize this target.' })
+      } else if (mode === 'failed') {
+        expect(tools[1]?.error).toMatchObject({ code: 'AUTO_REVIEW_FAILED' })
+        expect(tools[1]?.error).toHaveProperty('reason', expect.stringContaining('review provider unavailable'))
+      } else {
+        expect(tools[1]).not.toHaveProperty('error')
+      }
+      for (const name of ['direct.txt', 'nested.txt']) {
+        const file = readFile(join(cwd, name), 'utf8')
+        if (mode === 'allow') await expect(file).resolves.toBe('approved')
+        else await expect(file).rejects.toMatchObject({ code: 'ENOENT' })
+      }
+    }
+
+    expect(server.requests).toHaveLength(2 * modes.length)
+    expect(server.requests[0]).toMatchObject({ tools: [{ name: 'run_code' }] })
+    const logs = await persistedLogs(cwd, join(cwd, '.dsh', 'sessions'))
+    expect(logs).toHaveLength(1)
+    const events = parseJsonl(logs[0]!.content)
+    expect(events.filter(event => event.type === 'permission/preset').at(-1)?.data).toEqual({ preset: 'auto' })
+    expect(events.filter(event => event.type === 'approval/policy').at(-1)?.data).toEqual({ policy: 'never' })
+    expect(events.some(event => event.type === 'approval/asked')).toBe(false)
+    expect(events.filter(event => event.type === 'plugin:auto-review/review').map(event => event.data)).toMatchObject([
+      { kind: 'reviewed', attempts: 1, calls: [{ callId: 'write-deny', name: 'run_code', outcome: 'deny' }] },
+      { kind: 'failed', attended: false, calls: [{ callId: 'write-failed', name: 'run_code' }], failure: { code: 'SERVER' } },
+      { kind: 'reviewed', attempts: 1, calls: [{ callId: 'write-allow', name: 'run_code', outcome: 'allow' }] },
+    ])
+    const nested = { rootCallId: 'write-allow', name: 'write' }
+    expect(events.filter(event => event.type === 'tool/ptc-dispatch-start' || event.type === 'tool/ptc-dispatch')).toMatchObject([
+      { type: 'tool/ptc-dispatch-start', data: nested },
+      { type: 'tool/ptc-dispatch', data: { ...nested, isError: false } },
+    ])
+  }, LOADER_SMOKE_TEST_TIMEOUT_MS * 3)
+
   it('prints a terminal model failure through the product headless profile command', async () => {
     const result = await runLoaderSmoke({
       label: 'product headless profile model failure snapshot',
       tempDirPrefix: 'headless-snapshot-profile-failure-',
       binScript: dshBinScript,
       configPath: headlessOverlayPath,
-      binArgs: ['--profile', 'headless', '--patch', headlessOverlayPath, 'Trigger the keyless model failure.'],
+      binArgs: ['--profile', 'headless', ...mockHeadlessArgs, 'Trigger the keyless model failure.'],
       tsconfigPath,
       expectedExitCode: 1,
       env: {
@@ -665,7 +787,7 @@ describe('headless stream-json snapshots', () => {
       configPath: startupFailureConfigPath,
       binArgs: [
         '--profile', 'headless',
-        '--patch', headlessOverlayPath,
+        ...mockHeadlessArgs,
         '--patch', startupFailureConfigPath,
         'Complete the task despite the unrelated startup failure.',
       ],
@@ -1106,7 +1228,7 @@ describe('headless stream-json snapshots', () => {
       configPath: teamConfigPath,
       binArgs: [
         teamConfigPath,
-        '请先运行 workflow 检查，再使用 Agent Teams 把调研和实现拆给两个 teammate，等待完成后汇总。',
+        '请使用 Agent Teams 把调研和实现拆给两个 teammate，等待完成后汇总。',
       ],
       tsconfigPath,
       processTimeoutMs: 60_000,
@@ -1119,22 +1241,6 @@ describe('headless stream-json snapshots', () => {
         const parent = logs.find(log => typeof log.header.parentSession !== 'string')
         if (parent === undefined) throw new Error('Agent Teams snapshot did not persist its Lead')
         const rows = parseJsonl(parent.content)
-        const workflowTask = [
-          { type: 'text', text: 'Agent lead sent a message: ' },
-          { type: 'text', text: 'TEAM_WORKFLOW_CHILD' },
-        ]
-        const workflowChild = logs.find(log => parseJsonl(log.content).some(row => row.type === 'user/message'
-          && JSON.stringify((row.data as JsonObject).content) === JSON.stringify(workflowTask)))
-        if (workflowChild === undefined) throw new Error('Team profile did not persist its workflow child')
-        const workflowRows = parseJsonl(workflowChild.content)
-        expect(workflowRows.find(row => row.type === 'subagent/descriptor')?.data)
-          .toMatchObject({ mode: 'continuable', provider: 'spawn' })
-        expect(workflowRows.filter(row => row.type === 'user/message'
-          && ((row.data as JsonObject).source as JsonObject).kind === 'agent-message').map(row => row.data))
-          .toEqual([expect.objectContaining({
-            content: workflowTask,
-            source: { kind: 'agent-message', form: 'relay', senderSessionId: parent.header.id },
-          })])
         const teammates = rows.filter(row => row.type === 'subagent/catalog')
           .flatMap(row => typeof (row.data as JsonObject).label === 'string' && ((row.data as JsonObject).label as string).startsWith('Own deterministic ') ? [(row.data as JsonObject).label as string] : [])
         const tasks = rows.filter(row => row.type === 'team/task')
@@ -1185,7 +1291,7 @@ describe('headless stream-json snapshots', () => {
           return (JSON.parse(data.arguments) as JsonObject).action === 'complete'
         })
         const identities = logs.flatMap((log) => {
-          if (log === parent || log === workflowChild) return []
+          if (log === parent) return []
           const initial = parseJsonl(log.content).find(row => row.type === 'user/message'
             && ((row.data as JsonObject).source as JsonObject).kind === 'agent-message')
           if (initial === undefined) throw new Error('Teammate Session has no initial task')
@@ -1232,7 +1338,6 @@ describe('headless stream-json snapshots', () => {
         }
         projection = {
           sessions: logs.length,
-          workflowStopReason: (rows.find(row => row.type === 'tool-workflow/run-end')?.data as JsonObject)?.stopReason,
           identities,
           teammates: [...teammates].sort(),
           tasks: latestTasks.map(task => ({
@@ -1258,7 +1363,7 @@ describe('headless stream-json snapshots', () => {
     expect(result.stderr).toBe('')
     expect(parseJsonl(result.stdout).at(-1)).toMatchObject({
       type: 'result',
-      output: 'TEAM_WORKFLOW_OK: both teammates and dependent tasks completed.',
+      output: 'TEAM_TASKS_OK: both teammates and dependent tasks completed.',
     })
     expect(projection).toMatchInlineSnapshot(`
       {
@@ -1266,20 +1371,20 @@ describe('headless stream-json snapshots', () => {
         "deliveredMessages": 0,
         "identities": [
           "You are a subagent delegated by agent "lead".
-      Your name is "agent-2".
+      Your name is "agent-1".
       The root agent of your collaboration tree is "lead".
 
       To message other agents, use send_message({ agent: "<agent-name>", message: "..." }).
       Use list_agents({}) to find your collaborator agents and their names.",
           "You are a subagent delegated by agent "lead".
-      Your name is "agent-3".
+      Your name is "agent-2".
       The root agent of your collaboration tree is "lead".
 
       To message other agents, use send_message({ agent: "<agent-name>", message: "..." }).
       Use list_agents({}) to find your collaborator agents and their names.",
         ],
         "queuedMessages": 0,
-        "sessions": 4,
+        "sessions": 3,
         "steerEvidence": {
           "completedAfterMessage": true,
           "enteredOpenTurn": true,
@@ -1303,7 +1408,6 @@ describe('headless stream-json snapshots', () => {
           "Own deterministic research.",
         ],
         "waited": true,
-        "workflowStopReason": "completed",
       }
     `)
   }, 75_000)

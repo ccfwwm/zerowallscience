@@ -112,7 +112,7 @@ describe('the zotero status endpoint', () => {
 
   it('serves an empty diagnostics view without the zotero service composed', async () => {
     const context = new Context()
-    await context.plugin(TypertRegistry)
+    await context.use(TypertRegistry)
     new ZoteroRuntime(context)
     await expect(context.get('zoteroRemote')!.diagnostics(LIVE_SIGNAL)).resolves.toEqual({
       entries: [],
@@ -144,7 +144,7 @@ describe('the zotero status endpoint', () => {
 
   it('refuses the client error report without the zotero service composed', async () => {
     const context = new Context()
-    await context.plugin(TypertRegistry)
+    await context.use(TypertRegistry)
     new ZoteroRuntime(context)
     await expect(
       context
@@ -158,7 +158,7 @@ describe('the zotero status endpoint', () => {
     // Deliberately hand-built rather than a lane: the service being absent is
     // the composition under test, so no lane can boot it.
     const context = new Context()
-    await context.plugin(TypertRegistry)
+    await context.use(TypertRegistry)
     new ZoteroRuntime(context)
     await expect(context.get('zoteroRemote')!.status(LIVE_SIGNAL)).resolves.toEqual({
       providerId: 'local',
@@ -352,7 +352,7 @@ describe('the zotero typert manifest', () => {
 describe('the zotero resolveAttachment endpoint', () => {
   it('throws an error when the zotero service is not composed', async () => {
     const context = new Context()
-    await context.plugin(TypertRegistry)
+    await context.use(TypertRegistry)
     new ZoteroRuntime(context)
     await expect(
       context.get('zoteroRemote')!.resolveAttachment('zotero://user/0/items/ITEMKEY1', LIVE_SIGNAL),

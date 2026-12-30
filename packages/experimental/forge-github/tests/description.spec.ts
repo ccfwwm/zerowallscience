@@ -3,7 +3,7 @@ import type { GhOutput, GhRunner } from '../src/gh.ts'
 import { DESCRIPTION_QUERY } from '../src/description.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
-import { pull } from './fixtures.ts'
+import { graphqlArgs, pull, requestOf, type GhCall } from './fixtures.ts'
 
 const signal = new AbortController().signal
 
@@ -12,9 +12,9 @@ const limits: GitHubLimits = {
   maxCommits: 250, maxViewedFiles: 3_000, maxViewerItems: 50,
 }
 
-function fakeGh(handler: (args: readonly string[]) => GhOutput): { run: GhRunner; calls: string[][] } {
-  const calls: string[][] = []
-  return { calls, run: async (args) => { calls.push([...args]); return handler(args) } }
+function fakeGh(handler: (args: readonly string[]) => GhOutput): { run: GhRunner; calls: GhCall[] } {
+  const calls: GhCall[] = []
+  return { calls, run: async (args, _signal, input) => { calls.push({ args: [...args], input }); return handler(args) } }
 }
 
 function output(stdout: unknown, exitCode = 0, stderr = ''): GhOutput {
@@ -63,10 +63,10 @@ describe('GitHub descriptions', () => {
       labels: { totalCount: 3, nodes: [{ name: 'kind/feature', color: 'A2EEEF' }, { name: 'area/web', color: 'not-a-color' }] },
     })))
 
-    const result = await provider(gh.run).readDescription(pull(8149), signal)
+    const result = await provider(gh.run).discussion.readDescription(pull(8149), signal)
 
-    expect(gh.calls).toEqual([['api', 'graphql', '--hostname', 'github.com', '-f', `query=${DESCRIPTION_QUERY}`, '-f', 'owner=octo',
-      '-f', 'name=demo', '-F', 'number=8149']])
+    expect(gh.calls.map(call => call.args)).toEqual([graphqlArgs('github.com')])
+    expect(requestOf(gh.calls[0]?.input)).toEqual({ query: DESCRIPTION_QUERY, variables: { owner: 'octo', name: 'demo', number: 8149 } })
     expect(result).toEqual({
       body,
       labels: [{ name: 'kind/feature', color: 'a2eeef' }, { name: 'area/web', color: null }],
@@ -85,7 +85,7 @@ describe('GitHub descriptions', () => {
     const attachment = `https://github.com/user-attachments/assets/${FIRST}`
     const read = async (html: string): Promise<unknown> => await provider(fakeGh(() => output(descriptionBody({
       body: `![a](${attachment})`, bodyHTML: html, createdAt: '2026-11-08T12:00:00Z', labels: { totalCount: 0, nodes: [] },
-    }))).run).readDescription(pull(1), signal)
+    }))).run).discussion.readDescription(pull(1), signal)
 
     await expect(read(`<img src="${attachment}">`)).resolves.toMatchObject({ images: {}, imagesExpireAt: null, labelsTruncated: false })
     await expect(read(`<img src="${signed(SECOND, token({ exp: 1 }))}">`)).resolves.toMatchObject({ images: {}, imagesExpireAt: null })
@@ -100,12 +100,12 @@ describe('GitHub descriptions', () => {
     ['an unexpected answer', output(descriptionBody({ body: 1 })), { code: 'unavailable', message: 'unexpected GitHub response to the description read' }],
     ['a refusal', output('', 1, 'gh: Something went wrong (HTTP 502)'), { code: 'unavailable', message: 'gh: Something went wrong (HTTP 502)' }],
   ])('reports %s', async (_, answer, failure) => {
-    await expect(provider(fakeGh(() => answer).run).readDescription(pull(3), signal)).resolves.toEqual(failure)
+    await expect(provider(fakeGh(() => answer).run).discussion.readDescription(pull(3), signal)).resolves.toEqual(failure)
   })
 
   it('refuses an unconfigured host without asking GitHub', async () => {
     const gh = fakeGh(() => output(''))
-    await expect(provider(gh.run).readDescription(pull(1, { forge: 'github', host: 'other.example', owner: 'o', name: 'n' }), signal))
+    await expect(provider(gh.run).discussion.readDescription(pull(1, { forge: 'github', host: 'other.example', owner: 'o', name: 'n' }), signal))
       .resolves.toEqual({ code: 'unavailable', message: 'forge-github: host "other.example" is not configured' })
     expect(gh.calls).toEqual([])
   })

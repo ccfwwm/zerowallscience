@@ -250,8 +250,17 @@ function marketVersion(value: unknown, path: string): MarketVersion {
     fail(`${path}.publishTimestamp`, 'must be an integer number of Unix seconds in [0, 10^11)')
   }
   const releaseNotes = optional(object, 'releaseNotes', path, localizedText)
+  const requires = optional(object, 'requires', path, (value, at) => {
+    const entries = Object.entries(objectAt(value, at))
+    for (const [name, range] of entries) {
+      if (name.length > PACKAGE_NAME_MAX_LENGTH || !PACKAGE_NAME.test(name) || typeof range !== 'string'
+        || !range.startsWith('>=') || semver.valid(range.slice(2)) === null) fail(at, 'must map package names to minimum versions')
+    }
+    return Object.fromEntries(entries.map(([name, range]) => [name, stringAt(range, at)]))
+  })
   return {
     version, publishTimestamp, ...releaseNotes === undefined ? {} : { releaseNotes },
+    ...requires === undefined ? {} : { requires },
     source: source(object.source, `${path}.source`),
     engines: optional(object, 'engines', path, engines) ?? {},
   }

@@ -11,8 +11,5 @@ while [ -L "$launcher" ]; do
   esac
 done
 resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/../../.." && pwd -P)
-case "$(uname -s)" in
-  Linux) executable="$resources/../zerowall-science" ;;
-  *) executable="$resources/../MacOS/ZeroWall Science" ;;
-esac
-ELECTRON_RUN_AS_NODE=1 exec "$executable" --expose-internals "$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"
+unset ELECTRON_RUN_AS_NODE
+exec "$resources/runtime/primary-runtime/dependencies/node/bin/node" --expose-internals "$resources/app.asar.unpacked/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"

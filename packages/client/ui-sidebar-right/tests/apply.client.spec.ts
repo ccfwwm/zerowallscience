@@ -14,18 +14,21 @@ import { MenuRegistry } from '@deepseek-ai/dsh-client-ui-context-menu/src/client
 import { IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type { ILayout, MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import { LayoutController } from '@deepseek-ai/dsh-client-ui-layout/src/client/service.ts'
+import { createLayoutStore } from '@deepseek-ai/dsh-client-ui-layout/src/client/stores.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Shortcuts, ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { TabMenuContent } from '../src/client/shell/TabMenuContent.tsx'
 import { apply, inject } from '../src/client/index.ts'
-import type { GuideInjected, SidebarRightInjected } from '../src/client/index.ts'
+import type { GuideInjected, SidebarRightInjected, TabId } from '../src/client/index.ts'
 import { apply as hostApply } from '../src/index.ts'
 import { SidebarRightController } from '../src/client/service.ts'
 import { SidebarRightTabRegistry } from '../src/client/tab-registry.ts'
 import type { createSidebarRightStore } from '../src/client/stores.ts'
 import * as sidebarStores from '../src/client/stores.ts'
 import { RightbarSeat } from '../src/client/shell/SidebarRight.tsx'
-import { RightbarRoot } from '../src/client/shell/RightbarRoot.tsx'
+import { RightbarRoot, type RightbarRootInjected } from '../src/client/shell/RightbarRoot.tsx'
 import { ExpandButton } from '../src/client/shell/ExpandButton.tsx'
 import { GuideBody } from '../src/client/tabs/guide/GuideBody.tsx'
 import { GuideTitle } from '../src/client/tabs/guide/GuideTitle.tsx'
@@ -46,7 +49,7 @@ interface Recorded {
   component: unknown
 }
 
-async function boot(shortcuts: Partial<Shortcuts> = {}) {
+async function boot(shortcuts: Partial<Shortcuts> = {}, frame?: ILayout) {
   const ctx = new Context()
   const registered: Recorded[] = []
   const slots = {
@@ -56,6 +59,7 @@ async function boot(shortcuts: Partial<Shortcuts> = {}) {
       registered.push(entry)
       return () => { registered.splice(registered.indexOf(entry), 1) }
     }),
+    entries: vi.fn((name: string) => registered.filter(entry => entry.name === name)),
     entriesOfSlot: vi.fn((name: string) => registered.filter(entry => entry.name === name)),
     subscribe: vi.fn((_name: string, _listener: () => void) => () => {}),
   }
@@ -81,12 +85,13 @@ async function boot(shortcuts: Partial<Shortcuts> = {}) {
   ctx.provide('locale', locale as never)
   ctx.provide('shortcuts', { runtime: 'web', register: () => () => {},
     catalog: { getSnapshot: () => SHORTCUT_CATALOG, subscribe: () => () => {} }, ...shortcuts } as never)
-  ctx.provide('layout', layout as never)
+  ctx.provide('layout', (frame ?? layout) as never)
   ctx.provide('resources', resources as never)
-  ctx.provide('sessions', { retain: vi.fn(() => ({ ready: Promise.resolve(), release: vi.fn() })) } as never)
+  const sessions = { retain: vi.fn(() => ({ ready: Promise.resolve(), release: vi.fn() })) }
+  ctx.provide('sessions', sessions as never)
   ctx.provide('uiSession', { adapter: { current } } as never)
   ctx.provide('uiResponsive', {} as never)
-  const fiber = ctx.plugin({ inject: [...inject], apply })
+  const fiber = ctx.use({ inject: [...inject], apply })
   await fiber.await()
   const seat = (name: string): Recorded => {
     const entry = registered.find(candidate => candidate.name === name)
@@ -97,7 +102,7 @@ async function boot(shortcuts: Partial<Shortcuts> = {}) {
     if (entry.inject === undefined) throw new Error(`expected ${entry.name} to inject`)
     return entry.inject(SESSION)
   }
-  return { ctx, menus, slots, registered, dictionaries, layout, current, resources, fiber, seat, injectedOf }
+  return { ctx, menus, slots, registered, dictionaries, layout, current, resources, sessions, fiber, seat, injectedOf }
 }
 
 describe('ui-sidebar-right apply', () => {
@@ -169,18 +174,141 @@ describe('ui-sidebar-right apply', () => {
     expect(ctx.sidebarRight.mounted.getSnapshot()).toBeUndefined()
   })
 
+  it('retains a background Session view through ctx.sessions until released', async () => {
+    const { ctx, sessions, seat } = await boot()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    const handle = seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
+    const pending = ctx.sidebarRight.retain(SESSION, new AbortController().signal)
+    expect(sessions.retain).toHaveBeenCalledExactlyOnceWith(SESSION, { source: 'sidebarView', facets: { conversation: true } })
+    handle.create(SESSION)
+    const release = await pending
+    const reference = sessions.retain.mock.results[0]!.value as { release: ReturnType<typeof vi.fn> }
+    expect(reference.release).not.toHaveBeenCalled()
+    release()
+    expect(reference.release).toHaveBeenCalledOnce()
+  })
+
+  it.each(['close', 'navigate', 'unregister'])('releases a pending hidden body on %s before mount', async (action) => {
+    const { ctx, sessions, seat } = await boot()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    const unregister = ctx.sidebarRightTabs.register({ id: 'test/page', kind: 'page', keepMounted: true, title: () => 'Page' })
+    const handle = seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
+    const pending = ctx.sidebarRight.retain(SESSION, new AbortController().signal)
+    handle.create(SESSION)
+    const release = await pending
+    const reference = sessions.retain.mock.results[0]!.value as { release: ReturnType<typeof vi.fn> }
+    const options = { openMode: 'background-eager' } as const
+    const id = ctx.sidebarRight.openTabIn(SESSION, 'page', options)!
+    release()
+    expect(ctx.sidebarRight.openTabIn(SESSION, 'page', options)).toBe(id)
+    const removeOther = ctx.sidebarRightTabs.register({ id: 'test/other', kind: 'other', title: () => 'Other' })
+    removeOther()
+    expect(reference.release).not.toHaveBeenCalled()
+
+    if (action === 'close') ctx.sidebarRight.closeIn(SESSION, id)
+    if (action === 'navigate') ctx.sidebarRight.openTabIn(SESSION, 'page', { openMode: 'background-lazy' })
+    if (action === 'unregister') unregister()
+    expect(reference.release).toHaveBeenCalledOnce()
+    if (action !== 'unregister') unregister()
+  })
+
+  it('reports the recorded panel of the Session that comes on screen, instantly and with no seat mounted', async () => {
+    const { layout, current, fiber, seat, injectedOf, slots, registered } = await boot()
+    const handle = seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
+    const instance = handle.create(SESSION)
+    instance.actions.setExpanded(SESSION, true)
+    expect(layout.openRightbar).not.toHaveBeenCalled()
+    expect(layout.closeRightbar).not.toHaveBeenCalled()
+    current.set({ key: SESSION })
+    expect(layout.openRightbar).toHaveBeenCalledExactlyOnceWith(true, false, true)
+    // A notification that leaves the same Session on screen reports nothing.
+    layout.panelInfo.set({ activePanelId: null })
+    expect(layout.openRightbar).toHaveBeenCalledOnce()
+    // A global panel leaves no Session on screen.
+    layout.panelInfo.set({ activePanelId: 'plugins' })
+    expect(layout.closeRightbar).toHaveBeenCalledExactlyOnceWith(true)
+    instance.actions.setMode(SESSION, 'fullscreen')
+    layout.panelInfo.set({ activePanelId: null })
+    expect(layout.openRightbar).toHaveBeenLastCalledWith(true, true, true)
+    // A Session with no recorded layout shows no panel.
+    current.set({ key: 's-blank' as SessionId })
+    expect(layout.closeRightbar).toHaveBeenCalledTimes(2)
+    // Below the automatic fullscreen width, which the column reports with or without a seat, an expanded panel takes no track.
+    ;(injectedOf(seat('rightbar')) as RightbarRootInjected).reportAutoFullscreen(true)
+    instance.actions.setMode(SESSION, 'push')
+    current.set({ key: SESSION })
+    expect(layout.openRightbar).toHaveBeenLastCalledWith(false, true, true)
+    // A crashed seat retires its registration for every Session: nothing would draw the recorded panel.
+    layout.panelInfo.set({ activePanelId: 'plugins' })
+    slots.entriesOfSlot.mockImplementation((name: string) => name === 'rightbar.session' ? [] : registered.filter(entry => entry.name === name))
+    layout.openRightbar.mockClear()
+    layout.closeRightbar.mockClear()
+    layout.panelInfo.set({ activePanelId: null })
+    expect(layout.openRightbar).not.toHaveBeenCalled()
+    expect(layout.closeRightbar.mock.calls).toEqual([[true]])
+    // Unloading leaves no Session on screen.
+    await fiber.dispose()
+    expect(layout.closeRightbar.mock.calls).toEqual([[true], [true]])
+  })
+
+  it('installs the on-screen Session\'s panel in the frame\'s store, also from that store\'s own notification', async () => {
+    vi.stubGlobal('window', { innerWidth: 1440 })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const store = createLayoutStore().create()
+    const frame = new LayoutController(store.actions, () => true, {
+      getSnapshot: () => store.getSnapshot().panelInfo,
+      subscribe: listener => store.subscribe(listener),
+    })
+    const { current, seat, injectedOf } = await boot({}, frame)
+    const handle = seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
+    handle.create(SESSION).actions.setExpanded(SESSION, true)
+    current.set({ key: SESSION })
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarShown: true, rightbarTrack: true, rightbarInstant: true })
+    // Selecting a global panel notifies the plugin from the frame's store, and the plugin writes to it in that notification.
+    frame.selectPanel('plugins' as MainPanelId)
+    expect(store.getSnapshot()).toMatchObject({
+      panelInfo: { activePanelId: 'plugins' }, layoutInfo: { rightbarShown: false, rightbarTrack: false, rightbarInstant: true },
+    })
+    frame.selectPanel(null)
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarShown: true, rightbarTrack: true, rightbarInstant: true })
+    // The arriving seat repeats the report, which changes nothing; a collapse it reports afterwards eases.
+    const installed = store.getSnapshot()
+    const injected = injectedOf(seat('rightbar.session')) as SidebarRightInjected
+    injected.syncPresentation(SESSION, { shown: true, track: true, fullscreen: false })
+    expect(store.getSnapshot()).toBe(installed)
+    injected.syncPresentation(SESSION, { shown: false, track: false, fullscreen: false })
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarShown: false, rightbarInstant: false })
+    // A switch that lands during that easing drops it, although the arriving Session shows no panel either.
+    current.set({ key: 's-blank' as SessionId })
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarShown: false, rightbarInstant: true })
+  })
+
   it('hands the panel seat the frame report, the room rule, the opens, the observable registry, and the Tab domain', async () => {
     const { ctx, layout, current, resources, seat, injectedOf } = await boot()
     const injected = injectedOf(seat('rightbar.session')) as SidebarRightInjected
-    // The frame learns the composition of expanded and presentation, nothing else.
-    injected.syncPresentation({ shown: true, track: true, fullscreen: false })
+    // The frame learns the composition of expanded and presentation, nothing else,
+    // and only from the seat of the Session on screen.
+    injected.syncPresentation(SESSION, { shown: true, track: true, fullscreen: false })
+    expect(layout.openRightbar).not.toHaveBeenCalled()
+    current.set({ key: SESSION })
+    layout.closeRightbar.mockClear()
+    injected.syncPresentation(SESSION, { shown: true, track: true, fullscreen: false })
     expect(layout.openRightbar).toHaveBeenLastCalledWith(true, false)
-    injected.syncPresentation({ shown: true, track: true, fullscreen: true })
+    injected.syncPresentation(SESSION, { shown: true, track: true, fullscreen: true })
     expect(layout.openRightbar).toHaveBeenLastCalledWith(true, true)
-    injected.syncPresentation({ shown: true, track: false, fullscreen: true })
+    injected.syncPresentation(SESSION, { shown: true, track: false, fullscreen: true })
     expect(layout.openRightbar).toHaveBeenLastCalledWith(false, true)
-    injected.syncPresentation({ shown: false, track: false, fullscreen: false })
-    expect(layout.closeRightbar).toHaveBeenCalledOnce()
+    injected.syncPresentation('s-other' as SessionId, { shown: true, track: true, fullscreen: false })
+    expect(layout.openRightbar).toHaveBeenCalledTimes(3)
+    injected.syncPresentation(SESSION, { shown: false, track: false, fullscreen: false })
+    expect(layout.closeRightbar.mock.calls).toEqual([[]])
+    // The seat of a Session that left the screen reports after the registration; its report is dropped.
+    current.set({ key: undefined })
+    expect(layout.closeRightbar.mock.calls).toEqual([[], [true]])
+    injected.syncPresentation(SESSION, { shown: false, track: false, fullscreen: false })
+    expect(layout.closeRightbar).toHaveBeenCalledTimes(2)
+    // Every Session binding shares one callback, so a rebound seat neither leaves nor arrives.
+    expect((injectedOf(seat('rightbar.session')) as SidebarRightInjected).syncPresentation).toBe(injected.syncPresentation)
     // The registry, observable: what the seat dispatches a kind to.
     expect(injected.hooks.tabTypes.getSnapshot().find(type => type.kind === 'guide')?.id).toBe(GUIDE_ID)
     const seen = vi.fn()
@@ -214,17 +342,31 @@ describe('ui-sidebar-right apply', () => {
     injected.measureRoom(() => true)
     injected.splitPane(surface.layout.activePaneId)
     expect(panes()).toHaveLength(2)
-    // The fullscreen command follows the automatic fullscreen rule the seats report.
+    // The fullscreen command follows the automatic fullscreen rule the column reports.
     const layoutOf = () => instance.getSnapshot().bySession[SESSION]?.layout
     injected.toggleFullscreen()
     expect(layoutOf()?.mode).toBe('fullscreen')
-    injected.reportAutoFullscreen(true)
+    ;(injectedOf(seat('rightbar')) as RightbarRootInjected).reportAutoFullscreen(true)
     injected.toggleFullscreen()
     expect(layoutOf()?.expanded).toBe(false)
     expect(layoutOf()?.mode).toBe('push')
     // A global panel takes the Conversation's place: no Session is on screen.
     layout.panelInfo.set({ activePanelId: 'plugins' })
     expect(() => { ctx.sidebarRight.toggleExpanded() }).toThrow('no session surface is mounted')
+  })
+
+  it('keeps a tab dropped outside the Sidebar in place only when a drop-outside listener accepts it', async () => {
+    const { ctx, seat, injectedOf } = await boot()
+    const { dropOutside } = injectedOf(seat('rightbar.session')) as SidebarRightInjected
+    if (dropOutside === undefined) throw new Error('expected the Session seat to handle drops outside the Sidebar')
+    const tab = 'tab-dropped' as TabId
+    expect(dropOutside(tab, 10, 20)).toBe(false)
+    const listener = vi.fn((): true | undefined => true)
+    const dispose = ctx.on('sidebar-right/drop-outside', listener)
+    expect(dropOutside(tab, 10, 20)).toBe(true)
+    expect(listener).toHaveBeenCalledWith(SESSION, tab, 10, 20)
+    dispose()
+    expect(dropOutside(tab, 10, 20)).toBe(false)
   })
 
   it('adopts each session\'s store instance as the runtime mints it, so a tab\'s own actions land with no seat bound', async () => {
@@ -345,7 +487,7 @@ describe('ui-sidebar-right apply', () => {
     expect(ctx.get('sidebarRightTabs')).toBeUndefined()
     expect(registered).toEqual([])
     expect(dictionaries.size).toBe(0)
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply }).await()
     expect(ctx.sidebarRightTabs.get('guide')?.id).toBe(GUIDE_ID)
     expect(registered).toHaveLength(7)
   })

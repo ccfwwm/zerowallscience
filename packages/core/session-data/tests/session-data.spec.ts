@@ -37,7 +37,7 @@ const countEvents: SessionStateDefinition<'eventCount', number> = {
 async function countingContext(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   await ctx.sessionData.register(countEvents)
   return ctx
 }
@@ -92,7 +92,7 @@ describe('ArraySessionData', () => {
 
   it('refuses to create or open once its plugin unloaded, before creating anything', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const service = ctx.sessionData
     await ctx.fiber.dispose()
     expect(ctx.get('sessionData')).toBeUndefined()
@@ -111,7 +111,7 @@ describe('ArraySessionData', () => {
 
   it('expires with an in-place restart of its plugin, while the restarted instance creates', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(MemorySessionDataService)
+    const fiber = await ctx.use(MemorySessionDataService)
     const first = ctx.sessionData
     await fiber.restart()
     expect(original(ctx.sessionData)).not.toBe(original(first))
@@ -123,7 +123,7 @@ describe('ArraySessionData', () => {
 
   it('binds the service it is constructed with, and a service mounted later never adopts it', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     await ctx.sessionData.register(countEvents)
     const service = original(ctx.sessionData)
     const data = new BoundData(checkSessionLog(id('service-unloaded'), undefined, turn(0), undefined, 'snapshot'), ctx.sessionData)
@@ -135,7 +135,7 @@ describe('ArraySessionData', () => {
     data.append(turn(2))
     expect(data.getState('eventCount')).toEqual({ value: 2, meta: { seq: 1, stateVersion: undefined, registered: false, error: false } })
     const replacement = new Context()
-    await replacement.plugin(MemorySessionDataService)
+    await replacement.use(MemorySessionDataService)
     await replacement.sessionData.register(countEvents)
     const fresh = new BoundData(checkSessionLog(id('service-fresh'), undefined, turn(0), undefined, 'snapshot'), replacement.sessionData)
     expect(original(fresh.boundService)).toBe(original(replacement.sessionData))
@@ -273,11 +273,14 @@ describe('buildForkCreation', () => {
 
   it('builds the seeded child header, the child log, the inherited cut, and the parent source', () => {
     const source = detached('fork-source', open)
+    const signal = new AbortController().signal
     const { header, options } = buildForkCreation(source, id('fork-child'), {
-      at: SessionSeq(1), meta: { cwd: '/child', agentPreset: 'minimal' },
+      at: SessionSeq(1), meta: { cwd: '/child', agentPreset: 'minimal' }, signal,
     })
     expect(header).toMatchObject({ id: 'fork-child', isSeeded: true, cwd: '/child', agentPreset: 'minimal' })
+    expect(options.signal).toBe(signal)
     expect(options).toEqual({
+      signal,
       seed: expect.any(Array) as SessionEvent[],
       inheritedEventCount: 2,
       parentSource: { sessionId: 'fork-source', endSeq: 2 },
@@ -317,15 +320,27 @@ describe('buildForkCreation', () => {
     expect(withoutSourceCwd.header.cwd).toBeUndefined()
   })
 
-  it('closes a turn left open at the fork point and bounds the shared prefix by the stored count', () => {
-    const log = (raw: string): CheckSessionLogResult => checkSessionLog(id(raw), undefined, open, undefined, 'snapshot')
-    const stored = buildForkCreation(new StoredReadonlyData(log('fork-cold'), SessionLogOffset(3)), id('fork-open'), { at: SessionSeq(2) })
+  it('closes a turn left open at a stored fork point with the shared prefix ending there', () => {
+    const log = checkSessionLog(id('fork-cold'), undefined, open, undefined, 'snapshot')
+    const stored = buildForkCreation(new StoredReadonlyData(log, SessionLogOffset(3)), id('fork-open'), { at: SessionSeq(2) })
     expect(stored.options.parentSource).toEqual({ sessionId: 'fork-cold', endSeq: 3 })
     expect(stored.options.inheritedEventCount).toBe(3)
     expect(stored.options.seed?.slice(3).map(event => event.type)).toContain('turn/end')
-    const repaired = buildForkCreation(new StoredReadonlyData(log('fork-repaired'), SessionLogOffset(2)), id('fork-repair-child'), { at: SessionSeq(2) })
-    expect(repaired.options.parentSource?.endSeq).toBe(2)
-    expect(repaired.options.inheritedEventCount).toBe(3)
+  })
+
+  it('rejects a fork point that data opened for reading holds only in memory', () => {
+    const log = (raw: string): CheckSessionLogResult => checkSessionLog(id(raw), undefined, open, undefined, 'snapshot')
+    expect(() => buildForkCreation(new StoredReadonlyData(log('fork-repaired'), SessionLogOffset(2)), id('at-count'), { at: SessionSeq(2) }))
+      .toThrow(expect.objectContaining({
+        name: 'SessionForkError', code: 'INVALID_BOUNDARY', message: 'fork boundary 2 is not stored in session "fork-repaired" (last stored seq: 1)',
+      }))
+    expect(() => buildForkCreation(new StoredReadonlyData(log('fork-unstored'), SessionLogOffset(0)), id('nothing-stored'), { at: SessionSeq(0) }))
+      .toThrow(expect.objectContaining({
+        name: 'SessionForkError', code: 'INVALID_BOUNDARY', message: 'fork boundary 0 is not stored in session "fork-unstored" (last stored seq: none)',
+      }))
+    // The last stored event is still a fork point.
+    const last = buildForkCreation(new StoredReadonlyData(log('fork-last-stored'), SessionLogOffset(2)), id('last-stored'), { at: SessionSeq(1) })
+    expect(last.options).toMatchObject({ inheritedEventCount: 2, parentSource: { sessionId: 'fork-last-stored', endSeq: 2 } })
   })
 
   it('rejects fork points outside the contiguous log', () => {
@@ -367,7 +382,7 @@ describe('Session over SessionData', () => {
   it('creates data from identity and metadata or from a complete header', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const byMeta = await ctx.sessionData.create(id('created-by-meta'), { cwd: '/work', createdAt: 42 })
     expect(byMeta.header).toEqual(buildSessionHeader(id('created-by-meta'), { cwd: '/work', createdAt: 42 }))
     expect(Object.isFrozen(byMeta.header)).toBe(true)
@@ -393,8 +408,8 @@ describe('Session over SessionData', () => {
 
   it('constructs restored data with the store interpreters and rejects a duplicate identity', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const live = await createLiveSession(ctx, { id: id('store-data') })
     expect(() => prepareStoredSession(ctx, detached('store-data'), { mode: 'create' }))
       .toThrow('session "store-data" already exists')
@@ -417,7 +432,7 @@ describe('Session over SessionData', () => {
     expect(logOf(Session.fromData(detached('create-events'), { mode: 'create' })).slice(2)).toEqual([marker(2)])
     expect(logOf(Session.fromData(detached('restore-empty', []), { mode: 'restore' }))).toEqual([marker(0)])
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
+    await ctx.use(SessionStore)
     expect(prepareStoredSession(ctx, detached('store-create-empty', []), { mode: 'create' }).snapshotEvents()).toEqual([])
     expect(logOf(prepareStoredSession(ctx, detached('store-create-events'), { mode: 'create' })).slice(2)).toEqual([marker(2)])
     expect(logOf(prepareStoredSession(ctx, detached('store-restore-empty', []), { mode: 'restore' }))).toEqual([marker(0)])
@@ -434,7 +449,7 @@ describe('Session over SessionData', () => {
   it('reads the same half-open ranges and defaults as snapshotEvents', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const session = await createUnpublishedSession(ctx, { id: id('read-events-ranges') })
     for (let turn = 1; turn <= 3; turn++) session.append('turn/start', { turn })
     for (const [from, to] of [[undefined, undefined], [1, undefined], [0, 2], [2, 2]] as const) {
@@ -449,7 +464,7 @@ describe('Session over SessionData', () => {
   it('captures the read range when the call starts', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const session = await createUnpublishedSession(ctx, { id: id('read-events-capture') })
     session.append('turn/start', { turn: 1 })
     const pending = session.readEvents()

@@ -1,20 +1,14 @@
 /**
- * Browser half (the standard `./client` export): the module-system class and
- * wire contract, plus the enrollment plugin face. The module system itself is
- * built by the shell kernel BEFORE cordis exists (the bootstrap exception —
- * the mechanism that loads plugins cannot arrive through itself). The host
- * parser-preloads this ordinary client bundle into the pending registration
- * queue. The HTML-installed loader facade materializes this bundle and calls
- * its bootstrap export, which constructs the system and retains the same
- * exports for this package's graph row. The plugin face enrolls the module
- * system attached to its own Loader as `ctx.modules`.
+ * Enrolls the browser module system as ctx.modules. The shell must bootstrap it before Cordis can load
+ * plugins. Reuse those same exports for the package's graph entry.
+ * @see [Boot manifest injection](../../README.md#boot-manifest-injection)
  * @module @deepseek-ai/dsh-client-modules/client
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Loader } from '@deepseek-ai/cordis-plugin-loader'
 import { ClientModuleSystem } from './system.ts'
 import { parseBootManifest } from './manifest.ts'
-import type { SyncedConfig, SyncedConfigService } from '@deepseek-ai/dsh-client-config/types'
+import type { SyncedConfig, SyncedConfigService } from '@deepseek-ai/dsh-client-config/client'
 import type {
   ClientBootstrapModule, ClientModuleCreateOptions, ClientModuleLoader, ClientModuleLoaderTarget,
 } from './manifest.ts'

@@ -108,18 +108,19 @@ function mount({
   const reconnect = vi.fn()
   const renderSlot = vi.fn(
     ((key: string, _owner: unknown, opts?: { only?: string; fallback?: import('react').ReactNode }) => {
-      if (key === 'settings.section') return <div data-testid={`section-${opts?.only ?? 'all'}`}>
-        {opts?.only === 'updates' && <UpdatesSection {...props} __renders={undefined}
-          renderSlot={() => <HostRuntimeUpdateRow t={props.t} useDesktopUpdate={props.useDesktopUpdate}
-            openHostRuntimeUpdate={openHostRuntimeUpdate} />} close={() => {}} openHostRuntimeUpdate={openHostRuntimeUpdate}
-          checkAll={checkAll} prepareAll={prepareAll} restartUpdates={restartUpdates} />}
-      </div>
       return SEAT_CONTENT[key] ?? opts?.fallback
     }) as SettingsRootComponentProps['renderSlot'],
   )
   const renderFactorySlot = vi.fn(
-    ((name: string, factoryProps: { id: string }) =>
-      name === 'settings.section.view' ? <div data-testid={`section-${factoryProps.id}`} /> : null) as SettingsRootComponentProps['renderFactorySlot'],
+    ((name: string, factoryProps: { id: string }) => {
+      if (name !== 'settings.section.view') return null
+      return <div data-testid={`section-${factoryProps.id}`}>
+        {factoryProps.id === 'updates' && <UpdatesSection {...props} __renders={undefined}
+          renderSlot={() => <HostRuntimeUpdateRow t={props.t} useDesktopUpdate={props.useDesktopUpdate}
+            openHostRuntimeUpdate={openHostRuntimeUpdate} />} close={() => {}} openHostRuntimeUpdate={openHostRuntimeUpdate}
+          checkAll={checkAll} prepareAll={prepareAll} restartUpdates={restartUpdates} />}
+      </div>
+    }) as SettingsRootComponentProps['renderFactorySlot'],
   )
   const activeId = brandString<SessionId>('active-session')
   const sessions: SessionListState = {

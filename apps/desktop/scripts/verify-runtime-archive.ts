@@ -26,23 +26,18 @@ export async function verifyRuntimeArchive(archivePath: string, expected: Deskto
       return
     }
     const name = join('dsh', ...path.split('/'))
-    const physical = node.unpacked === true ? await lstat(join(`${archivePath}.unpacked`, name)) : undefined
-    if (physical !== undefined && !physical.isFile()) throw new Error(`desktop runtime: unexpected unpacked entry ${path}`)
-    if (node.unpacked === true) unpacked.add(join(`${archivePath}.unpacked`, name))
+    if (node.unpacked !== true) throw new Error(`desktop runtime: Host file is only available inside ASAR: ${path}`)
+    const file = join(`${archivePath}.unpacked`, name)
+    const physical = await lstat(file)
+    if (!physical.isFile()) throw new Error(`desktop runtime: unexpected unpacked entry ${path}`)
+    unpacked.add(file)
     if (path === 'desktop-runtime.json') return
     const body = await archive.readFile(name)
-    // ASAR stores only owner-execute; group/other-only executable files fail the inventory comparison.
-    const executable = process.platform !== 'win32' && (physical !== undefined
-      ? (physical.mode & 0o111) !== 0
-      : node.executable === true)
+    const executable = process.platform !== 'win32' && (physical.mode & 0o111) !== 0
     files.push({ path, bytes: body.byteLength, sha256: createHash('sha256').update(body).digest('hex'), executable })
   }
   await visit(archive.getFile('dsh', false), '')
   const entries = await readdir(join(`${archivePath}.unpacked`, 'dsh'), { recursive: true, withFileTypes: true })
-    .catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT' && unpacked.size === 0) return []
-      throw error
-    })
   for (const entry of entries) {
     if (entry.isDirectory()) continue
     const path = join(entry.parentPath, entry.name)

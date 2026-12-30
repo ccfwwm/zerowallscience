@@ -6,8 +6,9 @@ import { access, mkdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { gt } from 'semver'
+import { acceptsRuntime, componentChanges, runtimeVersions } from './runtime-components.ts'
 import { ReadEntry, x as extractTar } from 'tar'
-import { hostRuntimePath, HOST_RUNTIME_ARCHIVE_PATH, parseHostRuntimeManifest, verifyHostRuntimeManifest,
+import { BUNDLED_HOST_RUNTIME_PATH, hostRuntimePath, HOST_RUNTIME_ARCHIVE_PATH, parseHostRuntimeManifest, verifyHostRuntimeManifest,
   verifyHostRuntimeDirectory, type HostRuntimeCompatibility, type HostRuntimeManifest, type HostRuntimeState,
   writeHostRuntimeState } from './host-runtime.ts'
 import type { HostRuntimeUpdateState } from './ipc.ts'
@@ -61,11 +62,7 @@ export async function fetchHostRuntimeFeed(feedUrl: string, expected: HostRuntim
   }
   const manifest = verifyHostRuntimeManifest(feed.manifest, publicKey)
   if (keyId !== undefined && manifest.signature.keyId !== keyId) throw new Error('host runtime: manifest signing key mismatch')
-  if (manifest.productVersion !== expected.productVersion || manifest.dshVersion !== expected.dshVersion
-    || manifest.hostProtocolVersion !== expected.hostProtocolVersion || manifest.electronVersion !== expected.electronVersion
-    || manifest.nodeAbi !== expected.nodeAbi || manifest.libreOfficeKitVersion !== expected.libreOfficeKitVersion
-    || manifest.pnpmVersion !== expected.pnpmVersion || manifest.pythonVersion !== expected.pythonVersion
-    || manifest.platform !== expected.platform || manifest.arch !== expected.arch) {
+  if (!acceptsRuntime(manifest, expected)) {
     throw new HostRuntimeIncompatibleError('host runtime: feed compatibility mismatch')
   }
   return { ...feed, manifest }
@@ -113,8 +110,18 @@ function archivePath(path: string): string {
 export async function stageHostRuntime(feed: HostRuntimeFeed, storeRoot: string, state: HostRuntimeState,
   expected: HostRuntimeCompatibility, publicKey: string | Buffer, keyId?: string,
   fetcher: typeof fetch = fetch, progress?: (state: Pick<HostRuntimeUpdateState, 'phase' | 'downloadedBytes' | 'totalBytes' | 'percent'>) => void): Promise<HostRuntimeState> {
-  verifyHostRuntimeManifest(feed.manifest, publicKey)
+  const authenticated = verifyHostRuntimeManifest(feed.manifest, publicKey)
+  if (!acceptsRuntime(authenticated, expected) || keyId !== undefined && authenticated.signature.keyId !== keyId) {
+    throw new HostRuntimeIncompatibleError('host runtime: incompatible release')
+  }
+  if (!gt(authenticated.runtimeVersion, state.active.version)) throw new Error('host runtime: downgrade refused')
   if (state.pending?.phase === 'activating') throw new Error('host runtime: activation is awaiting renderer confirmation')
+  const active = state.active.path === BUNDLED_HOST_RUNTIME_PATH ? undefined
+    : await verifyHostRuntimeDirectory(hostRuntimePath(storeRoot, state.active.version), expected, publicKey, keyId)
+  if (active && (active.runtimeVersion !== state.active.version || state.active.path !== state.active.version)) {
+    throw new Error('host runtime: active generation mismatch')
+  }
+  if (authenticated.components || active?.components) componentChanges(runtimeVersions(expected, active), authenticated, expected)
   const versionRoot = hostRuntimePath(storeRoot, feed.manifest.runtimeVersion)
   await mkdir(storeRoot, { recursive: true })
   try {
@@ -161,7 +168,7 @@ export async function stageHostRuntime(feed: HostRuntimeFeed, storeRoot: string,
     if (feed.manifest.payload.path !== HOST_RUNTIME_ARCHIVE_PATH) throw new Error('host runtime: invalid archive manifest path')
     const verified = verifyHostRuntimeManifest(feed.manifest, publicKey)
     if (keyId !== undefined && verified.signature.keyId !== keyId) throw new Error('host runtime: archive signing key mismatch')
-    if (verified.productVersion !== expected.productVersion) throw new Error('host runtime: archive compatibility mismatch')
+    if (!acceptsRuntime(verified, expected)) throw new Error('host runtime: archive compatibility mismatch')
     await mkdir(join(staging, '.update'), { recursive: true })
     await rename(archive, join(staging, ...HOST_RUNTIME_ARCHIVE_PATH.split('/')))
     await writeFile(join(staging, 'host-runtime.json'), `${JSON.stringify(verified, null, 2)}\n`, { flag: 'wx', mode: 0o600 })
@@ -189,6 +196,7 @@ export async function stageHostRuntime(feed: HostRuntimeFeed, storeRoot: string,
 
 /** Coordinates user-authorized Host Runtime discovery and staging independently of the EXE updater. */
 export class HostRuntimeUpdateCoordinator {
+  private active: HostRuntimeManifest | undefined
   private current: HostRuntimeUpdateState
   private feed: HostRuntimeFeed | undefined
   private readonly listeners = new Set<(state: HostRuntimeUpdateState) => void>()
@@ -213,7 +221,9 @@ export class HostRuntimeUpdateCoordinator {
   }
 
   /** Record the runtime selected by Bootstrap after a successful launch. */
-  setActiveVersion(version: string | undefined): HostRuntimeUpdateState {
+  setActiveVersion(version: string | undefined, manifest?: HostRuntimeManifest): HostRuntimeUpdateState {
+    this.active = manifest
+    this.feed = undefined
     return this.publish({ phase: 'idle', ...(version === undefined ? {} : { activeVersion: version }) })
   }
 
@@ -230,14 +240,20 @@ export class HostRuntimeUpdateCoordinator {
     keyId?: string, fetcher: typeof fetch = fetch): Promise<HostRuntimeUpdateState> {
     if (this.current.phase === 'staged') return this.state
     this.feed = undefined
-    const { message: _message, ...withoutMessage } = this.current
+    const { activeVersion } = this.current
+    const withoutMessage = activeVersion === undefined ? {} : { activeVersion }
     this.publish({ ...withoutMessage, phase: 'checking' })
     try {
-      this.feed = await fetchHostRuntimeFeed(feedUrl, expected, publicKey, keyId, fetcher)
-      const newer = this.current.activeVersion === undefined || gt(this.feed.manifest.runtimeVersion, this.current.activeVersion)
+      const feed = await fetchHostRuntimeFeed(feedUrl, expected, publicKey, keyId, fetcher)
+      const lane = new URL(feedUrl).pathname.match(/\/modules\/([^/]+)\/latest\.json$/u)?.[1]
+      if (lane !== feed.manifest.components?.target) throw new HostRuntimeIncompatibleError('host runtime: wrong release channel')
+      const newer = activeVersion === undefined || gt(feed.manifest.runtimeVersion, activeVersion)
+      const changes = newer && (feed.manifest.components || this.active?.components)
+        ? componentChanges(runtimeVersions(expected, this.active), feed.manifest, expected) : undefined
+      if (newer) this.feed = feed
       this.publish({ phase: newer ? 'available' : 'idle',
         ...this.current.activeVersion === undefined ? {} : { activeVersion: this.current.activeVersion },
-        ...newer ? { candidateVersion: this.feed.manifest.runtimeVersion } : {} })
+        ...newer ? { candidateVersion: feed.manifest.runtimeVersion, ...changes === undefined ? {} : { changes } } : {} })
     } catch (error) {
       this.publish(error instanceof HostRuntimeIncompatibleError ? { ...withoutMessage, phase: 'idle' }
         : { ...this.current, phase: 'error', message: error instanceof Error ? error.message : String(error) })

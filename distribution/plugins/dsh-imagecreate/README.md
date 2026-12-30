@@ -8,13 +8,11 @@ Image creation. Provides the `image-generation` skill (formerly `gpt-image-gener
 
 ## Use
 
-ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.3.0 targets DSH 0.3.0-rc.4 and Node.js 24.22.3. Preserve existing configuration and data when updating.
+ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.2 targets DSH 0.4.1-alpha.1 and Node.js 24.22.3. Preserve existing configuration and data when updating.
 
 Desktop keeps bundled Skill resources outside ASAR and verifies required files before packaging. Skill loading uses the installed package directory without copying instructions into user folders.
 
-See the [retained migration reference](migration-reference.md) for detailed workflows and historical platform requirements. The package manifest owns current dependency versions.
-
-Open Image generation settings or this plugin's detail page to choose the model, group, quality and protocol parameters. Generation, editing and PPT share `zerowallImageSettings`; video image references read it lazily. Settings are atomically stored under `DSH_HOME/zerowall/imagecreate/settings.json` (`home` overrides the DSH home). The first load backs up legacy environment/media image settings and marks existing selections as user-owned. The bundle declares `preferredGroupName` and `preferredModelId`; defaults are selected only from one real, available matching route. Manual saving protects the selection and parameters across login, synchronization and restart. Missing or ambiguous routes require a selection; unrelated models are never substituted.
+Open Image generation settings or this plugin's detail page to choose the model, group, quality and protocol parameters. Image generation and editing share `zerowallImageSettings`. Settings are atomically stored under `DSH_HOME/zerowall/imagecreate/settings.json` (`home` overrides the DSH home). The first load backs up legacy environment/media image settings and marks existing selections as user-owned. The bundle declares `preferredGroupName` and `preferredModelId`; defaults are selected only from one real, available matching route. Manual saving protects the selection and parameters across login, synchronization and restart. Missing or ambiguous routes require a selection; unrelated models are never substituted.
 
 ## Development
 

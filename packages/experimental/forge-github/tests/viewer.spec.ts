@@ -3,6 +3,7 @@ import type { GhOutput, GhRunner } from '../src/gh.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
 import { searchText, VIEWER_COUNT_QUERY, VIEWER_LIST_QUERY } from '../src/viewer.ts'
+import { graphqlArgs, invalidArgument, requestOf, type GhCall } from './fixtures.ts'
 
 const signal = new AbortController().signal
 
@@ -11,9 +12,9 @@ const limits: GitHubLimits = {
   maxCommits: 250, maxViewedFiles: 3_000, maxViewerItems: 50,
 }
 
-function fakeGh(handler: (args: readonly string[]) => GhOutput): { run: GhRunner; calls: string[][] } {
-  const calls: string[][] = []
-  return { calls, run: async (args) => { calls.push([...args]); return handler(args) } }
+function fakeGh(handler: (args: readonly string[]) => GhOutput): { run: GhRunner; calls: GhCall[] } {
+  const calls: GhCall[] = []
+  return { calls, run: async (args, _signal, input) => { calls.push({ args: [...args], input }); return handler(args) } }
 }
 
 function output(stdout: unknown, exitCode = 0, stderr = ''): GhOutput {
@@ -56,7 +57,8 @@ const query = {
 
 describe('GitHub viewer lists', () => {
   it('declares the three lists on every configured host with its item limit', () => {
-    expect(provider(fakeGh(() => output('')).run).viewer).toEqual({
+    const { hosts, filters, maxItems } = provider(fakeGh(() => output('')).run).viewer
+    expect({ hosts, filters, maxItems }).toEqual({
       hosts: ['github.com', 'ghe.corp.example'], filters: new Set(['review-requested', 'authored', 'involved']), maxItems: 50,
     })
   })
@@ -101,10 +103,12 @@ describe('GitHub viewer lists', () => {
       {},
     ], 32)))
 
-    const result = await provider(gh.run).listForViewer(query, signal)
+    const result = await provider(gh.run).viewer.list(query, signal)
 
-    expect(gh.calls).toEqual([['api', 'graphql', '--hostname', 'github.com', '-f', `query=${VIEWER_LIST_QUERY}`,
-      '-f', 'q=is:pr is:open archived:false review-requested:@me sort:updated-desc', '-F', 'first=20']])
+    expect(gh.calls.map(call => call.args)).toEqual([graphqlArgs('github.com')])
+    expect(requestOf(gh.calls[0]?.input)).toEqual({
+      query: VIEWER_LIST_QUERY, variables: { q: 'is:pr is:open archived:false review-requested:@me sort:updated-desc', first: 20 },
+    })
     expect(result).toEqual({
       viewer: 'LegGasai',
       total: 32,
@@ -142,36 +146,36 @@ describe('GitHub viewer lists', () => {
   it('scopes a read to one repository and refuses a repository name search cannot express without asking GitHub', async () => {
     const gh = fakeGh(() => output(listBody([])))
     const subject = provider(gh.run)
-    await subject.listForViewer({ ...query, filter: 'authored', repository: { owner: 'octo', name: 'demo' } }, signal)
-    expect(gh.calls[0]).toContain('q=is:pr is:open archived:false author:@me repo:octo/demo sort:updated-desc')
+    await subject.viewer.list({ ...query, filter: 'authored', repository: { owner: 'octo', name: 'demo' } }, signal)
+    expect(requestOf(gh.calls[0]?.input).variables.q).toBe('is:pr is:open archived:false author:@me repo:octo/demo sort:updated-desc')
     const refused = { code: 'not-found', message: 'the repository or author name cannot be searched' }
-    await expect(subject.listForViewer({ ...query, repository: { owner: 'octo', name: 'a b' } }, signal)).resolves.toEqual(refused)
-    await expect(subject.listForViewer({ ...query, author: 'a b' }, signal)).resolves.toEqual(refused)
+    await expect(subject.viewer.list({ ...query, repository: { owner: 'octo', name: 'a b' } }, signal)).resolves.toEqual(refused)
+    await expect(subject.viewer.list({ ...query, author: 'a b' }, signal)).resolves.toEqual(refused)
     expect(gh.calls).toHaveLength(1)
   })
 
   it('reads the merged pull requests of one author in creation order and names their state', async () => {
     const gh = fakeGh(() => output(listBody([row(5)], 122)))
-    await expect(provider(gh.run).listForViewer({ ...query, state: 'merged', order: 'oldest', author: 'turtle' }, signal))
+    await expect(provider(gh.run).viewer.list({ ...query, state: 'merged', order: 'oldest', author: 'turtle' }, signal))
       .resolves.toMatchObject({ total: 122, items: [{ state: 'merged', createdAt: '2026-11-01T08:00:00Z' }] })
-    expect(gh.calls[0]).toContain('q=is:pr is:merged archived:false review-requested:@me author:turtle sort:created-asc')
+    expect(requestOf(gh.calls[0]?.input).variables.q).toBe('is:pr is:merged archived:false review-requested:@me author:turtle sort:created-asc')
   })
 
   it('answers the Created by me list of another author with no pull request, and of the user with the list', async () => {
     const gh = fakeGh(() => output(listBody([row(5)], 19)))
     const subject = provider(gh.run)
-    await expect(subject.listForViewer({ ...query, filter: 'authored', author: 'turtle' }, signal))
+    await expect(subject.viewer.list({ ...query, filter: 'authored', author: 'turtle' }, signal))
       .resolves.toEqual({ viewer: 'LegGasai', items: [], total: 0 })
     // Logins compare without case.
-    await expect(subject.listForViewer({ ...query, filter: 'authored', author: 'leggasai' }, signal))
+    await expect(subject.viewer.list({ ...query, filter: 'authored', author: 'leggasai' }, signal))
       .resolves.toMatchObject({ viewer: 'LegGasai', total: 19, items: [{ title: 'Change 5' }] })
-    expect(gh.calls.map(call => call.find(arg => arg.startsWith('q=')))).toEqual(Array.from({ length: 2 }, () => 'q=is:pr is:open archived:false author:@me sort:updated-desc'))
+    expect(gh.calls.map(call => requestOf(call.input).variables.q)).toEqual(Array.from({ length: 2 }, () => 'is:pr is:open archived:false author:@me sort:updated-desc'))
   })
 
   it.each([0, -1, 1.5, 51])('rejects a limit of %s outside 1 to maxViewerItems', async (limit) => {
     const gh = fakeGh(() => output(listBody([])))
-    await expect(provider(gh.run).listForViewer({ ...query, limit }, signal))
-      .rejects.toThrow('forge-github: viewer list limit must be a positive integer no greater than 50')
+    await expect(provider(gh.run).viewer.list({ ...query, limit }, signal))
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: viewer list limit must be a positive integer no greater than 50')))
     expect(gh.calls).toEqual([])
   })
 
@@ -179,8 +183,8 @@ describe('GitHub viewer lists', () => {
     const gh = fakeGh(() => output(listBody([])))
     const subject = provider(gh.run)
     const denied = { code: 'unavailable', message: 'forge-github: host "unconfigured.example" is not configured' }
-    await expect(subject.listForViewer({ ...query, host: 'unconfigured.example' }, signal)).resolves.toEqual(denied)
-    await expect(subject.countForViewer('unconfigured.example', signal)).resolves.toEqual(denied)
+    await expect(subject.viewer.list({ ...query, host: 'unconfigured.example' }, signal)).resolves.toEqual(denied)
+    await expect(subject.viewer.count('unconfigured.example', signal)).resolves.toEqual(denied)
     expect(gh.calls).toEqual([])
   })
 
@@ -195,22 +199,25 @@ describe('GitHub viewer lists', () => {
       { code: 'rate-limited', message: 'Throttled' }],
     ['a sign-in failure', output({ message: 'Bad credentials' }, 1, 'gh: Bad credentials (HTTP 401)'), { code: 'unauthenticated', message: 'Bad credentials' }],
   ])('reports %s', async (_, answer, failure) => {
-    await expect(provider(fakeGh(() => answer).run).listForViewer(query, signal)).resolves.toEqual(failure)
+    await expect(provider(fakeGh(() => answer).run).viewer.list(query, signal)).resolves.toEqual(failure)
   })
 
   it('counts every list on a host in one request', async () => {
     const gh = fakeGh(() => output({ data: { review: { issueCount: 32 }, authored: { issueCount: 23 }, involved: { issueCount: 15 } } }))
-    await expect(provider(gh.run).countForViewer('ghe.corp.example', signal))
+    await expect(provider(gh.run).viewer.count('ghe.corp.example', signal))
       .resolves.toEqual(new Map([['review-requested', 32], ['authored', 23], ['involved', 15]]))
-    expect(gh.calls).toEqual([['api', 'graphql', '--hostname', 'ghe.corp.example', '-f', `query=${VIEWER_COUNT_QUERY}`,
-      '-f', 'review=is:pr is:open archived:false review-requested:@me', '-f', 'authored=is:pr is:open archived:false author:@me',
-      '-f', 'involved=is:pr is:open archived:false involves:@me -author:@me -review-requested:@me']])
+    expect(gh.calls.map(call => call.args)).toEqual([graphqlArgs('ghe.corp.example')])
+    expect(requestOf(gh.calls[0]?.input)).toEqual({ query: VIEWER_COUNT_QUERY, variables: {
+      review: 'is:pr is:open archived:false review-requested:@me',
+      authored: 'is:pr is:open archived:false author:@me',
+      involved: 'is:pr is:open archived:false involves:@me -author:@me -review-requested:@me',
+    } })
   })
 
   it('reports a count GitHub refuses or answers unexpectedly', async () => {
-    await expect(provider(fakeGh(() => output('', 1, 'gh: Something went wrong (HTTP 502)')).run).countForViewer('github.com', signal))
+    await expect(provider(fakeGh(() => output('', 1, 'gh: Something went wrong (HTTP 502)')).run).viewer.count('github.com', signal))
       .resolves.toEqual({ code: 'unavailable', message: 'gh: Something went wrong (HTTP 502)' })
-    await expect(provider(fakeGh(() => output({ data: { review: { issueCount: 1 } } })).run).countForViewer('github.com', signal))
+    await expect(provider(fakeGh(() => output({ data: { review: { issueCount: 1 } } })).run).viewer.count('github.com', signal))
       .resolves.toEqual({ code: 'unavailable', message: 'unexpected GitHub response to the pull request count' })
   })
 })

@@ -91,7 +91,7 @@ describe('packaged runtime verification', () => {
       devDependencies: Record<string, string>
     }
     expect(manifest.dependencies).not.toHaveProperty('@zerowall/dsh-bundle-science')
-    expect(manifest.devDependencies).toHaveProperty('@zerowall/dsh-bundle-science', '0.2.0')
+    expect(manifest.devDependencies).toHaveProperty('@zerowall/dsh-bundle-science', '0.3.0')
   })
 
   it('carries the complete physical runtime directory including the science wheelhouse', async () => {

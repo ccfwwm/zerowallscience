@@ -99,7 +99,7 @@ interface Addon {
 
 /**
  * Locate the ingress addon the Desktop build places beside the main bundle.
- * @param appPath - `app.getAppPath()`.
+ * @param appPath - Physical application directory containing the native addons.
  * @returns Path of `lib/native/<platform>-<arch>/shared-texture-ingress.node`; packaged builds load it from the unpacked archive.
  */
 export function sharedTextureIngressAddonPath(appPath: string): string {
@@ -108,7 +108,7 @@ export function sharedTextureIngressAddonPath(appPath: string): string {
 
 /**
  * Locate the hop addon the Desktop build places beside the main bundle; the Desktop Host loads it, not Main.
- * @param appPath - `app.getAppPath()`.
+ * @param appPath - Physical application directory containing the native addons.
  * @returns Path of `lib/native/<platform>-<arch>/shared-texture-hop.node`; packaged builds load it from the unpacked archive.
  */
 export function sharedTextureHopAddonPath(appPath: string): string {

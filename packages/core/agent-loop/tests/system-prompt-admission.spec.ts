@@ -15,10 +15,10 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'test-compaction': { kind: 'test-compaction' } & import('@deepseek-ai/dsh-llm').ContextFormed
   }
@@ -32,15 +32,15 @@ afterEach(async () => {
 async function harness(capable = new MockAdapter(Array.from({ length: 8 }, () => textResponse('ok')))) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, {})
   capable.systemPromptUpdate = 'in-history'
   const plain = new MockAdapter(Array.from({ length: 8 }, () => textResponse('ok')))
   ctx.llm.registerAdapter(['capable'], capable)
@@ -54,7 +54,7 @@ async function harness(capable = new MockAdapter(Array.from({ length: 8 }, () =>
     const assembly = await next()
     return { ...assembly, sections: assembly.sections.filter(section => section.name === 'test') }
   })
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('admission'), { provider: 'capable', model: 'model' })
+  const agent = await createTestAgent(ctx, brandString<SessionId>('admission'), { provider: 'capable', model: 'model' })
   installModelSelection(agent.ctx)
   ctx.on('llm/stream', async function* (request, next) {
     // Rebuild from copied source events, not the live projection's cached state.
@@ -227,9 +227,11 @@ describe('prepared-route prompt admission', () => {
     expect(systemTexts(h.capable.requests.at(-1)!).at(-1)).toEqual([{ type: 'text', text: 'These instructions no longer apply.' }])
     const count = h.agent.session.snapshotEvents().filter(event => event.type === 'system/message').length
     await send(h.agent, 'still retired')
-    const { agent: resumed } = await h.ctx.agents.create({
-      sessionId: brandString<SessionId>('retired-resume'), agentOptions: { provider: 'capable', model: 'model' },
-      seed: [...h.agent.session.snapshotEvents()],
+    const data = await h.ctx.sessionData.create(
+      brandString<SessionId>('retired-resume'), undefined, { seed: [...h.agent.session.snapshotEvents()] },
+    )
+    const { agent: resumed } = await h.ctx.agents.createFromData(data, {
+      agentOptions: { provider: 'capable', model: 'model' },
     })
     await send(resumed, 'resume')
     expect(resumed.session.snapshotEvents().filter(event => event.type === 'system/message')).toHaveLength(count)
@@ -308,7 +310,8 @@ describe('prepared-route prompt admission', () => {
     const h = await harness(adapter)
     let assemblies = 0
     h.ctx.on('system-prompt/assemble', (_assembly, _context, next) => { assemblies++; return next() })
-    h.ctx.on('agent/request-error', () => {
+    h.ctx.on('agent/request-finish', ({ reason }, next) => {
+      if (reason.kind !== 'error') return next()
       h.disposePrompt()
       return Promise.resolve({ kind: 'retry' as const })
     })
@@ -381,8 +384,9 @@ describe('prepared-route prompt admission', () => {
     let attempts = 0
     h.ctx.on('system-prompt/assemble', (_assembly, _context, next) => { assemblies++; return next() })
     h.ctx.on('agent/pre-step', (_payload, next) => { preSteps++; return next() })
-    h.ctx.on('agent/request-error', async ({ failure }) => {
-      expect(failure.code).toBe('CONTEXT_LENGTH')
+    h.ctx.on('agent/request-finish', async ({ reason }, next) => {
+      if (reason.kind !== 'error') return next()
+      expect(reason.failure.code).toBe('CONTEXT_LENGTH')
       if (attempts++ === 0) {
         const nodes = h.agent.session.surface.nodes
         const systems = nodes.filter(seq => h.agent.session.eventAt(seq)?.type === 'system/message')
@@ -447,8 +451,11 @@ describe('prepared-route prompt admission', () => {
     compact(h.agent, seq, seq, null)
     const seed = h.agent.session.snapshotEvents()
     expect(seed.filter(event => event.type === 'system/message')).toHaveLength(2)
-    const { agent: resumed } = await h.ctx.agents.create({
-      sessionId: brandString<SessionId>('compacted-resume'), agentOptions: { provider: 'capable', model: 'model' }, seed: [...seed],
+    const data = await h.ctx.sessionData.create(
+      brandString<SessionId>('compacted-resume'), undefined, { seed: [...seed] },
+    )
+    const { agent: resumed } = await h.ctx.agents.createFromData(data, {
+      agentOptions: { provider: 'capable', model: 'model' },
     })
     h.setPrompt('uncommitted current text')
     await send(resumed, 'resume')
@@ -530,9 +537,11 @@ describe('prepared-route prompt admission', () => {
     await send(h.agent, 'first')
     h.setPrompt('prompt two')
     await send(h.agent, 'second')
-    const { agent: resumed } = await h.ctx.agents.create({
-      sessionId: brandString<SessionId>('resumed-capable'), agentOptions: { provider: 'capable', model: 'model' },
-      seed: [...h.agent.session.snapshotEvents()],
+    const data = await h.ctx.sessionData.create(
+      brandString<SessionId>('resumed-capable'), undefined, { seed: [...h.agent.session.snapshotEvents()] },
+    )
+    const { agent: resumed } = await h.ctx.agents.createFromData(data, {
+      agentOptions: { provider: 'capable', model: 'model' },
     })
     h.ctx.on('agent/pre-step', ({ agent }, next) => {
       if (agent === resumed && replace) {
@@ -563,10 +572,11 @@ describe('prepared-route prompt admission', () => {
     h.setPrompt('prompt two')
     await send(h.agent, 'second')
     const seed = h.agent.session.snapshotEvents()
-    const { agent: resumed } = await h.ctx.agents.create({
-      sessionId: brandString<SessionId>('resumed'),
+    const data = await h.ctx.sessionData.create(
+      brandString<SessionId>('resumed'), undefined, { seed: [...seed] },
+    )
+    const { agent: resumed } = await h.ctx.agents.createFromData(data, {
       agentOptions: { provider: 'plain', model: 'model' },
-      seed: [...seed],
       setup: (_ctx, agent) => { agent.model.select({ provider: 'plain', model: 'model' }) },
     })
     await send(resumed, 'resume')
@@ -653,7 +663,8 @@ describe('prepared-route prompt admission', () => {
       prepared.push(modelSelection)
       return next()
     })
-    h.ctx.on('agent/request-error', () => {
+    h.ctx.on('agent/request-finish', ({ reason }, next) => {
+      if (reason.kind !== 'error') return next()
       h.agent.model.select({ provider: 'plain', model: 'next-model' })
       return Promise.resolve({ kind: 'retry' as const })
     })

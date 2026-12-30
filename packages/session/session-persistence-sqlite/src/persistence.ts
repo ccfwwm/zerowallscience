@@ -10,7 +10,8 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { SessionPersistence, SessionAlreadyExistsError, SessionPersistenceNotFoundError, materializeCreateHeader } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionAccess, SessionPersistenceCreateOptions, SessionPersistenceOpenOptions,
-  SessionPersistenceStatOptions, SessionPersistenceListOptions, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
+  SessionPersistenceStatOptions, SessionPersistenceListOptions, SessionPersistenceSnapshot,
+  SessionDeletionReservation, SessionPersistenceCapabilities } from '@deepseek-ai/dsh-session-persistence'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import { publishNewFileWin32, ensureDurableDirectoryWin32 } from './win32.ts'
@@ -54,8 +55,9 @@ export class SqliteSessionPersistence extends SessionPersistence {
   private readonly publishedRoutes = new Set<SessionId>()
   constructor(ctx: Context, owner: Context, config: Config,
     jsonl: JsonlBackend) {
-    super(ctx)
-    this.rootPath = resolve(config.root)
+    const rootPath = resolve(config.root)
+    super(ctx, { kind: 'sqlite', root: rootPath })
+    this.rootPath = rootPath
     this.listLimit = pLimit(config.listConcurrency ?? 3)
     this.directory = join(this.rootPath, '.segments')
     const sql = new SqlFiles()
@@ -76,6 +78,7 @@ export class SqliteSessionPersistence extends SessionPersistence {
       reportRecovery: (detail) => { owner.logger.error(detail) },
       coldAfterDays: config.coldAfterDays ?? 30,
       reportArchive: (error) => { owner.logger.warn(`SQLite Session archive maintenance failed: ${String(error)}`) },
+      notifyFlushed: (id) => { this.notifyFlushed(id) },
       ...config.recovery === undefined ? {} : { recovery: config.recovery },
       reportUpgrade: (from, to) => {
         owner.logger.info(`Upgrading the Session database from schema version ${from} to ${to}; Sessions open when it finishes`)
@@ -84,7 +87,7 @@ export class SqliteSessionPersistence extends SessionPersistence {
     this.jsonl = jsonl
     this.migration = new LegacySessionMigration(jsonl, this.sqlite,
       async id => await this.selected(id) !== undefined, id => this.publish(id))
-    this.sqlite.install(owner, () => this.migration.close())
+    this.sqlite.install(owner, () => this.migration.close(), () => { this.drainFlushed() })
   }
 
   /**
@@ -245,6 +248,24 @@ export class SqliteSessionPersistence extends SessionPersistence {
   }
 
   async flush(): Promise<void> { await this.sqlite.flush() }
+
+  /**
+   * Report that this backend cannot delete a Session.
+   * @returns `delete: false`.
+   */
+  capabilities(): SessionPersistenceCapabilities {
+    return { delete: false }
+  }
+
+  /**
+   * Refuse deletion: shared fork Segments make a single Session's rows undeletable here.
+   * @param id - the Session the caller asked to reserve.
+   * @returns never; always rejects.
+   * @throws {HarnessError} with `SESSION_DELETE_UNSUPPORTED`.
+   */
+  reserveDeletion(id: SessionId): Promise<SessionDeletionReservation> {
+    return Promise.reject(new HarnessError(`Session "${id}" cannot be deleted: SQLite Session persistence does not support deletion`, 'SESSION_DELETE_UNSUPPORTED'))
+  }
 
   /**
    * Reclaim unused SQLite pages and truncate the WAL on an isolated worker connection.

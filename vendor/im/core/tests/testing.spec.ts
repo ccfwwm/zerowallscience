@@ -123,6 +123,36 @@ describe('FakeAdapter', () => {
     expect(bare.bot.deletePart).toBeUndefined()
   })
 
+  it('installs threadChat by default for group/topic parents and omits it when threads: false', async () => {
+    const { bot } = await mount()
+    expect(typeof bot.threadChat).toBe('function')
+
+    const group = { id: 'fake:group', type: 'group' as const, name: 'Team' }
+    const topic = { id: 'fake:topic', type: 'topic' as const }
+    const direct = { id: 'fake:dm', type: 'direct' as const }
+
+    const groupThread = bot.threadChat!(group, '  msg-1  ', 'Design review')
+    expect(groupThread).toEqual({
+      id: 'fake:group#msg-1',
+      type: 'thread',
+      name: 'Design review',
+      parent: group,
+      rootMessageId: 'msg-1',
+    })
+    expect(bot.threadChat!(topic, 'msg-2')).toEqual({
+      id: 'fake:topic#msg-2',
+      type: 'thread',
+      parent: topic,
+      rootMessageId: 'msg-2',
+    })
+    expect(bot.threadChat!(direct, 'msg-3')).toBeUndefined()
+    expect(bot.threadChat!(groupThread!, 'msg-4')).toBeUndefined()
+    expect(bot.threadChat!(group, '   ')).toBeUndefined()
+
+    const noThreads = await mount({ threads: false })
+    expect(noThreads.bot.threadChat).toBeUndefined()
+  })
+
   it('records edits and deletes against the handle', async () => {
     const { bot } = await mount()
     const part = await bot.sendPayload({ n: 1 }, target, { index: 0, options: {}, previous: [] })
@@ -498,7 +528,7 @@ describe('testkit helpers', () => {
       const testing = await import(testingUrl.href) as { FakeAdapter: typeof FakeAdapter }
       const { Context } = await import('@deepseek-ai/cordis')
       const ctx = new Context()
-      await ctx.plugin(runtime.Satori)
+      await ctx.use(runtime.Satori)
       const err = new runtime.PlatformError('permission', 'denied', { published: 'no' })
       const adapter = new testing.FakeAdapter(ctx, { modes: {} })
       expect(adapter.classify(err)).toBe(err)

@@ -3,7 +3,9 @@ import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 export const NS = 'zerowall.skills'
 export const en = {
   title: 'Skills', description: 'Core workflows are ready. Optional workflows activate when a task needs them. Switches control availability for all workspaces by default; manually disabled skills stay off.',
-  onDemand: 'On demand',
+  onDemand: 'On demand', restore: 'Restore bundled skill', removeBundled: 'Remove bundled skill', removed: 'Removed',
+  diff: 'Instruction changes', before: 'Current', after: 'Replacement', truncated: 'Only the first changes are shown.', unchanged: 'Instructions match',
+
   pluginDescription: 'These instructions help the model use this plugin. Their switch controls instructions, not plugin activation.', enableInstructions: 'Provide instructions to the model',
   search: 'Search skills', refresh: 'Refresh', source: 'Folder, ZIP, Markdown or public GitHub URL', preview: 'Preview import', install: 'Import disabled', replace: 'Replace conflicting names',
   global: 'All workspaces', workspace: 'Selected workspace', workspacePath: 'Select workspace', importNote: 'Previewing and importing never run scripts or install dependencies. Enable an imported skill after review.',
@@ -19,7 +21,9 @@ export type SkillsKey = keyof typeof en
 export type SkillsTranslate = Translate<SkillsKey>
 export const zh: Record<SkillsKey, string> = {
   title: 'Skills 管理', description: '核心工作流直接可用，专题由模型在任务需要时按需启用；开关默认作用于所有项目，手工停用后不会自动开启',
-  onDemand: '按需加载',
+  onDemand: '按需加载', restore: '恢复内置技能', removeBundled: '移除内置技能', removed: '已移除',
+  diff: '指令差异', before: '当前内容', after: '新版内容', truncated: '仅显示前部分差异', unchanged: '指令内容一致',
+
   pluginDescription: '这些说明帮助模型使用本插件；开关仅控制说明是否提供给模型，不控制插件启停', enableInstructions: '向模型提供使用说明',
   search: '搜索 Skill', refresh: '刷新', source: '文件夹、ZIP、Markdown 路径或公开 GitHub 地址', preview: '预览导入', install: '导入并保持停用', replace: '替换同名项',
   global: '所有项目', workspace: '所选项目', workspacePath: '选择项目目录', importNote: '预览和导入不会运行脚本或安装依赖；审核内容后再启用',

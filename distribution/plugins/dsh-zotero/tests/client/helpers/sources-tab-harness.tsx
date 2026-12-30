@@ -11,7 +11,7 @@
 import { render } from '@testing-library/react'
 import type { ChatConversationViewNode, ChatSnapshot } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ToolCallBlock, ToolResultNode } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
+import { EMPTY_INBOX_DISPLAY, type SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import { vi, type Mock } from 'vitest'
 import type { ZoteroStatusView } from '../../../src/client/remote.ts'
 import { SourcesTab, type SourcesTabProps } from '../../../src/client/components/SourcesTab.tsx'
@@ -88,7 +88,6 @@ export function chatOf(rows: ChatConversationViewNode[] = []): ChatSnapshot {
     locations: {} as ChatSnapshot['locations'],
     navigation: {} as ChatSnapshot['navigation'],
     timeline: {} as ChatSnapshot['timeline'],
-    legacy: {} as ChatSnapshot['legacy'],
   }
 }
 
@@ -96,7 +95,7 @@ export function chatOf(rows: ChatConversationViewNode[] = []): ChatSnapshot {
 export function sessionOf(overrides: Partial<SessionSnapshot> = {}): SessionSnapshot {
   return {
     sessionId: 's1' as unknown as SessionSnapshot['sessionId'],
-    pendingSubmissions: [],
+    inbox: EMPTY_INBOX_DISPLAY,
     running: false,
     subagent: null,
     removed: false,

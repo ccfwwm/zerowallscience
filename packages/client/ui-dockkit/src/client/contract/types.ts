@@ -1,16 +1,7 @@
 /**
- * Layout model and operation vocabulary. Types only: no runtime code, no React,
- * no DOM, and no host concepts — a tab's `kind` is an opaque string this kit
- * never interprets, so the embedder owns what content families exist.
- *
- * The model is a normalized recursive split tree. `nodes` holds every split and
- * pane keyed by id; `rootId` names the docked root; `floats` lists floating
- * panes bottom-to-top. A floating panel is not a second concept — it is a pane
- * whose `host` is `'float'`, capacity 1 tab, drawn without a tab strip.
- *
- * Ids are branded: a pane, a split, and a tab id never stand in for one another
- * or for a bare string, and only a mint (or a DOM round trip of an id the kit
- * wrote itself) produces one.
+ * Describes a normalized split tree with floating panes in stacking order. Each float holds one tab. The
+ * embedder interprets tab kinds and the kit keeps pane, split and tab IDs distinct.
+ * @see [The two layers](../../../README.md#the-two-layers)
  */
 import type { Branded } from '@deepseek-ai/dsh-brand'
 
@@ -25,6 +16,20 @@ export type NodeId = PaneId | SplitId
 
 /** Identity of one open tab; distinct copies of one content share `contentId`, never `TabId`. */
 export type TabId = Branded<'TabId'>
+
+/**
+ * Foreground selects the tab. Both background modes preserve selection.
+ * Lazy waits for first display. Eager mounts the body on open or reuse.
+ */
+export type TabOpenMode = 'foreground' | 'background-lazy' | 'background-eager'
+
+/** The latest open for one tab, including reopens that leave its layout unchanged. */
+export interface TabNavigation {
+  /** Effective mode after placement. Omitted for tabs with no open request. */
+  readonly openMode?: TabOpenMode
+  /** Incremented on every open of this tab, even when the mode and content are unchanged. */
+  readonly revision: number
+}
 
 /** Direction a split lays its children out in. */
 export type SplitAxis = 'row' | 'column'
@@ -131,8 +136,8 @@ export type PaneAttachment =
  * the operation itself, so replaying a sequence from the same initial state
  * reproduces the same ids without any minting during apply.
  *
- * `insertPane`, `insertTab`, and `restoreFocus` exist to express inverses
- * exactly; they are applied like any other operation.
+ * `insertTab` seats a background tab without changing focus. `insertPane` and
+ * `restoreFocus` restore exactly the pane and focus recorded in an inverse.
  */
 export type LayoutOp =
   /** Give `paneId` a new empty sibling pane along `axis`. */

@@ -44,7 +44,7 @@ async function setupExportService(
   config: Options = {},
 ): Promise<{ lane: HostLane; service: ZoteroLibraryService }> {
   lane = await setupHostLane(config)
-  await lane.ctx.plugin(ZoteroLibraryService, {})
+  await lane.ctx.use(ZoteroLibraryService, {})
   return { lane, service: lane.ctx.get('zoteroLibrary') as ZoteroLibraryService }
 }
 
