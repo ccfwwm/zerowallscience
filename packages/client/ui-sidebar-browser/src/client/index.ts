@@ -69,6 +69,7 @@ export function apply(ctx: Context): void {
     }), 'ui-sidebar-browser: shortcut')
   })
   const store = createBrowserStore()
+  const projectTabs = new Map<string, string>()
   const openTabs = ctx.sidebarRight.openTabs
   const carrier = (globalThis as typeof globalThis & {
     dshDesktop?: { readonly protocolVersion: number; readonly browser?: DesktopBrowserBridge }
@@ -93,6 +94,7 @@ export function apply(ctx: Context): void {
         }
         const controller = createBrowserControllers(actions, factory(sessionId), tabId =>
           openTabs.getSnapshot().some(tab => tab.sessionId === sessionId && tab.tabId === tabId))
+        if (desktop) controller.restoreKind = url => projectTabs.get(url)
         const dropFile = desktop?.dropFile
         if (dropFile) controller.bindFileDrop = (viewport, report) => {
           const fiber = scope.inject(['referenceDrag'], (drag) => {
@@ -120,6 +122,11 @@ export function apply(ctx: Context): void {
     scope.effect(() => () => launches.reset(), 'ui-sidebar-browser.launches')
     scope.provide('desktopBrowserLogin', {
       reset: () => launches.reset(),
+      registerRestore: (url: string, kind: string) => {
+        if (projectTabs.has(url)) throw new Error('Duplicate project restore address')
+        projectTabs.set(url, kind)
+        return () => { projectTabs.delete(url) }
+      },
       open: (address: string, proof: string, source?: Pick<SidebarRightTabActions, 'openTab'>, renewal?: DesktopRenewal) => {
         const url = launches.prepare(address, proof, renewal)
         if (source) source.openTab('browser', { params: { url }, revealIfOpened: false, replaceTab: true })

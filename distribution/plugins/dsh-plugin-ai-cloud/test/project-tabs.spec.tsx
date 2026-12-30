@@ -11,6 +11,7 @@ type Launch = { ok: true; value: { url: string; proof: string } }
 type Entry = { title(): string; description(): string; order: number }
 
 function desktop() {
+  const registerRestore = vi.fn(() => () => {})
   const open = vi.fn()
   const reset = vi.fn()
   const projectLogin = vi.fn<(app: string) => Promise<Launch>>()
@@ -27,7 +28,7 @@ function desktop() {
     emit: vi.fn(),
     locale: { register: () => () => {}, bind: () => t },
     get: (name: string) => {
-      if (name === 'desktopBrowserLogin') return { open, reset }
+      if (name === 'desktopBrowserLogin') return { open, reset, registerRestore }
       if (name === 'remote:zerowallAccount') return remote
     },
     inject: (names: string[], mount: (scope: unknown) => void) => {
@@ -48,12 +49,21 @@ function desktop() {
     },
   }
   apply(ctx as never)
-  return { cards, faces, open, reset, events, projectLogin, t }
+  return { cards, faces, open, reset, events, projectLogin, registerRestore, t }
 }
 
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('Desktop project cards', () => {
+  it('registers only project home pages for explicit restoration without requesting a login', () => {
+    const h = desktop()
+    expect(h.registerRestore.mock.calls).toEqual([
+      ['https://ppt.aicodeme.xyz/dashboard', 'zerowall-presenton'],
+      ['https://canvas.aicodeme.xyz/', 'zerowall-canvas'],
+    ])
+    expect(h.projectLogin).not.toHaveBeenCalled()
+  })
+
   it.each([['presenton', '词元PPT'], ['canvas', '词元创意坊']] as const)('launches %s once in the initiating pane', async (app, label) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     const h = desktop()

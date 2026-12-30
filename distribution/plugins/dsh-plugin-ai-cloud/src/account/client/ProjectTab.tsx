@@ -6,8 +6,8 @@ import { NS } from '../../base-client-helpers.js'
 
 /** Both cards fit under Files and Side chat even in the single-column guide. */
 export const projectCards = [
-  { application: 'presenton', order: 12, title: 'account.pptPreview', description: 'account.pptDescription', icon: Presentation },
-  { application: 'canvas', order: 13, title: 'account.canvasPreview', description: 'account.canvasDescription', icon: Palette },
+  { application: 'presenton', home: 'https://ppt.aicodeme.xyz/dashboard', order: 12, title: 'account.pptPreview', description: 'account.pptDescription', icon: Presentation },
+  { application: 'canvas', home: 'https://canvas.aicodeme.xyz/', order: 13, title: 'account.canvasPreview', description: 'account.canvasDescription', icon: Palette },
 ] as const
 
 type TabProps = PropsRuntime<'sidebar.right.pane.tab'>

@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Choose Ciyuan PPT or Ciyuan Creative Studio on the Desktop right sidebar's Start page to open the project with your current cloud account. Custom ordering or row limits may put the cards under More. When you open a project and when its session needs renewal, Desktop sends a fresh single-use sign-in proof over HTTPS to the selected site, `ppt.aicodeme.xyz` or `canvas.aicodeme.xyz`. Switching accounts or signing out ends the previous account's project browser sessions.
+Choose Ciyuan PPT or Ciyuan Creative Studio on the Desktop right sidebar's Start page to open the project with your current cloud account. Custom ordering or row limits may put the cards under More. When you open a project and when its session needs renewal, Desktop sends a fresh single-use sign-in proof over HTTPS to the selected site, `ppt.aicodeme.xyz` or `canvas.aicodeme.xyz`. Switching accounts or signing out ends the previous account's project browser sessions. After a restart, choose Restore page on either project home tab to sign in again with the current cloud account.
 
 On official Desktop 9.x, remembered credentials use an OS-encrypted Electron vault through private parent-process IPC. Child-process disconnects and timeouts reject the operation and release listeners. Other hosts retain the configured credential provider. Desktop credential requests allow up to 90 seconds for macOS authorization and 15 seconds elsewhere. A timeout means that completion is unknown.
 

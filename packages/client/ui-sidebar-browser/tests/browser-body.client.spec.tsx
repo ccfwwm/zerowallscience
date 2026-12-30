@@ -38,7 +38,7 @@ const absentState = {
 }
 
 function mountBrowser(navigation?: { readonly url?: string },
-  options: { initial?: BrowserTabState; createPage?: BrowserPageFactory; refreshShortcut?: ReturnType<BrowserBodyProps['useTabInfo']>['tab']['refreshShortcut'] } = {}) {
+  options: { restoreKind?: BrowserInjected['restoreKind']; initial?: BrowserTabState; createPage?: BrowserPageFactory; refreshShortcut?: ReturnType<BrowserBodyProps['useTabInfo']>['tab']['refreshShortcut'] } = {}) {
   const store = createBrowserStore().create(`browser-body-test-${String(++mountSequence)}`)
   if (options.initial !== undefined) store.actions.replace(TAB, options.initial)
   const lifetime = new AbortController()
@@ -66,6 +66,7 @@ function mountBrowser(navigation?: { readonly url?: string },
         return params === undefined ? template : template.replace(/\{(\w+)\}/g, (_match, name: string) => String(params[name]))
       },
       ...commands,
+      ...(options.restoreKind && { restoreKind: options.restoreKind }),
       useBrowserState: (key: string) => {
         const state = keyedHooks.browserState(key) ?? absentState
         return useSyncExternalStore(state.subscribe, state.getSnapshot)
@@ -93,6 +94,17 @@ describe('BrowserBody', () => {
       modified: true, conflicts: [], issue: null } })
     expect(mounted.view.getByRole('button', { name: zh.reload }).getAttribute('aria-keyshortcuts')).toBe('Control+R')
   })
+  it.each(['restore.action', 'reload'] as const)('opens the registered project in place only on %s', (action) => {
+    const target = { kind: 'https' as const, url: 'https://project.example/', title: 'Project' }
+    const restoreKind = vi.fn(() => 'project')
+    const mounted = mountBrowser(undefined, { initial: browserAddressCheckpoint(target, 1), restoreKind })
+    expect(restoreKind).not.toHaveBeenCalled()
+    fireEvent.click(mounted.view.getByRole('button', { name: zh[action] }))
+    expect(restoreKind).toHaveBeenCalledExactlyOnceWith(target.url)
+    expect(mounted.tabActions.openTab).toHaveBeenCalledExactlyOnceWith('project', { replaceTab: true, revealIfOpened: false })
+    expect(mounted.view.container.querySelector('iframe')).toBeNull()
+  })
+
   it('shows the saved title and URL without loading until Restore is clicked', async () => {
     const target = { kind: 'https' as const, url: 'https://saved.example/page', title: 'Saved title' }
     const mounted = mountBrowser(undefined, { initial: browserAddressCheckpoint(target, 1) })

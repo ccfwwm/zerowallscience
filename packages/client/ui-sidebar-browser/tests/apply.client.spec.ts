@@ -87,6 +87,23 @@ describe('ui-sidebar-browser apply', () => {
     expect(JSON.stringify(openTab.mock.calls)).not.toContain(proof)
   })
 
+  it('resolves only the registered project address until disposal', async () => {
+    vi.stubGlobal('dshDesktop', { protocolVersion: 1, browser: {} })
+    const { ctx, registered } = await boot()
+    const login = ctx.get('desktopBrowserLogin') as { registerRestore: (url: string, kind: string) => () => void }
+    const injectFace = registered.find(entry => entry.name === 'sidebar.right.pane.tab')!.inject as
+      (sessionId: string, actions: Parameters<BrowserInjected['rebind']>[0]) => BrowserInjected
+    const face = injectFace('session', createBrowserStore().create('restore').actions)
+    const url = 'https://project.example/'
+    const dispose = login.registerRestore(url, 'project')
+    expect(face.restoreKind?.(url)).toBe('project')
+    expect(face.restoreKind?.(url + '?redirect=other')).toBeUndefined()
+    expect(face.restoreKind?.('https://project.example.invalid/')).toBeUndefined()
+    expect(() => login.registerRestore(url, 'duplicate')).toThrow('Duplicate project restore address')
+    dispose()
+    expect(face.restoreKind?.(url)).toBeUndefined()
+  })
+
   it.each([0, 1])('binds and rebinds session controllers under desktop protocol %s', async (protocolVersion) => {
     const acquire = vi.fn(async () => ({ lease: 'test-lease' as DesktopBrowserLeaseId, partition: 'test-partition' }))
     const bridge: DesktopBrowserBridge = {

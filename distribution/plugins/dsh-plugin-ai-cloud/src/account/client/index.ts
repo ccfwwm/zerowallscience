@@ -58,6 +58,7 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['desktopBrowserLogin', 'sidebarRightTabs'], scope => {
     const browser = scope.get('desktopBrowserLogin') as {
       open: (url: string, proof: string, source?: ProjectSource['actions'], renewal?: { expiresAt: number; issue: () => Promise<Launch> }) => void
+      registerRestore?: (url: string, kind: string) => () => void
       reset: () => void
     }
     let disposed = false
@@ -84,9 +85,11 @@ export function apply(ctx: ClientContext): void {
         if (source) throw new Error('PROJECT_UNAVAILABLE')
       }
     }
+    const registerRestore = browser.registerRestore
     for (const card of projectCards) {
       const id = 'zerowall-' + card.application
       const title = () => t(card.title)
+      if (registerRestore) scope.effect(() => registerRestore(card.home, id))
       scope.effect(() => scope.sidebarRightTabs.register({
         id, kind: id, title,
         guide: [{ id, order: card.order, title, description: () => t(card.description), icon: card.icon }],
