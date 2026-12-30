@@ -152,7 +152,10 @@ export class ReferenceDrags implements ReferenceDragService {
   }
 
   private at(x: number, y: number): ReferenceDropTarget | undefined {
-    const element = document.elementFromPoint(x, y)
+    const top = document.elementFromPoint(x, y)
+    const element = top?.hasAttribute('data-dockkit-gesture-shield')
+      ? document.elementsFromPoint(x, y).find(node => node !== top) ?? null
+      : top
     return [...this.targets].find(target => target.element.isConnected
       && element !== null && target.element.contains(element)
       && target.element.closest('[hidden], [inert], [aria-hidden="true"]') === null)

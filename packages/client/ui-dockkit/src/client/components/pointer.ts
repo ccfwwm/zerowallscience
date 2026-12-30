@@ -44,6 +44,7 @@ export function followPointer(element: HTMLElement, pointerId: number, followers
   // A child document can take pointerup if Chromium releases capture early.
   const shield = document.createElement('div')
   shield.className = css.gestureShield as string
+  shield.setAttribute('data-dockkit-gesture-shield', '')
   document.body.append(shield)
   signal.addEventListener('abort', () => { shield.remove() }, { once: true })
   const own = (event: PointerEvent): boolean => event.pointerId === pointerId

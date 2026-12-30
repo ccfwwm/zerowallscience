@@ -88,6 +88,24 @@ describe('reference dragging', () => {
     expect(insert.mock.calls[0]?.[0]).toMatchObject({ ref, appearance: 'file', clipboardText: ref })
   })
 
+  it('previews a tab through the pointer shield but keeps an intervening dialog above the composer', () => {
+    const { drags, target, hit, preview, insert } = setup()
+    const shield = document.createElement('div')
+    shield.setAttribute('data-dockkit-gesture-shield', '')
+    hit.mockReturnValue(shield)
+    const layers = [shield, target]
+    Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: () => layers })
+    onTestFinished(() => { Reflect.deleteProperty(document, 'elementsFromPoint') })
+    const gesture = drags.pointer({ kind: 'file', address: absoluteFileAddress('C:/work/result.md') })
+    gesture?.move(10, 10)
+    expect(preview).toHaveBeenLastCalledWith('drag.file', false)
+    layers.splice(1, 0, document.createElement('div'))
+    gesture?.move(10, 10)
+    expect(preview).toHaveBeenLastCalledWith(null, false)
+    expect(gesture?.drop(10, 10)).toBe(false)
+    expect(insert).not.toHaveBeenCalled()
+  })
+
   it('resolves session-scoped file tags in their source workspace', () => {
     const { drags, insert } = setup('/source')
     drags.pointer({ kind: 'file', address: sessionFileAddress('source', 'notes/a.md') })?.drop(10, 10)
