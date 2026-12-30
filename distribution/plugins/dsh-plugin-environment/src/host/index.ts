@@ -201,9 +201,7 @@ export class ZeroWallEnvironmentService extends TypertRemoteService {
         started = true
         dispose()
         try {
-          await this.removeRetiredVariables()
-          await this.hydrate()
-          await this.synchronizeOfficial(false)
+          if (await this.hydrate()) await this.synchronizeOfficial(false)
           resolve()
         } catch (error: unknown) {
           this.officialStatus = { state: 'failed', appliedNames: [], failure: 'secure-storage' }
@@ -226,7 +224,7 @@ export class ZeroWallEnvironmentService extends TypertRemoteService {
     void this.hydration.catch(() => this.hostCtx.logger.warn('Environment secure storage initialization failed.'))
   }
 
-  /** Wait for secure local recovery and one missing-only official synchronization. */
+  /** Wait for local recovery and any automatic synchronization of missing values. */
   ready(): Promise<void> { return this.hydration }
 
   @Remote('syncStatus')
@@ -397,8 +395,14 @@ export class ZeroWallEnvironmentService extends TypertRemoteService {
     })
   }
 
-  private async hydrate(): Promise<void> {
+  /** A new Mac desktop profile must not create a Keychain item for unused defaults. */
+  private async hydrate(): Promise<boolean> {
     const metadata = await this.readProvenance()
+    const macDesktop = process.platform === 'darwin' && process.env.ZEROWALL_DESKTOP_SECRET_BROKER === '1'
+    const configured = this.settings.variables.length > 0 || Object.keys(metadata.variables).length > 0
+      || metadata.deletedNames?.some(name => !RETIRED_VARIABLES.some(retired => retired === name)) === true
+    const autoSync = !macDesktop || configured
+    await this.removeRetiredVariables(metadata, autoSync)
     const names = [...new Set([...this.settings.variables.map((row: { name: string }) => row.name), ...Object.keys(metadata.variables), ...(metadata.deletedNames ?? []), ...WELL_KNOWN_VARIABLES])]
     for (const name of names) {
       if (metadata.deletedNames?.includes(name)) {
@@ -409,7 +413,7 @@ export class ZeroWallEnvironmentService extends TypertRemoteService {
       const value = await this.secrets.get(credentialKey(name))
       if (value !== undefined) process.env[name] = value
     }
-    await this.writeProvenance(metadata)
+    return autoSync
   }
 
   @Remote('restoreOfficialDefaults')
@@ -482,20 +486,16 @@ export class ZeroWallEnvironmentService extends TypertRemoteService {
     await this.secrets.set(METADATA_KEY, JSON.stringify(metadata))
   }
 
-  private async removeRetiredVariables(): Promise<void> {
-    if (this.settings.retiredVariablesRemoved) return
-    const metadata = await this.readProvenance()
-    if (metadata.retiredVariablesRemoved) return
+  private async removeRetiredVariables(metadata: Provenance, persist: boolean): Promise<void> {
+    if (this.settings.retiredVariablesRemoved || metadata.retiredVariablesRemoved) return
     for (const name of RETIRED_VARIABLES) {
-      await this.secrets.delete(credentialKey(name))
-      delete process.env[name]
       delete metadata.variables[name]
     }
     metadata.deletedNames = [...new Set([...(metadata.deletedNames ?? []), ...RETIRED_VARIABLES])]
     metadata.retiredVariablesRemoved = true
     // ConfigEditor reconciliation can await this fiber's disposal; startup and
     // shutdown therefore keep variable bookkeeping in the encrypted record.
-    await this.writeProvenance(metadata)
+    if (persist) await this.writeProvenance(metadata)
   }
 
   private async replaceSettings(next: EnvironmentSettingsValue): Promise<void> {

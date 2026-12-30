@@ -31,6 +31,18 @@ async function fixture() {
   return { root, source, target, encryption, vaultPath, vault, put }
 }
 
+it('leaves absent credentials alone and commits mixed updates atomically', async () => {
+  const { vault, vaultPath } = await fixture()
+  const absent = 'zerowall.environment.var.absent'
+  const kept = 'zerowall.environment.var.kept'
+  await vault.set(absent, undefined)
+  await expect(readFile(vaultPath)).rejects.toMatchObject({ code: 'ENOENT' })
+  await vault.setMany({ [absent]: undefined, [kept]: 'retained' })
+  expect(await vault.get(kept)).toBe('retained')
+  await vault.setMany({ [kept]: undefined, [absent]: undefined })
+  expect(await vault.get(kept)).toBeUndefined()
+})
+
 it('publishes only attachments and resumes a directory switch interrupted after backup', async () => {
   const f = await fixture()
   await f.put('attachments/both.bin', 'newer attachment')

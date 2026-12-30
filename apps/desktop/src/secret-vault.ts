@@ -52,7 +52,7 @@ export class DesktopSecretVault {
     const encoded = (await this.entries())[id]
     if (encoded === undefined) return undefined
     try { return this.encryption.decrypt(Buffer.from(encoded, 'base64')) }
-    catch (_error) { throw new Error('Saved credentials could not be unlocked for this Windows user') }
+    catch (_error) { throw new Error('Saved credentials could not be unlocked for the current user') }
   }
 
   /** @param id - ZeroWall secret id. @param value - Secret, or undefined to delete. @returns Durable completion. */
@@ -65,10 +65,17 @@ export class DesktopSecretVault {
     if (Object.keys(values).some(id => !SECRET_ID.test(id))) return Promise.reject(new Error('Invalid secret id'))
     const operation = this.tail.then(async () => {
       const entries = await this.entries()
+      let changed = false
       for (const [id, value] of Object.entries(values)) {
-        if (value === undefined) Reflect.deleteProperty(entries, id)
-        else entries[id] = this.encryption.encrypt(value).toString('base64')
+        if (value === undefined) {
+          if (!Object.hasOwn(entries, id)) continue
+          Reflect.deleteProperty(entries, id)
+        } else {
+          entries[id] = this.encryption.encrypt(value).toString('base64')
+        }
+        changed = true
       }
+      if (!changed) return
       await mkdir(dirname(this.path), { recursive: true, mode: 0o700 })
       const temporary = `${this.path}.${randomUUID()}.tmp`
       try {

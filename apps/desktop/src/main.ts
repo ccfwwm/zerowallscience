@@ -101,7 +101,10 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 // Keep the Electron data path used by the current user's encrypted credentials.
 const migrateDefaultHome = app.isPackaged && !process.env.DSH_HOME?.trim()
 if (app.isPackaged) {
-  app.setPath('userData', join(app.getPath('appData'), 'zerowall-science'))
+  const isolatedData = app.commandLine.getSwitchValue('user-data-dir')
+  app.setPath('userData', !migrateDefaultHome && isAbsolute(isolatedData)
+    ? isolatedData
+    : join(app.getPath('appData'), 'zerowall-science'))
   if (migrateDefaultHome) process.env.DSH_HOME = join(app.getPath('userData'), 'harness')
 }
 

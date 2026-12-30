@@ -60,10 +60,11 @@ await writeFile(join(profile, 'package.json'), JSON.stringify({
   zerowall: { defaultBundles: [...science.zerowall.defaultBundles, 'dsh-wechat', science.name] },
 }))
 await writeFile(join(profile, 'cordis.patch.yml'), '- id: "@ccfwwm/dsh-plugin-ai-cloud"\n  disabled: true\n')
-const env = { ...process.env, ...(macZip ? { HOME: root, CFFIXED_USER_HOME: root } : {}), DSH_HOME: home, DSH_DESKTOP_UPDATE_JOURNAL_DIR: journal, ZEROWALL_VERIFY_DESKTOP: '1' }
+const env = { ...process.env, DSH_HOME: home, DSH_DESKTOP_UPDATE_JOURNAL_DIR: journal, ZEROWALL_VERIFY_DESKTOP: '1' }
+delete env.CFFIXED_USER_HOME
 delete env.NODE_OPTIONS
 delete env.ELECTRON_RUN_AS_NODE
-const child = spawn(executable, macZip ? ['--user-data-dir=' + join(root, 'electron')] : [], { cwd: root, env, stdio: 'ignore', windowsHide: true })
+const child = spawn(executable, ['--user-data-dir=' + join(root, 'electron')], { cwd: root, env, stdio: 'ignore', windowsHide: true })
 const closed = once(child, 'close')
 let error
 child.once('error', reason => { error = reason })

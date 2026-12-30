@@ -285,7 +285,7 @@ export function EnvironmentSection({ environmentRemote, mcpRemote, mineruRemote,
 
       <details className={`${css.card} ${css.variablesCard}`}>
         <summary className={css.cardSummary}><div className={css.cardHeader}><div><h3>{t('variablesTitle')}</h3><p>{t('variablesDescription')}</p></div><span className={statusClass('variables', variables.length > 0 && configuredVariables === variables.length)}>{statusText('variables', t('configuredCount', { configured: configuredVariables, total: variables.length }))}</span></div></summary>
-        <p role="status" className={css.muted}>{t(officialSync.state === 'failed' ? 'officialSyncFailed' : officialSync.state === 'synced' ? 'officialSyncReady' : 'officialSyncPending', { version: officialSync.version ?? '' })}</p>
+        <p role="status" className={css.muted}>{t(officialSync.state === 'failed' ? 'officialSyncFailed' : officialSync.state === 'synced' ? 'officialSyncReady' : officialSync.state === 'idle' ? 'officialSyncIdle' : 'officialSyncPending', { version: officialSync.version ?? '' })}</p>
         <button className={css.secondaryButton} type="button" disabled={busy || !environmentRemote?.syncOfficialDefaults} onClick={() => void run(async () => {
           setVariables(await unwrap(environmentRemote.syncOfficialDefaults()))
           setOfficialSync(await unwrap(environmentRemote.syncStatus()))

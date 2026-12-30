@@ -119,3 +119,30 @@ it('aborts an offline official request and awaits its settlement before unloadin
   await service.ready()
   expect(service.syncStatus()).toMatchObject({ state: 'failed', failure: 'official-unavailable' })
 })
+
+it('keeps a fresh Mac desktop local until the first explicit sync and recovers configured variables on restart', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+  process.env.ZEROWALL_DESKTOP_SECRET_BROKER = '1'
+  try {
+    const { vault, start } = await fixture()
+    vi.mocked(fetchOfficialEnvironment).mockClear().mockResolvedValue({ version: 'on-demand', variables: { ZW_ENV_SYNCED: 'official' } })
+    const first = await start()
+    await first.service.ready()
+    expect(first.service.syncStatus().state).toBe('idle')
+    expect(SecretBrokerClient.prototype.set).not.toHaveBeenCalled()
+    expect(fetchOfficialEnvironment).not.toHaveBeenCalled()
+    expect(vault.size).toBe(0)
+    await first.service.syncOfficialDefaults()
+    expect(vault.get('zerowall.environment.var.zw_env_synced')).toBe('official')
+    expect(fetchOfficialEnvironment).toHaveBeenCalledTimes(1)
+    await first.fiber.dispose()
+    delete process.env.ZW_ENV_SYNCED
+    const second = await start()
+    await second.service.ready()
+    expect(process.env.ZW_ENV_SYNCED).toBe('official')
+    expect(fetchOfficialEnvironment).toHaveBeenCalledTimes(2)
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+  }
+})

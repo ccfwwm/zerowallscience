@@ -19,3 +19,4 @@ The plugin catalog moves to `dsh-0.4`. A plugin can request minimum versions of 
 2. Install the complete build for Windows x64, Linux x64 or macOS arm64 or x64. Keep custom plugins separate from the installation directory. Rebuild native extensions for the Host ABI.
 3. Open Settings and check the selected component in Updates. Review all version changes and restart after active work finishes. If activation fails, inspect the startup report before retrying. Restoring an application version does not downgrade session data.
 4. Refresh the ZeroWall AI Cloud account catalog. Verify the selected model, reasoning effort and image model. Use Skills to review individual suite members and any local edits.
+5. On macOS, a profile without environment variables starts with local settings. To import official values, open environment settings and choose **Fill missing official values**.
