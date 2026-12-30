@@ -22,6 +22,19 @@ async function execute(args) {
   }
 }
 
+async function waitForSubmission(invoke, args, directory) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await invoke(args)
+    } catch (error) {
+      const code = error instanceof Error && /NSURLErrorDomain Code=(-1001|-1005|-1200)\b/u.exec(error.message)?.[1]
+      if (!code || attempt >= 3) throw error
+      if (directory) recordPackagingEvent(directory, { type: 'notary-wait-retry', submissionId: args[1], attempt: attempt + 1, code })
+      await new Promise(resolve => setTimeout(resolve, 2000 * 2 ** attempt))
+    }
+  }
+}
+
 /**
  * Return only the final JSON to electron-notarize, which owns acceptance checks and stapling retries.
  * @param {readonly string[]} args Arguments supplied by the pinned electron-notarize library.
@@ -57,7 +70,7 @@ export async function runLoggedNotarytool(args, directory, invoke = execute) {
   let rejectedOutput
   try {
     return await packagingStep(directory, `notarytool:wait:${artifact}`, async () => {
-      const output = await invoke(['wait', submission.id, ...authorization, '--output-format', 'json'])
+      const output = await waitForSubmission(invoke, ['wait', submission.id, ...authorization, '--output-format', 'json'], directory)
       const result = JSON.parse(output)
       if (directory) recordPackagingEvent(directory, { type: 'notary-result', artifact, submissionId: submission.id, status: result.status })
       if (result.id !== submission.id) throw new Error('desktop notarization: wait returned a different submission ID')

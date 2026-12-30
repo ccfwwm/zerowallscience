@@ -1,6 +1,6 @@
 /** Separate upload and Apple processing timings without replacing electron-notarize's qualification. */
 /**
- * Run the requested Apple command, splitting submit --wait into submit --no-wait and wait.
+ * Run the requested Apple command, splitting submit --wait into submit --no-wait and wait. A network interruption retries only the wait for the same submission.
  * @param args Arguments from the pinned electron-notarize library.
  * @param directory Existing packaging journal.
  * @param invoke Apple command executor.

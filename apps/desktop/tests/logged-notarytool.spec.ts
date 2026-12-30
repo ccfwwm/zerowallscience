@@ -80,3 +80,31 @@ it('retains redacted Apple diagnostics and passes the original result to electro
     expect(log).not.toContain('private@example.test')
   })
 })
+
+it('resumes an interrupted Apple status check without uploading a second copy', async () => {
+  vi.useFakeTimers()
+  try {
+    const execute = vi.fn<() => Promise<string>>()
+      .mockResolvedValueOnce(JSON.stringify({ id }))
+      .mockRejectedValueOnce(new Error('NSURLErrorDomain Code=-1200'))
+      .mockResolvedValueOnce(JSON.stringify({ id, status: 'Accepted' }))
+    const result = runLoggedNotarytool(args, undefined, execute)
+    await vi.runAllTimersAsync()
+    expect(JSON.parse(await result)).toEqual({ id, status: 'Accepted' })
+    expect(execute).toHaveBeenCalledTimes(3)
+    expect(execute.mock.calls[1]).toEqual(execute.mock.calls[2])
+    expect(execute.mock.calls[2]).toEqual([expect.arrayContaining(['wait', id])])
+  } finally { vi.useRealTimers() }
+})
+
+it.each([['NSURLErrorDomain Code=-1005', 5], ['Invalid credentials', 2]] as const)(
+  'limits calls after a wait error: %s', async (message, count) => {
+    vi.useFakeTimers()
+    try {
+      const execute = vi.fn<() => Promise<string>>().mockResolvedValueOnce(JSON.stringify({ id })).mockRejectedValue(new Error(message))
+      const result = expect(runLoggedNotarytool(args, undefined, execute)).rejects.toThrow(message)
+      await vi.runAllTimersAsync()
+      await result
+      expect(execute).toHaveBeenCalledTimes(count)
+    } finally { vi.useRealTimers() }
+  })

@@ -404,7 +404,7 @@ An unpackaged Electron process uses `.desktop-build/development/project` under i
 
 - Account sign-in is not connected; the Sign in button is disabled. Windows material rendering still requires platform QA.
 
-- Release signing, notarization, update hosting, and previous-version installed-artifact qualification require the production release environment.
+- Release signing, notarization, update hosting, and previous-version installed-artifact qualification require the production release environment. If the connection drops while waiting for Apple notarization, Desktop packaging retries the status check up to three times with the original submission ID.
 - Dependency lifecycle scripts follow pnpm’s build permissions; Desktop provides no separate approval dialog.
 - The desktop shell shares sessions, settings, credentials, workspaces, and storage under `$DSH_HOME` with CLI dsh, while executable packages, plugin activation, and lockfiles remain separate.
 - Windows x64 and ARM64 installations use separate update feeds. An x64 installation on an ARM64 device continues to receive x64 updates. Install the ARM64 build manually to switch architectures.
