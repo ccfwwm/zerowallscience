@@ -4,7 +4,7 @@ import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'nod
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { verifyMacFeed, verifyPluginInventory } from './desktop-inventory.mjs'
+import { stagePlatformFeeds, verifyMacFeed, verifyPluginInventory } from './desktop-inventory.mjs'
 import { catalogIcons, pendingRegistryTags, pluginReleaseTrack } from './release-packages.mjs'
 import { openQiniuStore } from '../../apps/desktop/scripts/zerowall-qiniu-store.mjs'
 import { stageStableRelease, promoteStableRelease } from '../../apps/desktop/scripts/publish-zerowall-stable.ts'
@@ -82,20 +82,20 @@ const installer = target => 'zerowall-science-' + version + '-' + target + (targ
 const archives = (await read(file('manifest.json'))).packages
 const releaseDate = (await stat(file(installer('win-x64')))).mtime.toISOString()
 verifyPluginInventory(archives, await read('apps/desktop-host/package.json'))
-const macUploads = []
+const inventory = new Map()
 const names = ['manifest.json', 'installed-validation.json', installer('win-x64'), installer('win-x64') + '.blockmap',
   installer('win-x64') + '.plugins.json', installer('linux-x64'), ...targets.map(t => t + '.json')]
 for (const target of targets) {
   const info = await read(file(target + '.json'))
   if (info.target !== target || info.commit !== env.GITHUB_SHA || info.version !== version || info.dsh !== dsh
     || !Number.isInteger(info.hostProtocol) || !/^\d+$/.test(info.abi) || !Object.keys(info.plugins).length) throw new Error('Invalid ' + target)
+  inventory.set(target, info)
   if (target.startsWith('mac-')) {
     const base = 'zerowall-science-' + version + '-' + target
     const feed = 'stable-' + target + '.yml'
     const binaries = ['dmg', 'zip', 'zip.blockmap'].map(ext => base + '.' + ext)
-    const destination = verifyMacFeed(info, await readFile(file(feed), 'utf8'),
+    verifyMacFeed(info, await readFile(file(feed), 'utf8'),
       (await stat(file(base + '.zip'))).size, await digest(base + '.zip', 'sha512', 'base64'))
-    macUploads.push({ ...destination, feed, binaries })
     names.push(...binaries, feed)
   }
 }
@@ -139,10 +139,12 @@ if (mode === 'candidate') {
     await upload(filename, prefix + filename)
     pointers.push([filename, 'stable/updates/v2/' + target + '.json'])
   }
-  for (const mac of macUploads) {
-    for (const name of mac.binaries) await upload(name, mac.prefix + '/' + name)
-    pointers.push([mac.feed, mac.pointer])
-  }
+  pointers.push(...await stagePlatformFeeds({
+    inventory, version, commit: env.GITHUB_SHA, files: index.payload.files, releaseDate, releaseNotes,
+    size: async name => (await stat(file(name))).size,
+    sha512: name => digest(name, 'sha512', 'base64'),
+    write: (name, data) => writeFile(file(name), data), upload,
+  }))
   const npm = args => execFileSync('npm', args, { encoding: 'utf8', env: { ...env, NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org' } })
   for (const item of archives) {
     const response = await fetch('https://registry.npmjs.org/' + encodeURIComponent(item.name) + '/' + item.version)
