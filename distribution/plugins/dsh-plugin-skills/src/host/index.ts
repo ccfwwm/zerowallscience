@@ -37,6 +37,15 @@ const legacyCellGemma = new Set([
   '6c653ee4a84551a01b41ab793adf3e28d7b4f3e43f9acd663bb17e99e3e08ee3', // 1.0.7
   '12b7e6a376c0938f5923bc4d4fc21824c81a82ba1f86a11e95a31e51f6c0092f', // 1.0.8
   '63770524264865d6d6db216a3f60cde101387125056554180b61fd8eef5440dd', // 2.0.0
+  'c5858625fb43f47cb6ef9db28223ab6e4d0ffc215c634abd2d9fa5aa354b7b68', // 2.0.1
+  'cba8835f9ef0b46f1fa1175695c799c0c3069d6f0336bb60e4bee3ee5bb1f9a1', // 2.0.2
+  'e5cff42eb914bfa92efcaec75de416011e4a103fd512fc0548be033e5d975c75', // 2.0.3
+  'b2139e889b95770ed62ff3558c087c38b464bad773084f5a9f71d455c01353d8', // 2.0.4
+  '6e33a9681140d550435ee1770afbe3bb06fe1945cdaa1c879620dd19c0ebb16e', // 2.0.5
+  '1126a3490ec6933ea902adbf1eaa0c2cfe6740bfe42c19d8124e3825dbedfe1e', // 2.0.6
+  'bab63d29ab1ec1082c7fae24758b788d4423695b80fd00f33442c55a16abb17d', // 2.0.7
+  '7ec02920fd1a77305b763a89398afb1f0948bd83f00ee29a8c914c6526a79cfd', // 2.0.8
+  '21ff94cf46788be3abe1ad6c136c9edbf1a704b64220439bc939a816d8a0b821', // 2.0.9
 ])
 
 const requestSchema = z.object({ action: z.enum(['list', 'detail', 'set-enabled', 'set-topic', 'preview', 'install', 'remove', 'restore', 'activate']), cwd: z.string().optional(), id: z.string().optional(), name: z.string().optional(), enabled: z.boolean().optional(), topic: z.string().optional(), source: z.string().optional(), scope: z.enum(['workspace', 'global']).optional(), replace: z.boolean().optional() })

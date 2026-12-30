@@ -31,6 +31,35 @@ async function fixture() {
   return { root, source, target, encryption, vaultPath, vault, put }
 }
 
+it('waits for asynchronous encryption and retains the previous vault after an unlock failure', async () => {
+  const { vault, vaultPath, encryption } = await fixture()
+  const key = 'zerowall.ai-cloud.session'
+  await vault.set(key, 'previous')
+  const pending = Promise.withResolvers<undefined>()
+  const desktop = new DesktopSecretVault(vaultPath, {
+    async encrypt(value) {
+      await pending.promise
+      if (value === 'unavailable') throw new Error('not available')
+      return encryption.encrypt(value)
+    },
+    async decrypt(value) { return encryption.decrypt(value) },
+  })
+  expect(await desktop.get(key)).toBe('previous')
+  const first = desktop.set(key, 'current')
+  const second = desktop.get(key)
+  expect(await vault.get(key)).toBe('previous')
+  pending.resolve(undefined)
+  await first
+  expect(await second).toBe('current')
+  await expect(desktop.set(key, 'unavailable')).rejects.toThrow('not available')
+  expect(await vault.get(key)).toBe('current')
+  const locked = new DesktopSecretVault(vaultPath, {
+    ...encryption, async decrypt() { throw new Error('private provider detail') },
+  })
+  await expect(locked.get(key)).rejects.toThrow('Saved credentials could not be unlocked for the current user')
+  expect(await desktop.get(key)).toBe('current')
+})
+
 it('leaves absent credentials alone and commits mixed updates atomically', async () => {
   const { vault, vaultPath } = await fixture()
   const absent = 'zerowall.environment.var.absent'

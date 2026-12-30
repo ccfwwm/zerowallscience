@@ -1,43 +1,59 @@
 ---
 name: zerowall-cellgemma
-description: 通过 ZeroWall 桌面提交和恢复 CellGemma 云端订单，查询价格、进度及账单，下载结果。费用提醒无需确认，禁止转到本地推理。
+description: 通过 ZeroWall 桌面提交和恢复 CellGemma 云端订单，查询进度及账单，逐目标下载并校验结果。费用提醒无需确认，禁止转到本地推理。
 metadata:
-  version: "2.0.1"
+  version: "2.0.11"
 ---
 
 # CellGemma 云端任务
 
-只使用桌面托管工具 `cellgemma`，传入 `action` 和对象 `arguments`。看不到工具时用 `tool_search` 搜索 `cellgemma`。仍找不到时提示更新桌面、AI Cloud 和 MCP 插件，保存任务信息。不要猜其他工具名、调用原始 MCP、直连服务或索取凭据。直接调用远端缺少桌面授权，不能据此判断账户已退出。
+只使用当前会话公开的 `cellgemma_catalog`、`cellgemma_quote`、`cellgemma_start`、`cellgemma_status`、`cellgemma_billing` 和 `cellgemma_control` 工具。工具不可见时用 `tool_search` 搜索 `cellgemma_`。不要调用不存在的 `cellgemma.job.*` 名称，不要调用原始 MCP、直连订单服务或索取凭据。
 
-**全程只在云端执行。** 无论报价、认证、网络或服务发生什么错误，都禁止下载模型或权重、安装推理依赖、运行本地推理、改用其他模型或模拟结果。无需搜索本机源码、调用命令行或运行脚本来生成编号。允许保存、校验和整理已下载的结果。保留原始输入、执行范围、已有订单和已完成文件。
+所有推理在托管 GPU 上执行。禁止下载模型权重、安装推理依赖、运行本地推理、切换模型或用模拟结果代替 CellGemma 结果。允许下载、校验和整理服务器已生成的结果。
 
-## 根据用户意图选择操作
+## 目录和预检
 
-1. 已有 `order_id` 时先用 `status` 或 `billing`。只想查看结果时优先使用已下载文件。恢复、查询和重新下载都不创建新订单。
-2. 只询价、估时、检查可用性或要求先确认时，使用免费的 `catalog` 和 `quote`。不得调用 `start`。拿不到估价就说明“暂时无法预估，未提交订单”，不要报告计算失败。
-3. 用户明确要求执行且没有要求等待确认时，完成必要的输入校验后直接调用 `start`。无需先调用 `quote`。登录和预授权由桌面与服务端校验。报价和费用提醒无需点击、回复或二次确认。用户未回应提醒时继续执行和跟踪。遵守用户明确提出的费用条件、暂停和取消要求。
-4. 如果已调用 `quote`，即使估价暂缺、超时或出现 `estimate_pending`，执行请求也在本轮继续调用 `start`，沿用原编号和相同任务。只询价时仍然不提交。没有订单号不能声称已开始。
+先用 `cellgemma_catalog` 查询 `datasets` 和 `references`。HepG2 CRISPRi 使用 `dataset: "hepg2"`、`cell_line: "HepG2"` 和服务端返回的单一 `reference_id`。正式批量任务必须先校验目标词表、marker 面板、参考 ID、目录 SHA-256 和可用 GPU 工位。
 
-## 提交与提醒
+首批 HepG2 marker 面板使用服务端支持的 `ALB,TTR,APOA1,HNF4A,AXIN2,NKD1,RNF43,GLUL,CDKN1A,MDM2,GADD45A,BBC3,NQO1,HMOX1,GCLC,GCLM`。其中 `APOA1` 是线上解码器不支持 `APOB` 时的 Hepatic identity 替代项，批次清单必须记录这项替换。统计只报告预测 LFC 和描述性效应量，`statistical_significance_estimated` 必须为 `false`。没有独立生物学重复时不要计算 p 值或 FDR，也不要称为真实 CRISPR-KO 实验结果。
 
-用 `{"action":"catalog","arguments":{"action":"datasets","parameters":{}}}` 查询目录。内层操作还支持 `references` 和 `validate`。复用校验结果中的 `prediction`，不要将整份预检回执当作参数。保留用户指定的范围和模式。单项传 `job.prediction`，批次传 `job.plan`。未经用户明确要求不得省略范围扩大批次。仅在用户接受输出差异时选择 `batched`。
+## 提交批次
 
-为每次新请求直接拟定唯一 `request_id`，首位用字母或数字，限 128 个字母、数字、点、下划线或连字符。`quote` 与 `start` 的 `arguments` 都含 `request_id` 和 `job`。`start` 另带 `confirm:true`，表示用户已要求执行。提交前记住请求编号，收到订单后保存 `order_id`。同一请求超时、断线或未收到回执时只用原编号和完全相同的参数恢复，不换号重发。
+批量任务传 `job.plan`，推荐参数如下。
 
-显示可用的项数、预估总执行秒数、预估耗时、单价和费用。等待和启动时间另计。预估缺失时显示“费用待更新”，不能按免费或零元处理。`live=false` 时注明模拟计费。按任务实际执行时间结算，并行任务分别计算。每次跨过单笔、北京时间每日累计或低余额阈值只提醒一次，收到 `ORDER_ALERT`、`DAILY_ALERT`、`LOW_BALANCE`、`RECHARGE_REQUIRED` 继续跟踪原单。充值优先抵扣欠费。
+```json
+{
+  "targets": ["EIF2S1", "EIF2S3"],
+  "markers": ["ALB", "TTR", "APOA1", "HNF4A", "AXIN2", "NKD1", "RNF43", "GLUL", "CDKN1A", "MDM2", "GADD45A", "BBC3", "NQO1", "HMOX1", "GCLC", "GCLM"],
+  "reference_id": "hepg2:a7ba33ca6d3a89d1d3275a8f4151922a",
+  "seed": 20261205,
+  "queue_window": 6,
+  "worker_count": 3,
+  "engine": "reference"
+}
+```
 
-## 远程异常处理
+`worker_count` 不得超过预检报告的就绪工位数，最多使用 3 个工位。首批保持 `reference` 引擎。`max_new_tokens` 默认省略，由 Worker 根据真实模型上下文上限和实际 prompt 长度自动计算。不要写入固定的 256、512、8192 或 12000 作为通用上限。只有 `finish_reason` 为 `length` 的目标才加入重试批次。重试可以显式提供更大的预算，也可以省略预算让 Worker 自动使用剩余上下文。失败和截断重试必须使用新的 `request_id`，并保存 `retry_of` 关系。
 
-- 遇到 `CELLGEMMA_INVALID_REFERENCE`、`CATALOG_CHANGED` 或 `CATALOG_OUT_OF_SYNC`，刷新目录并用原条件重新校验一次。相同记录已确认有效时沿用原请求继续。禁止轮换其他记录、改变任务范围或反复试错。仍有冲突时报告服务端目录或输入问题并保留请求。只有缺少必要信息或存在多种合法选择时才请用户补充。
-- 下单或查询暂时不可用时，按原请求退避重试，最多三次。已有订单只重试对应查询、控制或下载。仍无回执时说明“等待服务恢复”或“订单状态待核实”，保留编号和检查点。不得将通信异常报告为计算失败。
-- 明确未登录、未预授权、服务未对该账户开放或欠费禁止新单时，如实提示登录、开通或补款。不得自行授权或绕过限制。既有订单继续运行，可正常查询、恢复和下载。切换账户后核对归属。
+执行前生成唯一 `request_id`，明确要求执行后直接调用 `cellgemma_start` 并传 `confirm: true`。不需要先等待报价提醒。报价只用于用户明确要求估价时的免费查询。
 
-## 下载、控制与结算
+## 进度、下载和恢复
 
-用 `{"action":"status","arguments":{"order_id":"订单编号","after":0}}` 逐页领取，每页最多 25 项。桌面在工作区 `downloads/<订单编号>/` 保存服务端命名的结果和图表。只报告 `downloads` 中校验通过的路径。同名且摘要相同则跳过，冲突时保留原件。仅查进度可传 `download:false`。
+用 `cellgemma_status` 按 `after` 游标分页。每页返回后立即下载新归档文件并核对字节数和 SHA-256，然后保存新的 `next_cursor`。单个目标完成后应立即取得以下服务器文件。
 
-每页下载成功后记录 `next_cursor` 并作为下页 `after`，直到 `has_more=false`。下载失败只重试当前页，游标丢失可从 0 开始。长任务间隔查询，报告 `processed/total`、已确认费用及运行中估费。服务端归档或结算尚未完成时保留游标并继续跟踪 `artifacts_pending` 和 `SETTLEMENT_PENDING`。
+- `GENE-raw.json`
+- `GENE-marker-summary.json`
+- `GENE-expression-lfc.csv`
+- `GENE-lfc-ranking.png`
+- `GENE-summary.json`
+- 批次完成后生成的带批次前缀的 `marker-summary.csv`、`pathway-summary.csv`、`summary.json` 和图表
 
-仅按用户要求用 `control`，传 `order_id`、`confirm:true` 和内层 `action`。暂停用 `pause`，在途任务继续归档。用 `resume` 恢复原单，跳过已完成项。用 `cancel` 取消，仅计已执行部分。平台故障部分免收，自动补跑仅计最终有效执行。截断交付按实计费并单列。主动重算会产生新费用，用户明确要求后才用 `retry`、新编号和 `items` 中指定的失败或截断项创建关联订单。已完成项主动重算使用新订单。
+`GENE-expression-lfc.csv` 固定包含 `gene`、`predicted_expression` 和 `predicted_lfc` 三列。每个基因的 CSV、PNG 和摘要都使用标准化基因符号作为文件名前缀。服务器生成这些文件，本地只下载和校验。
 
-订单 `closed` 后取完剩余页和图表，用 `billing` 核对单价、应收、已付、冻结、待补款和可用余额。有未上报用量时注明待结算。按用户设置汇报最终费用、失败或截断项以及已验证的本地路径，区分模型输出和实测数据。
+服务器生成 CSV、排名表和图表，本地只下载，不重复绘图。每个目标完成后立即下载对应的基因名文件并校验 Manifest，不等待其他目标。已下载且哈希相同的文件跳过。重启容器或服务后使用原 `order_id` 调用 `cellgemma_status` 或 `cellgemma_control` 的 `resume`，已归档目标不重复提交。暂停只保留在途任务，恢复后从检查点继续。
+
+## 结果解释
+
+每个目标摘要包含每个 marker 的 `predicted_lfc`、四个通路面板的平均 signed LFC 和平均 absolute LFC、最大 absolute marker LFC，以及 `abs(predicted_lfc) >= 0.25` 和 `>= 0.5` 的候选标记。结果属于 CellGemma HepG2 CRISPRi 敲降预测。报告中保留 `statistical_significance_estimated: false` 和效应量性质。
+
+订单关闭后再用 `cellgemma_billing` 核对实际单价、用量、应收、已付、冻结、欠款和余额。通信超时沿用原 `request_id` 和原参数恢复，不换号重提。只有 `failed` 或 `truncated` 项可以按用户要求建立新的 retry 订单。

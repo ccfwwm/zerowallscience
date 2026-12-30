@@ -6,8 +6,8 @@ import type { ChildProcess } from 'node:child_process'
 
 /** OS-backed encryption; plaintext is never persisted. */
 export interface SecretEncryption {
-  encrypt(value: string): Buffer
-  decrypt(value: Buffer): string
+  encrypt(value: string): Buffer | Promise<Buffer>
+  decrypt(value: Buffer): string | Promise<string>
 }
 
 /** Secret ids accepted by the desktop broker. */
@@ -51,7 +51,7 @@ export class DesktopSecretVault {
     await this.tail
     const encoded = (await this.entries())[id]
     if (encoded === undefined) return undefined
-    try { return this.encryption.decrypt(Buffer.from(encoded, 'base64')) }
+    try { return await this.encryption.decrypt(Buffer.from(encoded, 'base64')) }
     catch (_error) { throw new Error('Saved credentials could not be unlocked for the current user') }
   }
 
@@ -71,7 +71,7 @@ export class DesktopSecretVault {
           if (!Object.hasOwn(entries, id)) continue
           Reflect.deleteProperty(entries, id)
         } else {
-          entries[id] = this.encryption.encrypt(value).toString('base64')
+          entries[id] = (await this.encryption.encrypt(value)).toString('base64')
         }
         changed = true
       }

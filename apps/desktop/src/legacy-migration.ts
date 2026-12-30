@@ -537,7 +537,7 @@ async function importLegacyData(destination: string, sources: readonly LegacySou
           if (encrypted !== undefined) {
             const entries = parseSecretVault(json(encrypted))
             for (const [id, encoded] of Object.entries(entries)) {
-              try { imported[id] = source.encryption.decrypt(Buffer.from(encoded, 'base64')) }
+              try { imported[id] = await source.encryption.decrypt(Buffer.from(encoded, 'base64')) }
               catch (_error) { result.credentialFailures++ }
             }
           }

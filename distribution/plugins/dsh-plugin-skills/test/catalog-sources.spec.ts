@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { unzipSync } from 'fflate'
@@ -12,6 +12,9 @@ describe('curated source snapshots', () => {
     const name = 'zerowall-cellgemma'
     const index = JSON.parse(await readFile(join(market, 'skills.json'), 'utf8')) as { skills: { id: string; version: string }[] }
     const row = index.skills.find(skill => skill.id === name)!
+    const releases = (await readdir(join(market, name))).filter(file => /^\d+\.\d+\.\d+\.zip$/u.test(file))
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    expect(row.version + '.zip').toBe(releases.at(-1))
     const archive = unzipSync(await readFile(join(market, name, row.version + '.zip')))
     const bundled = await readFile(join(resources, 'skills', name, 'SKILL.md'))
     expect(bundled.equals(archive[name + '/SKILL.md']!)).toBe(true)

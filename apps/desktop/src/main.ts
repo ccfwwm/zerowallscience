@@ -480,7 +480,16 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 }
 
 async function main(): Promise<void> {
-  const encryption = {
+  const encryption = process.platform === 'darwin' ? {
+    async encrypt(value: string): Promise<Buffer> {
+      if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('OS credential encryption is unavailable')
+      return safeStorage.encryptStringAsync(value)
+    },
+    async decrypt(value: Buffer): Promise<string> {
+      if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('OS credential decryption is unavailable')
+      return (await safeStorage.decryptStringAsync(value)).result
+    },
+  } : {
     encrypt: (value: string): Buffer => {
       if (!safeStorage.isEncryptionAvailable()) throw new Error('OS credential encryption is unavailable')
       return safeStorage.encryptString(value)

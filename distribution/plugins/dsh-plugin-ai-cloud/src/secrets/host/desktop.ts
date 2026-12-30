@@ -17,7 +17,8 @@ export function desktopSecret(action: 'get' | 'set' | 'delete', id: string, valu
       if ('value' in message && message.value !== undefined && typeof message.value !== 'string') { reject(new Error('Invalid desktop credential response')); return }
       resolve('value' in message && typeof message.value === 'string' ? message.value : undefined)
     }
-    const timer = setTimeout(fail, 15_000)
+    // A first macOS unlock can wait for the system authorization dialog.
+    const timer = setTimeout(fail, process.platform === 'darwin' ? 90_000 : 15_000)
     process.on('message', receive)
     process.once('disconnect', disconnected)
     process.send({ type: 'zerowall-secret', requestId, action, id, ...(value === undefined ? {} : { value }) }, undefined, undefined,

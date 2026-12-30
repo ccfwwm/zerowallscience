@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 Choose Ciyuan PPT or Ciyuan Creative Studio on the Desktop right sidebar's Start page to open the project with your current cloud account. Custom ordering or row limits may put the cards under More. When you open a project and when its session needs renewal, Desktop sends a fresh single-use sign-in proof over HTTPS to the selected site, `ppt.aicodeme.xyz` or `canvas.aicodeme.xyz`. Switching accounts or signing out ends the previous account's project browser sessions.
 
-On official Desktop 9.x, remembered credentials use an OS-encrypted Electron vault through private parent-process IPC. Child-process disconnects and timeouts reject the operation and release listeners. Other hosts retain the configured credential provider.
+On official Desktop 9.x, remembered credentials use an OS-encrypted Electron vault through private parent-process IPC. Child-process disconnects and timeouts reject the operation and release listeners. Other hosts retain the configured credential provider. Desktop credential requests allow up to 90 seconds for macOS authorization and 15 seconds elsewhere. A timeout means that completion is unknown.
 
 AI Cloud. Provides ZeroWall sign-in, model catalogs, chat and image requests. Credentials stay in Host secure storage. Sign in and synchronize the catalog before choosing models in each feature plugin.
 
