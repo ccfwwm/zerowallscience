@@ -11162,7 +11162,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'MarketSkill',
-    declaration: 'export interface MarketSkill extends SkillArchive, SkillTarget {\n    readonly title: Record<string, string>;\n    readonly description: Record<string, string>;\n    readonly names: string[];\n    readonly source?: string | undefined;\n    readonly notes?: Record<string, string> | undefined;\n    readonly instructionSha256?: string | undefined;\n    readonly suite?: {\n        id: string;\n        title: Record<string, string>;\n        names: string[];\n    };\n    readonly includeInUpdates?: boolean | undefined;\n}',
+    declaration: 'export interface MarketSkill extends SkillArchive, SkillTarget {\n    readonly title: Record<string, string>;\n    readonly description: Record<string, string>;\n    readonly names: string[];\n    readonly publishedAt?: string | undefined;\n    readonly source?: string | undefined;\n    readonly notes?: Record<string, string> | undefined;\n    readonly instructionSha256?: string | undefined;\n    readonly suite?: {\n        id: string;\n        title: Record<string, string>;\n        names: string[];\n    };\n    readonly includeInUpdates?: boolean | undefined;\n}',
   },
   {
     name: 'MarketSkillCatalog',
@@ -11186,7 +11186,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'MarketVersion',
-    declaration: 'export interface MarketVersion {\n    readonly requires?: Readonly<Record<string, string>>;\n    readonly version: string;\n    readonly publishTimestamp: number;\n    readonly source: MarketSource;\n    readonly engines: MarketEngines;\n}',
+    declaration: 'export interface MarketVersion {\n    readonly requires?: Readonly<Record<string, string>>;\n    readonly version: string;\n    readonly publishTimestamp: number;\n    readonly releaseNotes?: LocalizedText;\n    readonly source: MarketSource;\n    readonly engines: MarketEngines;\n}',
   },
   {
     name: 'MatcherValue',
@@ -11830,7 +11830,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PluginVersion',
-    declaration: 'export interface PluginVersion {\n    readonly linkedUpdates?: readonly {\n        readonly name: string;\n        readonly version: string;\n    }[];\n    readonly dependencyConflict?: string;\n    readonly version: string;\n    readonly publishedAt?: string;\n    readonly tags: readonly string[];\n    readonly prerelease: boolean;\n    readonly deprecated?: string;\n    readonly bundle: boolean;\n    readonly incompatible?: IncompatiblePlugin;\n}',
+    declaration: 'export interface PluginVersion {\n    readonly linkedUpdates?: readonly {\n        readonly name: string;\n        readonly version: string;\n    }[];\n    readonly dependencyConflict?: string;\n    readonly version: string;\n    readonly publishedAt?: string;\n    readonly releaseNotes?: LocalizedText;\n    readonly tags: readonly string[];\n    readonly prerelease: boolean;\n    readonly deprecated?: string;\n    readonly bundle: boolean;\n    readonly incompatible?: IncompatiblePlugin;\n}',
   },
   {
     name: 'PluginVersionList',
