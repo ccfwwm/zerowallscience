@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
+const partBytes = 8 * 1024 * 1024
+const parallelReads = 4
 async function fileDigest(path) { const hash = createHash('sha256'); for await (const chunk of createReadStream(path)) hash.update(chunk); return hash.digest('hex') }
 
 function cacheDirectives(header) {
@@ -59,24 +61,61 @@ export async function openQiniuStore(env, sources = new Map()) {
     } while (marker !== undefined)
     return keys
   }
+  async function retryRead(key, read) {
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      try {
+        return await read()
+      } catch (error) {
+        if (attempt === 5) throw new Error(`${key}: ${error.message}`)
+        await sleep(Math.min(10_000, 1000 * attempt))
+      }
+    }
+  }
+  function request(url, headers) {
+    return fetch(`${url}?zws_verify=${Date.now()}`, {
+      headers, redirect: 'error', signal: AbortSignal.timeout(requestTimeoutMs), cache: 'no-store',
+    })
+  }
+  async function rangeDigest(key, url, bytes) {
+    const hash = createHash('sha256')
+    for (let offset = 0; offset < bytes; offset += parallelReads * partBytes) {
+      const ranges = []
+      for (let start = offset; start < bytes && ranges.length < parallelReads; start += partBytes) {
+        const end = Math.min(start + partBytes, bytes) - 1
+        ranges.push(retryRead(key, async () => {
+          const response = await request(url, { Range: `bytes=${start}-${end}`, 'Accept-Encoding': 'identity' })
+          if (response.status !== 206 || response.headers.get('content-range') !== `bytes ${start}-${end}/${bytes}`
+            || Number(response.headers.get('content-length')) !== end - start + 1) {
+            await response.body?.cancel()
+            throw new Error(`Invalid public range ${start}-${end}, HTTP ${response.status}`)
+          }
+          const chunk = new Uint8Array(await response.arrayBuffer())
+          if (chunk.length !== end - start + 1) throw new Error(`Incomplete public range ${start}-${end}`)
+          return chunk
+        }))
+      }
+      for (const chunk of await Promise.all(ranges)) hash.update(chunk)
+    }
+    return hash.digest('hex')
+  }
   async function verify(asset) {
     const expected = { bytes: (await stat(asset.path)).size, sha256: await fileDigest(asset.path) }
     const url = `${base}/${asset.key}`
-    for (let attempt = 1; attempt <= 5; attempt++) {
-      try {
-        const response = await fetch(`${url}?zws_verify=${Date.now()}`, { redirect: 'error', signal: AbortSignal.timeout(requestTimeoutMs), cache: 'no-store' })
+    if (asset.cacheControl === undefined && expected.bytes >= 2 * partBytes) {
+      if (await rangeDigest(asset.key, url, expected.bytes) !== expected.sha256) {
+        throw new Error(`${asset.key}: Public SHA-256 differs from local artifact`)
+      }
+    } else {
+      await retryRead(asset.key, async () => {
+        const response = await request(url)
         if (!response.ok || !response.body) throw new Error(`Public object HTTP ${response.status}`)
         if (asset.cacheControl !== undefined && cacheDirectives(response.headers.get('cache-control')) !== cacheDirectives(asset.cacheControl)) throw new Error('Public cache policy differs from mutable metadata policy')
         const hash = createHash('sha256'); let bytes = 0
         for await (const chunk of response.body) { bytes += chunk.length; hash.update(chunk) }
-        const sha256 = hash.digest('hex')
-        if (bytes !== expected.bytes || sha256 !== expected.sha256) throw new Error('Public size or SHA-256 differs from local artifact')
-        return { key: asset.key, url, ...expected, verifiedAt: new Date().toISOString() }
-      } catch (error) {
-        if (attempt === 5) throw new Error(`${asset.key}: ${error.message}`)
-        await sleep(Math.min(10_000, 1000 * attempt))
-      }
+        if (bytes !== expected.bytes || hash.digest('hex') !== expected.sha256) throw new Error('Public size or SHA-256 differs from local artifact')
+      })
     }
+    return { key: asset.key, url, ...expected, verifiedAt: new Date().toISOString() }
   }
   async function upload(asset, mutable = false) {
     if (!mutable && await exists(asset.key)) {
@@ -102,10 +141,10 @@ export async function openQiniuStore(env, sources = new Map()) {
         const policy = new qiniu.rs.PutPolicy({ scope: `${env.QINIU_BUCKET}:${asset.key}`, insertOnly: mutable ? 0 : 1, expires: 86400 })
         await new Promise((accept, reject) => {
           const done = (_error, _body, info) => info?.statusCode === 200 ? accept() : reject(new Error(`Upload HTTP ${info?.statusCode ?? 'network error'}`))
-          if (size >= 16 * 1024 * 1024) {
+          if (size >= 2 * partBytes) {
             let last = -10
             const progress = (sent, total) => { const n = Math.floor(sent / total * 100); if (n >= last + 10) { console.log(`${asset.key}: ${n}%`); last = n } }
-            const extra = qiniu.resume_up.PutExtra.create(asset.key.split('/').at(-1), {}, mime, asset.path + '.upload-progress.json', progress, 8 * 1024 * 1024, 'v2')
+            const extra = qiniu.resume_up.PutExtra.create(asset.key.split('/').at(-1), {}, mime, asset.path + '.upload-progress.json', progress, partBytes, 'v2')
             resumable.putFile(policy.uploadToken(mac), asset.key, asset.path, extra, done)
           } else uploader.putFile(policy.uploadToken(mac), asset.key, asset.path, new qiniu.form_up.PutExtra('', {}, mime), done)
         })

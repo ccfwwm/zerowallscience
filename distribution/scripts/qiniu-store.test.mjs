@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { openQiniuStore } from '../../apps/desktop/scripts/zerowall-qiniu-store.mjs'
 
@@ -40,4 +42,43 @@ test('server copy only uses a verified path and cannot overwrite an immutable ob
   t.mock.method(globalThis, 'fetch', async () => new Response('different data'))
   await assert.rejects(store.upload(target), /SHA-256/)
   assert.equal(copy.mock.callCount(), 1)
+})
+
+test('large downloads retry an interrupted range and require every byte in order', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'qiniu-read-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const store = await openQiniuStore(env)
+  const target = { path: join(dir, 'installer'), key: 'stable/releases/example/installer' }
+  const part = 8 * 1024 * 1024
+  const bytes = Buffer.alloc(2 * part + 3)
+  bytes[0] = 1
+  bytes[part] = 2
+  await writeFile(target.path, bytes)
+  const reads = []
+  let fault = 'disconnect'
+  t.mock.method(globalThis, 'setTimeout', callback => callback())
+  t.mock.method(globalThis, 'fetch', async (_url, { headers }) => {
+    const [start, end] = headers.Range.slice(6).split('-').map(Number)
+    reads.push(start)
+    const data = bytes.subarray(start, end + 1)
+    if (start === part && fault === 'disconnect') {
+      fault = ''
+      throw new Error('terminated')
+    }
+    const broken = start === 2 * part
+    if (broken && fault === 'ignored') return new Response(data)
+    return new Response(broken && fault === 'short' ? data.subarray(1) : data, {
+      status: 206,
+      headers: {
+        'Content-Length': String(data.length),
+        'Content-Range': `bytes ${broken && fault === 'shift' ? 0 : start}-${end}/${bytes.length}`,
+      },
+    })
+  })
+  assert.equal((await store.verify(target)).bytes, bytes.length)
+  assert.deepEqual(reads, [0, part, 2 * part, part])
+  for (fault of ['shift', 'ignored', 'short']) await assert.rejects(store.verify(target), /public range/)
+  fault = ''
+  bytes[bytes.length - 1] = 3
+  await assert.rejects(store.verify(target), /SHA-256/)
 })
