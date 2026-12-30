@@ -76,6 +76,7 @@ if (mode === 'promote') {
 }
 const installer = target => 'zerowall-science-' + version + '-' + target + (target === 'win-x64' ? '.exe' : '.AppImage')
 const archives = (await read(file('manifest.json'))).packages
+const releaseDate = (await stat(file(installer('win-x64')))).mtime.toISOString()
 verifyPluginInventory(archives, await read('apps/desktop-host/package.json'))
 const macUploads = []
 const names = ['manifest.json', 'installed-validation.json', installer('win-x64'), installer('win-x64') + '.blockmap',
@@ -124,7 +125,7 @@ if (mode === 'candidate') {
   for (const target of ['win-x64', 'linux-x64']) {
     const name = installer(target)
     const info = await read(file(target + '.json'))
-    const envelope = signed({ ...info, schema: 2, platform: target, channel: 'stable', releaseDate: new Date().toISOString(),
+    const envelope = signed({ ...info, schema: 2, platform: target, channel: 'stable', releaseDate,
       releaseNotes, installer: { url: store.base + '/' + prefix + name,
         mirror: 'https://github.com/' + repo + '/releases/download/' + stable + '/' + name,
         bytes: (await stat(file(name))).size, sha256: await digest(name), sha512: await digest(name, 'sha512', 'base64') } })

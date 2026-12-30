@@ -13,7 +13,7 @@ import { verifyDesktopUpdateIndex, type DesktopUpdateIndex } from '../src/signed
 import { inspectWindowsRuntimeSignature } from './windows-runtime-signature.mjs'
 
 const origin = 'https://zerowall.chengxunkeji.cn'
-const pointers = ['stable/latest.yml', 'stable/releases/latest.json', 'stable/updates/v1/win-x64.json'] as const
+const pointers = ['stable/latest.yml', 'stable/stable.yml', 'stable/releases/latest.json', 'stable/updates/v1/win-x64.json'] as const
 
 async function digest(path: string, algorithm = 'sha256', encoding: 'hex' | 'base64' = 'hex'): Promise<string> {
   const hash = createHash(algorithm)
@@ -56,7 +56,8 @@ export async function stageStableRelease(installer: string, version: string, sto
   const previous: { key: string; sha256: string }[] = []
   for (const name of pointers) {
     const data = await readPointer(name)
-    await writeFile(join(directory, name.endsWith('.yml') ? 'previous-latest.yml' : name.includes('/updates/') ? 'previous-updates.json' : 'previous-latest.json'), data, { flag: 'wx' })
+    const snapshot = 'previous-' + name.replaceAll('/', '_')
+    await writeFile(join(directory, snapshot), data, { flag: 'wx' })
     previous.push({ key: name, sha256: createHash('sha256').update(data).digest('hex') })
   }
   const prefix = `stable/releases/${version}/`
@@ -90,6 +91,7 @@ export async function stageStableRelease(installer: string, version: string, sto
     releaseDate,
     releaseNotes }),
   { flag: 'wx' })
+  await writeFile(join(directory, 'stable.yml'), await readFile(join(directory, 'latest.yml')), { flag: 'wx' })
   await writeFile(join(directory, 'latest.json'), JSON.stringify({ schema: 1, version, channel: 'stable', platform: 'win-x64',
     assetUrl: `${origin}/${prefix}${filename}`, url: `${origin}/${prefix}${filename}`, assetName: filename,
     assetSha256: installerFile.sha256, sha256: installerFile.sha256, sizeBytes: installerFile.bytes, publishedAt: releaseDate,
@@ -105,7 +107,7 @@ export async function stageStableRelease(installer: string, version: string, sto
   verifyDesktopUpdateIndex(updateEnvelope, { keyId: signing.keyId, publicKey: createPublicKey(key).export({ type: 'spki', format: 'pem' }).toString() })
   await writeFile(join(directory, 'updates.json'), JSON.stringify(updateEnvelope) + '\n', { flag: 'wx' })
   assets.push({ path: join(directory, 'updates.json'), key: prefix + 'updates.json' })
-  for (const name of ['latest.yml', 'latest.json']) assets.push({ path: join(directory, name), key: prefix + name })
+  for (const name of ['latest.yml', 'stable.yml', 'latest.json']) assets.push({ path: join(directory, name), key: prefix + name })
   const receipts: QiniuReceipt[] = []
   const persist = (phase: StablePublication['phase']) => writeFile(join(directory,
     'publication.json'),
@@ -131,7 +133,7 @@ async function publicPointer(key: string): Promise<Buffer> {
     { redirect: 'error',
       signal: AbortSignal.timeout(30_000),
       cache: 'no-store' })
-  if (response.status === 404 && key === 'stable/updates/v1/win-x64.json') return Buffer.alloc(0)
+  if (response.status === 404 && (key === 'stable/updates/v1/win-x64.json' || key === 'stable/stable.yml')) return Buffer.alloc(0)
   if (!response.ok) throw new Error('Existing stable pointer unavailable; promotion stopped')
   return Buffer.from(await response.arrayBuffer())
 }
@@ -146,7 +148,7 @@ async function publicPointer(key: string): Promise<Buffer> {
 export async function promoteStableRelease(record: StablePublication, store: QiniuReleaseStore,
   readPointer: (key: string) => Promise<Buffer> = publicPointer): Promise<void> {
   if (record.schema !== 1 || record.phase !== 'staged' || !/^9\.\d+\.\d+$/u.test(record.version) || store.base !== origin
-    || record.receipts.length !== 6 || record.assets.length !== 6 || record.previous.length !== 3) throw new Error('Release is not fully staged')
+    || record.receipts.length !== 7 || record.assets.length !== 7 || record.previous.length !== 4) throw new Error('Release is not fully staged')
   for (const prior of record.previous) {
     if (!pointers.includes(prior.key as typeof pointers[number]) || createHash('sha256').update(await readPointer(prior.key)).digest('hex') !== prior.sha256) throw new Error('Stable pointer moved; inspect the newer publication before promotion')
   }
@@ -161,7 +163,8 @@ export async function promoteStableRelease(record: StablePublication, store: Qin
   { flush: true })
   await persist('switching')
   for (const key of pointers) {
-    const asset = { path: join(record.directory, key.endsWith('.yml') ? 'latest.yml' : key.includes('/updates/') ? 'updates.json' : 'latest.json'), key, cacheControl: 'public, max-age=60, must-revalidate' }
+    const filename = key.endsWith('/stable.yml') ? 'stable.yml' : key.endsWith('/latest.yml') ? 'latest.yml' : key.includes('/updates/') ? 'updates.json' : 'latest.json'
+    const asset = { path: join(record.directory, filename), key, cacheControl: 'public,max-age=60,must-revalidate' }
     await store.upload(asset, true)
     await store.refresh([key])
     await store.verify(asset)

@@ -55,7 +55,8 @@ it('stages signed immutable files and promotes the legacy YAML and website JSON 
   expect(() => verifyResourceRelease({ ...envelope, payload: { ...envelope.payload, version: '9.0.1' } }, '9.0.1', f.trust)).toThrow('signature mismatch')
   expect(() => verifyResourceRelease(envelope, '9.0.1', f.trust)).toThrow('Invalid signed release metadata')
   await promoteStableRelease(record, f.store, f.pointer)
-  expect(f.events.filter(event => event.startsWith('pointer:'))).toEqual(['pointer:stable/latest.yml', 'pointer:stable/releases/latest.json', 'pointer:stable/updates/v1/win-x64.json'])
+  expect(f.events.filter(event => event.startsWith('pointer:'))).toEqual(['pointer:stable/latest.yml', 'pointer:stable/stable.yml', 'pointer:stable/releases/latest.json', 'pointer:stable/updates/v1/win-x64.json'])
+  expect(f.objects.get('stable/stable.yml')?.toString()).toBe(f.objects.get('stable/latest.yml')?.toString())
   const json = JSON.parse(f.objects.get('stable/releases/latest.json')!.toString()) as { assetUrl: string; assetSha256: string }
   expect(json.assetUrl).toBe('https://zerowall.chengxunkeji.cn/stable/releases/9.0.0/zerowall-science-9.0.0-win-x64.exe')
   expect(json.assetSha256).toMatch(/^[a-f0-9]{64}$/u)

@@ -5,16 +5,17 @@ on:
   workflow_dispatch:
     inputs:
       operation:
+        description: '统一发布入口。先运行 candidate，完成验收后运行 promote；build 只做构建验证。'
         type: choice
         required: true
         options: [build, candidate, promote]
         default: build
       candidate:
-        description: Candidate tag
+        description: 'candidate 操作创建的候选标签，promote 操作使用同一个标签。'
         type: string
         required: false
       acceptance:
-        description: Approved acceptance report SHA-256 for promotion
+        description: 'promote 操作所需的已批准 acceptance.json SHA-256。'
         type: string
 
 permissions:
@@ -26,7 +27,6 @@ env:
   CI: '1'
   NODE_OPTIONS: --max-old-space-size=6144
   DSH_CLIENT_TITLE: ZeroWall Science
-  DSH_CLIENT_VERSION: 9.3.0
   RC_TAG: ${{ inputs.candidate }}
 
 jobs:
@@ -166,7 +166,6 @@ jobs:
       DSH_DESKTOP_AUTO_UPDATE_ENV: production
       DSH_DESKTOP_UPDATE_CHANNEL: latest
       DSH_DESKTOP_APP_ID: com.zerowallscience.desktop
-      DSH_CLIENT_VERSION: 9.3.0
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -192,6 +191,8 @@ jobs:
           echo "$tools" >> "$GITHUB_PATH"
           PATH="$tools:$PATH" node -e "require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'])"
       - run: pnpm install --frozen-lockfile
+      - name: Resolve the Desktop version from the checked-out manifest
+        run: echo "DSH_CLIENT_VERSION=$(node -p \"require('./apps/desktop/package.json').version\")" >> "$GITHUB_ENV"
       - run: node distribution/scripts/restore-mcp-assets.mjs
       - run: node distribution/scripts/sync-update-policy.mjs --check
       - run: pnpm run zerowall:verify-formal
