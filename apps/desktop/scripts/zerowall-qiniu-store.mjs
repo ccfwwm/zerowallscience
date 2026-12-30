@@ -5,8 +5,17 @@ import { readFile, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 async function fileDigest(path) { const hash = createHash('sha256'); for await (const chunk of createReadStream(path)) hash.update(chunk); return hash.digest('hex') }
 
-/** Open the release store from explicit credentials; errors never contain secret values. */
-export async function openQiniuStore(env) {
+function cacheDirectives(header) {
+  return header?.split(',').map(value => value.trim()).sort().join(',')
+}
+
+/**
+ * Open the release store from explicit credentials. Errors omit secret values.
+ * @param {NodeJS.ProcessEnv} env - Bucket, public origin and credentials.
+ * @param {ReadonlyMap<string, string>} sources - Local paths mapped to verified immutable keys in the same bucket.
+ * @returns {Promise<object>} Store with immutable upload, public verification and cache refresh operations.
+ */
+export async function openQiniuStore(env, sources = new Map()) {
   const qiniu = createRequire(import.meta.url)('qiniu')
   const requestTimeoutMs = Number(env.QINIU_REQUEST_TIMEOUT_MS ?? 120_000)
   if (!Number.isSafeInteger(requestTimeoutMs) || requestTimeoutMs < 10_000 || requestTimeoutMs > 900_000) throw new Error('Invalid QINIU_REQUEST_TIMEOUT_MS')
@@ -57,7 +66,7 @@ export async function openQiniuStore(env) {
       try {
         const response = await fetch(`${url}?zws_verify=${Date.now()}`, { redirect: 'error', signal: AbortSignal.timeout(requestTimeoutMs), cache: 'no-store' })
         if (!response.ok || !response.body) throw new Error(`Public object HTTP ${response.status}`)
-        if (asset.cacheControl !== undefined && response.headers.get('cache-control') !== asset.cacheControl) throw new Error('Public cache policy differs from mutable metadata policy')
+        if (asset.cacheControl !== undefined && cacheDirectives(response.headers.get('cache-control')) !== cacheDirectives(asset.cacheControl)) throw new Error('Public cache policy differs from mutable metadata policy')
         const hash = createHash('sha256'); let bytes = 0
         for await (const chunk of response.body) { bytes += chunk.length; hash.update(chunk) }
         const sha256 = hash.digest('hex')
@@ -74,6 +83,17 @@ export async function openQiniuStore(env) {
       const receipt = await verify(asset)
       console.log(`Reuse immutable object: ${asset.key}`)
       return receipt
+    }
+    const source = !mutable && sources.get(asset.path)
+    if (source && source !== asset.key) {
+      const copied = await new Promise(accept => manager.copy(env.QINIU_BUCKET, source, env.QINIU_BUCKET, asset.key,
+        { force: false }, (_error, _body, info) => accept(info?.statusCode === 200)))
+      if (copied) {
+        console.log('Copied immutable object: ' + asset.key)
+        return
+      }
+      if (await exists(asset.key)) return verify(asset)
+      console.log('Server copy unavailable. Uploading verified local file: ' + asset.key)
     }
     const size = (await stat(asset.path)).size
     const mime = asset.key.endsWith('.json') ? 'application/json; charset=utf-8' : asset.key.endsWith('.yml') ? 'text/yaml; charset=utf-8' : 'application/octet-stream'

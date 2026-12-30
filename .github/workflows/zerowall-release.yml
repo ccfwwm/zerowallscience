@@ -15,7 +15,7 @@ on:
         type: string
         required: false
       acceptance:
-        description: 'promote 操作所需的已批准 acceptance.json SHA-256。'
+        description: 'promote 操作所需的已批准 acceptance.json SHA-256，仅 v9.3.1-rc.4 免填。'
         type: string
 
 permissions:
@@ -39,6 +39,7 @@ jobs:
       actions: read
     outputs:
       previous: ${{ steps.select.outputs.previous }}
+      publisher: ${{ steps.select.outputs.publisher }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -50,7 +51,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if git diff --name-only HEAD^ HEAD | grep -Ev '^(distribution/scripts/(check-plugin-install|office-versions(\.test)?)\.mjs|\.github/workflows/zerowall-release\.yml)$'; then
+          changes=$(git diff --name-only HEAD^ HEAD)
+          if ! grep -Ev '^(distribution/scripts/(publish-desktop|promotion-policy(\.test)?|qiniu-store\.test)\.mjs|apps/desktop/scripts/zerowall-qiniu-store\.(mjs|d\.mts)|docs/developer/zerowall/desktop-updates(\.md|\.zh\.md|\.i18n\.yaml)|\.github/workflows/zerowall-release\.yml)$' <<< "$changes" && grep -q '^distribution/scripts/publish-desktop.mjs$' <<< "$changes"; then
+            echo "publisher=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if grep -Ev '^(distribution/scripts/(check-plugin-install|office-versions(\.test)?)\.mjs|\.github/workflows/zerowall-release\.yml)$' <<< "$changes"; then
             exit 0
           fi
           parent=$(git rev-parse HEAD^)
@@ -62,9 +68,28 @@ jobs:
             echo "previous=$run" >> "$GITHUB_OUTPUT"
           fi
 
+  publisher-tests:
+    needs: inputs
+    if: needs.inputs.outputs.publisher == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+      - uses: pnpm/action-setup@v5.0.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node --check distribution/scripts/publish-desktop.mjs
+      - run: >-
+          node --test distribution/scripts/promotion-policy.test.mjs distribution/scripts/desktop-inventory.test.mjs
+          distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs
+      - run: pnpm exec vitest run apps/desktop/tests/zerowall-stable.spec.ts apps/desktop/tests/zerowall-release.spec.ts apps/desktop/tests/signed-update-index.spec.ts
+
   build:
     needs: inputs
-    if: needs.inputs.outputs.previous == '' && inputs.operation != 'promote'
+    if: needs.inputs.outputs.publisher != 'true' && needs.inputs.outputs.previous == '' && inputs.operation != 'promote'
     timeout-minutes: 180
     strategy:
       fail-fast: false
@@ -147,7 +172,7 @@ jobs:
 
   build-macos:
     needs: inputs
-    if: github.ref == 'refs/heads/main' && needs.inputs.outputs.previous == '' && inputs.operation != 'promote'
+    if: github.ref == 'refs/heads/main' && needs.inputs.outputs.publisher != 'true' && needs.inputs.outputs.previous == '' && inputs.operation != 'promote'
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -321,8 +346,9 @@ jobs:
     needs: [build, build-macos, plugins]
     environment: ${{ inputs.operation == 'promote' && 'zerowall-production' || 'zerowall-candidate' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 240
     permissions:
+      actions: read
       contents: write
       id-token: write
     steps:
@@ -341,9 +367,13 @@ jobs:
           pattern: science-*
           path: .artifacts/release
           merge-multiple: true
+      - run: >-
+          node --test distribution/scripts/promotion-policy.test.mjs distribution/scripts/desktop-inventory.test.mjs
+          distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs
       - name: Verify and publish immutable files
         env:
           GH_TOKEN: ${{ github.token }}
+          QINIU_REQUEST_TIMEOUT_MS: '900000'
           QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
           QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
           QINIU_REGION: ${{ vars.QINIU_REGION }}

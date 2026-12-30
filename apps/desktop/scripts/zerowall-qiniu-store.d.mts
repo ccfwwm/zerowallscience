@@ -10,4 +10,4 @@ export interface QiniuReleaseStore {
   refresh(keys: string[]): Promise<unknown>
 }
 /** Open the SDK without printing or persisting its credentials. */
-export function openQiniuStore(env: NodeJS.ProcessEnv): Promise<QiniuReleaseStore>
+export function openQiniuStore(env: NodeJS.ProcessEnv, sources?: ReadonlyMap<string, string>): Promise<QiniuReleaseStore>
