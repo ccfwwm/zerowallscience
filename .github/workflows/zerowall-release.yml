@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: '统一发布入口。先运行 candidate，完成验收后运行 promote；build 只做构建验证。'
+        description: 'Mac 包由本机准备。build 只构建 Windows 和 Linux，candidate 汇总四端，promote 更新正式入口。'
         type: choice
         required: true
         options: [build, candidate, promote]
@@ -40,32 +40,33 @@ jobs:
     outputs:
       previous: ${{ steps.select.outputs.previous }}
       publisher: ${{ steps.select.outputs.publisher }}
+      source: ${{ steps.select.outputs.source }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
       - id: select
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RC_TAG" == v9.3.1-rc.4 && "${{ inputs.operation }}" == candidate ]]; then
+            source=f33999eb6eeba05e1c08abec5890ccb91e6d8569
+            previous=52796323176
+            run="repos/$GITHUB_REPOSITORY/actions/runs/$previous"
+            gh api "$run" | jq -e --arg sha "$source" '.head_sha == $sha and .head_branch == "main" and .path == ".github/workflows/zerowall-release.yml" and .event == "workflow_dispatch"'
+            gh api "$run/jobs?filter=all&per_page=100" | jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build (windows-2025, win-x64)", "build (ubuntu-24.04, linux-x64)"])'
+            gh api "$run/artifacts" | jq -e '[.artifacts[] | select(.expired == false) | .name] | contains(["science-win-x64","science-linux-x64","python-win-x64","python-linux-x64"])'
+            echo "previous=$previous" >> "$GITHUB_OUTPUT"
+            echo "source=$source" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "source=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then exit 0; fi
           changes=$(git diff --name-only HEAD^ HEAD)
-          if ! grep -Ev '^(distribution/scripts/(publish-desktop|promotion-policy(\.test)?|qiniu-store\.test)\.mjs|apps/desktop/scripts/zerowall-qiniu-store\.(mjs|d\.mts)|docs/developer/zerowall/desktop-updates(\.md|\.zh\.md|\.i18n\.yaml)|\.github/workflows/zerowall-release\.yml)$' <<< "$changes" && grep -q '^distribution/scripts/publish-desktop.mjs$' <<< "$changes"; then
+          if ! grep -Ev '^(distribution/scripts/((publish-desktop|desktop-assets|(local-mac-release|promotion-policy|qiniu-store)(\.test)?)\.mjs|build-local-macos\.sh)|apps/desktop/scripts/zerowall-qiniu-store\.(mjs|d\.mts)|docs/developer/zerowall/desktop-updates(\.md|\.zh\.md|\.i18n\.yaml)|\.github/workflows/zerowall-release\.yml)$' <<< "$changes"; then
             echo "publisher=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if grep -Ev '^(distribution/scripts/(check-plugin-install|office-versions(\.test)?)\.mjs|\.github/workflows/zerowall-release\.yml)$' <<< "$changes"; then
-            exit 0
-          fi
-          parent=$(git rev-parse HEAD^)
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/zerowall-release.yml/runs?event=push&head_sha=$parent" --jq '.workflow_runs[0].id // empty')
-          if [ -z "$run" ]; then exit 0; fi
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '[.jobs[] | select((.name | startswith("build")) and .conclusion == "success")] | length')
-          assets=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select((.name | startswith("python-")) and .expired == false)] | length')
-          if [ "$passed" = 4 ] && [ "$assets" = 4 ]; then
-            echo "previous=$run" >> "$GITHUB_OUTPUT"
           fi
 
   publisher-tests:
@@ -82,9 +83,10 @@ jobs:
       - uses: pnpm/action-setup@v5.0.0
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node --check distribution/scripts/publish-desktop.mjs
+      - run: bash -n distribution/scripts/build-local-macos.sh
       - run: >-
           node --test distribution/scripts/promotion-policy.test.mjs distribution/scripts/desktop-inventory.test.mjs
-          distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs
+          distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs
       - run: pnpm exec vitest run apps/desktop/tests/zerowall-stable.spec.ts apps/desktop/tests/zerowall-release.spec.ts apps/desktop/tests/signed-update-index.spec.ts
 
   build:
@@ -170,135 +172,49 @@ jobs:
           compression-level: 0
           retention-days: 21
 
-  build-macos:
+  import-macos:
     needs: inputs
-    if: github.ref == 'refs/heads/main' && needs.inputs.outputs.publisher != 'true' && needs.inputs.outputs.previous == '' && inputs.operation != 'promote'
-    timeout-minutes: 240
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'candidate'
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         target: [mac-arm64, mac-x64]
     runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]
-    concurrency:
-      group: macos-desktop-package
-      cancel-in-progress: false
-    env:
-      https_proxy: http://127.0.0.1:7897
-      http_proxy: http://127.0.0.1:7897
-      all_proxy: socks5://127.0.0.1:7897
-      no_proxy: localhost,127.0.0.1,::1
-      NODE_USE_ENV_PROXY: '1'
-      TARGET: ${{ matrix.target }}
-      DSH_PACKAGING_CONFIG_DIR: /Users/ccf/.zerowallscience-signing
-      DSH_PACKAGING_PRESET: production
-      DSH_DESKTOP_AUTO_UPDATE_ENV: production
-      DSH_DESKTOP_UPDATE_CHANNEL: latest
-      DSH_DESKTOP_APP_ID: com.zerowallscience.desktop
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-          clean: true
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: 24.22.3
-          architecture: ${{ matrix.target == 'mac-x64' && 'x64' || 'arm64' }}
-      - uses: pnpm/action-setup@v5.0.0
-      - name: Select the installed macOS SDK
-        run: |
-          echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
-          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
-      - name: Check Rosetta for Intel packaging
-        if: matrix.target == 'mac-x64'
-        run: |
-          arch -x86_64 /usr/bin/true
-          test "$(node -p 'process.arch')" = x64
-          # Use native developer tools with x64 Node when the CLT shims lack Intel slices.
-          tools="$(xcode-select -p)/usr/bin"
-          test -x "$tools/git"
-          echo "$tools" >> "$GITHUB_PATH"
-          PATH="$tools:$PATH" node -e "require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'])"
-      - run: pnpm install --frozen-lockfile
-      - name: Resolve the Desktop version from the checked-out manifest
-        run: |
-          version=$(node -p "require('./apps/desktop/package.json').version")
-          test -n "$version"
-          echo "DSH_CLIENT_VERSION=$version" >> "$GITHUB_ENV"
-      - run: node distribution/scripts/restore-mcp-assets.mjs
-      - run: node distribution/scripts/sync-update-policy.mjs --check
-      - run: pnpm run zerowall:verify-formal
-      - name: Verify the Ciyuan project cards and login renewal
-        run: pnpm --filter @zerowall/dsh-plugin-ai-cloud exec vitest run test/project-tabs.spec.tsx test/account-host.spec.ts
-      - name: Verify the Skills registry and the shipped instruction files
-        run: |
-          node distribution/plugins/dsh-plugin-skills/scripts/sync-registry.mjs --check
-          pnpm --filter @zerowall/dsh-plugin-skills exec vitest run test/catalog-sources.spec.ts test/management.spec.ts
-          pnpm --filter @zerowall/dsh-plugin-mcp exec vitest run test/cellgemma.spec.ts
-      - run: pnpm --filter @zerowall/dsh-plugin-python exec vitest run test/runtime-assets.spec.ts
-      - run: pnpm exec vitest run apps/desktop-host/tests/profile.spec.ts
-      - name: Check signed macOS packaging configuration
-        run: |
-          if [[ "$TARGET" == 'mac-arm64' ]]; then
-            pnpm run package:desktop:mac:arm64 --check --build-version "$DSH_CLIENT_VERSION"
-          else
-            pnpm run package:desktop:mac:x64 --check --build-version "$DSH_CLIENT_VERSION"
-          fi
-      - name: Build and stage notarized Computer Use helpers
-        run: |
-          if ! node -e "process.exit(require('./packages/bundle/web-app/package.json').optionalDependencies?.['@deepseek-ai/dsh-cua-macos'] || require('./apps/cli/package.json').dependencies?.['@deepseek-ai/dsh-cua-bundle'] ? 0 : 1)"; then
-            echo 'This source does not ship Computer Use in Desktop; no helper is staged.'
-            exit 0
-          fi
-          if [[ ! -f scripts/cua-helper/package.ts ]]; then
-            echo 'Computer Use is enabled but helper packaging is unavailable.' >&2
-            exit 1
-          fi
-          mkdir -p dist
-          pnpm exec tsx scripts/cua-helper/package.ts --out dist/cua-helper
-          mkdir -p dist/cua-helper/extracted
-          tar -xzf dist/cua-helper/cua-helper.tgz -C dist/cua-helper/extracted
-          pnpm exec tsx scripts/cua-helper/stage.ts --from dist/cua-helper/extracted
-      - name: Build signed macOS installer
-        run: |
-          if [[ "$TARGET" == 'mac-arm64' ]]; then
-            pnpm run package:desktop:mac:arm64 --build-version "$DSH_CLIENT_VERSION"
-          else
-            pnpm run package:desktop:mac:x64 --build-version "$DSH_CLIENT_VERSION"
-          fi
-      - name: Verify signed Mac packages and prepare the update feed
+      - name: Verify completed local Mac artifacts without rebuilding
         env:
-          QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
-        run: node --import tsx distribution/scripts/desktop-assets.mjs
-      - name: Check signed Mac ZIP startup with an isolated profile
-        run: node distribution/scripts/check-desktop-launch.mjs
+          TARGET: ${{ matrix.target }}
+          SOURCE: ${{ needs.inputs.outputs.source }}
+        run: |
+          node distribution/scripts/local-mac-release.mjs verify "$TARGET" "$SOURCE"
+          echo "LOCAL_FILES=$HOME/dsh-ci/local-releases/$SOURCE/$TARGET/files" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: python-${{ matrix.target }}
-          path: distribution/plugins/dsh-plugin-python/resources/runtime/
+          path: ${{ env.LOCAL_FILES }}/python/
           if-no-files-found: error
           retention-days: 3
-      - name: Check startup, migration and update recovery
-        run: >-
-          pnpm exec vitest run
-          apps/desktop/tests/upgrade-backup.spec.ts apps/desktop/tests/project-manager.spec.ts
-          apps/desktop/tests/main-startup.spec.ts apps/desktop/tests/signed-update-index.spec.ts
-          apps/desktop/tests/resumable-installer.spec.ts apps/desktop/tests/update-http-executor.spec.ts
-          apps/desktop/tests/update-coordinator.spec.ts apps/desktop/tests/update-settings.spec.ts
-          apps/desktop/tests/settings.spec.ts packages/client/ui-plugin-manager/tests/manager-store.client.spec.ts
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: science-${{ matrix.target }}
-          path: .artifacts/release/*
+          path: ${{ env.LOCAL_FILES }}/science/
           if-no-files-found: error
           compression-level: 0
           retention-days: 21
 
   plugins:
-    needs: [inputs, build, build-macos]
+    needs: [inputs, build, import-macos]
     if: >-
-      always() && !cancelled() && needs.inputs.result == 'success' &&
-      ((needs.build.result == 'success' && needs.build-macos.result == 'success') ||
-      (github.event_name == 'push' && needs.inputs.outputs.previous != '' && needs.build.result == 'skipped' && needs.build-macos.result == 'skipped'))
+      always() && !cancelled() && inputs.operation == 'candidate' &&
+      needs.inputs.result == 'success' && needs.import-macos.result == 'success' &&
+      (needs.build.result == 'success' || (needs.inputs.outputs.previous != '' && needs.build.result == 'skipped'))
     permissions:
       contents: read
       actions: read
@@ -308,6 +224,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.inputs.outputs.source }}
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: 24.22.3
@@ -318,10 +235,22 @@ jobs:
       - run: pnpm run zerowall:build
       - uses: actions/download-artifact@v8
         with:
-          run-id: ${{ needs.inputs.outputs.previous || github.run_id }}
-          github-token: ${{ github.token }}
           pattern: python-*
           path: .artifacts/python-inputs
+      - uses: actions/download-artifact@v8
+        if: needs.inputs.outputs.previous != ''
+        with:
+          run-id: ${{ needs.inputs.outputs.previous }}
+          github-token: ${{ github.token }}
+          name: python-win-x64
+          path: .artifacts/python-inputs/python-win-x64
+      - uses: actions/download-artifact@v8
+        if: needs.inputs.outputs.previous != ''
+        with:
+          run-id: ${{ needs.inputs.outputs.previous }}
+          github-token: ${{ github.token }}
+          name: python-linux-x64
+          path: .artifacts/python-inputs/python-linux-x64
       - run: node distribution/scripts/assemble-python-assets.mjs
       - run: pnpm run zerowall:pack
       - run: node --test distribution/scripts/office-versions.test.mjs distribution/scripts/desktop-inventory.test.mjs
@@ -341,9 +270,9 @@ jobs:
     if: >-
       always() && github.event_name == 'workflow_dispatch' &&
       github.repository == 'ccfwwm/zerowallscience' && github.ref == 'refs/heads/main' &&
-      ((inputs.operation == 'candidate' && needs.build.result == 'success' && needs.build-macos.result == 'success' && needs.plugins.result == 'success') ||
-      (inputs.operation == 'promote' && needs.build.result == 'skipped' && needs.build-macos.result == 'skipped'))
-    needs: [build, build-macos, plugins]
+      ((inputs.operation == 'candidate' && needs.inputs.result == 'success' && needs.import-macos.result == 'success' && needs.plugins.result == 'success') ||
+      (inputs.operation == 'promote' && needs.build.result == 'skipped' && needs.import-macos.result == 'skipped'))
+    needs: [inputs, build, import-macos, plugins]
     environment: ${{ inputs.operation == 'promote' && 'zerowall-production' || 'zerowall-candidate' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
@@ -367,9 +296,23 @@ jobs:
           pattern: science-*
           path: .artifacts/release
           merge-multiple: true
+      - uses: actions/download-artifact@v8
+        if: inputs.operation == 'candidate' && needs.inputs.outputs.previous != ''
+        with:
+          run-id: ${{ needs.inputs.outputs.previous }}
+          github-token: ${{ github.token }}
+          name: science-win-x64
+          path: .artifacts/release
+      - uses: actions/download-artifact@v8
+        if: inputs.operation == 'candidate' && needs.inputs.outputs.previous != ''
+        with:
+          run-id: ${{ needs.inputs.outputs.previous }}
+          github-token: ${{ github.token }}
+          name: science-linux-x64
+          path: .artifacts/release
       - run: >-
           node --test distribution/scripts/promotion-policy.test.mjs distribution/scripts/desktop-inventory.test.mjs
-          distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs
+          distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs
       - name: Verify and publish immutable files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -384,4 +327,5 @@ jobs:
           ACCEPTANCE: ${{ inputs.acceptance }}
           APPROVED_ACCEPTANCE: ${{ vars.ZEROWALL_ACCEPTANCE_SHA256 }}
           OPERATION: ${{ inputs.operation }}
+          BUILD_COMMIT: ${{ needs.inputs.outputs.source }}
         run: node --import tsx distribution/scripts/publish-desktop.mjs

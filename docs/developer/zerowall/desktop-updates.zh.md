@@ -25,9 +25,11 @@ Windows 安装包使用七牛，业务插件使用 npm，Host Runtime 使用签�
 
 公开的[发布配置](../../../apps/desktop/config/zerowall-release.json) 区分 9.x 正式通道与预览构建。Windows 正式版沿用 appId `com.zerowall.science`、`ZeroWallScience.exe`、`stable/latest.yml` 和不可变的 `stable/releases/<version>/` 产物。预览构建保留独立的 `newui` 身份与更新地址。ZeroWall 包声明精确稳定版本和 `latest` 标签，不标记 preview 发布状态。
 
-唯一支持的稳定发布入口是 `.github/workflows/zerowall-release.yml`。`build` 操作打包 Windows、Linux 以及完成签名和公证的 macOS 安装包。`candidate` 操作上传一套不可变候选产物并创建 GitHub 候选版本。`promote` 操作校验已批准的候选版本，确认版本目录中的文件无误后切换稳定更新源。工作流从当前检出的清单读取产品版本，后续版本不需要修改发布脚本中的版本常量。
+在安装了 Rosetta 和 Xcode 的 Apple 芯片 Mac 上运行 `bash distribution/scripts/build-local-macos.sh`。脚本使用 `ZEROWALL_NODE_ROOT` 下的 `arm64/bin/node` 和 `x64/bin/node`，要求版本为 24.22.3，默认目录是 `~/dsh-ci/packaging/_tool/node/24.22.3`。可以用 `arm64` 或 `x64` 参数只构建一个架构。两个架构使用独立的工作目录，共享同一提交的辅助程序和下载缓存。在本机签名、公证、启动和更新测试通过后，脚本将已验证文件写入 `~/dsh-ci/local-releases/<提交>/<平台>/`。重试时先检查已有文件的摘要、签名和架构。
 
-常规发布要求候选版公开满 48 小时，并提供已批准的 `acceptance.json`。仅 `v9.3.1-rc.4` 可在[第 63 次构建](https://github.com/ccfwwm/zerowallscience/actions/runs/52796323176)成功后立即发布。发布脚本核对源提交、四个平台的构建任务、插件验证、候选发布结果、签名和公网文件摘要。该版本先切换桌面更新源，再发布 npm 包。只有在注册表能提供已校验的包后，才会切换插件目录。
+唯一支持的正式发布入口是 `.github/workflows/zerowall-release.yml`。GitHub 的 `build` 仅构建 Windows 和 Linux。运行 `candidate` 前，在本机准备同一提交的两套 Mac 文件。Mac 上的传输任务只复核和上传本地成品。工作流校验四个平台及插件，创建带签名清单的候选版。运行 `promote` 时会复查候选版并切换稳定更新源。
+
+常规发布要求候选版公开满 48 小时，并提供已批准的 `acceptance.json`。仅 `v9.3.1-rc.4` 可在自动验收通过后立即发布。发布脚本检查[第 63 次工作流](https://github.com/ccfwwm/zerowallscience/actions/runs/52796323176)中已成功的 Windows 和 Linux 任务，以及签名清单记录的两套本地 Mac 包的导入、插件验证和候选发布结果。四端文件须匹配同一份源提交。该版本先切换桌面更新源，再发布 npm 包。只有在注册表能提供已校验的包后，才会切换插件目录。
 
 提升版本时会上传 `stable/releases/<version>/` 下的不可变安装包目录、旧版 `stable/latest.yml` 与 `stable/stable.yml`、`stable/releases/latest.json`、签名的旧版索引 `stable/updates/v1/win-x64.json`，以及签名的 v2 索引 `stable/updates/v2/win-x64.json` 和 `stable/updates/v2/linux-x64.json`。同一次提升操作会在 `newui/releases/<版本>/<平台>/` 发布各平台文件和 `release.json`。校验版本目录后，再刷新 `newui/stable/win-x64/stable.yml`、`newui/stable/linux-x64/stable-linux.yml` 和两个架构的 `newui/stable/mac-<架构>/stable-mac.yml`。工作流在成功前会刷新每个可变指针，并通过公网地址重新读取校验。可变指针要求 `Cache-Control: public, max-age=60, must-revalidate`。
 

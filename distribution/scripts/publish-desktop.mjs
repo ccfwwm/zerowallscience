@@ -5,7 +5,7 @@ import { createReadStream } from 'node:fs'
 import { mkdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { stagePlatformFeeds, verifyMacFeed, verifyPluginInventory } from './desktop-inventory.mjs'
-import { promotionPolicy, verifyExpeditedRun } from './promotion-policy.mjs'
+import { candidateSource, promotionPolicy, verifyExpeditedRun } from './promotion-policy.mjs'
 import { catalogIcons, pendingRegistryTags, pluginReleaseTrack } from './release-packages.mjs'
 import { openQiniuStore } from '../../apps/desktop/scripts/zerowall-qiniu-store.mjs'
 import { stageStableRelease, promoteStableRelease } from '../../apps/desktop/scripts/publish-zerowall-stable.ts'
@@ -83,13 +83,14 @@ const candidatePrefix = 'candidates/' + tag + '/'
 const manifest = 'release-index.json'
 await mkdir(dir, { recursive: true })
 const release = mode === 'promote' ? JSON.parse(gh('view', tag, '--json', 'isDraft,isPrerelease,publishedAt')) : undefined
-const { commit: sourceCommit, runId } = release ? promotionPolicy(version, tag, env.GITHUB_SHA, release) : { commit: env.GITHUB_SHA }
+const { commit: sourceCommit, runId } = release ? promotionPolicy(version, tag, env.GITHUB_SHA, release) : candidateSource(version, tag, env.GITHUB_SHA)
 const expedited = runId !== undefined
+if (!release && sourceCommit !== env.BUILD_COMMIT) throw new Error('Unexpected source revision for the candidate')
 if (expedited) {
   const path = 'actions/runs/' + runId
   verifyExpeditedRun(api(path), api(path + '/jobs?filter=all&per_page=100').jobs)
-  if (api('commits/' + tag).sha !== sourceCommit) throw new Error('Candidate tag has moved')
-  console.log('Verified all required candidate jobs for ' + tag + ' at ' + sourceCommit)
+  if (release && api('commits/' + tag).sha !== sourceCommit) throw new Error('Candidate tag has moved')
+  console.log('Verified the original Windows and Linux jobs for ' + tag + ' at ' + sourceCommit)
 }
 if (release) gh('download', tag, '--dir', dir)
 if (release && !expedited) {
@@ -102,7 +103,7 @@ if (release && !expedited) {
 }
 const installer = target => 'zerowall-science-' + version + '-' + target + (target === 'win-x64' ? '.exe' : '.AppImage')
 const archives = (await read(file('manifest.json'))).packages
-if (expedited) {
+if (release && expedited) {
   // GitHub downloads reset mtimes. Retries must produce byte-identical versioned metadata.
   const published = new Date(release.publishedAt)
   await utimes(file(installer('win-x64')), published, published)
@@ -135,7 +136,8 @@ for (const item of archives) {
 if (mode === 'candidate') {
   const files = {}
   for (const name of names) files[name] = await digest(name)
-  await writeFile(file(manifest), JSON.stringify(signed({ tag, commit: sourceCommit, files })) + '\n')
+  const workflow = { runId: Number(env.GITHUB_RUN_ID), commit: env.GITHUB_SHA }
+  await writeFile(file(manifest), JSON.stringify(signed({ tag, commit: sourceCommit, files, workflow })) + '\n')
   for (const name of [...names, manifest]) await upload(name, candidatePrefix + name)
   await githubRelease(tag, [...names, manifest], true)
 } else {
@@ -143,6 +145,12 @@ if (mode === 'candidate') {
   if (index.keyId !== trust.keyId || index.payload.tag !== tag || index.payload.commit !== sourceCommit
     || !verify(null, Buffer.from(JSON.stringify(index.payload)), trust.publicKey, Buffer.from(index.signature, 'base64'))) {
     throw new Error('Invalid candidate signature or build identity')
+  }
+  if (expedited) {
+    const workflow = index.payload.workflow
+    if (!Number.isSafeInteger(workflow?.runId) || workflow.runId === runId) throw new Error('Missing signed local Mac import run')
+    const path = 'actions/runs/' + workflow.runId
+    verifyExpeditedRun(api(path), api(path + '/jobs?filter=all&per_page=100').jobs, workflow)
   }
   await store.verify({ path: file(manifest), key: candidatePrefix + manifest })
   for (const name of names) {

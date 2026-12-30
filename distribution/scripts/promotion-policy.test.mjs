@@ -11,7 +11,7 @@ const run = {
 }
 const jobs = [
   'build (windows-2025, win-x64)', 'build (ubuntu-24.04, linux-x64)',
-  'build-macos (mac-arm64)', 'build-macos (mac-x64)', 'plugins', 'publish',
+  'import-macos (mac-arm64)', 'import-macos (mac-x64)', 'plugins', 'publish',
 ].map(name => ({ name, run_attempt: 1, run_id: run.id, head_sha: run.head_sha, conclusion: 'success' }))
 
 test('only the specified candidate uses the pinned build instead of the publication commit', () => {
@@ -29,15 +29,20 @@ test('expedited candidates still require a published prerelease and a valid publ
 })
 
 test('missing, skipped, unsuccessful, and unrelated jobs cannot authorize promotion', () => {
-  verifyExpeditedRun(run, jobs)
+  const signed = { runId: run.id, commit: run.head_sha }
+  verifyExpeditedRun({ ...run, conclusion: 'cancelled' }, jobs.slice(0, 2))
+  verifyExpeditedRun(run, jobs.slice(2), signed)
+  assert.throws(() => verifyExpeditedRun({ ...run, conclusion: 'cancelled' }, jobs, signed), /workflow/)
+  assert.throws(() => verifyExpeditedRun(run, jobs, { ...signed, runId: 1 }), /workflow/)
   for (const change of [{ id: 1 }, { head_branch: 'other' }, { path: 'other' }, { head_sha: 'other' },
     { conclusion: null }, { event: 'push' }, { repository: { full_name: 'other/project' } }]) {
     assert.throws(() => verifyExpeditedRun({ ...run, ...change }, jobs), /workflow/)
   }
   for (const job of jobs) {
-    assert.throws(() => verifyExpeditedRun(run, jobs.filter(item => item !== job)), /job/)
+    const candidate = job.name.startsWith('build (') ? undefined : signed
+    assert.throws(() => verifyExpeditedRun(run, jobs.filter(item => item !== job), candidate), /job/)
     for (const change of [{ conclusion: 'skipped' }, { conclusion: 'failure' }, { run_id: 1 }, { head_sha: 'other' }]) {
-      assert.throws(() => verifyExpeditedRun(run, [...jobs, { ...job, ...change, run_attempt: 2 }]), /job/)
+      assert.throws(() => verifyExpeditedRun(run, [...jobs, { ...job, ...change, run_attempt: 2 }], candidate), /job/)
     }
   }
 })

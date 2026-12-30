@@ -22,10 +22,10 @@ await mkdir(dir, { recursive: true })
 let signing
 if (mac) {
   if (process.platform !== 'darwin') throw new Error('Signed Mac assets must be checked on macOS')
-  const { createDesktopUploadPlan } = await import('../../apps/desktop/scripts/desktop-upload-plan.ts')
+  const { validateDesktopUploadFiles } = await import('../../apps/desktop/scripts/desktop-upload-plan.ts')
   const { verifyMacOSDiskImage, verifyMacOSNotarizedApplication } = await import('../../apps/desktop/scripts/verify-macos-signature.mjs')
   const environment = { ...process.env, DSH_DESKTOP_UPDATE_PROVIDER: 'qiniu' }
-  const plan = await createDesktopUploadPlan(target, { environment, packagedProductVersion: version, artifactsRoot: output })
+  const plan = await validateDesktopUploadFiles(target, { environment, packagedProductVersion: version, artifactsRoot: output })
   if (plan.version !== version || plan.environment !== 'production' || !plan.commit ||
       (process.env.GITHUB_SHA && (plan.dirty !== false || plan.commit !== process.env.GITHUB_SHA))) {
     throw new Error('Signed Mac build does not match the release checkout')
