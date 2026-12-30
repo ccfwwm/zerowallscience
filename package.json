@@ -261,7 +261,7 @@
     "zerowall:isolated": "node distribution/scripts/isolated-release.mjs",
     "zerowall:pack": "node distribution/scripts/pack-plugins.mjs",
     "zerowall:check-install": "node distribution/scripts/check-plugin-install.mjs",
-    "zerowall:verify-formal": "node distribution/scripts/verify-formal-release.mjs"
+    "zerowall:verify-formal": "node --test distribution/scripts/release-packages.test.mjs && node distribution/scripts/verify-formal-release.mjs"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-typert-api-extractor": "workspace:*",

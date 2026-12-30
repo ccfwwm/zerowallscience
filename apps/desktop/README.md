@@ -285,6 +285,8 @@ Use `node apps/desktop/scripts/test-windows-installer.mjs --uninstall-only --com
 
 ZeroWall packages the shell as a complete installer. Select DSH, the frontend, Host Node.js, tool Node.js, pnpm, Python or LibreOffice Kit under Host Runtime. Each selection checks its own signed feed under `stable/host-runtime/dsh-0.4/<platform>-<arch>/modules/<component>/latest.json`. An update downloads a complete compatible runtime, lists linked changes and switches versions at restart. The previous generation remains available until the renderer confirms startup. A different Host protocol or Node ABI requires a compatible installer.
 
+Stable promotion verifies the package digests, updates the matching DSH major/minor and `latest` registry tags, then publishes the catalog under the Desktop market URL. The catalog and relative icons use the same directory. Older DSH series keep their catalogs.
+
 Use `pnpm run zerowall:build` to rebuild changed plugins and dependent packages. The cache compares inputs, installed workspace declarations and emitted files. Use `pnpm run zerowall:build --force` for a clean compilation of every active plugin. CI always recompiles. Signing, package verification and installer checks run independently of this cache.
 
 For signed ZeroWall updates on Windows and Linux x64, a retry resumes an interrupted installer download when the server supports byte ranges. Desktop can continue from the GitHub mirror listed in the same signed index. It verifies the complete installer against both SHA-256 and SHA-512 before handing it to the platform updater.

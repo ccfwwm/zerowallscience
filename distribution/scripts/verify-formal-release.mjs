@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { satisfies, valid } from 'semver'
 import { join } from 'node:path'
 import { assertMinimumCompatibility } from './plugin-compatibility.mjs'
-import { catalogIcons, releasePackageDirectories, retiredPackages } from './release-packages.mjs'
+import { catalogIcons, pluginReleaseTrack, releasePackageDirectories, retiredPackages } from './release-packages.mjs'
 
 const root = new URL('../..', import.meta.url).pathname.replace(/^\/(?:[A-Za-z]:)/u, match => match.slice(1))
 const desktop = JSON.parse(await readFile(join(root, 'apps/desktop/package.json'), 'utf8'))
@@ -50,7 +50,7 @@ for (const path of packagePaths) {
   packages.push(source.name)
 }
 if (packages.length !== formalVersions.size || new Set(packages).size !== packages.length) throw new Error('Incomplete plugin set')
-const market = JSON.parse(await readFile(join(root, 'market/dsh-0.4/index.json'), 'utf8'))
+const market = JSON.parse(await readFile(join(root, pluginReleaseTrack(dsh).index), 'utf8'))
 await catalogIcons(root, market.plugins)
 const expected = new Set()
 for (const name of host.dsh.installation.profileOverrides) {

@@ -285,6 +285,8 @@ Windows 卸载程序会随应用一起删除 Electron 用户数据目录（`%APP
 
 ZeroWall 通过完整安装包分发桌面壳。可以在 Host Runtime 中选择 DSH、前端、Host Node.js、工具 Node.js、pnpm、Python 或 LibreOffice Kit。每个组件分别检查 `stable/host-runtime/dsh-0.4/<平台>-<架构>/modules/<组件>/latest.json` 下的签名更新。更新会列出联动变更，下载兼容的完整运行环境并在重启时切换版本。渲染进程确认启动前会保留上一版本。切换 Host 协议或 Node ABI 需要兼容的安装包。
 
+正式发布时先校验插件包摘要，再更新对应 DSH 主次版本标签和 `latest` 标签。插件目录和相对路径图标发布到桌面端读取的同一目录，保留旧版 DSH 目录。
+
 运行 `pnpm run zerowall:build` 可重新编译发生变化的插件和依赖这些插件的软件包。缓存校验构建输入、工作区声明文件和产物。运行 `pnpm run zerowall:build --force` 可重新编译全部在用插件。CI 始终重新编译。签名、软件包校验和安装包测试独立执行。
 
 在 Windows 和 Linux x64 上更新 ZeroWall 时，如果服务器支持分段下载，重试会从上次中断处继续。桌面端也可以从同一签名索引指定的 GitHub 镜像续传。完整安装包通过 SHA-256 和 SHA-512 双重校验后才会交给系统更新器。

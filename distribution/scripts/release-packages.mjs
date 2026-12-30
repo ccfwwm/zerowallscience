@@ -1,9 +1,37 @@
 import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { gt, parse } from 'semver'
 import { RETIRED_DESKTOP_PLUGINS as retiredPackages } from '../../packages/util/official-bundles/src/bundles.ts'
 
 export { retiredPackages }
+
+/**
+ * Select one catalog for validation and stable publication, including prerelease builds of DSH.
+ * @param {string} version - Packaged Harness version.
+ * @returns {{ tag: string, index: string, prefix: string }} Registry tag, checked-in catalog and remote directory.
+ */
+export function pluginReleaseTrack(version) {
+  const parsed = parse(version)
+  if (!parsed) throw new Error('Invalid Harness version for the plugin catalog')
+  const tag = 'dsh-' + parsed.major + '.' + parsed.minor
+  return { tag, index: 'market/' + tag + '/index.json', prefix: 'stable/catalog/' + tag + '/' }
+}
+
+/**
+ * Plan stable registry tags without moving an existing tag to an older version.
+ * @param {string} series - Harness compatibility tag.
+ * @param {string} version - Verified npm package version.
+ * @param {Record<string, string>} tags - Current npm distribution tags.
+ * @returns {string[]} Tags to add after checking the package integrity.
+ */
+export function pendingRegistryTags(series, version, tags) {
+  return [series, 'latest'].filter(tag => {
+    const current = tags[tag]
+    if (current && gt(current, version)) throw new Error('Registry tag points to a newer version: ' + tag)
+    return current !== version
+  })
+}
 
 /**
  * Resolve the immutable icon files referenced by the desktop catalog.
