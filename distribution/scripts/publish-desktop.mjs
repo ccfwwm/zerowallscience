@@ -1,11 +1,12 @@
 /** Publish verified CI assets. Promotion consumes the signed candidate without invoking a build. */
 import { execFileSync } from 'node:child_process'
-import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto'
+import { createHash, sign, verify } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { load } from 'js-yaml'
 import { stagePlatformFeeds, verifyMacFeed, verifyPluginInventory } from './desktop-inventory.mjs'
+import { releaseSigningKey } from './release-signing.mjs'
 import { candidateSource, promotionPolicy, verifyExpeditedRun } from './promotion-policy.mjs'
 import { catalogIcons, pendingRegistryTags, pluginReleaseTrack } from './release-packages.mjs'
 import { openQiniuStore } from '../../apps/desktop/scripts/zerowall-qiniu-store.mjs'
@@ -30,11 +31,8 @@ if (env.GITHUB_REPOSITORY !== repo || env.GITHUB_REF !== 'refs/heads/main' || en
   || !(direct || ['candidate', 'promote'].includes(mode)) || !tag?.startsWith(stable + '-rc.') || !/^v9\.\d+\.\d+-rc\.[1-9]\d*$/.test(tag)) {
   throw new Error('Expected the main-branch release workflow and a matching release candidate')
 }
-const privateKey = env.ZEROWALL_APP_UPDATE_PRIVATE_KEY?.replaceAll('\\n', '\n')
-const key = createPrivateKey(privateKey)
-if (key.asymmetricKeyType !== 'ed25519' || !createPublicKey(key).equals(createPublicKey(trust.publicKey))) {
-  throw new Error('Release key does not match the installed stable-4 trust key. No release changes made.')
-}
+const key = releaseSigningKey(env.ZEROWALL_APP_UPDATE_PRIVATE_KEY, trust.publicKey)
+const privateKey = key.export({ type: 'pkcs8', format: 'pem' })
 const verifiedSources = new Map()
 const store = await openQiniuStore(env, verifiedSources)
 if (store.base !== 'https://zerowall.chengxunkeji.cn') throw new Error('Unexpected release origin')

@@ -65,7 +65,7 @@ jobs:
           echo "source=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then exit 0; fi
           changes=$(git diff --name-only HEAD^ HEAD)
-          if ! grep -Ev '^(distribution/scripts/((publish-desktop|desktop-assets|(local-mac-release|promotion-policy|qiniu-store)(\.test)?)\.mjs|build-local-macos\.sh)|apps/desktop/scripts/zerowall-qiniu-store\.(mjs|d\.mts)|docs/developer/zerowall/desktop-updates(\.md|\.zh\.md|\.i18n\.yaml)|\.github/workflows/zerowall-release\.yml)$' <<< "$changes"; then
+          if ! grep -Ev '^(distribution/scripts/((publish-desktop|desktop-assets|(local-mac-release|promotion-policy|qiniu-store|release-signing)(\.test)?)\.mjs|build-local-macos\.sh)|apps/desktop/scripts/zerowall-qiniu-store\.(mjs|d\.mts)|docs/developer/zerowall/desktop-updates(\.md|\.zh\.md|\.i18n\.yaml)|\.github/workflows/zerowall-release\.yml)$' <<< "$changes"; then
             echo "publisher=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -86,7 +86,7 @@ jobs:
       - run: bash -n distribution/scripts/build-local-macos.sh
       - run: >-
           node --test distribution/scripts/promotion-policy.test.mjs distribution/scripts/desktop-inventory.test.mjs
-          distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs
+          distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs distribution/scripts/release-signing.test.mjs
       - run: pnpm exec vitest run apps/desktop/tests/zerowall-stable.spec.ts apps/desktop/tests/zerowall-release.spec.ts apps/desktop/tests/signed-update-index.spec.ts
 
   build:
@@ -298,21 +298,41 @@ jobs:
             node distribution/scripts/local-mac-release.mjs verify "$target" "$BUILD_COMMIT"
             cp -c "$HOME/dsh-ci/local-releases/$BUILD_COMMIT/$target/files/science/"* .artifacts/release/
           done
+      - name: Verify the cached artifacts downloaded from run 52796323176
+        id: hosted
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/hosted.sha256" <<'CHECKSUMS'
+          73c317b9708b2b85fcd9d6b8e11430c2dc81689659401d5a8507281ba8e64776  linux-x64.json
+          c5414c2692a7344ef1fd4ce35f2a3bf56826e9111c974881a48976ead3e570a3  win-x64.json
+          63847315907acf79b1010a7bfedd33337016ee58865d30b7e2e024164864406a  zerowall-science-9.3.1-linux-x64.AppImage
+          d2db3a30474fedecb8ece6776089cbecd0e83516c291712d4a87389bddc9a70f  zerowall-science-9.3.1-win-x64.exe
+          de295089bac8881190ffe4e849129432eb1e92ff1c984f57c81b439fa65755c7  zerowall-science-9.3.1-win-x64.exe.blockmap
+          7e0f0299e6118bd106ee92f484c5c918f67acd899f2821ba7c36d8394c6fb07d  zerowall-science-9.3.1-win-x64.exe.plugins.json
+          CHECKSUMS
+          cache="$HOME/dsh-ci/local-releases/$BUILD_COMMIT/hosted"
+          if [[ -d "$cache" ]] && (cd "$cache" && shasum -a 256 -c "$RUNNER_TEMP/hosted.sha256"); then
+            while read -r hash name; do cp -c "$cache/$name" .artifacts/release/; done < "$RUNNER_TEMP/hosted.sha256"
+            echo "cached=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v8
+        if: steps.hosted.outputs.cached != 'true'
         with:
           run-id: 52796323176
           github-token: ${{ github.token }}
           name: science-win-x64
           path: .artifacts/release
       - uses: actions/download-artifact@v8
+        if: steps.hosted.outputs.cached != 'true'
         with:
           run-id: 52796323176
           github-token: ${{ github.token }}
           name: science-linux-x64
           path: .artifacts/release
+      - run: cd .artifacts/release && shasum -a 256 -c "$RUNNER_TEMP/hosted.sha256"
       - run: >-
           node --test distribution/scripts/promotion-policy.test.mjs distribution/scripts/desktop-inventory.test.mjs
-          distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs
+          distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs distribution/scripts/release-signing.test.mjs
       - name: Publish installers and update feeds directly to Qiniu
         env:
           OPERATION: ${{ inputs.operation }}
@@ -373,7 +393,7 @@ jobs:
           path: .artifacts/release
       - run: >-
           node --test distribution/scripts/promotion-policy.test.mjs distribution/scripts/desktop-inventory.test.mjs
-          distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs
+          distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs distribution/scripts/release-signing.test.mjs
       - name: Verify and publish immutable files
         env:
           GH_TOKEN: ${{ github.token }}
