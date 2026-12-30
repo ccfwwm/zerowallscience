@@ -29,7 +29,7 @@ Windows 安装包使用七牛，业务插件使用 npm，Host Runtime 使用签�
 
 唯一支持的正式发布入口是 `.github/workflows/zerowall-release.yml`。GitHub 的 `build` 仅构建 Windows 和 Linux。运行 `candidate` 前，在本机准备同一提交的两套 Mac 文件。Mac 上的传输任务只复核和上传本地成品。工作流校验四个平台及插件，创建带签名清单的候选版。运行 `promote` 时会复查候选版并切换稳定更新源。
 
-常规发布要求候选版公开满 48 小时，并提供已批准的 `acceptance.json`。仅 `v9.3.1-rc.4` 可在自动验收通过后立即发布。使用 `qiniu-9.3.1` 操作时，生产任务在签名 Mac 上复核本地两套安装包和测试记录，读取[第 63 次工作流](https://github.com/ccfwwm/zerowallscience/actions/runs/52796323176)中已通过测试的 Windows 和 Linux 文件。四端文件须匹配同一份源提交。重试会按 SHA-256 验证缓存的安装包。发布凭据支持 PKCS#8 PEM 和 Base64 编码，签名前必须匹配应用内置信任公钥。任务仅向七牛发布安装包和更新文件，签名清单位于 `stable/releases/9.3.1/release-index.json`。该操作不创建 GitHub Release，不发布 npm 包，也不修改插件市场目录。
+常规发布要求候选版公开满 48 小时，并提供已批准的 `acceptance.json`。仅 `v9.3.1-rc.4` 可在自动验收通过后立即发布。使用 `qiniu-9.3.1` 操作时，生产任务在签名 Mac 上复核本地两套安装包和测试记录，读取[第 63 次工作流](https://github.com/ccfwwm/zerowallscience/actions/runs/52796323176)中已通过测试的 Windows 和 Linux 文件。四端文件须匹配同一份源提交。重试会按 SHA-256 验证缓存的安装包。发布凭据支持 PKCS#8 PEM 和 Base64 编码，签名前必须匹配应用内置信任公钥。任务仅向七牛发布安装包和更新文件，签名清单位于 `stable/releases/9.3.1/release-index.json`。如果发布签名不可用，仅上传和校验版本目录，任务会报告失败，所有正式更新入口保持原样。该操作不创建 GitHub Release，不发布 npm 包，也不修改插件市场目录。
 
 提升版本时会上传 `stable/releases/<version>/` 下的不可变安装包目录、旧版 `stable/latest.yml` 与 `stable/stable.yml`、`stable/releases/latest.json`、签名的旧版索引 `stable/updates/v1/win-x64.json`，以及签名的 v2 索引 `stable/updates/v2/win-x64.json` 和 `stable/updates/v2/linux-x64.json`。同一次提升操作会在 `newui/releases/<版本>/<平台>/` 发布各平台文件和 `release.json`。校验版本目录后，再刷新 `newui/stable/win-x64/stable.yml`、`newui/stable/linux-x64/stable-linux.yml` 和两个架构的 `newui/stable/mac-<架构>/stable-mac.yml`。工作流在成功前会刷新每个可变指针，并通过公网地址重新读取校验。可变指针要求 `Cache-Control: public, max-age=60, must-revalidate`。
 

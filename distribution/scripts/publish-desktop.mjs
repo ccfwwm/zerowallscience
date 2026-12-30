@@ -31,8 +31,6 @@ if (env.GITHUB_REPOSITORY !== repo || env.GITHUB_REF !== 'refs/heads/main' || en
   || !(direct || ['candidate', 'promote'].includes(mode)) || !tag?.startsWith(stable + '-rc.') || !/^v9\.\d+\.\d+-rc\.[1-9]\d*$/.test(tag)) {
   throw new Error('Expected the main-branch release workflow and a matching release candidate')
 }
-const key = releaseSigningKey(env.ZEROWALL_APP_UPDATE_PRIVATE_KEY, trust.publicKey)
-const privateKey = key.export({ type: 'pkcs8', format: 'pem' })
 const verifiedSources = new Map()
 const store = await openQiniuStore(env, verifiedSources)
 if (store.base !== 'https://zerowall.chengxunkeji.cn') throw new Error('Unexpected release origin')
@@ -47,7 +45,8 @@ async function digest(name, algorithm = 'sha256', format = 'hex') {
 }
 async function upload(name, key, mutable = false) {
   const asset = { path: file(name), key, ...(mutable ? { cacheControl: 'public,max-age=60,must-revalidate' } : {}) }
-  await store.upload(asset, mutable)
+  const existing = await store.upload(asset, mutable)
+  if (!mutable && existing?.sha256) return
   if (mutable) await store.refresh([key])
   await store.verify(asset)
 }
@@ -147,6 +146,39 @@ for (const item of archives) {
     || 'sha512-' + await digest(item.file, 'sha512', 'base64') !== item.integrity) throw new Error('Plugin archive mismatch')
   names.push(item.file)
 }
+function stagePlatformDirectories(files) {
+  return stagePlatformFeeds({
+    inventory, version, commit: sourceCommit, files, releaseDate, releaseNotes,
+    size: async name => (await stat(file(name))).size,
+    sha512: name => digest(name, 'sha512', 'base64'),
+    write: (name, data) => writeFile(file(name), data), upload,
+  })
+}
+
+async function stageDownloadsOnly() {
+  const files = {}
+  for (const name of names) files[name] = await digest(name)
+  const prefix = 'stable/releases/' + version + '/'
+  for (const name of [installer('win-x64'), installer('win-x64') + '.blockmap', installer('linux-x64')]) {
+    await upload(name, prefix + name)
+    verifiedSources.set(file(name), prefix + name)
+  }
+  await stagePlatformDirectories(files)
+  console.log('Verified versioned installers on Qiniu. No stable feed or signed index changed.')
+}
+
+async function signingKey() {
+  try { return releaseSigningKey(env.ZEROWALL_APP_UPDATE_PRIVATE_KEY, trust.publicKey) } catch (error) {
+    if (direct) {
+      console.log('Signing unavailable. Staging qualified immutable files only.')
+      await stageDownloadsOnly()
+    }
+    throw error
+  }
+}
+
+const key = await signingKey()
+const privateKey = key.export({ type: 'pkcs8', format: 'pem' })
 if (mode === 'candidate' || direct) {
   const files = {}
   for (const name of names) files[name] = await digest(name)
@@ -199,12 +231,7 @@ if (mode === 'candidate') {
     await upload(filename, prefix + filename)
     pointers.push([filename, 'stable/updates/v2/' + target + '.json'])
   }
-  pointers.push(...await stagePlatformFeeds({
-    inventory, version, commit: sourceCommit, files: index.payload.files, releaseDate, releaseNotes,
-    size: async name => (await stat(file(name))).size,
-    sha512: name => digest(name, 'sha512', 'base64'),
-    write: (name, data) => writeFile(file(name), data), upload,
-  }))
+  pointers.push(...await stagePlatformDirectories(index.payload.files))
   const publishDesktop = () => githubRelease(stable, [...new Set([...names, manifest, ...pointers.map(([name]) => name)])], false)
   async function switchDesktopFeeds() {
     if (expedited) {

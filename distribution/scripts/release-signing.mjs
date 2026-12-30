@@ -1,6 +1,13 @@
 /** Read the release credential in memory without printing its contents or decoder diagnostics. */
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto'
 
+function readPem(value) {
+  const normalized = value.trim().replaceAll('\\r', '').replaceAll('\\n', '\n')
+  const match = /^-----BEGIN PRIVATE KEY-----([a-zA-Z0-9+/=\s]+)-----END PRIVATE KEY-----$/.exec(normalized)
+  if (!match) throw new Error('Expected PKCS#8 PEM')
+  return createPrivateKey({ key: Buffer.from(match[1], 'base64'), type: 'pkcs8', format: 'der' })
+}
+
 function decode(value, trusted) {
   if (typeof value !== 'string' || !value.trim()) throw new Error('Missing release credential')
   let source = value.trim()
@@ -12,13 +19,12 @@ function decode(value, trusted) {
     source = object.privateKey ?? object.private_key
   }
   source = source.replaceAll('\\r', '').replaceAll('\\n', '\n').trim()
-  if (source.startsWith('-----BEGIN PRIVATE KEY-----')) return createPrivateKey(source)
+  if (source.startsWith('-----BEGIN PRIVATE KEY-----')) return readPem(source)
   const text = source.replace(/\s/g, '')
   if (!/^[a-zA-Z0-9_+/-]+={0,2}$/.test(text)) throw new Error('Expected an encoded release key')
   const bytes = Buffer.from(text, /^(?:[a-f0-9]{64}|[a-f0-9]{96}|[a-f0-9]{128})$/i.test(text) ? 'hex' : 'base64')
-  if (bytes.toString('utf8').trim().startsWith('-----BEGIN PRIVATE KEY-----')) {
-    return createPrivateKey(bytes.toString('utf8').trim().replaceAll('\\r', '').replaceAll('\\n', '\n'))
-  }
+  const pem = bytes.toString(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf16le' : 'utf8').trim()
+  if (pem.startsWith('-----BEGIN PRIVATE KEY-----')) return readPem(pem)
   if (bytes.length === 32 || bytes.length === 64) {
     const publicKey = trusted.export({ format: 'jwk' })
     if (bytes.length === 64 && bytes.subarray(32).toString('base64url') !== publicKey.x) throw new Error('Mismatched public key')

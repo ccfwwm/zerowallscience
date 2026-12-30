@@ -10,6 +10,7 @@ const jwk = privateKey.export({ format: 'jwk' })
 
 test('encoded deployment credentials resolve to the existing desktop signing identity', () => {
   for (const value of [pem, pem.replaceAll('\n', '\\n'), JSON.stringify(pem), JSON.stringify({ privateKey: pem }),
+    pem.replaceAll('\n', ' '), Buffer.from('\uFEFF' + pem, 'utf16le').toString('base64'),
     Buffer.from(pem).toString('base64'), privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'),
     JSON.stringify(jwk), jwk.d, Buffer.concat([Buffer.from(jwk.d, 'base64url'), Buffer.from(jwk.x, 'base64url')]).toString('base64')]) {
     assert(releaseSigningKey(value, trust).equals(privateKey))
