@@ -5,10 +5,10 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'Mac 包由本机准备。build 只构建 Windows 和 Linux，candidate 汇总四端，promote 更新正式入口。'
+        description: 'Mac 包由本机准备。build 只构建 Windows 和 Linux，candidate 汇总四端，promote 更新正式入口，qiniu-9.3.1 仅发布本次安装包及更新文件。'
         type: choice
         required: true
-        options: [build, candidate, promote]
+        options: [build, candidate, promote, qiniu-9.3.1]
         default: build
       candidate:
         description: 'candidate 操作创建的候选标签，promote 操作使用同一个标签。'
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: zerowall-${{ inputs.operation == 'promote' && 'production' || (github.event_name == 'push' && 'installer-verification' || github.ref) }}
+  group: zerowall-${{ (inputs.operation == 'promote' || inputs.operation == 'qiniu-9.3.1') && 'production' || (github.event_name == 'push' && 'installer-verification' || github.ref) }}
   cancel-in-progress: false
 env:
   DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
@@ -33,7 +33,7 @@ env:
 jobs:
   inputs:
     runs-on: ubuntu-24.04
-    if: github.repository == 'ccfwwm/zerowallscience' && inputs.operation != 'promote'
+    if: github.repository == 'ccfwwm/zerowallscience' && inputs.operation != 'promote' && inputs.operation != 'qiniu-9.3.1'
     permissions:
       contents: read
       actions: read
@@ -265,6 +265,67 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 21
+
+  qiniu:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'ccfwwm/zerowallscience' &&
+      github.ref == 'refs/heads/main' && inputs.operation == 'qiniu-9.3.1' && inputs.candidate == 'v9.3.1-rc.4'
+    environment: zerowall-production
+    runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]
+    timeout-minutes: 180
+    permissions:
+      actions: read
+      contents: read
+    env:
+      BUILD_COMMIT: f33999eb6eeba05e1c08abec5890ccb91e6d8569
+      https_proxy: http://127.0.0.1:7897
+      http_proxy: http://127.0.0.1:7897
+      no_proxy: localhost,127.0.0.1,::1,zerowall.chengxunkeji.cn,.qiniu.com,.qiniup.com
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+      - uses: pnpm/action-setup@v5.0.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+      - name: Recheck both local signing and test records
+        run: |
+          set -euo pipefail
+          mkdir -p .artifacts/release
+          for target in mac-arm64 mac-x64; do
+            node distribution/scripts/local-mac-release.mjs verify "$target" "$BUILD_COMMIT"
+            cp -c "$HOME/dsh-ci/local-releases/$BUILD_COMMIT/$target/files/science/"* .artifacts/release/
+          done
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 52796323176
+          github-token: ${{ github.token }}
+          name: science-win-x64
+          path: .artifacts/release
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 52796323176
+          github-token: ${{ github.token }}
+          name: science-linux-x64
+          path: .artifacts/release
+      - run: >-
+          node --test distribution/scripts/promotion-policy.test.mjs distribution/scripts/desktop-inventory.test.mjs
+          distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs
+      - name: Publish installers and update feeds directly to Qiniu
+        env:
+          OPERATION: ${{ inputs.operation }}
+          GH_TOKEN: ${{ github.token }}
+          NODE_USE_ENV_PROXY: '1'
+          QINIU_REQUEST_TIMEOUT_MS: '900000'
+          QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
+          QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
+          QINIU_REGION: ${{ vars.QINIU_REGION }}
+          QINIU_DOMAIN: ${{ vars.QINIU_DOMAIN }}
+          QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
+          ZEROWALL_APP_UPDATE_PRIVATE_KEY: ${{ secrets.ZEROWALL_APP_UPDATE_PRIVATE_KEY }}
+        run: node --import tsx distribution/scripts/publish-desktop.mjs
 
   publish:
     if: >-

@@ -42,3 +42,18 @@ for (const target of ['mac-arm64', 'mac-x64']) {
     assert.throws(() => validateLocalMac(expected, info, { ...receipt, files: extra }, extra), /digest/)
   })
 }
+
+test('direct Qiniu publication only reads the approved build and has no registry or GitHub release permission', async () => {
+  const { jobs } = load(await readFile('.github/workflows/zerowall-release.yml', 'utf8'))
+  const job = jobs.qiniu
+  assert.match(job.if, /inputs.operation == 'qiniu-9\.3\.1'/)
+  assert.match(job.if, /inputs.candidate == 'v9\.3\.1-rc\.4'/)
+  assert.match(job.if, /github.ref == 'refs\/heads\/main'/)
+  assert.equal(job.environment, 'zerowall-production')
+  assert.deepEqual(job.permissions, { actions: 'read', contents: 'read' })
+  assert.equal(job.env.BUILD_COMMIT, 'f33999eb6eeba05e1c08abec5890ccb91e6d8569')
+  assert.deepEqual(job.steps.filter(step => step.with?.['run-id']).map(step => [step.with.name, step.with['run-id']]),
+    [['science-win-x64', 52796323176], ['science-linux-x64', 52796323176]])
+  assert.doesNotMatch(JSON.stringify(job), /NPM_TOKEN|upload-artifact|package:desktop|zerowall:pack/)
+  assert.match(JSON.stringify(job), /local-mac-release.mjs verify/)
+})

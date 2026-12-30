@@ -4,6 +4,7 @@ import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'nod
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { load } from 'js-yaml'
 import { stagePlatformFeeds, verifyMacFeed, verifyPluginInventory } from './desktop-inventory.mjs'
 import { candidateSource, promotionPolicy, verifyExpeditedRun } from './promotion-policy.mjs'
 import { catalogIcons, pendingRegistryTags, pluginReleaseTrack } from './release-packages.mjs'
@@ -15,20 +16,18 @@ const env = process.env
 const repo = 'ccfwwm/zerowallscience'
 const tag = env.RC_TAG
 const mode = env.OPERATION
+const direct = mode === 'qiniu-9.3.1'
 const dir = resolve('.artifacts/release')
 const read = async path => JSON.parse(await readFile(path, 'utf8'))
 const { version } = await read('apps/desktop/package.json')
 const { version: dsh } = await read('package.json')
-const track = pluginReleaseTrack(dsh)
-const catalog = await readFile(track.index)
-const icons = await catalogIcons(process.cwd(), JSON.parse(catalog.toString('utf8')).plugins)
 const releaseNotes = (await readFile('distribution/release-notes/' + version + '.txt', 'utf8')).trim()
 if (!releaseNotes) throw new Error('Missing Desktop release notes for ' + version)
 const stable = 'v' + version
 const trust = await read('apps/desktop/config/zerowall-resource-public-key.json')
 const targets = ['win-x64', 'linux-x64', 'mac-arm64', 'mac-x64']
 if (env.GITHUB_REPOSITORY !== repo || env.GITHUB_REF !== 'refs/heads/main' || env.GITHUB_EVENT_NAME !== 'workflow_dispatch'
-  || !['candidate', 'promote'].includes(mode) || !tag?.startsWith(stable + '-rc.') || !/^v9\.\d+\.\d+-rc\.[1-9]\d*$/.test(tag)) {
+  || !(direct || ['candidate', 'promote'].includes(mode)) || !tag?.startsWith(stable + '-rc.') || !/^v9\.\d+\.\d+-rc\.[1-9]\d*$/.test(tag)) {
   throw new Error('Expected the main-branch release workflow and a matching release candidate')
 }
 const privateKey = env.ZEROWALL_APP_UPDATE_PRIVATE_KEY?.replaceAll('\\n', '\n')
@@ -85,10 +84,19 @@ await mkdir(dir, { recursive: true })
 const release = mode === 'promote' ? JSON.parse(gh('view', tag, '--json', 'isDraft,isPrerelease,publishedAt')) : undefined
 const { commit: sourceCommit, runId } = release ? promotionPolicy(version, tag, env.GITHUB_SHA, release) : candidateSource(version, tag, env.GITHUB_SHA)
 const expedited = runId !== undefined
+if (direct && !expedited) throw new Error('Direct publication is restricted to the approved 9.3.1 build')
 if (!release && sourceCommit !== env.BUILD_COMMIT) throw new Error('Unexpected source revision for the candidate')
 if (expedited) {
   const path = 'actions/runs/' + runId
-  verifyExpeditedRun(api(path), api(path + '/jobs?filter=all&per_page=100').jobs)
+  const github = async route => {
+    if (!direct) return api(route)
+    const response = await fetch('https://api.github.com/repos/' + repo + '/' + route, {
+      headers: { Authorization: 'Bearer ' + env.GH_TOKEN }, signal: AbortSignal.timeout(60_000), redirect: 'error',
+    })
+    if (!response.ok) throw new Error('Build verification returned HTTP ' + response.status)
+    return response.json()
+  }
+  verifyExpeditedRun(await github(path), (await github(path + '/jobs?filter=all&per_page=100')).jobs)
   if (release && api('commits/' + tag).sha !== sourceCommit) throw new Error('Candidate tag has moved')
   console.log('Verified the original Windows and Linux jobs for ' + tag + ' at ' + sourceCommit)
 }
@@ -102,21 +110,29 @@ if (release && !expedited) {
       .some(scenario => evidence.passed?.[scenario] !== true)) throw new Error('Missing approved installation and recovery evidence')
 }
 const installer = target => 'zerowall-science-' + version + '-' + target + (target === 'win-x64' ? '.exe' : '.AppImage')
-const archives = (await read(file('manifest.json'))).packages
-if (release && expedited) {
+const archives = direct ? [] : (await read(file('manifest.json'))).packages
+if (direct) {
+  const dates = await Promise.all(['mac-arm64', 'mac-x64'].map(async target =>
+    Date.parse(load(await readFile(file('stable-' + target + '.yml'), 'utf8')).releaseDate)))
+  const built = new Date(Math.max(...dates))
+  await utimes(file(installer('win-x64')), built, built)
+} else if (release && expedited) {
   // GitHub downloads reset mtimes. Retries must produce byte-identical versioned metadata.
   const published = new Date(release.publishedAt)
   await utimes(file(installer('win-x64')), published, published)
 }
 const releaseDate = (await stat(file(installer('win-x64')))).mtime.toISOString()
-verifyPluginInventory(archives, await read('apps/desktop-host/package.json'))
+const host = await read('apps/desktop-host/package.json')
+if (!direct) verifyPluginInventory(archives, host)
 const inventory = new Map()
-const names = ['manifest.json', 'installed-validation.json', installer('win-x64'), installer('win-x64') + '.blockmap',
+const names = [...(direct ? [] : ['manifest.json', 'installed-validation.json']), installer('win-x64'), installer('win-x64') + '.blockmap',
   installer('win-x64') + '.plugins.json', installer('linux-x64'), ...targets.map(t => t + '.json')]
 for (const target of targets) {
   const info = await read(file(target + '.json'))
   if (info.target !== target || info.commit !== sourceCommit || info.version !== version || info.dsh !== dsh
     || !Number.isInteger(info.hostProtocol) || !/^\d+$/.test(info.abi) || !Object.keys(info.plugins).length) throw new Error('Invalid ' + target)
+  if (direct) verifyPluginInventory(Object.entries(info.plugins).filter(([name]) => name.startsWith('@zerowall/'))
+    .map(([name, version]) => ({ name, version })), host)
   inventory.set(target, info)
   if (target.startsWith('mac-')) {
     const base = 'zerowall-science-' + version + '-' + target
@@ -133,11 +149,13 @@ for (const item of archives) {
     || 'sha512-' + await digest(item.file, 'sha512', 'base64') !== item.integrity) throw new Error('Plugin archive mismatch')
   names.push(item.file)
 }
-if (mode === 'candidate') {
+if (mode === 'candidate' || direct) {
   const files = {}
   for (const name of names) files[name] = await digest(name)
-  const workflow = { runId: Number(env.GITHUB_RUN_ID), commit: env.GITHUB_SHA }
+  const workflow = direct ? { runId, commit: sourceCommit } : { runId: Number(env.GITHUB_RUN_ID), commit: env.GITHUB_SHA }
   await writeFile(file(manifest), JSON.stringify(signed({ tag, commit: sourceCommit, files, workflow })) + '\n')
+}
+if (mode === 'candidate') {
   for (const name of [...names, manifest]) await upload(name, candidatePrefix + name)
   await githubRelease(tag, [...names, manifest], true)
 } else {
@@ -146,15 +164,16 @@ if (mode === 'candidate') {
     || !verify(null, Buffer.from(JSON.stringify(index.payload)), trust.publicKey, Buffer.from(index.signature, 'base64'))) {
     throw new Error('Invalid candidate signature or build identity')
   }
-  if (expedited) {
+  if (expedited && !direct) {
     const workflow = index.payload.workflow
     if (!Number.isSafeInteger(workflow?.runId) || workflow.runId === runId) throw new Error('Missing signed local Mac import run')
     const path = 'actions/runs/' + workflow.runId
     verifyExpeditedRun(api(path), api(path + '/jobs?filter=all&per_page=100').jobs, workflow)
   }
-  await store.verify({ path: file(manifest), key: candidatePrefix + manifest })
+  if (!direct) await store.verify({ path: file(manifest), key: candidatePrefix + manifest })
   for (const name of names) {
     if (await digest(name) !== index.payload.files[name]) throw new Error('Candidate asset changed ' + name)
+    if (direct) continue
     await store.verify({ path: file(name), key: candidatePrefix + name })
     verifiedSources.set(file(name), candidatePrefix + name)
   }
@@ -162,6 +181,12 @@ if (mode === 'candidate') {
   const record = await stageStableRelease(file(installer('win-x64')), version, store, resolve('.artifacts/records'),
     { privateKey, keyId: trust.keyId }, undefined, releaseNotes)
   await upload(installer('linux-x64'), prefix + installer('linux-x64'))
+  if (direct) {
+    await upload(manifest, prefix + manifest)
+    for (const name of [installer('win-x64'), installer('win-x64') + '.blockmap', installer('linux-x64')]) {
+      verifiedSources.set(file(name), prefix + name)
+    }
+  }
   const pointers = []
   for (const target of ['win-x64', 'linux-x64']) {
     const name = installer(target)
@@ -195,31 +220,41 @@ if (mode === 'candidate') {
     await promoteStableRelease(record, store)
     console.log('Verified all ten stable and newui feeds for ' + version)
   }
-  if (expedited) {
-    await publishDesktop()
+  if (direct) {
     await switchDesktopFeeds()
+  } else {
+    await publishWithCatalog()
   }
-  const npm = args => execFileSync('npm', args, { encoding: 'utf8', env: { ...env, NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org' } })
-  for (const item of archives) {
-    const response = await fetch('https://registry.npmjs.org/' + encodeURIComponent(item.name) + '/' + item.version)
-    if (response.status === 404) npm(['publish', file(item.file), '--access', 'public', '--tag', track.tag, '--ignore-scripts'])
-    else if (!response.ok || (await response.json()).dist?.integrity !== item.integrity) throw new Error('npm version collision ' + item.name)
-    if (npm(['view', item.name + '@' + item.version, 'dist.integrity']).trim() !== item.integrity) throw new Error('npm digest mismatch')
-  }
-  for (const item of archives) {
-    const readTags = () => JSON.parse(npm(['view', item.name, 'dist-tags', '--json', '--prefer-online']))
-    for (const tag of pendingRegistryTags(track.tag, item.version, readTags())) {
-      npm(['dist-tag', 'add', item.name + '@' + item.version, tag])
+  async function publishWithCatalog() {
+    const track = pluginReleaseTrack(dsh)
+    const catalog = await readFile(track.index)
+    const icons = await catalogIcons(process.cwd(), JSON.parse(catalog.toString('utf8')).plugins)
+    if (expedited) {
+      await publishDesktop()
+      await switchDesktopFeeds()
     }
-    if (pendingRegistryTags(track.tag, item.version, readTags()).length) throw new Error('Registry tag mismatch ' + item.name)
+    const npm = args => execFileSync('npm', args, { encoding: 'utf8', env: { ...env, NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org' } })
+    for (const item of archives) {
+      const response = await fetch('https://registry.npmjs.org/' + encodeURIComponent(item.name) + '/' + item.version)
+      if (response.status === 404) npm(['publish', file(item.file), '--access', 'public', '--tag', track.tag, '--ignore-scripts'])
+      else if (!response.ok || (await response.json()).dist?.integrity !== item.integrity) throw new Error('npm version collision ' + item.name)
+      if (npm(['view', item.name + '@' + item.version, 'dist.integrity']).trim() !== item.integrity) throw new Error('npm digest mismatch')
+    }
+    for (const item of archives) {
+      const readTags = () => JSON.parse(npm(['view', item.name, 'dist-tags', '--json', '--prefer-online']))
+      for (const tag of pendingRegistryTags(track.tag, item.version, readTags())) {
+        npm(['dist-tag', 'add', item.name + '@' + item.version, tag])
+      }
+      if (pendingRegistryTags(track.tag, item.version, readTags()).length) throw new Error('Registry tag mismatch ' + item.name)
+    }
+    for (const [icon, bytes] of icons) {
+      await mkdir(file('icons'), { recursive: true })
+      await writeFile(file(icon), bytes)
+      await upload(icon, track.prefix + icon)
+    }
+    if (!expedited) await publishDesktop()
+    await writeFile(file('plugins.json'), catalog)
+    await upload('plugins.json', track.prefix + 'plugins.json', true)
+    if (!expedited) await switchDesktopFeeds()
   }
-  for (const [icon, bytes] of icons) {
-    await mkdir(file('icons'), { recursive: true })
-    await writeFile(file(icon), bytes)
-    await upload(icon, track.prefix + icon)
-  }
-  if (!expedited) await publishDesktop()
-  await writeFile(file('plugins.json'), catalog)
-  await upload('plugins.json', track.prefix + 'plugins.json', true)
-  if (!expedited) await switchDesktopFeeds()
 }
