@@ -65,7 +65,7 @@ jobs:
           echo "source=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then exit 0; fi
           changes=$(git diff --name-only HEAD^ HEAD)
-          if ! grep -Ev '^(distribution/scripts/((publish-desktop|desktop-assets|(local-mac-release|promotion-policy|qiniu-store|release-signing)(\.test)?)\.mjs|build-local-macos\.sh)|apps/desktop/scripts/zerowall-qiniu-store\.(mjs|d\.mts)|docs/developer/zerowall/desktop-updates(\.md|\.zh\.md|\.i18n\.yaml)|\.github/workflows/zerowall-release\.yml)$' <<< "$changes"; then
+          if ! grep -Ev '^(distribution/scripts/((publish-desktop|desktop-assets|(local-mac-release|promotion-policy|qiniu-store|release-signing|stage-installers)(\.test)?)\.mjs|build-local-macos\.sh)|apps/desktop/scripts/zerowall-qiniu-store\.(mjs|d\.mts)|docs/developer/zerowall/desktop-updates(\.md|\.zh\.md|\.i18n\.yaml)|\.github/workflows/zerowall-(release|stage)\.yml)$' <<< "$changes"; then
             echo "publisher=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -85,7 +85,7 @@ jobs:
       - run: node --check distribution/scripts/publish-desktop.mjs
       - run: bash -n distribution/scripts/build-local-macos.sh
       - run: >-
-          node --test distribution/scripts/promotion-policy.test.mjs distribution/scripts/desktop-inventory.test.mjs
+          node --test distribution/scripts/stage-installers.test.mjs distribution/scripts/promotion-policy.test.mjs distribution/scripts/desktop-inventory.test.mjs
           distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs distribution/scripts/release-signing.test.mjs
       - run: pnpm exec vitest run apps/desktop/tests/zerowall-stable.spec.ts apps/desktop/tests/zerowall-release.spec.ts apps/desktop/tests/signed-update-index.spec.ts
 

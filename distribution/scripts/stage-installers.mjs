@@ -52,9 +52,9 @@ export async function stageInstallers({ commit, version, dsh, host, directory, s
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { version } = await json('apps/desktop/package.json')
   const env = process.env
-  if (env.GITHUB_REPOSITORY !== 'ccfwwm/zerowallscience' || env.GITHUB_EVENT_NAME !== 'push'
-    || env.GITHUB_REF !== 'refs/heads/stage/zerowall-' + version) throw new Error('Expected the candidate staging branch')
-  const url = await stageInstallers({ commit: env.GITHUB_SHA, version, host: await json('apps/desktop-host/package.json'),
+  if (env.GITHUB_REPOSITORY !== 'ccfwwm/zerowallscience' || !['push', 'workflow_dispatch'].includes(env.GITHUB_EVENT_NAME)
+    || env.GITHUB_REF !== 'refs/heads/main') throw new Error('Candidate staging requires main')
+  const url = await stageInstallers({ commit: env.BUILD_COMMIT, version, host: await json('apps/desktop-host/package.json'),
     dsh: (await json('package.json')).version, directory: '.artifacts/release', store: await openQiniuStore(env) })
   console.log('Verified candidate checksums', url)
 }

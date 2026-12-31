@@ -1,7 +1,11 @@
 name: Verify and stage ZeroWall installers
 on:
   push:
-    branches: ['stage/zerowall-9.3.2']
+    branches: [main]
+    paths: ['.github/workflows/zerowall-stage.yml']
+  workflow_dispatch:
+env:
+  VERIFIED_RUN: '53016379206'
 permissions:
   contents: read
   actions: read
@@ -10,24 +14,36 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.repository == 'ccfwwm/zerowallscience'
+    if: github.repository == 'ccfwwm/zerowallscience' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
-      run: ${{ steps.source.outputs.run }}
+      commit: ${{ steps.source.outputs.commit }}
     steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 12
       - id: source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY/actions/workflows/zerowall-release.yml/runs"
-          run=$(gh api "$api?event=push&branch=build/zerowall-9.3.2&head_sha=$GITHUB_SHA&status=success" |
-            jq -er '.workflow_runs[0].id')
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" |
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN"
+          commit=$(gh api "$api" | jq -er 'select(.path == ".github/workflows/zerowall-release.yml"
+            and .head_branch == "build/zerowall-9.3.2" and .event == "push" and .conclusion == "success") | .head_sha')
+          git merge-base --is-ancestor "$commit" HEAD
+          git diff --name-only "$commit" HEAD > "$RUNNER_TEMP/changed"
+          if grep -Ev '^(\.github/workflows/zerowall-(stage|release)\.yml|distribution/scripts/stage-installers(\.test)?\.mjs|docs/developer/zerowall/desktop-updates(\.md|\.zh\.md|\.i18n\.yaml))$' "$RUNNER_TEMP/changed"; then
+            echo 'Candidate contains application changes since the tested build'
+            exit 1
+          fi
+          gh api "$api/jobs?per_page=100" |
             jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build (windows-2025, win-x64)", "build (ubuntu-24.04, linux-x64)"])'
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
   stage:
     needs: verify
+    env:
+      BUILD_COMMIT: ${{ needs.verify.outputs.commit }}
     environment: zerowall-candidate
     timeout-minutes: 180
     runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]
@@ -45,19 +61,19 @@ jobs:
           set -euo pipefail
           mkdir -p .artifacts/release
           for target in mac-arm64 mac-x64; do
-            node distribution/scripts/local-mac-release.mjs verify "$target" "$GITHUB_SHA"
-            cp -c "$HOME/dsh-ci/local-releases/$GITHUB_SHA/$target/files/science/"* .artifacts/release/
+            node distribution/scripts/local-mac-release.mjs verify "$target" "$BUILD_COMMIT"
+            cp -c "$HOME/dsh-ci/local-releases/$BUILD_COMMIT/$target/files/science/"* .artifacts/release/
           done
       - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ needs.verify.outputs.run }}
+          run-id: ${{ env.VERIFIED_RUN }}
           name: science-win-x64
           path: .artifacts/release
       - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ needs.verify.outputs.run }}
+          run-id: ${{ env.VERIFIED_RUN }}
           name: science-linux-x64
           path: .artifacts/release
       - run: node --test distribution/scripts/stage-installers.test.mjs distribution/scripts/qiniu-store.test.mjs

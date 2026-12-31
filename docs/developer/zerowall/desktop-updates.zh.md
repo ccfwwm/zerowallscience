@@ -27,7 +27,7 @@ Windows 安装包使用七牛，业务插件使用 npm，Host Runtime 使用签�
 
 在安装了 Rosetta 和 Xcode 的 Apple 芯片 Mac 上运行 `bash distribution/scripts/build-local-macos.sh`。脚本使用 `ZEROWALL_NODE_ROOT` 下的 `arm64/bin/node` 和 `x64/bin/node`，要求版本为 24.22.3，默认目录是 `~/dsh-ci/packaging/_tool/node/24.22.3`。可以用 `arm64` 或 `x64` 参数只构建一个架构。两个架构使用独立的工作目录，共享同一提交的辅助程序和下载缓存。在本机签名、公证、启动和更新测试通过后，脚本将已验证文件写入 `~/dsh-ci/local-releases/<提交>/<平台>/`。重试时先检查已有文件的摘要、签名和架构。
 
-验收 9.3.2 安装包时，将通过测试的提交推送到 `build/zerowall-9.3.2`。等 Windows 和 Linux 启动检查及本机两套 Mac 构建通过后，再将同一提交推送到 `stage/zerowall-9.3.2`。候选工作流会核验构建记录，将四个安装包和 `SHA256SUMS` 写入七牛 `candidates/9.3.2/<commit>/` 并回读校验。正式更新入口、GitHub Releases 和 npm 保持原状。
+验收 9.3.2 安装包时，将通过测试的提交推送到 `build/zerowall-9.3.2`。等 Windows 和 Linux 启动检查及本机两套 Mac 构建通过后，在 `zerowall-stage.yml` 中将 `VERIFIED_RUN` 设为成功构建的运行编号。将该工作流变更推送到 `main` 后，受保护的候选任务会核验源码与构建记录，将四个安装包和 `SHA256SUMS` 写入七牛 `candidates/9.3.2/<commit>/` 并回读校验。正式更新入口、GitHub Releases 和 npm 保持原状。
 
 唯一支持的正式发布入口是 `.github/workflows/zerowall-release.yml`。GitHub 的 `build` 仅构建 Windows 和 Linux。运行 `candidate` 前，在本机准备同一提交的两套 Mac 文件。Mac 上的传输任务只复核和上传本地成品。工作流校验四个平台及插件，创建带签名清单的候选版。运行 `promote` 时会复查候选版并切换稳定更新源。
 
