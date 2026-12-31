@@ -95,7 +95,7 @@
     "@deepseek-ai/dsh-web-app": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "commander": "^15.0.0",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "node-addon-require-builtin": "^0.1.10",
     "@deepseek-ai/dsh-http-proxy": "workspace:*",
     "@deepseek-ai/dsh-mcp-resources": "workspace:*",
