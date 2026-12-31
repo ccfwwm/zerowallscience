@@ -9,7 +9,7 @@
  */
 
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import type { PluginInstallFailureKind, Registry } from '@deepseek-ai/dsh-api-remotes/client'
+import type { Registry } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   Button, FailureNotice, focusWithoutRing, IconArrowBigUpOutlineRegular, IconCheckCircleFillRegular, IconChevronDownOutlineRegular,
   IconChevronLeftOutlineMedium,
@@ -40,7 +40,7 @@ import {
   type InstallInputError, type InstallState, type InstallSubject, type PackageRow, type PackageView,
   type PluginManagerFace, type PluginManagerState, type RegistryChoice, type VersionCheck,
 } from './manager-store.ts'
-import { managementText, noticeText, packageText, registryText, restartText, rowText, type Translate } from './presentation.ts'
+import { FAILURE_KIND_KEYS, managementText, noticeText, packageText, registryText, restartText, rowText, type Translate } from './presentation.ts'
 import type { PluginPackageRef, PluginRowRef, PluginsSubject } from './slot-contract.ts'
 import type { ConfigPageForm } from './slot-contract.ts'
 import { UpdateDialog, VersionSection } from './versions.tsx'
@@ -967,20 +967,6 @@ interface GuideExample {
 const GUIDE_EXAMPLES = [
   { key: 'id', titleKey: 'installGuideIdTitle', exampleKey: 'installGuideIdExample', hintKey: 'installGuideIdHint' },
 ] as const satisfies readonly GuideExample[]
-
-/** The one-line reading of a classified pnpm failure. */
-const FAILURE_KIND_KEYS = {
-  'pnpm-missing': 'installFailurePnpmMissing',
-  'timeout': 'installFailureTimeout',
-  'not-found': 'installFailureNotFound',
-  'no-matching-version': 'installFailureNoMatchingVersion',
-  'network': 'installFailureNetwork',
-  'disk-full': 'installFailureDiskFull',
-  'permission': 'installFailurePermission',
-  'build-blocked': 'installFailureBuildBlocked',
-  'integrity': 'installFailureIntegrity',
-  'unknown': 'installFailureGeneric',
-} satisfies Record<PluginInstallFailureKind, PluginManagerLocaleKey>
 
 /** The navigation value of the page's own tab; contributed tabs use their registration ids. */
 const INSTALLED_TAB = 'installed'

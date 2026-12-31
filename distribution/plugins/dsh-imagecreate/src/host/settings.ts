@@ -8,7 +8,7 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { SecretBrokerClient } from '@zerowall/dsh-plugin-ai-cloud/secrets'
 import type { AiCloudAccountSnapshot, AiCloudManagedModel } from '@zerowall/dsh-plugin-ai-cloud/account-types'
-import { AiCloudClient } from '@zerowall/dsh-plugin-ai-cloud/account'
+import type {} from '@zerowall/dsh-plugin-ai-cloud/account'
 import { z } from 'zod'
 import type { ImageModelSelection, ImageSettingsView } from '../shared/types.js'
 import { imageCatalog } from './catalog.js'
@@ -23,7 +23,7 @@ declare module '@deepseek-ai/cordis' { interface Context { zerowallImageSettings
 
 /** Serialized settings and migration; only explicit user writes freeze automatic defaults. */
 export class ImageSettingsService extends TypertRemoteService {
-  static inject = ['credentials', 'settings']
+  static inject = ['credentials', 'settings', 'zerowallAccount']
   private state!: State
   private readonly ready: Promise<void>
   private queue: Promise<void> = Promise.resolve()
@@ -123,9 +123,12 @@ export class ImageSettingsService extends TypertRemoteService {
 
   /** Read only image-capable catalog entries, including unavailable saved routes. */
   @Remote('catalog')
-  async catalog(): Promise<AiCloudManagedModel[]> { return this.account ? this.catalogModels(this.account) : [] }
+  async catalog(): Promise<AiCloudManagedModel[]> { await this.queue; return this.account?.status === 'signedIn' ? this.catalogModels(this.account) : [] }
 
   /** Refresh the real account catalog and reconcile automatic defaults. */
   @Remote('refresh')
-  async refresh(): Promise<void> { const snapshot = await new AiCloudClient({ secrets: new SecretBrokerClient(this.host.credentials) }).discoverModels(); await this.host.parallel('zerowall/account-updated', snapshot) }
+  async refresh(): Promise<void> {
+    const snapshot = await this.host.get('zerowallAccount')!.discoverModels()
+    if (snapshot.status !== 'signedIn' || snapshot.syncErrorCode) throw new Error('IMAGE_CATALOG_UNAVAILABLE')
+  }
 }

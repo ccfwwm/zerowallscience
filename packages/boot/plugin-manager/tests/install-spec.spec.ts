@@ -2,6 +2,17 @@
 
 import { describe, expect, it } from 'vitest'
 import { classifyInstallFailure, InvalidInstallSpecError, parseInstallSpec, pinnedGitOrigin } from '@deepseek-ai/dsh-plugin-manager'
+import { unavailableVersion } from '../src/install-failure.ts'
+
+it('names the missing version without passing through registry URLs or credentials', () => {
+  const header = '[ERR_PNPM_NO_MATCHING_VERSION] No matching version found for '
+  expect(unavailableVersion(header + '@zerowall/dsh-plugin-mcp@0.3.0 while fetching it from https://example.org'))
+    .toBe('@zerowall/dsh-plugin-mcp@0.3.0')
+  expect(unavailableVersion(header + 'addon@1.0.0-rc.2')).toBe('addon@1.0.0-rc.2')
+  expect(unavailableVersion(header + 'https://token@example.org/secret.tgz')).toBeUndefined()
+  expect(unavailableVersion(header + 'addon@1.0.0?key=hidden')).toBeUndefined()
+  expect(unavailableVersion(header + 'addon@latest')).toBeUndefined()
+})
 
 describe('parseInstallSpec', () => {
   it('reads registry names with an optional range, scoped or not', () => {
@@ -56,6 +67,15 @@ describe('parseInstallSpec', () => {
 })
 
 describe('classifyInstallFailure', () => {
+  it('distinguishes a broken connection from cancelled downloads after an unavailable package version', () => {
+    const warning = '[WARN] GET https://registry.npmjs.org/dsh-free-search error (UND_ERR_DESTROYED)'
+    expect(classifyInstallFailure({ log: warning })).toBe('network')
+    expect(classifyInstallFailure({ log: '[ERR_PNPM_NO_MATCHING_VERSION] No matching version found for x@0.3.0\n' + warning }))
+      .toBe('no-matching-version')
+    expect(classifyInstallFailure({ log: 'ERR_PNPM_TARBALL_INTEGRITY\n' + warning })).toBe('integrity')
+    expect(classifyInstallFailure({ log: 'UND_ERR_ABORTED' })).toBe('unknown')
+  })
+
   it.each([401, 403, 404])('leaves Git HTTP %s responses out of connection recovery', (status) => {
     expect(classifyInstallFailure({ log: `fatal: unable to access 'https://github.com/acme/private.git/': The requested URL returned error: ${String(status)}` })).toBe('unknown')
   })

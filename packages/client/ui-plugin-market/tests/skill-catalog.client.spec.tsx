@@ -54,6 +54,21 @@ it('shows newly published skills alongside installed updates and preserves failu
   expect(f.install).toHaveBeenCalledWith([{ ...update, id: 'installed' }])
 })
 
+it('filters skill names and localized suites on this device without another catalog request', () => {
+  const suite = { id: 'bundle', title: { en: 'Literature tools' }, names: ['papers'] }
+  const f = setup({ available: true, fetchedAt: '', entries: [row, { ...row, id: 'notes', suite, names: ['papers'] }] })
+  render(<SkillCatalogTab {...f.props} />)
+  const search = screen.getByRole('searchbox')
+  fireEvent.change(search, { target: { value: 'ＰＡＰＥＲＳ' } })
+  expect(screen.getByText('Literature tools (1)')).toBeTruthy()
+  expect(document.querySelector('[data-market-skill="example"]')).toBeNull()
+  fireEvent.change(search, { target: { value: 'no-such-id' } })
+  expect(screen.getByRole('status').textContent).toContain('No matching skills')
+  fireEvent.change(search, { target: { value: 'literature' } })
+  expect(screen.getByText('Literature tools (1)')).toBeTruthy()
+  expect(f.props.read).toHaveBeenCalledOnce()
+})
+
 it('offers separate install, update and removal confirmations for suite members', () => {
   const suite = { id: 'bundle', title: { en: 'Example suite' }, names: ['one', 'two', 'three'] }
   const first = { ...row, suite, id: 'one', names: ['one'] }

@@ -19,6 +19,52 @@ export function pluginReleaseTrack(version) {
 }
 
 /**
+ * Require public access to the packaged plugin versions before switching Desktop feeds.
+ * @param {string} catalogUrl - HTTPS market URL for this Harness series.
+ * @param {object} host - Validated Desktop Host manifest including shared services.
+ * @param {Array<{name: string, integrity: string}>} archives - Verified npm archives, empty during Desktop-only promotion.
+ * @param {typeof fetch} request - Anonymous HTTP client.
+ * @returns {Promise<void>} Resolves after the catalog and all exact npm metadata pass.
+ */
+export async function verifyPublishedPlugins(catalogUrl, host, archives, request = fetch) {
+  const read = async url => {
+    const response = await request(url, { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(30_000) })
+    if (!response.ok) throw new Error('HTTP ' + response.status)
+    return response.json()
+  }
+  const pins = { ...host.dependencies, ...host.optionalDependencies }
+  const expected = new Map(archives.map(item => [item.name, item.integrity]))
+  const checks = new Map()
+  checks.set(catalogUrl, async () => {
+    const catalog = await read(catalogUrl)
+    if (catalog?.format !== 1 || !Array.isArray(catalog.plugins)) throw new Error('Invalid public plugin catalog')
+    for (const name of host.dsh.installation.profileOverrides) {
+      if (!name.startsWith('@zerowall/')) continue
+      const rows = catalog.plugins.filter(row => row.name === name)
+      if (rows.length !== 1 || !rows[0].versions?.some(item => item.version === pins[name] && item.source?.type === 'npm')) {
+        throw new Error('Expected one catalog entry offering ' + name + '@' + pins[name] + ' through npm')
+      }
+    }
+  })
+  for (const [name, version] of Object.entries(pins)) {
+    if (!name.startsWith('@zerowall/')) continue
+    checks.set(name + '@' + version, async () => {
+      const item = await read('https://registry.npmjs.org/' + encodeURIComponent(name) + '/' + version)
+      if (item?.name !== name || item.version !== version || !item.dist?.integrity
+        || (archives.length && item.dist.integrity !== expected.get(name))) throw new Error('npm identity or integrity mismatch')
+    })
+  }
+  const failures = await Promise.all([...checks].map(async ([label, verify]) => {
+    try {
+      await verify()
+    } catch (error) {
+      return label + ' (' + error.message + ')'
+    }
+  }))
+  if (failures.some(Boolean)) throw new Error('Desktop feeds unchanged. Repair public plugin distribution and retry: ' + failures.filter(Boolean).join(', '))
+}
+
+/**
  * Plan stable registry tags without moving an existing tag to an older version.
  * @param {string} series - Harness compatibility tag.
  * @param {string} version - Verified npm package version.

@@ -428,6 +428,19 @@ export function pendingUpdateBuilds(update: UpdateState): readonly string[] {
 }
 
 /**
+ * Offer a fresh check and install only after a confirmed transient failure that changed no packages.
+ * @param update - Last confirmed update request and outcome.
+ * @returns Whether the same targets can be retried without a removal or recovery.
+ */
+export function retryableUpdate(update: UpdateState): boolean {
+  const answer = update.result
+  if (update.phase !== 'done' || !answer || answer.restore || answer.result.changed
+    || answer.step !== 'install' || answer.result.application !== 'failed') return false
+  const kind = answer.result.packageResult?.kind
+  return kind === 'network' || kind === 'timeout'
+}
+
+/**
  * Whether a change result left its operation undone.
  * @param change - a step's result.
  * @returns Whether the step failed or was cancelled.
@@ -1055,9 +1068,11 @@ export class PluginManagerController {
    */
   private async runUpdate(approvedBuilds?: readonly string[]): Promise<boolean> {
     const update = this.getSnapshot().update
-    if (this.disposed || update === null || update.phase !== (approvedBuilds === undefined ? 'confirm' : 'done')) return false
+    if (this.disposed || update === null) return false
+    if (approvedBuilds === undefined ? update.phase !== 'confirm' && !retryableUpdate(update) : update.phase !== 'done') return false
     const requestId = randomUUID() as PluginInstallRequestId
-    const running: UpdateState = { ...update, phase: 'running', steps: [], requestId, result: null, outputOpen: false }
+    const running: UpdateState = { ...update, phase: 'running', steps: [], requestId, result: null, outputOpen: false,
+      cancelling: false, cancelFailed: false }
     this.patch({ update: running })
     const options = update.source.kind === 'registry'
       ? { registry: update.source.registry, requestId, ...(approvedBuilds ? { approvedBuilds: [...approvedBuilds] } : {}) }

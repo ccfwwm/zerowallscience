@@ -38,14 +38,14 @@ export function UpdatesSection({ t, useDesktopUpdate, openDesktopUpdate, checkAl
         : state.phase === 'idle' ? t(state.checkedAt ? 'updates.latest' : 'updates.unchecked') : copy?.detail
   const applyUpdate = useCallback(() => {
     if (ready) restartUpdates()
-    else if (available) void prepareAll()
+    else if (available) prepareAll()
     else if (failed && state?.configurationError === undefined) openDesktopUpdate()
-    else void checkAll()
+    else checkAll()
   }, [ready, available, failed, state?.configurationError, restartUpdates, prepareAll, openDesktopUpdate, checkAll])
   return <div className={css.page}>
     <header className={css.heading}><div><h2>{t('updates.center')}</h2></div>
       <a href="https://zerowallscience.org/" target="_blank" rel="noreferrer">{t('updates.website')}</a></header>
-    <section className={css.summary} aria-label={t('updates.official')}>
+    <section className={css.summary} data-failed={failed || undefined} aria-label={t('updates.official')}>
       <div><h3>{t('updates.official')}</h3>
         <p>{state?.installedVersion === undefined ? t('updates.versionUnknown') : t('general.currentVersion', { version: state.installedVersion })}</p>
         <p role={failed ? 'alert' : 'status'}>{summary}</p>
@@ -55,7 +55,7 @@ export function UpdatesSection({ t, useDesktopUpdate, openDesktopUpdate, checkAl
           {ready ? t('updates.restart') : available ? t('updates.updateAll') : failed && state?.configurationError === undefined ? t('desktop.update.retry') : t('updates.check')}
         </Button>
       </div>
-      {state?.phase === 'downloading' || state?.phase === 'verifying' ? <progress max={100} value={state.percent ?? 100} aria-label={copy?.label} /> : null}
+      {state?.phase === 'downloading' || state?.phase === 'verifying' ? <progress max={100} value={state.phase === 'downloading' ? state.percent : undefined} aria-label={copy?.label} /> : null}
     </section>
     {state?.releaseNotes === undefined ? null : <details className={css.card}><summary>{t('updates.releaseNotes')}</summary><p className={css.notes}>{state.releaseNotes}</p></details>}
     <section className={css.card} aria-label={t('updates.plugins')}>
@@ -78,13 +78,21 @@ export function HostRuntimeUpdateRow({ t, useDesktopUpdate, openHostRuntimeUpdat
   }, [openHostRuntimeUpdate, prepare, component])
   if (runtime === undefined) return null
   const busy = view.opening || ['checking', 'downloading', 'extracting', 'verifying'].includes(runtime.phase)
+  const downloadStatus = () => {
+    if (runtime.percent === undefined) return t('desktop.update.downloading')
+    if (runtime.downloadedBytes === undefined || runtime.totalBytes === undefined) {
+      return t('desktop.update.progress', { percent: runtime.percent })
+    }
+    return t('updates.hostRuntime.progress', { percent: runtime.percent,
+      downloaded: (runtime.downloadedBytes / 1048576).toFixed(1), total: (runtime.totalBytes / 1048576).toFixed(1) })
+  }
   const status = runtime.phase === 'checking' ? t('desktop.update.checking')
-    : runtime.phase === 'downloading' ? t('updates.hostRuntime.progress', { percent: runtime.percent ?? 0,
-      downloaded: ((runtime.downloadedBytes ?? 0) / 1048576).toFixed(1), total: ((runtime.totalBytes ?? 0) / 1048576).toFixed(1) })
+    : runtime.phase === 'downloading' ? downloadStatus()
       : runtime.phase === 'extracting' ? t('updates.hostRuntime.extracting')
         : runtime.phase === 'verifying' ? t('desktop.update.verifying')
           : runtime.phase === 'staged' ? t('updates.hostRuntime.staged')
-            : runtime.phase === 'error' || view.failed ? t('updates.hostRuntime.failed') : undefined
+            : runtime.phase === 'error' && runtime.failure === 'trust-unconfigured' ? t('updates.hostRuntime.trustUnconfigured')
+              : runtime.phase === 'error' || view.failed ? t('updates.hostRuntime.failed') : undefined
   const action = runtime.phase === 'staged' ? 'updates.restart' : runtime.phase === 'available'
     ? 'updates.hostRuntime.stage' : 'updates.check'
   return <article className={css.runtime} aria-label={t('updates.hostRuntime.title')} aria-busy={busy}>
@@ -104,7 +112,7 @@ export function HostRuntimeUpdateRow({ t, useDesktopUpdate, openHostRuntimeUpdat
         return <p key={change.name}>{key ? t(`updates.component.${key}`) : change.name} {change.from} → {change.to}</p>
       })}
       {status === undefined ? null : <p role={runtime.phase === 'error' || view.failed ? 'alert' : 'status'}>{status}</p>}
-      {runtime.phase === 'downloading' ? <progress max={100} value={runtime.percent ?? 0} aria-label={t('updates.hostRuntime.title')} /> : null}
+      {runtime.phase === 'downloading' ? <progress max={100} value={runtime.percent} aria-label={t('updates.hostRuntime.title')} /> : null}
     </div>
     <Button variant={runtime.phase === 'available' || runtime.phase === 'staged' ? 'primary' : 'outline'} size="sm" disabled={busy}
       onClick={open}>{busy ? status : t(action)}</Button>

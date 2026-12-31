@@ -193,6 +193,7 @@ export interface ClaudeResourceStatus {
 }
 
 export interface ClaudePermissionView {
+  assistant?: { engine: AssistantEngine; group: string; model: string }
   active: boolean
   source: ClaudePermissionSelector
   mode: ClaudePermissionMode
@@ -223,8 +224,40 @@ export interface ClaudeTranscript {
 }
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
+    'plugin:zerowall-codex/usage': { main: boolean; id: string; group: string; model: string; usage: import('@deepseek-ai/dsh-llm').TokenUsage }
     'plugin:zerowall-claude/turn': { turn: number; step: number }
     'plugin:zerowall-claude/transcript': ClaudeTranscript
     'plugin:zerowall-claude/permission': { mode: ClaudePermissionMode }
   }
+}
+/** Public routing choices contain no credentials, account names, or endpoint URLs. */
+export type AssistantEngine = 'claude' | 'codex'
+
+export interface AssistantChoice {
+  id: string
+  group: string
+  model: string
+  multiplier?: number
+  engine: AssistantEngine
+  approved: boolean
+}
+
+export interface AssistantPanel {
+  desktop: boolean
+  outdatedAccount: boolean
+  connected: boolean
+  collaboration: boolean
+  choices: AssistantChoice[]
+  codexFault?: boolean
+  codexInstalled: boolean
+  codexVersion?: string
+  codexTarget: string
+  rollbackAvailable: boolean
+}
+
+export interface AssistantActions {
+  load(): Promise<AssistantPanel>
+  authorize(engine: AssistantEngine, choice: string): Promise<AssistantPanel>
+  collaborate(enabled: boolean): Promise<AssistantPanel>
+  prepareCodex(rollback: boolean): Promise<AssistantPanel>
 }

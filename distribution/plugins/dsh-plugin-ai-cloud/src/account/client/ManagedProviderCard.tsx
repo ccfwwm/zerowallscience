@@ -9,7 +9,7 @@ import css from './AiCloudAccountButton.module.css'
 
 type Props = PropsLocale<typeof NS> & {
   surface: AccountSurface
-  sync(): Promise<unknown>
+  sync(failedOnly?: boolean): Promise<unknown>
   choose(group: string, provider: string, model: string): Promise<void>
 }
 
@@ -19,7 +19,7 @@ export function ManagedProviderCard({ surface, sync, choose, t }: Props) {
   const [query, setQuery] = useState('')
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState('')
-  const connection = accountConnection(account, !!syncError)
+  const connection = accountConnection(account)
   const signedIn = account?.status === 'signedIn'
   const selected = account?.models.find(row => row.providerId === selection?.provider && row.modelId === selection.model)
   const metadata = new Map(account?.groups?.map(row => [row.groupId, row]))
@@ -55,7 +55,8 @@ export function ManagedProviderCard({ surface, sync, choose, t }: Props) {
         <button className={css.secondary} disabled={pending || syncing} type="button" onClick={() => { setFailure(''); void sync().catch(() => setFailure(t('account.syncFailed'))) }}><RefreshCw size={15} className={syncing ? css.spin : undefined} />{t(syncing ? 'account.modelsSyncing' : 'account.modelsSync')}</button>
       </div>
       {(failure || syncError || partial) && <div className={css.error} role="alert">{failure || syncError || t('account.modelsSyncPartial')}</div>}
-      {!syncing && !rows.some(row => row.kind === 'chat' && !row.stale && row.modelId === 'gpt-6.3-astra' && metadata.get(row.groupId ?? '')?.rateMultiplier !== undefined) && <p role="status">{t('account.missingModel')}</p>}
+      {partial && <button type="button" className={css.secondary} onClick={() => surface.open('sync')}>{t('account.reviewFailures')}</button>}
+      {!syncing && (selected?.stale || !rows.some(row => row.kind === 'chat' && !row.stale)) && <p role="status">{t('account.missingModel')}</p>}
       <div className={css.modelGroups}>{groups.map(({group, items}) =>
         <details className={css.modelGroup} key={group.groupId} open={!!search || group.groupId === selected?.groupId}>
           <summary><span className={css.groupHeading}>{group.groupName}</span><RateBadge group={group} /><small>{items.length}</small></summary>

@@ -1,0 +1,83 @@
+name: Verify and stage ZeroWall installers
+on:
+  push:
+    branches: ['stage/zerowall-9.3.2']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zerowall-candidate-9.3.2
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'ccfwwm/zerowallscience'
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.source.outputs.run }}
+    steps:
+      - id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions/workflows/zerowall-release.yml/runs"
+          run=$(gh api "$api?event=push&branch=build/zerowall-9.3.2&head_sha=$GITHUB_SHA&status=success" |
+            jq -er '.workflow_runs[0].id')
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" |
+            jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build (windows-2025, win-x64)", "build (ubuntu-24.04, linux-x64)"])'
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+  stage:
+    needs: verify
+    environment: zerowall-candidate
+    timeout-minutes: 180
+    runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+      - uses: pnpm/action-setup@v5.0.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir "$HOME/Library/pnpm/store"
+      - name: Recheck completed local builds without compiling or signing
+        run: |
+          set -euo pipefail
+          mkdir -p .artifacts/release
+          for target in mac-arm64 mac-x64; do
+            node distribution/scripts/local-mac-release.mjs verify "$target" "$GITHUB_SHA"
+            cp -c "$HOME/dsh-ci/local-releases/$GITHUB_SHA/$target/files/science/"* .artifacts/release/
+          done
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.verify.outputs.run }}
+          name: science-win-x64
+          path: .artifacts/release
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.verify.outputs.run }}
+          name: science-linux-x64
+          path: .artifacts/release
+      - run: node --test distribution/scripts/stage-installers.test.mjs distribution/scripts/qiniu-store.test.mjs
+      - name: Stage four immutable installers without changing feeds
+        env:
+          QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
+          QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
+          QINIU_REGION: ${{ vars.QINIU_REGION }}
+          QINIU_DOMAIN: ${{ vars.QINIU_DOMAIN }}
+          QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
+          QINIU_REQUEST_TIMEOUT_MS: '900000'
+        run: node distribution/scripts/stage-installers.mjs
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: science-9.3.2-installers
+          path: |
+            .artifacts/release/*.dmg
+            .artifacts/release/*.AppImage
+            .artifacts/release/*.exe
+            .artifacts/release/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 60

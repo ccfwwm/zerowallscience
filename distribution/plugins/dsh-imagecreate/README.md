@@ -8,6 +8,8 @@ Image creation. Provides the `image-generation` skill (formerly `gpt-image-gener
 
 ## Use
 
+Image settings use the active AI Cloud account and its shared catalog refresh. The status shows the current group, model and protocol. Select AI Cloud to check sign-in or retry failed groups. Unverified choices stay visible with Save disabled. Refreshing the catalog preserves edits to image parameters. Switching accounts or signing out stops pending submissions. When the status of a submitted request is unknown, check the platform history before retrying.
+
 ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.2 targets DSH 0.4.1-alpha.1 and Node.js 24.22.3. Preserve existing configuration and data when updating.
 
 Desktop keeps bundled Skill resources outside ASAR and verifies required files before packaging. Skill loading uses the installed package directory without copying instructions into user folders.

@@ -27,9 +27,13 @@ Windows 安装包使用七牛，业务插件使用 npm，Host Runtime 使用签�
 
 在安装了 Rosetta 和 Xcode 的 Apple 芯片 Mac 上运行 `bash distribution/scripts/build-local-macos.sh`。脚本使用 `ZEROWALL_NODE_ROOT` 下的 `arm64/bin/node` 和 `x64/bin/node`，要求版本为 24.22.3，默认目录是 `~/dsh-ci/packaging/_tool/node/24.22.3`。可以用 `arm64` 或 `x64` 参数只构建一个架构。两个架构使用独立的工作目录，共享同一提交的辅助程序和下载缓存。在本机签名、公证、启动和更新测试通过后，脚本将已验证文件写入 `~/dsh-ci/local-releases/<提交>/<平台>/`。重试时先检查已有文件的摘要、签名和架构。
 
+验收 9.3.2 安装包时，将通过测试的提交推送到 `build/zerowall-9.3.2`。等 Windows 和 Linux 启动检查及本机两套 Mac 构建通过后，再将同一提交推送到 `stage/zerowall-9.3.2`。候选工作流会核验构建记录，将四个安装包和 `SHA256SUMS` 写入七牛 `candidates/9.3.2/<commit>/` 并回读校验。正式更新入口、GitHub Releases 和 npm 保持原状。
+
 唯一支持的正式发布入口是 `.github/workflows/zerowall-release.yml`。GitHub 的 `build` 仅构建 Windows 和 Linux。运行 `candidate` 前，在本机准备同一提交的两套 Mac 文件。Mac 上的传输任务只复核和上传本地成品。工作流校验四个平台及插件，创建带签名清单的候选版。运行 `promote` 时会复查候选版并切换稳定更新源。
 
 常规发布要求候选版公开满 48 小时，并提供已批准的 `acceptance.json`。仅 `v9.3.1-rc.4` 可在自动验收通过后立即发布。使用 `qiniu-9.3.1` 操作时，生产任务在签名 Mac 上复核本地两套安装包和测试记录，读取[第 63 次工作流](https://github.com/ccfwwm/zerowallscience/actions/runs/52796323176)中已通过测试的 Windows 和 Linux 文件。四端文件须匹配同一份源提交。重试会按 SHA-256 验证缓存的安装包。对于至少 16 MiB 的不可变文件，发布脚本按 8 MiB 分段回读公网文件，只重试中断的分段，并校验完整文件的 SHA-256。发布凭据支持 PKCS#8 PEM 和 Base64 编码，签名前必须匹配应用内置信任公钥。任务仅向七牛发布安装包和更新文件，签名清单位于 `stable/releases/9.3.1/release-index.json`。如果发布签名不可用，仅上传和校验版本目录，任务会报告失败，所有正式更新入口保持原样。该操作不创建 GitHub Release，不发布 npm 包，也不修改插件市场目录。
+
+切换桌面正式更新入口前，每种正式发布流程都会匿名读取 `stable/catalog/dsh-<major>.<minor>/plugins.json` 和所有 `@zerowall` 锁定版本的 npm 元数据。市场目录必须通过 npm 提供每个可独立更新的 ZeroWall 插件的锁定版本。脚本还会核对共享服务，有归档时会比对 npm 摘要。若回读失败，桌面更新入口保持原值。请通过获授权的插件发布流程补齐报错版本和对应市场目录，确认可匿名访问后重跑同一次正式发布。单独重试桌面发布无法修复 npm 或目录。
 
 提升版本时会上传 `stable/releases/<version>/` 下的不可变安装包目录、旧版 `stable/latest.yml` 与 `stable/stable.yml`、`stable/releases/latest.json`、签名的旧版索引 `stable/updates/v1/win-x64.json`，以及签名的 v2 索引 `stable/updates/v2/win-x64.json` 和 `stable/updates/v2/linux-x64.json`。同一次提升操作会在 `newui/releases/<版本>/<平台>/` 发布各平台文件和 `release.json`。校验版本目录后，再刷新 `newui/stable/win-x64/stable.yml`、`newui/stable/linux-x64/stable-linux.yml` 和两个架构的 `newui/stable/mac-<架构>/stable-mac.yml`。工作流在成功前会刷新每个可变指针，并通过公网地址重新读取校验。可变指针要求 `Cache-Control: public, max-age=60, must-revalidate`。
 
@@ -61,13 +65,15 @@ Host Runtime 元数据发布在 `stable/host-runtime/latest.json`，不可变产
 
 使用 `pnpm --dir apps/desktop run host-runtime:release -- --runtime <runtime-dir> --output <feed-dir> --version <runtime-version> --product 9.1.2 --dsh 0.2.2-rc.1 --protocol 4 --electron 44.7.0 --abi 149 --libreoffice 0.1.5 --pnpm 11.28.5 --python 3.12.14 --platform win32 --arch x64 --archive-url <https-url> --key-file <ed25519-pem> --key-id <key-id>` 从准备好的 Host 目录生成签名运行时归档和 feed。ABI 使用打包 Electron Runtime 的 `process.versions.modules`。`pnpm --dir apps/desktop run host-runtime:publish -- --stage <feed-dir>` 使用内置信任公钥验证 feed，并上传、校验不可变对象；`--promote <publication.json>` 检查更新指针未被并发修改后才发布 `latest.json`。
 
-设置 → 更新区分随应用版本、生效版本与候选版本。启用业务更新的安装在管理器连接时检查版本。更新将精确版本安装到新的 profile `.business-updates/generations/<uuid>` 目录。Pnpm overrides 排除共享运行时依赖；每层嵌套候选包的原始运行时要求都必须匹配安装。在 `state.json` 记录待激活代前，候选 bundle patch、包身份、兼容性和完整 SHA-256 封存必须通过。取消准备保留活动代与 profile 配置。
+设置 → 更新区分随应用版本、生效版本与候选版本。启用业务更新的安装在管理器连接时检查版本。更新只将已选版本和实际依赖安装到新的 profile `.business-updates/generations/<uuid>` 目录。旧的封存版本无需迁移。未更新的插件可能沿用更早的安装目录，备份或迁移 profile 时须完整保留 `.business-updates`。如需退回不支持跨目录引用的旧版桌面应用，请先使用“恢复内置功能”并完成重启。Pnpm overrides 排除共享运行时依赖；每层嵌套候选包的原始运行时要求都必须匹配安装。在 `state.json` 记录待激活代前，候选 bundle patch、包身份、兼容性和完整 SHA-256 封存必须通过。取消准备保留活动代与 profile 配置。
 
 共享的 `restart-transaction.json` 在激活前记录两个原始代际，并在任何确认写入前持久化联合提交决定。中断后重放提交决定或恢复两个原始代际；每次事务的证据保留在 `transactions/` 中。重启先检查任务并锁定准入，然后停止 Host。下一进程在启动 Host 前激活并核验候选字节。Host 插件失败或跳过已更新 bundle 会导致启动失败。只有全部 Client 条目激活且渲染器挂载后，代才被标记为已验证。Host 或 Client 失败时恢复上一代，并独立核验下一次启动。激活中断也会请求恢复。成功重启保留选择、禁用状态、精确版本、兼容性豁免与用户配置；明确的覆盖包缺失时绝不静默回退。
 
 <a id="recovery"></a>
 
 ## 恢复
+
+没有活动插件代的旧 profile 会恢复使用随应用提供的插件及明确配置的覆盖包。未使用的 `previous` 记录可以指向已不存在的目录。若激活中断，上一代会成为恢复目标，必须通过校验。封存记录缺失、文件被修改或引用目录丢失时，系统会阻止重试启动 Host 并记录 `restore-failed`。请保留 profile，按下文使用原生恢复操作。
 
 恢复后的启动在设置 → 更新保留提示。**恢复随应用提供的功能**准备基线代并要求重启，不修改用户 patch、账户或明确的 profile 依赖。恢复失败持续可见，并阻止新的普通业务更新。无法启动到设置时，原生恢复弹窗中明确的禁用插件操作将更新日志归档为 `state-before-repair-<uuid>.json`，重置代选择，并使用现有 profile 恢复流程。候选目录与证据保留供诊断。
 

@@ -37,6 +37,8 @@ export interface DesktopUpdatePresentation {
 /** Independent Host Runtime update state shown beside the Desktop release state. */
 export interface HostRuntimeUpdateState {
   readonly phase: 'idle' | 'checking' | 'available' | 'downloading' | 'extracting' | 'verifying' | 'staged' | 'error'
+  /** Typed recovery reason. The renderer never displays raw runtime diagnostics. */
+  readonly failure?: 'trust-unconfigured'
   readonly activeVersion?: string
   readonly candidateVersion?: string
   readonly changes?: readonly { readonly name: string; readonly from: string; readonly to: string }[]

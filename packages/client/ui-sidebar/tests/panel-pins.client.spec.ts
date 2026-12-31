@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Sidebar launcher pins stay in memory per panel id and ignore the fixed Plugins panel. */
+/** Sidebar launcher pins persist locally per panel id and ignore the fixed Plugins panel. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPanelPins } from '../src/client/panel-pins.ts'
 
@@ -7,7 +7,7 @@ const KEY = 'dsh.slot.manual-order.sidebar.panellist.v1'
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks() })
 
 describe('sidebar panel pins', () => {
-  it('keeps unpinned panel ids in memory without restoring them in a new instance', () => {
+  it('restores hidden launchers on reload and remembers when a tool is pinned again', () => {
     const pins = createPanelPins()
     const listener = vi.fn()
     pins.unpinned.subscribe(listener)
@@ -19,10 +19,18 @@ describe('sidebar panel pins', () => {
     expect(pins.unpinned.getSnapshot()).toEqual(['notes', 'tasks'])
     expect(localStorage.getItem(KEY)).toBeNull()
     expect(listener).toHaveBeenCalledTimes(2)
-    expect(createPanelPins().unpinned.getSnapshot()).toEqual([])
+    expect(createPanelPins().unpinned.getSnapshot()).toEqual(['notes', 'tasks'])
     pins.setPinned('notes', true)
-    expect(pins.unpinned.getSnapshot()).toEqual(['tasks'])
+    expect(createPanelPins().unpinned.getSnapshot()).toEqual(['tasks'])
     expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
+  it.each(['null', '{}', '[1]', '["plugins"]', '["x","x"]', '[""]'])('discards invalid hidden launchers %s', (raw) => {
+    localStorage.setItem('dsh.sidebar.hidden-panels.v1', raw)
+    const pins = createPanelPins()
+    expect(pins.unpinned.getSnapshot()).toEqual([])
+    pins.setPinned('notes', false)
+    expect(createPanelPins().unpinned.getSnapshot()).toEqual(['notes'])
   })
 
   it('ignores Plugins and repeated choices without republishing', () => {

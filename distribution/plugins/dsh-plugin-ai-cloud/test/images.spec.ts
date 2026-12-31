@@ -1,3 +1,5 @@
+import { AiCloudMediaService } from '../src/cloud/host/media.js'
+import type { AiCloudAccountSnapshot } from '../src/account/shared/types.js'
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ZeroWallImages } from '../src/cloud/host/images.js'
@@ -51,4 +53,21 @@ describe('image panel Host API', () => {
     media.download.mockResolvedValue({ bytes: new Uint8Array(8 * 1024 * 1024 + 1), mediaType: 'image/png', sha256: 'digest' })
     await expect(api.imageData('request-1234', 'image-1')).rejects.toThrow('IMAGE_PREVIEW_UNSUPPORTED')
   })
+})
+
+it('rejects a shared media submission after an account switch before it reaches the gateway', async () => {
+  let revision = 0
+  let release!: (snapshot: AiCloudAccountSnapshot) => void
+  const account = new Promise<AiCloudAccountSnapshot>(resolve => { release = resolve })
+  const secrets = { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
+  const fetcher = vi.fn<typeof fetch>()
+  const media = new AiCloudMediaService({ identityRevision: () => revision, current: () => account, discoverModels: () => account }, secrets, { fetch: fetcher })
+  const input = { requestId: 'request-1234', groupId: '1', profileId: 'image', modelId: 'test', operation: 'image' as const, prompt: 'Test' }
+  const first = expect(media.submit(input)).rejects.toThrow('MEDIA_TASK_ACCOUNT_MISMATCH')
+  revision++
+  await expect(media.submit(input)).rejects.toThrow('MEDIA_TASK_ACCOUNT_MISMATCH')
+  release({ status: 'signedIn', models: [], balanceFreshness: 'stale', lowBalance: false })
+  await first
+  expect(fetcher).not.toHaveBeenCalled()
+  expect(secrets.get).not.toHaveBeenCalled()
 })

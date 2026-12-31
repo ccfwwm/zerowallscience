@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/zerowall-saved-login/guide.md
+/:
+  en: 599504a0d9213392
+  zh: 032b37f227851183
+/restore-a-saved-zerowall-account:
+  en: 8266c01a56d868c9
+  zh: 8beef3fb6d1f31dd
+/restore-a-saved-zerowall-account/change:
+  en: 3b2060736b4e536c
+  zh: 269fcfcfbf7fe78d
+/restore-a-saved-zerowall-account/migration:
+  en: 11ba9e18cf8007b4
+  zh: f67b370d59c133db

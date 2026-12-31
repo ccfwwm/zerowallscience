@@ -74,6 +74,7 @@ interface StoredSession extends SessionLifetime {
   email: string
   accessToken: string
   balance: number
+  balanceUpdatedAt?: string
   currency: string
   rechargeUrl?: string
   lowBalanceThreshold?: number
@@ -117,6 +118,7 @@ export class AiCloudClient {
   private readonly deferSync: boolean
   private readonly metadata: ModelMetadata
   private identityRevision = 0
+  private savedLoginRevision = 0
   private renewal: { revision: number; operation: Promise<StoredSession> } | undefined
   private secretWrites: Promise<unknown> = Promise.resolve()
   private readonly discoveredGroups = new Set<string>()
@@ -136,9 +138,13 @@ export class AiCloudClient {
     this.metadata = options.metadata ?? new ModelMetadata()
   }
 
+  /** Generation for invalidating in-flight work when the active identity changes. */
+  get revision(): number { return this.identityRevision }
+
   /** Reproject saved model capacities without authenticating or contacting the gateway. */
   async metadataSnapshot(): Promise<AiCloudAccountSnapshot | undefined> {
     const revision = this.identityRevision
+    if (this.identityAction || await this.automaticLoginDisabled()) return undefined
     const session = await this.loadSession()
     return session === undefined || revision !== this.identityRevision ? undefined : snapshot(session, 'stale')
   }
@@ -191,8 +197,11 @@ export class AiCloudClient {
 
   private async selectGatewayAtRevision(baseUrl: string, revision: number, model?: string, provider?: string): Promise<AiCloudAccountSnapshot> {
     const selected = this.requireBase(baseUrl)
+    const savedRevision = this.savedLoginRevision
     const login = await this.loadLogin(revision)
-    if (login === undefined || await this.isManuallySignedOut()) {
+    const disabled = await this.automaticLoginDisabled()
+    if (revision !== this.identityRevision || savedRevision !== this.savedLoginRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+    if (login === undefined || disabled) {
       if (await this.loadSession()) throw new Error('GATEWAY_LOGIN_REQUIRED')
       await this.mutateSecrets(revision, () => this.secrets.set(PREFERRED_BASE_KEY, selected))
       return signedOut(selected)
@@ -213,6 +222,12 @@ export class AiCloudClient {
     }
     staged.set(PREFERRED_BASE_KEY, selected)
     await this.mutateSecrets(revision, async () => {
+      if (savedRevision !== this.savedLoginRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+      const active = await this.loadSession()
+      for (const id of active?.groupIds ?? []) {
+        const key = KEY_PREFIX + id
+        if (!staged.has(key)) staged.set(key, undefined)
+      }
       const previous = new Map<string, string | undefined>()
       const put = (key: string, value: string | undefined) => value === undefined ? this.secrets.delete(key) : this.secrets.set(key, value)
       try {
@@ -259,13 +274,14 @@ export class AiCloudClient {
   }
 
   private async loginAtRevision(input: AiCloudLoginRequest, revision: number): Promise<AiCloudAccountSnapshot> {
+    const savedRevision = this.savedLoginRevision
     const email = normalizedEmail(input.email)
     const password = requiredPassword(input.password)
-    const authenticated = await this.authenticate(email, password)
-    const account = await this.finishAuthentication(authenticated.baseUrl, email, password, authenticated.accessToken, undefined, input.rememberPassword !== false, revision, undefined, authenticated.userId, authenticated.lifetime)
+    const authenticated = await this.authenticate(email, password, revision)
+    const account = await this.finishAuthentication(authenticated.baseUrl, email, password, authenticated.accessToken, undefined, input.rememberPassword !== false, revision, authenticated.userId, authenticated.lifetime, savedRevision)
     if (this.deferSync) return account
     try {
-      return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
+      return { ...await this.startDiscovery(revision, false, true), balanceFreshness: account.balanceFreshness }
     } catch {
       return this.catalogFailure(account, revision)
     }
@@ -278,7 +294,9 @@ export class AiCloudClient {
 
   private async registerAtRevision(input: AiCloudRegisterRequest, revision: number): Promise<AiCloudAccountSnapshot> {
     const base = input.gatewayBaseUrl === undefined ? await this.preferredBase() : this.requireBase(input.gatewayBaseUrl)
+    const savedRevision = this.savedLoginRevision
     const config = await this.publicConfig(base)
+    if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
     if (!config.registrationEnabled || !config.emailVerifyEnabled || config.captchaEnabled || config.invitationCodeEnabled) {
       throw new Error('AI Cloud native registration is not available with the current server policy.')
     }
@@ -293,14 +311,15 @@ export class AiCloudClient {
     let loginBody = registered.body
     let token = optionalAccessToken(registered.body)
     if (token === undefined) {
+      if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
       const login = await this.request(registered.base, '/auth/login', { method: 'POST', body: { email, password } })
       loginBody = login.body
       token = accessToken(login.body)
     }
-    const account = await this.finishAuthentication(registered.base, email, password, token, config, input.rememberPassword !== false, revision, undefined, platformUserId(loginBody), lifetimeOf(loginBody))
+    const account = await this.finishAuthentication(registered.base, email, password, token, config, input.rememberPassword !== false, revision, platformUserId(loginBody), lifetimeOf(loginBody), savedRevision)
     if (this.deferSync) return account
     try {
-      return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
+      return { ...await this.startDiscovery(revision, false, true), balanceFreshness: account.balanceFreshness }
     } catch {
       return this.catalogFailure(account, revision)
     }
@@ -315,13 +334,14 @@ export class AiCloudClient {
     finally { if (this.currentOperation?.operation === operation) this.currentOperation = undefined }
   }
 
-  private async readCurrent(revision: number): Promise<AiCloudAccountSnapshot> {
+  private async readCurrent(revision: number, renewed = false): Promise<AiCloudAccountSnapshot> {
     const action = this.identityAction
     if (action?.revision === revision) await action.settled
     if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-    if (await this.isManuallySignedOut()) {
+    const disabled = await this.secrets.get(MANUAL_SIGNOUT_KEY)
+    if (disabled === '1' || disabled === 'authExpired') {
       if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-      return signedOut()
+      return disabled === '1' ? signedOut() : { ...signedOut(), status: 'authExpired' }
     }
     const session = await this.loadSession()
     if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
@@ -330,19 +350,41 @@ export class AiCloudClient {
       const { body } = await this.request(session.baseUrl, '/auth/me', { token: session.accessToken })
       const userId = platformUserId(body)
       if (session.userId && userId && session.userId !== userId) {
-        await this.mutateSecrets(revision, () => this.clearSession(session, true))
+        const next = ++this.identityRevision
+        await this.trackIdentityAction(next, this.mutateSecrets(next, () => this.clearSession(session, true)))
         return signedOut()
       }
-      const funds = { ...accountFunds(body), ...(userId ? { userId } : {}) }
+      const funds = { ...accountFunds(body), balanceUpdatedAt: new Date().toISOString(), ...(userId ? { userId } : {}) }
       const refreshed = await this.mergeSession(session, revision, funds)
       return snapshot(refreshed, 'current')
     } catch (error) {
       if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
       if (error instanceof GatewayHttpError && (error.status === 401 || error.status === 403)) {
-        await this.mutateSecrets(revision, () => this.clearSession(session, false))
-        return await this.restoreSavedLogin('authExpired', revision, session)
+        let canRetry = false
+        if (!renewed) {
+          try {
+            const next = await this.renewSession(session, revision)
+            if (next.accessToken !== session.accessToken) return this.readCurrent(revision, true)
+          } catch (failure) {
+            if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+            if (retryableLoginFailure(failure)) {
+              const login = await this.loadLogin(revision)
+              canRetry = login?.email === session.email && login.baseUrl === session.baseUrl
+            }
+          }
+        }
+        if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+        // Once the gateway rejects the session, stop in-flight operations before removing its grants.
+        const next = ++this.identityRevision
+        await this.trackIdentityAction(next, this.mutateSecrets(next, async () => {
+          if (!canRetry) await this.secrets.set(MANUAL_SIGNOUT_KEY, 'authExpired')
+          await this.clearSession(session, false)
+        }))
+        return { ...signedOut(), status: 'authExpired', ...(canRetry ? { autoLoginRetryable: true } : {}) }
       }
-      return snapshot(session, 'stale')
+      const latest = await this.loadSession()
+      if (revision !== this.identityRevision || !latest || latest.email !== session.email || latest.baseUrl !== session.baseUrl) throw new Error('ACCOUNT_STATE_CHANGED')
+      return snapshot(latest, 'stale')
     }
   }
 
@@ -375,19 +417,23 @@ export class AiCloudClient {
     finally { if (this.identityAction === action) this.identityAction = undefined }
   }
 
-  async forgetLogin(): Promise<void> { await this.secrets.delete(LOGIN_KEY) }
+  async forgetLogin(): Promise<void> {
+    ++this.savedLoginRevision
+    await this.mutateSecrets(this.identityRevision, () => this.secrets.delete(LOGIN_KEY))
+  }
 
   async savedLogin(): Promise<AiCloudSavedLogin | undefined> {
-    const login = await this.loadLogin()
-    return login === undefined ? undefined : { ...login, rememberPassword: true }
+    const revision = this.identityRevision
+    const savedRevision = this.savedLoginRevision
+    const login = await this.loadLogin(revision)
+    return !login || revision !== this.identityRevision || savedRevision !== this.savedLoginRevision ? undefined : { email: login.email, baseUrl: login.baseUrl, rememberPassword: true }
   }
 
   /** Re-authenticate with the encrypted login record without asking for input again. */
   async relogin(): Promise<AiCloudAccountSnapshot> {
     const revision = ++this.identityRevision
     return this.trackIdentityAction(revision, (async () => {
-      await this.mutateSecrets(revision, () => this.secrets.delete(MANUAL_SIGNOUT_KEY))
-      const state = await this.restoreSavedLogin('authExpired', revision)
+      const state = await this.restoreSavedLogin('authExpired', revision, true)
       if (state.status !== 'signedIn') throw new Error('Saved AI Cloud login is unavailable or expired.')
       return state
     })())
@@ -395,10 +441,7 @@ export class AiCloudClient {
 
   /** Read synchronized metadata without network requests, login restoration, or secret writes. */
   async groupCatalog(): Promise<AiCloudGroupCatalog> {
-    if (await this.isManuallySignedOut()) return { groups: [], routes: [] }
-    const session = await this.loadSession()
-    if (session === undefined) return { groups: [], routes: [] }
-    return accountGroupCatalog(snapshot(session, 'stale'))
+    return accountGroupCatalog(await this.cached())
   }
 
   /** Return the last verified account projection without authentication or network I/O. */
@@ -407,24 +450,44 @@ export class AiCloudClient {
     return state ?? signedOut()
   }
 
-  async discoverModels(): Promise<AiCloudAccountSnapshot> {
-    const revision = this.identityRevision
-    const session = await this.requireSession()
+  async discoverModels(failedOnly = false): Promise<AiCloudAccountSnapshot> {
+    return this.startDiscovery(this.identityRevision, failedOnly, false)
+  }
+
+  private async startDiscovery(revision: number, failedOnly: boolean, duringSignIn: boolean): Promise<AiCloudAccountSnapshot> {
+    const session = await this.requireSession(duringSignIn)
+    if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
     const key = `${revision}:${session.baseUrl}:${session.email}`
     if (this.modelDiscovery?.key === key) return this.modelDiscovery.operation
-    const operation = this.discoverSessionModels(session, revision)
+    const operation = this.discoverSessionModels(session, revision, failedOnly)
     this.modelDiscovery = { key, operation }
     try { return await operation }
     finally { if (this.modelDiscovery?.operation === operation) this.modelDiscovery = undefined }
   }
 
-  private async discoverSessionModels(session: StoredSession, revision: number): Promise<AiCloudAccountSnapshot> {
+  private async discoverSessionModels(session: StoredSession, revision: number, failedOnly: boolean): Promise<AiCloudAccountSnapshot> {
     const assertCurrent = () => { if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED') }
     assertCurrent()
-    const groupsReply = await this.request(session.baseUrl, '/groups/available', { token: session.accessToken })
-    const keysReply = await this.request(session.baseUrl, KEYS_PATH, { token: session.accessToken })
-    const groups = availableGroups(groupsReply.body)
-    const keys = existingKeys(keysReply.body)
+    const previous = [...(session.modelSync?.groups ?? []), ...(session.mediaSync?.groups ?? [])]
+    if (failedOnly && !previous.some(group => group.status === 'failed')) return snapshot(session, 'stale')
+    let groups: AvailableGroup[]
+    let keys: ExistingKey[]
+    try {
+      groups = availableGroups((await this.request(session.baseUrl, '/groups/available', { token: session.accessToken })).body)
+      assertCurrent()
+      keys = existingKeys((await this.request(session.baseUrl, KEYS_PATH, { token: session.accessToken })).body)
+    } catch (error) {
+      assertCurrent()
+      if (failedOnly) throw error
+      return this.catalogFailure(snapshot(session, 'stale'), revision)
+    }
+    if (failedOnly) {
+      // Do not provision newly added groups or transfer successful entries to a different protocol.
+      groups = groups.filter(group => previous.some(row => row.groupId === String(group.id)))
+      if (groups.some(group => (group.platform === 'imagevideo') !== !!session.mediaSync?.groups.some(row => row.groupId === String(group.id)))) {
+        throw new Error('GROUP_CATALOG_CHANGED')
+      }
+    }
     const models: AiCloudManagedModel[] = []
     const mediaModels: AiCloudMediaModel[] = []
     const mediaResults: NonNullable<AiCloudAccountSnapshot['mediaSync']>['groups'] = []
@@ -441,25 +504,38 @@ export class AiCloudClient {
       assertCurrent()
       const groupId = String(group.id)
       groupIds.push(groupId)
+      const prior = previous.find(row => row.groupId === groupId)
+      if (failedOnly && prior?.status === 'succeeded') {
+        if (group.platform === 'imagevideo') {
+          mediaModels.push(...(session.mediaModels ?? []).filter(row => row.groupId === groupId))
+          mediaResults.push(prior)
+        } else {
+          models.push(...(previousModels.get(groupId) ?? []))
+          results.push(prior)
+        }
+        continue
+      }
       try {
-      // Prefer the server's explicit group binding. A local key is only a
-      // fallback for a group already recorded in this account's session. This
-      // prevents stale credentials from being reused after an account switch.
-      let apiKey = keys.find((candidate) => candidate.groupId === group.id)?.key
-      if (apiKey === undefined && session.groupIds.includes(groupId)) {
-        apiKey = await this.secrets.get(`${KEY_PREFIX}${groupId}`)
-      }
-      if (apiKey === undefined) {
-        const created = await this.request(session.baseUrl, '/keys', {
-          method: 'POST', token: session.accessToken, body: { name: 'ZeroWall Science', group_id: group.id },
-        })
-        apiKey = createdKey(created.body)
-      }
-      // Save a newly-created key before catalog I/O. A transient catalog
-      // timeout must not make the next sync create another key for the same group.
-      assertCurrent()
-      this.discoveredGroups.add(groupId)
-      await this.mutateSecrets(revision, () => this.secrets.set(`${KEY_PREFIX}${groupId}`, apiKey!))
+        // Prefer the server's explicit group binding. A local key is only a
+        // fallback for a group already recorded in this account's session. This
+        // prevents stale credentials from being reused after an account switch.
+        let apiKey = keys.find((candidate) => candidate.groupId === group.id)?.key
+        if (apiKey === undefined && session.groupIds.includes(groupId)) {
+          apiKey = await this.secrets.get(`${KEY_PREFIX}${groupId}`)
+        }
+        if (apiKey === undefined) {
+          if (failedOnly) throw new Error('GROUP_KEY_REQUIRED')
+          assertCurrent()
+          const created = await this.request(session.baseUrl, '/keys', {
+            method: 'POST', token: session.accessToken, body: { name: 'ZeroWall Science', group_id: group.id },
+          })
+          apiKey = createdKey(created.body)
+        }
+        // Save a newly-created key before catalog I/O. A transient catalog
+        // timeout must not make the next sync create another key for the same group.
+        assertCurrent()
+        this.discoveredGroups.add(groupId)
+        await this.mutateSecrets(revision, () => this.secrets.set(`${KEY_PREFIX}${groupId}`, apiKey!))
         if (group.platform === 'imagevideo') {
           const reply = await this.request(session.baseUrl, `/media/capabilities?group_id=${groupId}`, { token: session.accessToken })
           assertCurrent()
@@ -506,17 +582,23 @@ export class AiCloudClient {
         results.push({ groupId, groupName: group.name, status: 'succeeded', count: models.filter(model => model.groupId === groupId).length, checkedAt })
       } catch (error) {
         assertCurrent()
+        const lastSuccessAt = prior?.status === 'succeeded' ? prior.checkedAt : prior?.lastSuccessAt
+        const failure = {
+          groupId, groupName: group.name, status: 'failed' as const, checkedAt,
+          ...(lastSuccessAt ? { lastSuccessAt } : {}),
+          error: error instanceof GatewayHttpError ? `HTTP ${error.status}`
+            : error instanceof Error && error.message === 'GROUP_KEY_REQUIRED' ? 'GROUP_KEY_REQUIRED'
+              : error instanceof Error && error.name === 'TimeoutError' ? 'GROUP_TIMEOUT' : 'MODEL_SYNC_FAILED',
+        }
         if (group.platform === 'imagevideo') {
           const old = (session.mediaModels ?? []).filter(model => model.groupId === groupId).map(model => ({ ...model, stale: true }))
           mediaModels.push(...old)
-          mediaResults.push({ groupId, groupName: group.name, status: 'failed', count: old.length, checkedAt, error: error instanceof GatewayHttpError ? `HTTP ${error.status}` : 'MEDIA_SYNC_FAILED' })
-          continue
+          mediaResults.push({ ...failure, count: old.length })
+        } else {
+          const old = (previousModels.get(groupId) ?? []).map(model => ({ ...model, stale: true }))
+          models.push(...old)
+          results.push({ ...failure, count: old.length })
         }
-        // A group catalog is independent. Retain its last known-good entries
-        // and keep syncing all other groups when this endpoint times out.
-        const old = (previousModels.get(groupId) ?? []).map(model => ({ ...model, stale: true }))
-        models.push(...old)
-        results.push({ groupId, groupName: group.name, status: 'failed', count: old.length, checkedAt, error: error instanceof GatewayHttpError ? `HTTP ${error.status}` : 'MODEL_SYNC_FAILED: 模型目录请求失败，请检查网关连接后重试。' })
       }
     }
     assertCurrent()
@@ -536,8 +618,8 @@ export class AiCloudClient {
 
   /** Returns only user-facing authorization settings and debt. */
   async computeSettings(input?: ComputePreferences): Promise<ComputePreferences> {
-    const session = await this.requireSession()
     const revision = this.identityRevision
+    const session = await this.requireSession()
     const options: RequestOptions = { token: session.accessToken }
     if (input) {
       if (![input.order_alert, input.daily_alert].every(v => Number.isFinite(v) && v >= 0)) throw new Error('INVALID_ALERT')
@@ -553,9 +635,10 @@ export class AiCloudClient {
 
   /** A short grant for a single binding. Never expose this as a Remote method. */
   async computeGrant(scope: string, binding: string): Promise<string> {
+    const revision = this.identityRevision
     let refreshed = false
     while (true) {
-      const revision = this.identityRevision
+      if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
       const session = await this.requireSession()
       try {
         const { body } = await this.request(session.baseUrl, '/service-billing/grants', {
@@ -568,7 +651,7 @@ export class AiCloudClient {
         return grant
       } catch (error) {
         if (!refreshed && error instanceof GatewayHttpError && [401, 403].includes(error.status) && revision === this.identityRevision) {
-          const renewed = await this.renewProjectSession(session, revision).catch(() => undefined)
+          const renewed = await this.renewSession(session, revision).catch(() => undefined)
           if (renewed && renewed.accessToken !== session.accessToken) {
             refreshed = true
             continue
@@ -579,21 +662,32 @@ export class AiCloudClient {
     }
   }
 
-  async listOrders(): Promise<AiCloudPaymentOrder[]> {
+  // Payment replies must stay with the initiating account, including a late order verification.
+  private async paymentRequest(path: string, payload?: Record<string, unknown>): Promise<{ session: StoredSession; body: string }> {
+    const revision = this.identityRevision
     const session = await this.requireSession()
-    const { body } = await this.request(session.baseUrl, '/payment/orders/my?page=1&page_size=10', { token: session.accessToken })
+    if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+    const { body } = await this.request(session.baseUrl, '/payment/' + path, {
+      token: session.accessToken, ...(payload ? { method: 'POST', body: payload } : {}),
+    })
+    if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+    return { session, body }
+  }
+
+  async listOrders(): Promise<AiCloudPaymentOrder[]> {
+    const { body } = await this.paymentRequest('orders/my?page=1&page_size=10')
     return paymentOrders(body)
   }
 
-  private async renewProjectSession(session: StoredSession, revision: number): Promise<StoredSession> {
+  private async renewSession(session: StoredSession, revision: number): Promise<StoredSession> {
     if (this.renewal?.revision === revision) return this.renewal.operation
-    const operation = this.refreshProjectToken(session, revision)
+    const operation = this.refreshToken(session, revision)
     this.renewal = { revision, operation }
     try { return await operation }
     finally { if (this.renewal?.operation === operation) this.renewal = undefined }
   }
 
-  private async refreshProjectToken(session: StoredSession, revision: number): Promise<StoredSession> {
+  private async refreshToken(session: StoredSession, revision: number): Promise<StoredSession> {
     const current = await this.requireSession()
     if (revision !== this.identityRevision || current.email !== session.email || current.baseUrl !== session.baseUrl ||
         (session.userId !== undefined && current.userId !== session.userId)) throw new Error('ACCOUNT_STATE_CHANGED')
@@ -603,15 +697,18 @@ export class AiCloudClient {
         const { body } = await this.request(session.baseUrl, '/auth/refresh', {
           method: 'POST', body: { refresh_token: session.refreshToken },
         })
+        const id = platformUserId(body)
+        if (session.userId && id && id !== session.userId) throw new Error('ACCOUNT_STATE_CHANGED')
         return await this.mergeSession(session, revision, { accessToken: accessToken(body), ...lifetimeOf(body) })
       } catch (error) {
         if (!(error instanceof GatewayHttpError) || ![400, 401, 403].includes(error.status)) throw error
       }
     }
+    const savedRevision = this.savedLoginRevision
     const login = await this.loadLogin(revision)
-    if (!login || login.email !== session.email || revision !== this.identityRevision) return session
-    const next = await this.authenticate(login.email, login.password, [session.baseUrl])
-    if (session.userId !== undefined && next.userId !== session.userId) throw new Error('ACCOUNT_STATE_CHANGED')
+    if (!login || login.email !== session.email || login.baseUrl !== session.baseUrl || savedRevision !== this.savedLoginRevision) return session
+    const next = await this.authenticate(login.email, login.password, revision, [session.baseUrl])
+    if (savedRevision !== this.savedLoginRevision || (session.userId !== undefined && next.userId !== session.userId)) throw new Error('ACCOUNT_STATE_CHANGED')
     return this.mergeSession(session, revision, { accessToken: next.accessToken, ...next.lifetime })
   }
 
@@ -622,7 +719,7 @@ export class AiCloudClient {
     const revision = this.identityRevision
     if (this.identityAction?.revision === revision) await this.identityAction.settled
     const session = await this.requireSession()
-    if (revision !== this.identityRevision || await this.isManuallySignedOut()) throw new Error('ACCOUNT_STATE_CHANGED')
+    if (revision !== this.identityRevision || await this.automaticLoginDisabled()) throw new Error('ACCOUNT_STATE_CHANGED')
     const issue = async (account: StoredSession) => {
       if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
       const state = randomBytes(32).toString('base64url')
@@ -638,12 +735,12 @@ export class AiCloudClient {
     }
     const deadline = projectExpiry(session)
     const account = deadline !== undefined && deadline - Date.now() <= 120_000
-      ? await this.renewProjectSession(session, revision) : session
+      ? await this.renewSession(session, revision) : session
     try { return await issue(account) }
     catch (error) {
       if (!(error instanceof GatewayHttpError) || error.status !== 401 || revision !== this.identityRevision) throw error
       if (account === session) {
-        const renewed = await this.renewProjectSession(account, revision)
+        const renewed = await this.renewSession(account, revision)
         if (renewed.accessToken !== account.accessToken) return issue(renewed)
       }
       throw error
@@ -651,40 +748,35 @@ export class AiCloudClient {
   }
 
   async checkoutInfo(): Promise<AiCloudCheckoutInfo> {
-    const session = await this.requireSession()
-    const { body } = await this.request(session.baseUrl, '/payment/checkout-info', { token: session.accessToken })
+    const { session, body } = await this.paymentRequest('checkout-info')
     return checkoutInfo(body, session.rechargeUrl)
   }
 
   async createOrder(input: AiCloudCreateOrderRequest): Promise<AiCloudPaymentOrder> {
     if (!Number.isFinite(input.amount) || input.amount < 10) throw new Error('Recharge amount must be at least 10.')
     const paymentType = normalizePaymentType(input.paymentType)
-    const session = await this.requireSession()
-    const { body } = await this.request(session.baseUrl, '/payment/orders', {
-      method: 'POST', token: session.accessToken,
-      body: { amount: input.amount, payment_type: paymentType, order_type: 'balance', payment_source: 'zerowallscience-desktop', is_mobile: false },
+    const { body } = await this.paymentRequest('orders', {
+      amount: input.amount, payment_type: paymentType, order_type: 'balance', payment_source: 'zerowallscience-desktop', is_mobile: false,
     })
     return paymentOrder(paymentOrderPayload(JSON.parse(body) as unknown))
   }
 
   async getOrder(input: AiCloudGetOrderRequest): Promise<AiCloudPaymentOrder> {
     if (!Number.isSafeInteger(input.orderId) || input.orderId <= 0) throw new Error('Invalid payment order id.')
-    const session = await this.requireSession()
-    const { body } = await this.request(session.baseUrl, `/payment/orders/${input.orderId}`, { token: session.accessToken })
+    const { body } = await this.paymentRequest(`orders/${input.orderId}`)
     return paymentOrder(paymentOrderPayload(JSON.parse(body) as unknown))
   }
 
   async verifyOrder(input: AiCloudVerifyOrderRequest): Promise<AiCloudPaymentOrder> {
     const outTradeNo = required(input.outTradeNo, 'Payment order number')
     if (outTradeNo.length > 160) throw new Error('Invalid payment order number.')
-    const session = await this.requireSession()
-    const { body } = await this.request(session.baseUrl, '/payment/orders/verify', {
-      method: 'POST', token: session.accessToken, body: { out_trade_no: outTradeNo },
-    })
+    const revision = this.identityRevision
+    const { body } = await this.paymentRequest('orders/verify', { out_trade_no: outTradeNo })
     const payload = paymentOrderPayload(JSON.parse(body) as unknown)
     try {
       return paymentOrder(payload)
     } catch {
+      if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
       const existing = (await this.listOrders()).find(order => order.outTradeNo === outTradeNo)
       if (existing === undefined) throw new Error('AI Cloud returned an invalid payment order.')
       return paymentOrder({
@@ -700,8 +792,8 @@ export class AiCloudClient {
     }
   }
 
-  private async finishAuthentication(baseUrl: string, email: string, password: string, accessToken: string, config?: AiCloudPublicConfig, rememberPassword = true, revision = this.identityRevision, previous?: StoredSession, userId?: number, lifetime: SessionLifetime = {}): Promise<AiCloudAccountSnapshot> {
-    const prior = previous ?? await this.loadSession().catch(() => undefined)
+  private async finishAuthentication(baseUrl: string, email: string, password: string, accessToken: string, config?: AiCloudPublicConfig, rememberPassword = true, revision = this.identityRevision, userId?: number, lifetime: SessionLifetime = {}, savedRevision = this.savedLoginRevision): Promise<AiCloudAccountSnapshot> {
+    const prior = await this.loadSession()
     // A refreshed token must not erase a working catalog before discovery has
     // succeeded. Never carry routes across accounts or regional gateways.
     const sameIdentity = prior?.userId && userId ? prior.userId === userId : prior?.email.toLowerCase() === email.toLowerCase()
@@ -721,6 +813,7 @@ export class AiCloudClient {
       ...retained,
       ...(userId ? { userId } : {}),
       baseUrl, email, accessToken, balance, currency, models: [], groupIds: [],
+      ...(freshness === 'current' ? { balanceUpdatedAt: new Date().toISOString() } : {}),
       ...(retained === undefined ? {} : { models: retained.models, groupIds: retained.groupIds }),
       ...(config?.rechargeUrl === undefined ? {} : { rechargeUrl: config.rechargeUrl }),
       ...(config?.lowBalanceThreshold === undefined ? {} : { lowBalanceThreshold: config.lowBalanceThreshold }),
@@ -740,54 +833,58 @@ export class AiCloudClient {
     if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
     await this.mutateSecrets(revision, async () => {
       await this.secrets.delete(MANUAL_SIGNOUT_KEY)
-      if (rememberPassword) await this.storeLogin({ baseUrl, email, password })
+      if (rememberPassword && savedRevision === this.savedLoginRevision) await this.storeLogin({ baseUrl, email, password })
       else await this.secrets.delete(LOGIN_KEY)
     })
     return snapshot(session, freshness)
   }
 
-  private async authenticate(email: string, password: string, bases?: readonly string[]): Promise<{ baseUrl: string; accessToken: string; userId: number | undefined; lifetime: SessionLifetime }> {
+  private async authenticate(email: string, password: string, revision: number, bases?: readonly string[]): Promise<{ baseUrl: string; accessToken: string; userId: number | undefined; lifetime: SessionLifetime }> {
     const authenticated = await this.withFailover(async (base) => {
+      if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
       const { body } = await this.request(base, '/auth/login', { method: 'POST', body: { email, password } })
       return { body: accessToken(body), userId: platformUserId(body), lifetime: lifetimeOf(body) }
     }, bases)
     return { baseUrl: authenticated.base, accessToken: authenticated.body, userId: authenticated.userId, lifetime: authenticated.lifetime }
   }
 
-  private async restoreSavedLogin(fallback: 'signedOut' | 'authExpired', revision = this.identityRevision, previous?: StoredSession): Promise<AiCloudAccountSnapshot> {
+  private async restoreSavedLogin(fallback: 'signedOut' | 'authExpired', revision = this.identityRevision, explicit = false): Promise<AiCloudAccountSnapshot> {
     if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-    const manuallySignedOut = await this.isManuallySignedOut()
+    const savedRevision = this.savedLoginRevision
+    const manuallySignedOut = await this.automaticLoginDisabled()
     if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-    if (manuallySignedOut) return fallback === 'authExpired' ? { ...signedOut(), status: 'authExpired' } : signedOut()
+    if (manuallySignedOut && !explicit) return fallback === 'authExpired' ? { ...signedOut(), status: 'authExpired' } : signedOut()
     const login = await this.loadLogin(revision)
     if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
     if (login === undefined) return fallback === 'authExpired' ? { ...signedOut(), status: 'authExpired' } : signedOut()
+    if (savedRevision !== this.savedLoginRevision) return signedOut()
     try {
       // Existing installs retain their working gateway on startup. New logins
       // still default to the primary node through orderedBases().
-      const authenticated = await this.authenticate(login.email, login.password, [
+      const authenticated = await this.authenticate(login.email, login.password, revision, [
         login.baseUrl,
         ...this.bases.filter((base) => base !== login.baseUrl),
       ])
+      if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+      if (savedRevision !== this.savedLoginRevision) return signedOut()
       const account = await this.finishAuthentication(
         authenticated.baseUrl, login.email, login.password, authenticated.accessToken,
-        undefined, true, revision, previous, authenticated.userId, authenticated.lifetime,
+        undefined, true, revision, authenticated.userId, authenticated.lifetime, savedRevision,
       )
       if (this.deferSync) return account
       try {
-        return { ...await this.discoverModels(), balanceFreshness: account.balanceFreshness }
+        return { ...await this.startDiscovery(revision, false, true), balanceFreshness: account.balanceFreshness }
       } catch {
         if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
         return this.catalogFailure(account, revision)
       }
     } catch (error) {
       if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
-      if (error instanceof GatewayHttpError && (error.status === 401 || error.status === 403)) {
-        // Keep the encrypted password so the user can explicitly retry with
-        // the new “重新登录” action after a transient token expiry.
+      if (!retryableLoginFailure(error)) {
+        if (!explicit) await this.mutateSecrets(revision, () => this.secrets.set(MANUAL_SIGNOUT_KEY, 'authExpired'))
         return { ...signedOut(), status: 'authExpired' }
       }
-      return { ...signedOut(), status: fallback, autoLoginRetryable: !(error instanceof GatewayHttpError) || error.status === 429 || error.status >= 500 }
+      return { ...signedOut(), status: fallback, autoLoginRetryable: true }
     }
   }
 
@@ -796,16 +893,19 @@ export class AiCloudClient {
     const session = await this.loadSession()
     if (session === undefined) return account
     const checkedAt = new Date().toISOString()
-    const failed = (models: AiCloudManagedModel[]): NonNullable<StoredSession['modelSync']> => ({
-      checkedAt, status: 'failed', groups: [...new Map(models.map(model => [model.groupId, model])).values()].map(model => ({
-        groupId: model.groupId, groupName: model.groupName, status: 'failed', count: models.filter(entry => entry.groupId === model.groupId).length,
-        checkedAt, error: 'MODEL_SYNC_FAILED',
-      })),
+    const failed = (models: AiCloudManagedModel[], previous: StoredSession['modelSync']): NonNullable<StoredSession['modelSync']> => ({
+      checkedAt, status: 'failed', groups: [...new Map([...(previous?.groups ?? []), ...models].map(row => [row.groupId, row])).values()].map(row => {
+        const prior = previous?.groups.find(group => group.groupId === row.groupId)
+        const lastSuccessAt = prior?.status === 'succeeded' ? prior.checkedAt : prior?.lastSuccessAt
+        return { groupId: row.groupId, groupName: row.groupName, status: 'failed', count: models.filter(model => model.groupId === row.groupId).length,
+          ...(lastSuccessAt ? { lastSuccessAt } : {}), checkedAt, error: 'MODEL_SYNC_FAILED' }
+      }),
     })
-    const retained: StoredSession = { ...session, models: session.models.map(model => ({ ...model, stale: true })),
-      mediaModels: (session.mediaModels ?? []).map(model => ({ ...model, stale: true })), modelSync: failed(session.models), mediaSync: failed(session.mediaModels ?? []),
-      catalogSource: 'cache', syncErrorCode: 'MODEL_SYNC_FAILED' }
-    await this.storeSession(retained, revision)
+    const retained = await this.mergeSession(session, revision, {
+      models: session.models.map(model => ({ ...model, stale: true })), mediaModels: (session.mediaModels ?? []).map(model => ({ ...model, stale: true })),
+      modelSync: failed(session.models, session.modelSync), mediaSync: failed(session.mediaModels ?? [], session.mediaSync),
+      catalogSource: 'cache', syncErrorCode: 'MODEL_SYNC_FAILED',
+    })
     return snapshot(retained, account.balanceFreshness)
   }
 
@@ -855,8 +955,12 @@ export class AiCloudClient {
     return { baseUrl: parsed.baseUrl!, email: parsed.email.trim(), password: parsed.password }
   }
 
-  private async requireSession(): Promise<StoredSession> {
+  private async requireSession(duringSignIn = false): Promise<StoredSession> {
+    const revision = this.identityRevision
+    if (!duringSignIn && this.identityAction?.revision === revision) throw new Error('ACCOUNT_STATE_CHANGED')
+    if (await this.automaticLoginDisabled()) throw new Error('Sign in to AI Cloud first.')
     const session = await this.loadSession()
+    if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
     if (session === undefined) throw new Error('Sign in to AI Cloud first.')
     return session
   }
@@ -894,8 +998,9 @@ export class AiCloudClient {
     await this.secrets.set(LOGIN_KEY, JSON.stringify(login))
   }
 
-  private async isManuallySignedOut(): Promise<boolean> {
-    return (await this.secrets.get(MANUAL_SIGNOUT_KEY)) === '1'
+  private async automaticLoginDisabled(): Promise<boolean> {
+    const state = await this.secrets.get(MANUAL_SIGNOUT_KEY)
+    return state === '1' || state === 'authExpired'
   }
 
   private async clearSession(session: StoredSession, clearLogin: boolean): Promise<void> {
@@ -989,6 +1094,11 @@ function parseMediaCapabilities(body: string, group: AvailableGroup, baseUrl: st
 interface RequestOptions { method?: 'POST' | 'PUT'; body?: Record<string, unknown>; token?: string }
 class GatewayHttpError extends Error { constructor(readonly status: number, message: string) { super(message) } }
 
+function retryableLoginFailure(error: unknown): boolean {
+  if (error instanceof GatewayHttpError) return error.status === 408 || error.status === 429 || error.status >= 500
+  return !(error instanceof Error && error.message === 'ACCOUNT_STATE_CHANGED')
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context { zerowallAccount: ZeroWallAccountService }
   interface Events {
@@ -1044,6 +1154,9 @@ export class ZeroWallAccountService extends TypertRemoteService {
   @Remote('current') async current(): Promise<AiCloudAccountSnapshot> {
     return this.publish(await this.client.current())
   }
+  /** Match the generation before and after awaiting credentials for an account-scoped action. */
+  identityRevision(): number { return this.client.revision }
+
   @Remote('cached') cached(): Promise<AiCloudAccountSnapshot> { return this.client.cached() }
 
   @Remote('hasSavedDefault') hasSavedDefault(): boolean {
@@ -1060,8 +1173,8 @@ export class ZeroWallAccountService extends TypertRemoteService {
   @Remote('savedLogin') savedLogin(): Promise<AiCloudSavedLogin | undefined> { return this.client.savedLogin() }
   @Remote('relogin') async relogin(): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.relogin()) }
   @Remote('logout') async logout(): Promise<void> { await this.client.logout(); this.publish(signedOut()) }
-  @Remote('discoverModels') async discoverModels(): Promise<AiCloudAccountSnapshot> {
-    const snapshot = await this.client.discoverModels()
+  @Remote('discoverModels') async discoverModels(failedOnly?: boolean): Promise<AiCloudAccountSnapshot> {
+    const snapshot = await this.client.discoverModels(failedOnly)
     await this.runtimeCtx.parallel('zerowall/account-updated', snapshot, true)
     return snapshot
   }
@@ -1126,11 +1239,12 @@ function validateRechargeUrl(raw: string): string { const url = new URL(raw); if
 function list(body: string): unknown[] {
   const root = JSON.parse(body) as unknown
   if (Array.isArray(root)) return root
-  if (!isRecord(root)) return []
+  if (!isRecord(root)) throw new Error('INVALID_CATALOG_RESPONSE')
   const data = root.data
   if (Array.isArray(data)) return data
   if (isRecord(data) && Array.isArray(data.items)) return data.items
-  return Array.isArray(root.items) ? root.items : []
+  if (Array.isArray(root.items)) return root.items
+  throw new Error('INVALID_CATALOG_RESPONSE')
 }
 function availableGroups(body: string): AvailableGroup[] {
   return list(body).flatMap((item) => {
@@ -1221,7 +1335,7 @@ function modelImageCapability(body: string, id: string, imageGroup = false): { r
     responseFormats,
   }
 }
-function snapshot(session: StoredSession, freshness: 'current' | 'stale'): AiCloudAccountSnapshot { return { status: 'signedIn', email: session.email, balance: session.balance, currency: session.currency, balanceFreshness: freshness, gatewayBaseUrl: session.baseUrl, ...(session.catalogSource === undefined ? { catalogSource: 'cache' as const } : { catalogSource: session.catalogSource }), ...(session.credentialState === undefined ? {} : { credentialState: session.credentialState }), ...(session.lastCatalogSyncAt === undefined ? {} : { lastCatalogSyncAt: session.lastCatalogSyncAt }), ...(session.syncErrorCode === undefined ? {} : { syncErrorCode: session.syncErrorCode }), ...(session.groups ? { groups: session.groups } : {}), ...(session.rechargeUrl === undefined ? {} : { rechargeUrl: session.rechargeUrl }), lowBalance: session.lowBalanceThreshold !== undefined && session.balance <= session.lowBalanceThreshold, models: session.models, mediaModels: session.mediaModels ?? [], ...(session.mediaSync ? { mediaSync: session.mediaSync } : {}), ...(session.modelSync ? { modelSync: session.modelSync } : {}) } }
+function snapshot(session: StoredSession, freshness: 'current' | 'stale'): AiCloudAccountSnapshot { return { status: 'signedIn', supportsGroupRetry: true, email: session.email, balance: session.balance, currency: session.currency, ...(session.balanceUpdatedAt ? { balanceUpdatedAt: session.balanceUpdatedAt } : {}), balanceFreshness: freshness, gatewayBaseUrl: session.baseUrl, ...(session.catalogSource === undefined ? { catalogSource: 'cache' as const } : { catalogSource: session.catalogSource }), ...(session.credentialState === undefined ? {} : { credentialState: session.credentialState }), ...(session.lastCatalogSyncAt === undefined ? {} : { lastCatalogSyncAt: session.lastCatalogSyncAt }), ...(session.syncErrorCode === undefined ? {} : { syncErrorCode: session.syncErrorCode }), ...(session.groups ? { groups: session.groups } : {}), ...(session.rechargeUrl === undefined ? {} : { rechargeUrl: session.rechargeUrl }), lowBalance: freshness === 'current' && session.lowBalanceThreshold !== undefined && session.balance <= session.lowBalanceThreshold, models: session.models, mediaModels: session.mediaModels ?? [], ...(session.mediaSync ? { mediaSync: session.mediaSync } : {}), ...(session.modelSync ? { modelSync: session.modelSync } : {}) } }
 function gatewayLabel(baseUrl: string): string { return baseUrl === DEFAULT_BASES[0] ? 'XYZ' : baseUrl.includes('hkcode.') ? 'HK' : 'CN' }
 function normalizePaymentType(value: string): string { const normalized = value.trim().toLowerCase(); if (normalized === 'wechat' || normalized === 'wechat_pay') return 'wxpay'; if (['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct'].includes(normalized)) return normalized; throw new Error('Unsupported payment type.') }
 function paymentOrderPayload(value: unknown): Record<string, unknown> {
@@ -1294,7 +1408,16 @@ function validatePaymentUrl(raw: string): string | undefined {
     return undefined
   }
 }
-function errorMessage(status: number, body: string): string { try { const value = JSON.parse(body) as Record<string, unknown>; return stringField(value, ['message', 'error']) ?? `AI Cloud returned HTTP ${status}.` } catch { return body.trim() ? `HTTP ${status}: ${body.trim()}` : `AI Cloud returned HTTP ${status}.` } }
+// Gateway messages can echo submitted fields. Keep only known error categories across the remote API.
+function errorMessage(status: number, body: string): string {
+  if (/invalid or expired verification code|INVALID_VERIFY_CODE/i.test(body)) return 'invalid or expired verification code'
+  if (/too many.*attempt|VERIFY_CODE_MAX_ATTEMPTS/i.test(body)) return 'VERIFY_CODE_MAX_ATTEMPTS'
+  if (/too frequent|too many requests|rate.limit/i.test(body)) return 'HTTP 429'
+  if (/email.*(?:already|exists)|EMAIL_EXISTS/i.test(body)) return 'EMAIL_EXISTS'
+  if (/invalid.*credentials|incorrect.*password/i.test(body)) return 'Invalid credentials'
+  if (/password reset is not|PASSWORD_RESET_DISABLED/i.test(body)) return 'PASSWORD_RESET_DISABLED'
+  return `AI Cloud returned HTTP ${status}.`
+}
 
 export function apply(ctx: Context): void {
   ctx.use(ZeroWallAccountService)

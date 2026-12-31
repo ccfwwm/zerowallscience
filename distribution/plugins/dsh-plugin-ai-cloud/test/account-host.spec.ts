@@ -154,6 +154,114 @@ describe('AI Cloud account client', () => {
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/v1/models'))).toHaveLength(1)
   })
 
+  it('rotates an expired access token once for a concurrent balance read without signing in again', async () => {
+    const secrets = new MemorySecrets()
+    secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({
+      baseUrl: 'https://code.aicodeme.xyz', email: 'user@example.com', accessToken: 'old', refreshToken: 'renew',
+      balance: 1, currency: 'CNY', models: [], groupIds: [],
+    }))
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input).endsWith('/auth/refresh')) return json({ data: { access_token: 'rotated', refresh_token: 'new' } })
+      if (String(input).endsWith('/auth/me')) return new Headers(init?.headers).get('authorization') === 'Bearer rotated'
+        ? json({ data: { balance: 32 } }) : json({}, 401)
+      throw new Error('Unexpected endpoint')
+    })
+    const client = new AiCloudClient({ secrets, fetch: fetcher, deferSync: true })
+    const [first, second] = await Promise.all([client.current(), client.current()])
+    expect(first).toEqual(second)
+    expect(first).toMatchObject({ status: 'signedIn', balance: 32, balanceFreshness: 'current', balanceUpdatedAt: expect.any(String) })
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+    expect(JSON.stringify(first)).not.toContain('rotated')
+  })
+
+  it('keeps existing group grants when a legacy session renews through its saved password', async () => {
+    const secrets = new MemorySecrets()
+    const baseUrl = 'https://code.aicodeme.xyz'
+    const email = 'same@example.com'
+    const group = 'zerowall.ai-cloud.group.3'
+    secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({
+      baseUrl, email, accessToken: 'old', userId: 4, balance: 1, currency: 'CNY', groupIds: ['3'],
+      models: [{ groupId: '3', groupName: 'Test', providerId: 'zerowall-ai-cloud-3-messages', modelId: 'claude-fixture', baseUrl }],
+    }))
+    secrets.values.set('zerowall.ai-cloud.login', JSON.stringify({ baseUrl, email, password: 'fixture' }))
+    secrets.values.set(group, 'same-grant')
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({}, 401))
+      .mockResolvedValueOnce(json({ data: { access_token: 'renewed', user: { id: 4 } } }))
+      .mockResolvedValueOnce(json({ data: { id: 4, balance: 5 } }))
+    const client = new AiCloudClient({ secrets, fetch: fetcher, deferSync: true })
+    const state = await client.current()
+    expect(state).toMatchObject({ status: 'signedIn', balance: 5, balanceFreshness: 'current', models: [{ modelId: 'claude-fixture' }] })
+    expect(fetcher.mock.calls.map(([url]) => String(url).slice(baseUrl.length))).toEqual(['/api/v1/auth/me', '/api/v1/auth/login', '/api/v1/auth/me'])
+    expect(secrets.values.get(group)).toBe('same-grant')
+  })
+
+  it('stops account grants and retries after an identity change during renewal', async () => {
+    const secrets = new MemorySecrets()
+    const baseUrl = 'https://code.aicodeme.xyz'
+    const email = 'same@example.com'
+    secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({
+      baseUrl, email, accessToken: 'old', userId: 3, balance: 1, currency: 'CNY', groupIds: ['3'], models: [],
+    }))
+    secrets.values.set('zerowall.ai-cloud.login', JSON.stringify({ baseUrl, email, password: 'fixture' }))
+    secrets.values.set('zerowall.ai-cloud.group.3', 'old-grant')
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({}, 401))
+      .mockResolvedValueOnce(json({ data: { access_token: 'other', user: { id: 9 } } }))
+    const client = new AiCloudClient({ secrets, fetch: fetcher, deferSync: true })
+    const revision = client.revision
+    expect(await client.current()).toMatchObject({ status: 'authExpired', models: [] })
+    expect(client.revision).toBeGreaterThan(revision)
+    expect(secrets.values.has('zerowall.ai-cloud.group.3')).toBe(false)
+    expect((await client.current()).status).toBe('authExpired')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops a saved address returned from storage after it was forgotten', async () => {
+    const secrets = new MemorySecrets()
+    const saved = JSON.stringify({ baseUrl: 'https://code.aicodeme.xyz', email: 'old@example.test', password: 'fixture' })
+    let release!: (value: string) => void
+    vi.spyOn(secrets, 'get').mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    const client = new AiCloudClient({ secrets, deferSync: true })
+    const loaded = client.savedLogin()
+    await client.forgetLogin()
+    release(saved)
+    await expect(loaded).resolves.toBeUndefined()
+  })
+
+  it('keeps a manual sign-out in force after an explicit sign-in fails', async () => {
+    const secrets = new MemorySecrets()
+    secrets.values.set('zerowall.ai-cloud.login', JSON.stringify({
+      baseUrl: 'https://code.aicodeme.xyz', email: 'user@example.com', password: 'invalid',
+    }))
+    const fetcher = vi.fn<typeof fetch>(async () => json({}, 401))
+    const client = new AiCloudClient({ secrets, fetch: fetcher })
+    const previous = client.revision
+    await client.logout()
+    expect(client.revision).toBeGreaterThan(previous)
+    await expect(client.relogin()).rejects.toThrow()
+    expect((await client.current()).status).toBe('signedOut')
+    expect(fetcher).toHaveBeenCalledOnce()
+  })
+
+  it('rejects malformed key listings without attempting to create keys', async () => {
+    const secrets = new MemorySecrets()
+    secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({
+      baseUrl: 'https://code.aicodeme.xyz', email: 'test@example.com', accessToken: 'fixture', balance: 1, currency: 'CNY', groupIds: [], models: [],
+    }))
+    const fetcher = vi.fn<typeof fetch>(async input => String(input).endsWith('/groups/available')
+      ? json({ data: [{ id: 1, name: 'A', enabled: true }] }) : json({ data: { missing: true } }))
+    const client = new AiCloudClient({ secrets, fetch: fetcher })
+    const result = await client.discoverModels()
+    expect(result.modelSync?.status).toBe('failed')
+    expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true)
+  })
+
+  it('filters echoed login input from gateway errors', async () => {
+    const client = new AiCloudClient({ secrets: new MemorySecrets(), fetch: async () => json({ message: 'account failed fixture-password' }, 401) })
+    await expect(client.login({ email: 'test@example.com', password: 'fixture-password' })).rejects.toThrow(/^AI Cloud returned HTTP 401\.$/u)
+  })
+
   it('prefers XYZ direct access by default and preserves HK and CN as ordered backups', async () => {
     const client = new AiCloudClient({ secrets: new MemorySecrets(), fetch: vi.fn() })
     const gateways = await client.gateways()
@@ -382,6 +490,72 @@ describe('AI Cloud account client', () => {
     await rejected
     expect(secrets.values.has('zerowall.ai-cloud.session')).toBe(false)
   })
+  it('preserves the successful group, never creates keys on retries and drops revoked groups', async () => {
+    const secrets = new MemorySecrets()
+    const baseUrl = 'https://code.aicodeme.xyz'
+    secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({
+      baseUrl, email: 'test@example.com', accessToken: 'fixture', balance: 1, currency: 'CNY', groupIds: [], models: [],
+    }))
+    let failing = false
+    let revoked = false
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/groups/available')) return json({ data: [
+        ...(!revoked ? [{ id: 1, name: 'Claude', enabled: true }] : []),
+        { id: 2, name: 'Codex', enabled: true },
+      ] })
+      if (url.includes('/keys?')) return json({ data: { items: [{ group_id: 1, key: 'one' }, { group_id: 2, key: 'two' }] } })
+      if (url.endsWith('/v1/models')) {
+        const second = new Headers(init?.headers).get('authorization')?.endsWith('two')
+        if (second && failing) return json({ message: 'private failure details' }, 503)
+        return json({ data: [{ id: second ? 'gpt-6-fixture' : 'claude-fixture' }] })
+      }
+      throw new Error('Unexpected endpoint')
+    })
+    const client = new AiCloudClient({ secrets, fetch: fetcher })
+    const first = await client.discoverModels()
+    failing = true
+    const partial = await client.discoverModels()
+    const lastSuccessAt = first.modelSync?.checkedAt
+    expect(partial.modelSync?.groups[1]).toMatchObject({ status: 'failed', lastSuccessAt })
+    expect((await client.groupCatalog()).routes.find(row => row.groupId === '2')).toMatchObject({ stale: true })
+    fetcher.mockClear()
+    const again = await client.discoverModels(true)
+    expect(again.modelSync?.groups[0]).toEqual(partial.modelSync?.groups[0])
+    expect(again.modelSync?.groups[1]).toMatchObject({ status: 'failed', lastSuccessAt })
+    expect(fetcher.mock.calls.filter(([input]) => String(input).endsWith('/v1/models'))).toHaveLength(1)
+    expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true)
+    expect(JSON.stringify(again)).not.toContain('private failure details')
+    failing = false
+    revoked = true
+    const restored = await client.discoverModels(true)
+    expect(restored.modelSync?.status).toBe('succeeded')
+    expect(restored.models.map(row => row.groupId)).toEqual(['2'])
+    expect(restored.models.some(row => row.stale)).toBe(false)
+    fetcher.mockClear()
+    await client.discoverModels(true)
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('does not repeat a key creation with unknown outcome during failed-only discovery', async () => {
+    const secrets = new MemorySecrets()
+    secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({
+      baseUrl: 'https://code.aicodeme.xyz', email: 'test@example.com', accessToken: 'fixture', balance: 1, currency: 'CNY', groupIds: [], models: [],
+    }))
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const url = String(input)
+      if (url.endsWith('/groups/available')) return json({ data: [{ id: 1, name: 'A', enabled: true }] })
+      if (url.includes('/keys?')) return json({ data: { items: [] } })
+      throw new Error('Timeout')
+    })
+    const client = new AiCloudClient({ secrets, fetch: fetcher })
+    expect((await client.discoverModels()).modelSync?.status).toBe('failed')
+    const result = await client.discoverModels(true)
+    expect(result.modelSync?.groups[0]?.error).toBe('GROUP_KEY_REQUIRED')
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+    expect(fetcher.mock.calls.some(([input]) => String(input).includes('payment'))).toBe(false)
+  })
+
   it('uses the same normalized email, gateway and exact password for verification and registration', async () => {
     const secrets = new MemorySecrets()
     let issuedEmail = ''
@@ -597,6 +771,7 @@ describe('AI Cloud account client', () => {
     const client = new AiCloudClient({ secrets, fetch: fetcher, bases: ['https://code.aicodeme.xyz'] })
     const signedIn = await client.login({ email: 'researcher@example.com', password: 'test-password' })
     expect(signedIn).toEqual(expect.objectContaining({ status: 'signedIn', email: 'researcher@example.com', balance: 18.5 }))
+    expect(await client.savedLogin()).toEqual({ email: 'researcher@example.com', baseUrl: 'https://code.aicodeme.xyz', rememberPassword: true })
     expect(JSON.stringify(signedIn)).not.toContain('session-token')
     expect(secrets.values.get('zerowall.ai-cloud.session')).toContain('session-token')
     expect(secrets.values.get('zerowall.ai-cloud.login')).toContain('test-password')
@@ -925,6 +1100,67 @@ describe('AI Cloud account client', () => {
     expect(rejected).toEqual(expect.objectContaining({ status: 'authExpired' }))
     expect(rejected.autoLoginRetryable).not.toBe(true)
     expect(secrets.values.has('zerowall.ai-cloud.login')).toBe(true)
+  })
+
+  it.each([400, 401, 403])('requires an explicit retry after a saved password rejection (HTTP %d), including after restart', async status => {
+    const secrets = new MemorySecrets()
+    const baseUrl = 'https://code.aicodeme.xyz'
+    secrets.values.set('zerowall.ai-cloud.login', JSON.stringify({ baseUrl, email: 'test@example.com', password: 'fixture' }))
+    const fetcher = vi.fn<typeof fetch>(async () => json({}, status))
+    const options = { secrets, fetch: fetcher, bases: [baseUrl], deferSync: true }
+    const first = new AiCloudClient(options)
+    expect((await first.current()).status).toBe('authExpired')
+    const restored = new AiCloudClient(options)
+    expect((await restored.current()).status).toBe('authExpired')
+    expect(fetcher).toHaveBeenCalledOnce()
+    fetcher.mockResolvedValueOnce(json({ data: { access_token: 'renewed-login' } }))
+    expect((await restored.relogin()).status).toBe('signedIn')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('refuses to restore a different saved identity when the active session expires', async () => {
+    const secrets = new MemorySecrets()
+    const baseUrl = 'https://code.aicodeme.xyz'
+    secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({ baseUrl, email: 'first@example.com', accessToken: 'old', balance: 1, currency: 'CNY', models: [], groupIds: [] }))
+    secrets.values.set('zerowall.ai-cloud.login', JSON.stringify({ baseUrl, email: 'second@example.com', password: 'fixture' }))
+    const fetcher = vi.fn<typeof fetch>(async () => json({}, 401))
+    const client = new AiCloudClient({ secrets, fetch: fetcher })
+    expect((await client.current()).status).toBe('authExpired')
+    expect((await client.current()).status).toBe('authExpired')
+    expect(fetcher).toHaveBeenCalledOnce()
+    expect(String(fetcher.mock.calls[0]?.[0])).toMatch(/auth\/me$/u)
+  })
+
+  it('discards an outstanding order verification on logout without another request', async () => {
+    const secrets = new MemorySecrets()
+    const baseUrl = 'https://code.aicodeme.xyz'
+    secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({ baseUrl, email: 'test@example.com', accessToken: 'old', balance: 1, currency: 'CNY', models: [], groupIds: [] }))
+    let release!: (value: Response) => void
+    const response = new Promise<Response>(resolve => { release = resolve })
+    const fetcher = vi.fn<typeof fetch>(() => response)
+    const client = new AiCloudClient({ secrets, fetch: fetcher })
+    const check = expect(client.verifyOrder({ outTradeNo: 'fixture' })).rejects.toThrow('ACCOUNT_STATE_CHANGED')
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
+    await client.logout()
+    release(json({ data: { status: 'completed' } }))
+    await check
+    expect(fetcher).toHaveBeenCalledOnce()
+  })
+
+  it('blocks creation and discovery while a different account is signing in', async () => {
+    const secrets = new MemorySecrets()
+    const baseUrl = 'https://code.aicodeme.xyz'
+    secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({ baseUrl, email: 'first@example.com', accessToken: 'old', balance: 1, currency: 'CNY', models: [], groupIds: [] }))
+    let release!: (value: Response) => void
+    const response = new Promise<Response>(resolve => { release = resolve })
+    const fetcher = vi.fn<typeof fetch>(() => response)
+    const client = new AiCloudClient({ secrets, fetch: fetcher, deferSync: true })
+    const login = client.login({ email: 'second@example.com', password: 'fixture' })
+    await expect(client.createOrder({ amount: 50, paymentType: 'alipay' })).rejects.toThrow('ACCOUNT_STATE_CHANGED')
+    await expect(client.discoverModels()).rejects.toThrow('ACCOUNT_STATE_CHANGED')
+    release(json({ data: { access_token: 'new' } }))
+    expect((await login).email).toBe('second@example.com')
+    expect(fetcher).toHaveBeenCalledOnce()
   })
 
   it('relogs in with the saved credentials and clears the manual sign-out marker', async () => {

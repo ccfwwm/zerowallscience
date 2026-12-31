@@ -25,10 +25,10 @@ function stage(directory: string, version: string) {
   writeFileSync(join(pkg, 'cordis.patch.yml'), '- insert: []\n')
   writeFileSync(join(pkg, 'index.js'), 'export const version = ' + JSON.stringify(version))
 }
-function generation(profile: string, version = '1.1.0', extra: Record<string, string> = {}) {
+function generation(profile: string, version = '1.1.0', extra: Record<string, string> = {}, retainFrom?: string) {
   const id = randomUUID(); const dir = businessGenerationDir(profile, id); mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { '@zerowall/feature': version, ...extra } }))
-  stage(dir, version); sealBusinessGeneration(profile, id)
+  stage(dir, version); sealBusinessGeneration(profile, id, retainFrom)
   return { id, dir }
 }
 it('keeps live overrides in a sealed generation that also contains retired plugins', async () => {
@@ -77,6 +77,55 @@ it('keeps a disabled business package override in the shared runtime resolution'
   const resolution = await createRuntimeResolution({ installAnchor: anchor, home: root, profile: loadProfileDirectory('test', profile, anchor) })
   expect(resolution.entries.find(entry => entry.name === '@zerowall/feature')?.packageDir).toBe(join(next.dir, 'node_modules/@zerowall/feature'))
 })
+
+it('pins the original package directory across subsequent updates and verifies its contents on restart', async () => {
+  const { profile, anchor, root } = setup()
+  const original = generation(profile)
+  const append = (previous: string) => {
+    const id = randomUUID()
+    const dir = businessGenerationDir(profile, id)
+    initProfile(dir, [])
+    sealBusinessGeneration(profile, id, previous)
+    return { id, dir }
+  }
+  const middle = append(original.id)
+  const latest = append(middle.id)
+  writeBusinessUpdateState(profile, { schemaVersion: 1, active: latest.id, phase: 'verified' })
+  rmSync(middle.dir, { recursive: true })
+  expect(activateBusinessUpdate(profile)).toBe(false)
+  const loaded = loadProfileDirectory('test', profile, anchor)
+  const resolution = await createRuntimeResolution({ installAnchor: anchor, home: root, profile: loaded })
+  expect(resolution.entries.find(entry => entry.name === '@zerowall/feature')?.packageDir)
+    .toBe(join(original.dir, 'node_modules/@zerowall/feature'))
+  expect(() => { sealBusinessGeneration(profile, latest.id, original.id) }).toThrow(/already sealed/u)
+  writeFileSync(join(original.dir, 'node_modules/@zerowall/feature/index.js'), 'tampered')
+  expect(() => activateBusinessUpdate(profile)).toThrow(/integrity verification/u)
+  expect(() => append(latest.id)).toThrow(/integrity verification/u)
+  expect(() => generation(profile, '1.3.0', {}, latest.id)).toThrow(/integrity verification/u)
+  const replacement = generation(profile, '1.3.0')
+  writeBusinessUpdateState(profile, { schemaVersion: 1, active: replacement.id, phase: 'verified' })
+  expect(activateBusinessUpdate(profile)).toBe(false)
+})
+
+it('rejects untrusted package source paths and a mismatch with a sealed package version', () => {
+  const { profile, anchor } = setup()
+  const current = generation(profile)
+  writeBusinessUpdateState(profile, { schemaVersion: 1, active: current.id, phase: 'verified' })
+  const name = '@zerowall/feature'
+  const inspect = () => resolveBundleDir('test', name, anchor, profile)
+  const dependencies = { [name]: '1.5.0' }
+  const replace = (businessSources: unknown) => {
+    writeFileSync(join(current.dir, 'package.json'), JSON.stringify({ dependencies, businessSources }))
+  }
+  replace([])
+  expect(inspect).toThrow(/sources are damaged/u)
+  replace({ [name]: { id: '../other', sha256: '0'.repeat(64) } })
+  expect(inspect).toThrow(/Invalid business update generation/u)
+  replace({ [name]: { id: current.id, sha256: '0'.repeat(64) } })
+  expect(inspect).toThrow(/Invalid business package source/u)
+  replace({})
+  expect(inspect).toThrow(/requires 1.5.0/u)
+})
 it('restores the bundled baseline when candidate bytes are corrupted before activation', () => {
   const { profile, anchor } = setup(); const next = generation(profile)
   writeFileSync(join(next.dir, 'node_modules/@zerowall/feature/index.js'), 'corrupt')
@@ -99,6 +148,18 @@ it('refuses missing explicit profile overrides instead of loading a shipped vers
   const { profile, anchor } = setup()
   writeFileSync(join(profile, 'package.json'), JSON.stringify({ dependencies: { '@zerowall/feature': '1.2.0' } }))
   expect(() => resolveBundleDir('test', '@zerowall/feature', anchor, profile)).toThrow(/override.*missing/u)
+})
+it.each(['interrupted activation', 'manual rollback'])('refuses a missing previous generation when required for %s', (scenario) => {
+  const { profile } = setup()
+  const next = generation(profile)
+  const previous = randomUUID()
+  writeBusinessUpdateState(profile, { schemaVersion: 1, phase: 'activating', active: next.id, previous })
+  const recover = scenario === 'interrupted activation' ? activateBusinessUpdate : restoreBusinessUpdate
+  expect(() => { recover(profile) }).toThrow(expect.objectContaining({ code: 'BUSINESS_RESTORE_INVALID' }))
+  expect(readBusinessUpdateState(profile)).toMatchObject({ phase: 'restore-failed', active: previous, failed: next.id })
+  resetBusinessUpdate(profile)
+  expect(activateBusinessUpdate(profile)).toBe(true)
+  expect(readBusinessUpdateState(profile)).toEqual({ schemaVersion: 1, phase: 'restored' })
 })
 it('refuses malformed journals and protected installation overrides', () => {
   const { profile, anchor } = setup()

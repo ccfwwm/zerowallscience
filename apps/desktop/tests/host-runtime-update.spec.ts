@@ -89,6 +89,18 @@ it('checks archive bytes before extracting and stages only safe host entries', a
     async () => new Response(traversal))).rejects.toThrow()
 })
 
+it('retains a missing trust configuration error in both the published state and later status reads', () => {
+  const updates = new HostRuntimeUpdateCoordinator('9.3.1')
+  const listener = vi.fn()
+  const dispose = updates.subscribe(listener)
+  updates.reportMissingTrust()
+  expect(updates.state).toEqual({ phase: 'error', failure: 'trust-unconfigured', activeVersion: '9.3.1' })
+  expect(listener).toHaveBeenCalledWith(updates.state)
+  dispose()
+  updates.setActiveVersion('9.3.2')
+  expect(updates.state).toEqual({ phase: 'idle', activeVersion: '9.3.2' })
+})
+
 it('coalesces concurrent checks and forgets a feed after a failed refresh', async () => {
   const keys = generateKeyPairSync('ed25519')
   const publicKey = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString()

@@ -1,11 +1,47 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PythonEnvironmentPanel } from '../src/client/PythonEnvironmentPanel.js'
 import { en, zh } from '../src/client/locales.js'
 
 afterEach(cleanup)
 const t = (key: keyof typeof en) => en[key]
+it('reads status once per refresh and ignores earlier failures after recovery', async () => {
+  const first = Promise.withResolvers<never>()
+  const request = vi.fn(async (input: { action: string }) => input.action === 'status'
+    ? { status: { phase: 'ready' } }
+    : { inventory: { ready: true, packages: [], executable: 'current' } })
+    .mockImplementationOnce(() => first.promise)
+  render(<PythonEnvironmentPanel t={t} api={{ pythonEnvironment: request as never }} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  await screen.findByText('current')
+  await act(async () => { first.reject(new Error('stale failure')) })
+  expect(screen.queryByText('stale failure')).toBeNull()
+  expect(request.mock.calls.map(([input]) => input.action)).toEqual(['status', 'status', 'list_packages'])
+  request.mockResolvedValueOnce({ status: { phase: 'failed' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  await screen.findByRole('button', { name: 'Retry preparation' })
+  expect(screen.queryByText('current')).toBeNull()
+})
+
+it('discards a late plan when the requested package changes while the preview is pending', async () => {
+  const preview = Promise.withResolvers<{ plan: { planId: string; changes: never[] } }>()
+  const request = vi.fn(async (input: { action: string }) => {
+    if (input.action === 'status') return { status: { phase: 'ready' } }
+    if (input.action === 'preview_sync') return preview.promise
+    return { inventory: { ready: true, packages: [], executable: 'current' } }
+  })
+  render(<PythonEnvironmentPanel t={t} api={{ pythonEnvironment: request as never }} />)
+  await screen.findByText('current')
+  const field = screen.getByLabelText('Package specification')
+  fireEvent.change(field, { target: { value: 'sample==1.0' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Preview dependency plan' }))
+  fireEvent.change(field, { target: { value: 'sample==2.0' } })
+  await act(async () => { preview.resolve({ plan: { planId: 'stale', changes: [] } }) })
+  expect(screen.queryByRole('button', { name: 'Apply dependency plan' })).toBeNull()
+  expect(request.mock.calls.map(([input]) => input.action)).not.toContain('apply_sync')
+})
+
 it('refreshes without installation and applies only the previewed plan', async () => {
   const request = vi.fn(async (input: { action: string }) => {
     if (input.action === 'status') return { status: { phase: 'ready' }, mirrorUrl: 'https://pypi.org/simple' }

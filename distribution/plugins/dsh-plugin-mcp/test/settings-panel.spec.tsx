@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { createElement, useState } from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { McpConnectionsButton, McpSettingsTab, type McpServerView } from '../src/client/McpConnectionsButton.js'
 import { observeEmbeddedPanelSize } from '../src/client/embedded-panel.js'
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 function connection(serverName: string): McpServerView {
   return {
@@ -29,6 +29,68 @@ function actions(initial = connection('custom')) {
     getRdatalinuxCredentialStatus: vi.fn(async () => ({ configured: false, endpoint: record.url })), setRdatalinuxAuthorization: vi.fn(), clearRdatalinuxAuthorization: vi.fn(),
   }
 }
+
+it('recovers from a failed handshake and stops reading after discovery without overwriting edits', async () => {
+  vi.useFakeTimers()
+  const server = connection('custom')
+  const props = actions(server)
+  props.listMcpServers
+    .mockRejectedValueOnce(new Error('Disconnected'))
+    .mockResolvedValueOnce([{ ...server, runtimeState: 'starting' }])
+    .mockResolvedValueOnce([{ ...server, runtimeState: 'discovering-tools', toolDiscoveryState: 'pending' }])
+    .mockResolvedValueOnce([{ ...server, runtimeState: 'active', tools: ['example'], toolDiscoveryState: 'complete' }])
+  await act(async () => { render(<McpSettingsTab {...props} />) })
+  expect(screen.getByRole('alert').textContent).toBe('Disconnected')
+  await act(() => vi.advanceTimersByTimeAsync(3000))
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('heading', { name: 'custom' })).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('common.name'), { target: { value: 'Edited' } })
+  await act(() => vi.advanceTimersByTimeAsync(3000))
+  await act(() => vi.advanceTimersByTimeAsync(3000))
+  expect(screen.getByText('example')).toBeTruthy()
+  expect(screen.getByDisplayValue('Edited')).toBeTruthy()
+  await act(() => vi.advanceTimersByTimeAsync(12_000))
+  expect(props.listMcpServers).toHaveBeenCalledTimes(4)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'mcp.refreshConnections' })) })
+  expect(screen.getByDisplayValue('Edited')).toBeTruthy()
+  expect(props.updateMcpServer).not.toHaveBeenCalled()
+})
+
+it('keeps a new draft while a slow read completes and stops polling after closing', async () => {
+  vi.useFakeTimers()
+  const props = actions()
+  let finish = (_servers: McpServerView[]) => {}
+  props.listMcpServers.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const panel = render(<McpSettingsTab {...props} />)
+  fireEvent.change(screen.getByLabelText('common.name'), { target: { value: 'New draft' } })
+  await act(() => vi.advanceTimersByTimeAsync(9000))
+  expect(props.listMcpServers).toHaveBeenCalledOnce()
+  await act(async () => { finish([{ ...connection('custom'), runtimeState: 'starting' }]) })
+  expect(screen.getByDisplayValue('New draft')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'common.create' })).toBeTruthy()
+  panel.unmount()
+  await act(() => vi.advanceTimersByTimeAsync(9000))
+  expect(props.listMcpServers).toHaveBeenCalledOnce()
+})
+
+it('keeps a confirmed create selected when its subsequent list refresh fails', async () => {
+  const created = connection('new')
+  const props = actions()
+  props.createMcpServer.mockResolvedValue(created)
+  render(<McpSettingsTab {...props} />)
+  await screen.findByRole('button', { name: /custom/ })
+  fireEvent.click(screen.getByRole('button', { name: /mcp.new/ }))
+  fireEvent.change(screen.getByLabelText('common.name'), { target: { value: created.name } })
+  fireEvent.change(screen.getByLabelText('mcp.namespace'), { target: { value: created.serverName } })
+  fireEvent.change(screen.getByLabelText('mcp.command'), { target: { value: 'example' } })
+  props.listMcpServers.mockRejectedValueOnce(new Error('Disconnected'))
+  fireEvent.click(screen.getByRole('button', { name: 'common.create' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('Disconnected')
+  expect(screen.getByRole('heading', { name: 'new' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'common.save' }))
+  await waitFor(() => expect(props.updateMcpServer).toHaveBeenCalledWith('new', expect.anything()))
+  expect(props.createMcpServer).toHaveBeenCalledOnce()
+})
 
 it.each(['gpsadb', 'zerowallrmcp', 'huagongshe', 'zerowall_managed_scimaster', 'zerowall_managed_bio_tools', 'zerowall_managed_ketcher'])(
   'protects built-in %s from deletion and keeps its page usable after disabling and re-enabling', async name => {

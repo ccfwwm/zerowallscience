@@ -44,6 +44,16 @@ function okView(total: number): RemoteResult<ZoteroDiagnosticsView> {
 }
 
 describe('useDiagnosticsFeed', () => {
+  it('discards a delayed failure from a replaced diagnostics reader', async () => {
+    const pending = deferred<RemoteResult<ZoteroDiagnosticsView>>()
+    const box: FeedBox = { current: undefined }
+    const view = render(<Probe diagnostics={() => pending.promise} box={box} />)
+    view.rerender(<Probe diagnostics={async () => okView(3)} box={box} />)
+    await act(async () => { pending.reject(new Error('old Host')) })
+    expect(box.current?.data?.total).toBe(3)
+    expect(box.current?.error).toBeUndefined()
+  })
+
   it('fetches once on mount and settles into the view', async () => {
     const pending: Deferred<void> = deferred()
     let calls = 0
@@ -181,7 +191,6 @@ describe('useDiagnosticsFeed', () => {
 
   it('stringifies a non-Error throw into the error arm', async () => {
     const diagnostics = vi.fn(async (): Promise<RemoteResult<ZoteroDiagnosticsView>> => {
-      // eslint-disable-next-line @typescript-eslint/only-throw-error -- the branch under test
       throw 'bare feed failure'
     })
     const box: FeedBox = { current: undefined }

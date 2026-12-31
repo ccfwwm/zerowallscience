@@ -50,4 +50,4 @@ Desktop 通过 `DSH_PYTHON_EXECUTABLE` 提供基础解释器。npm 包携带 uv�
 
 使用 `node distribution/scripts/prepare-python-runtime.mjs --python <absolute-target-interpreter> --target win-x64 --refresh-lock` 重新生成平台资源。省略 `--refresh-lock` 时保留已提交的锁文件。`--download-wheels` 将可选验收文件写到发布资源之外的 `.artifacts/python-downloads`。再发行时保留 uv 与 OCR 的许可证。
 
-Python 设置展示实际 uv 版本，通过 catalogIndexUrl 搜索包名，并支持模糊筛选包名和版本。包目录默认使用阿里云 Simple 索引，与控制依赖安装的 indexUrl 相互独立。选择准确版本后先预览兼容依赖计划，再明确应用。查询失败不改变当前环境。
+Python 设置展示实际 uv 版本，通过 catalogIndexUrl 搜索包名，并支持模糊筛选包名和版本。包目录默认使用阿里云 Simple 索引，与控制依赖安装的 indexUrl 相互独立。选择准确版本后先预览兼容依赖计划，再明确应用。查询失败不改变当前环境。每次刷新只读取一次当前状态。环境不可用时隐藏旧清单。更换包名、版本或已保存的镜像后，旧预览失效，须重新预览后再应用。

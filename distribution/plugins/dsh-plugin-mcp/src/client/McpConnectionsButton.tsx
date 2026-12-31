@@ -1,4 +1,3 @@
-import type { McpEnvironmentStatus } from '@zerowall/dsh-plugin-python/client-api'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Cable, Download, Plus, RefreshCw, RotateCw, Save, ServerCog, Trash2, Upload, X, PackageSearch } from 'lucide-react'
@@ -80,11 +79,6 @@ export interface McpServerInput {
 }
 
 export interface McpActions {
-  getEnvironmentStatus(): Promise<McpEnvironmentStatus>
-  retryEnvironment(): Promise<McpEnvironmentStatus>
-  checkEnvironment(): Promise<McpEnvironmentStatus>
-  updateEnvironment(): Promise<McpEnvironmentStatus>
-  selectEnvironment(): Promise<McpEnvironmentStatus>
   listMcpServers: () => Promise<McpServerView[]>
   createMcpServer: (input: McpServerInput) => Promise<McpServerView>
   updateMcpServer: (id: string, input: Partial<McpServerInput>) => Promise<McpServerView>
@@ -132,13 +126,17 @@ export function McpConnectionsButton(props: Props) {
   const panelRef = useRef<HTMLElement>(null)
   const [servers, setServers] = useState<McpServerView[]>([])
   const [selectedId, setSelectedId] = useState(NEW_SERVER)
-  const [draft, setDraft] = useState<Draft>(() => emptyDraft())
+  const [draft, replaceDraft] = useState<Draft>(() => emptyDraft())
+  const edited = useRef(false)
+  const setDraft = (next: Draft) => {
+    edited.current = true
+    replaceDraft(next)
+  }
   const [deleteTarget, setDeleteTarget] = useState<McpServerView>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [toolQuery, setToolQuery] = useState('')
-  const [environment, setEnvironment] = useState<{ phase: string; environmentVersion?: string; contentRevision?: number; currentSlot?: 'a' | 'b' | 'manual'; updated?: boolean; rollbackAvailable?: boolean; version?: string; progress?: number; message?: string; onlineEnvironmentVersion?: string; onlineContentRevision?: number; updateAvailable?: boolean; lastUpdateError?: string; python?: { ready: boolean; version?: string; sitePackages?: string; message?: string } }>()
-  const [pythonBusy, setPythonBusy] = useState(false)
+  const [listError, setListError] = useState<string>()
   const [sciMasterConfigured, setSciMasterConfigured] = useState(false)
   const [sciMasterKey, setSciMasterKey] = useState('')
   const [sciMasterBusy, setSciMasterBusy] = useState(false)
@@ -147,25 +145,16 @@ export function McpConnectionsButton(props: Props) {
   const [rdatalinuxBusy, setRdatalinuxBusy] = useState(false)
   const importInput = useRef<HTMLInputElement>(null)
   const refreshVersion = useRef(0)
-  const selectedIdRef = useRef(selectedId)
-  selectedIdRef.current = selectedId
+  const refreshing = useRef(false)
+  const selectedIdRef = useRef<string | undefined>(undefined)
 
-  // Keep the list, selection and editor snapshot in lockstep. Refreshes can
-  // arrive after a user click (for example while a server is starting); a
-  // single helper prevents the right pane from briefly showing another
-  // connection's draft.
   const applySelection = useCallback((next: McpServerView[], id: string) => {
-    const current = next.find(server => server.id === id)
-    const first = next[0]
-    const target = current ?? (id !== NEW_SERVER ? first : undefined)
+    const target = next.find(server => server.id === id) ?? (id === NEW_SERVER ? undefined : next[0])
+    selectedIdRef.current = target?.id ?? NEW_SERVER
+    edited.current = false
     setServers(next)
-    if (target !== undefined) {
-      setSelectedId(target.id)
-      setDraft(draftFromServer(target))
-    } else {
-      setSelectedId(NEW_SERVER)
-      setDraft(emptyDraft())
-    }
+    setSelectedId(selectedIdRef.current)
+    replaceDraft(target ? draftFromServer(target) : emptyDraft())
   }, [])
 
   const selected = useMemo(() => servers.find(server => server.id === selectedId), [servers, selectedId])
@@ -178,22 +167,33 @@ export function McpConnectionsButton(props: Props) {
     return needle === '' ? details : details.filter(tool => `${tool.name} ${tool.description} ${JSON.stringify(tool.inputSchema ?? {})}`.toLocaleLowerCase().includes(needle))
   }, [selected, toolQuery])
   const managedConnection = selected !== undefined && isBuiltInMcpConnection(selected.serverName)
-  const hasStartingServer = servers.some(server => server.runtimeState === 'starting')
+  const awaitingStatus = listError !== undefined || !servers.length || servers.some(server =>
+    server.runtimeState === 'starting' || server.runtimeState === 'discovering-tools' || server.toolDiscoveryState === 'pending')
 
   useLayoutEffect(() => {
     if (embedded && panelRef.current) return observeEmbeddedPanelSize(panelRef.current)
   }, [embedded])
 
-  const refresh = useCallback(async (preferredId?: string) => {
+  const refresh = useCallback(async () => {
     const version = ++refreshVersion.current
-    setError(undefined)
+    refreshing.current = true
     try {
       const next = await listMcpServers()
       if (version !== refreshVersion.current) return
-      const id = preferredId ?? selectedIdRef.current
-      applySelection(next, id)
+      setListError(undefined)
+      const id = selectedIdRef.current
+      // A delayed read can finish while the user is editing another connection.
+      if (edited.current && (id === undefined || id === NEW_SERVER || next.some(server => server.id === id))) {
+        setServers(next)
+      } else if (id === undefined && !next.length) {
+        setServers(next)
+      } else {
+        applySelection(next, id ?? next[0].id)
+      }
     } catch (reason) {
-      if (version === refreshVersion.current) setError(message(reason))
+      if (version === refreshVersion.current) setListError(message(reason))
+    } finally {
+      if (version === refreshVersion.current) refreshing.current = false
     }
   }, [applySelection, listMcpServers])
 
@@ -201,20 +201,14 @@ export function McpConnectionsButton(props: Props) {
     if (!open) return
     void refresh()
     let live = true
-    let reading = false
-    const readStatus = async () => {
-      if (reading) return
-      reading = true
-      try { const status = await props.getEnvironmentStatus(); if (live) setEnvironment(status) }
-      catch (reason) { if (live) setError(message(reason)) }
-      finally { reading = false }
-    }
-    void readStatus()
-    const timer = setInterval(() => void readStatus(), 3000)
     void getSciMasterCredentialStatus().then(status => { if (live) setSciMasterConfigured(status.configured) }).catch(reason => { if (live) setError(message(reason)) })
     void getRdatalinuxCredentialStatus().then(status => { if (live) setRdatalinuxConfigured(status.configured) }).catch(reason => { if (live) setError(message(reason)) })
-    return () => { live = false; clearInterval(timer) }
-  }, [getSciMasterCredentialStatus, getRdatalinuxCredentialStatus, open, refresh, props.getEnvironmentStatus])
+    return () => {
+      live = false
+      refreshVersion.current++
+      refreshing.current = false
+    }
+  }, [getSciMasterCredentialStatus, getRdatalinuxCredentialStatus, open, refresh])
 
   const saveRdatalinuxAuthorization = async () => {
     if (rdatalinuxAuthorization.trim() === '') return
@@ -232,13 +226,12 @@ export function McpConnectionsButton(props: Props) {
   }
 
   useEffect(() => {
-    if (!open || (!hasStartingServer && servers.length > 0)) return
-    // During the first remote handshake the list may briefly be unavailable;
-    // converge in the background so the tab does not stay on “new connection”
-    // or appear empty after the rest of Settings has already mounted.
-    const timer = window.setInterval(() => { void refresh() }, 30 * 60_000)
+    if (!open || busy || !awaitingStatus) return
+    const timer = window.setInterval(() => {
+      if (!refreshing.current) void refresh()
+    }, 3000)
     return () => window.clearInterval(timer)
-  }, [hasStartingServer, open, refresh, servers.length])
+  }, [awaitingStatus, busy, open, refresh])
 
   const saveSciMasterKey = async () => {
     if (sciMasterKey.trim() === '') return
@@ -268,30 +261,6 @@ export function McpConnectionsButton(props: Props) {
     } finally {
       setSciMasterBusy(false)
     }
-  }
-
-  const retryEnvironment = async () => {
-    const next = await props.retryEnvironment()
-    if (next !== undefined) setEnvironment(next)
-    await refresh()
-  }
-
-  const checkEnvironment = async () => {
-    const next = await props.checkEnvironment()
-    if (next !== undefined) setEnvironment(next)
-  }
-
-  const updateEnvironment = async () => {
-    setPythonBusy(true)
-    try { const next = await props.updateEnvironment(); if (next !== undefined) setEnvironment(next); await refresh() }
-    catch (reason) { setError(message(reason)) }
-    finally { setPythonBusy(false) }
-  }
-
-  const selectEnvironment = async () => {
-    const next = await props.selectEnvironment()
-    if (next !== undefined) setEnvironment(next)
-    await refresh()
   }
 
   useEffect(() => {
@@ -325,7 +294,9 @@ export function McpConnectionsButton(props: Props) {
       const saved = selectedId === NEW_SERVER
         ? await createMcpServer(input)
         : await updateMcpServer(selectedId, managedConnection ? { enabled: input.enabled, toolCallTimeoutMs: input.toolCallTimeoutMs, reconnect: input.reconnect, failOnStartupError: input.failOnStartupError, ...(selected?.serverName === 'zerowallrmcp' ? { envRefs: input.envRefs } : {}) } : input)
-      await refresh(saved.id)
+      // A confirmed create remains an edit even when the following list read fails.
+      applySelection([...servers.filter(server => server.id !== saved.id), saved], saved.id)
+      await refresh()
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -338,8 +309,8 @@ export function McpConnectionsButton(props: Props) {
     setBusy(true)
     setError(undefined)
     try {
-      const reloaded = await reloadMcpServer(selected.id)
-      await refresh(reloaded.id)
+      await reloadMcpServer(selected.id)
+      await refresh()
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -354,8 +325,8 @@ export function McpConnectionsButton(props: Props) {
     try {
       await removeMcpServer(deleteTarget.id)
       setDeleteTarget(undefined)
-      setSelectedId(NEW_SERVER)
-      await refresh(NEW_SERVER)
+      applySelection(servers.filter(server => server.id !== deleteTarget.id), NEW_SERVER)
+      await refresh()
     } catch (reason) {
       setError(message(reason))
       setDeleteTarget(undefined)
@@ -407,7 +378,7 @@ export function McpConnectionsButton(props: Props) {
         </div>
       </header>
       <div className={css.workspace}>
-        <label className={css.serverPicker}><span>{props.t('mcp.title')}</span><select aria-label={props.t('mcp.title')} value={selectedId ?? NEW_SERVER} onChange={event => {
+        <label className={css.serverPicker}><span>{props.t('mcp.title')}</span><select disabled={busy} aria-label={props.t('mcp.title')} value={selectedId ?? NEW_SERVER} onChange={event => {
           if (event.target.value === NEW_SERVER) chooseNew()
           else { const server = servers.find(item => item.id === event.target.value); if (server) choose(server) }
         }}>
@@ -415,10 +386,10 @@ export function McpConnectionsButton(props: Props) {
           {servers.map(server => <option key={server.id} value={server.id}>{server.name}</option>)}
         </select></label>
         <aside className={css.sidebar}>
-          <button className={`${css.serverRow} ${selectedId === NEW_SERVER ? css.selected : ''}`} type="button" onClick={chooseNew}>
+          <button className={`${css.serverRow} ${selectedId === NEW_SERVER ? css.selected : ''}`} type="button" disabled={busy} onClick={chooseNew}>
             <span className={css.serverIcon}><Plus size={16} /></span><span><strong>{props.t('mcp.new')}</strong><small>{props.t('mcp.transportHint')}</small></span>
           </button>
-          {servers.map(server => <button className={`${css.serverRow} ${selectedId === server.id ? css.selected : ''}`} type="button" key={server.id} onClick={() => choose(server)}>
+          {servers.map(server => <button className={`${css.serverRow} ${selectedId === server.id ? css.selected : ''}`} type="button" key={server.id} disabled={busy} onClick={() => choose(server)}>
             <span className={css.serverIcon}><ServerCog size={16} /></span>
             <span><strong>{server.name}</strong><small>{server.serverName}</small></span>
             <span className={`${css.statusDot} ${css[server.runtimeState]}`} title={statusText(server.runtimeState, props.t)} aria-label={statusText(server.runtimeState, props.t)} />
@@ -436,6 +407,7 @@ export function McpConnectionsButton(props: Props) {
           <div className={css.editorBody}>
           {selected?.runtimeError && <p className={css.error} role="alert">{selected.runtimeError}</p>}
           {(selected?.missingEnvironmentVariables.length ?? 0) > 0 && <p className={css.warning}>{props.t('mcp.missing', { names: selected?.missingEnvironmentVariables.join(', ') ?? '' })}</p>}
+          {listError && <p className={css.error} role="alert">{listError}</p>}
           {error && <p className={css.error} role="alert">{error}</p>}
           {managedConnection && <p className={css.warning}>{props.t('mcp.managedHelp')}</p>}
           {selected !== undefined && <section className={css.toolsCard} aria-label={props.t('mcp.availableTools')}>
@@ -468,6 +440,7 @@ export function McpConnectionsButton(props: Props) {
                {rdatalinuxConfigured && <button type="button" onClick={() => void clearRdatalinux()} disabled={rdatalinuxBusy}>清除</button>}
              </div>
           </section>}
+          <fieldset className={css.form} disabled={busy}>
           {selected !== undefined && <div className={css.settingRow}>
             <Toggle checked={draft.enabled} onChange={checked => setDraft({ ...draft, enabled: checked })} label={props.t('mcp.enabled')} />
           </div>}
@@ -506,6 +479,7 @@ export function McpConnectionsButton(props: Props) {
               <Toggle checked={draft.failOnStartupError} onChange={checked => setDraft({ ...draft, failOnStartupError: checked })} label={props.t('mcp.strictStartup')} />
             </div>
           </div>
+          </fieldset>
           </div>
           <footer className={css.footer}>
             {<button className={css.saveButton} type="button" onClick={() => void save()} disabled={busy}><Save size={17} /><span>{selected === undefined ? props.t('common.create') : props.t('common.save')}</span></button>}

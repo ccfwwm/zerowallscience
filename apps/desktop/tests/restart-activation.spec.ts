@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { businessGenerationDir, readBusinessUpdateState, sealBusinessGeneration, writeBusinessUpdateState } from '@deepseek-ai/dsh-app-boot'
+import { businessGenerationDir, readBusinessUpdateState, resetBusinessUpdate, sealBusinessGeneration, writeBusinessUpdateState } from '@deepseek-ai/dsh-app-boot'
 import { DesktopRestartActivation } from '../src/restart-activation.ts'
 import { readHostRuntimeState, writeHostRuntimeState } from '../src/host-runtime.ts'
 
@@ -57,6 +57,48 @@ it('recovers interruption between the two activation state writes', async () => 
   expect(restarted.pending).toBe(false)
   expect(readBusinessUpdateState(profile)?.active).toBe(original)
   expect(await readHostRuntimeState(root)).toMatchObject({ active: { path: 'bundled' }, lastFailure: { code: 'HOST_STARTUP_INTERRUPTED' } })
+})
+
+it('recovers to the installation when a legacy profile has no active generation and an obsolete previous id', async () => {
+  const { profile, candidate, activation } = await prepared()
+  writeBusinessUpdateState(profile, { schemaVersion: 1, phase: 'prepared', previous: randomUUID(), pending: candidate })
+  await activation.begin()
+  activation.activateBusiness()
+  await activation.rollback('HOST_BOOT_FAILED')
+  expect(readBusinessUpdateState(profile)).toEqual({ schemaVersion: 1, phase: 'restored', failed: candidate })
+  activation.activateBusiness()
+})
+
+it('keeps an interrupted legacy candidate out of a later Host rollback', async () => {
+  const { profile, original, candidate, activation } = await prepared()
+  writeBusinessUpdateState(profile, { schemaVersion: 1, phase: 'activating', active: candidate, previous: original })
+  await activation.begin()
+  activation.activateBusiness()
+  expect(readBusinessUpdateState(profile)).toMatchObject({ active: original, failed: candidate })
+  await activation.rollback('HOST_BOOT_FAILED')
+  expect(readBusinessUpdateState(profile)).toEqual({ schemaVersion: 1, phase: 'restored', active: original, failed: candidate })
+})
+
+it.each(['host failure', 'interrupted activation'])('blocks retry with an unsealed original generation after %s', async (failure) => {
+  const { root, profile, original, candidate, activation } = await prepared()
+  await activation.begin()
+  activation.activateBusiness()
+  await activateHost(root)
+  await rm(join(businessGenerationDir(profile, original), 'seal.json'))
+  const recovery = failure === 'host failure'
+    ? activation.rollback('HOST_BOOT_FAILED')
+    : new DesktopRestartActivation(root, profile).begin()
+  await expect(recovery).rejects.toMatchObject({ code: 'BUSINESS_RESTORE_INVALID' })
+  expect(readBusinessUpdateState(profile)).toMatchObject({ phase: 'restore-failed', active: original, failed: candidate })
+  expect((await readHostRuntimeState(root))?.active.path).toBe('bundled')
+  expect((await readHostRuntimeState(root))?.pending).toBeUndefined()
+  const restarted = new DesktopRestartActivation(root, profile)
+  await restarted.begin()
+  expect(() => { restarted.activateBusiness() }).toThrow()
+  resetBusinessUpdate(profile)
+  await restarted.begin()
+  restarted.activateBusiness()
+  expect(readBusinessUpdateState(profile)).toEqual({ schemaVersion: 1, phase: 'restored' })
 })
 
 it('replays a durable commit decision when power fails between confirmation writes', async () => {

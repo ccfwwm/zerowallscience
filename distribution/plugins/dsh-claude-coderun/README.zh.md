@@ -4,21 +4,23 @@
 
 ## 摘要
 
-插件内置 Anthropic Claude Agent SDK `0.3.330`。CLI 版本由独立配置管理。
+插件内置 Anthropic Claude Agent SDK `0.3.352`。CLI 版本由独立配置管理。
 
-保留定制 Claude CLI、原生会话恢复、权限、Skills 与 MCP 桥接及用量统计。打开插件配置页管理独立运行时、账号与模型；首次启用在后台自动检测和准备 CLI，不依赖 AI 云登录。
+登录 ZeroWall 后分别授权两个助手的分组，支持连续对话和单层协作。
 
 ## 使用
 
-ZeroWall Desktop 根据安装清单选择此包。打开「插件 → Claude Code 运行器」查看运行时状态、安装或更新 CLI，以及管理插件设置。在会话模式选择器中选择 Claude Code 即可在会话中使用它。ZeroWall Science 9.2 使用 DSH 0.4.1-alpha.1 和 Node.js 24.22.3。更新时保留已有配置与数据。
+在「设置 → 助手与协作」分别确认分组、模型和倍率，然后在会话模式中选择助手。优先显示已知倍率和助手专用分组，同类分组按倍率从低到高排列。可手选试用和免费分组。组内参考模型名称推荐。请求失败时不会自动切到其他分组。应用只在本机保存授权标识。切换账号、节点、分组、模型或倍率后需匹配对应授权。退出登录会清除授权。
 
 详细工作流及历史平台要求见[保留的迁移参考](migration-reference.md)。当前依赖版本以包清单为准。
 
-在 Claude Code 模式下，AI 云模型使用所选分组的 Sub2API Messages 接口（`POST /v1/messages`），也适用于标准模式中使用 OpenAI 或 Gemini 协议的模型。分组是否支持所选模型通过 Messages 调用，由网关决定。使用手动配置的提供方时，请选择 Anthropic Messages 路由。
+托管 Claude Code 使用分组的 Messages 接口，Codex 使用 Responses 接口。模型目录只能用于筛选，实际兼容性取决于网关。已有手动 Anthropic Messages 路由仍可用于 Claude Code。智能协作默认开启，助手可委派给另一位已授权的助手。必要的任务内容会发往对方分组，各组分别计费。关闭协作阻止新委派，在任务侧栏可单独停止已运行的委派。
+
+Codex 默认使用独立目录中的 0.180.0，配置项为 `codexVersion` 和 `codexStartupMs`（默认 45000 毫秒）。原生沙箱只读，写操作通过主机会话工具及其审批策略执行。主会话按原有授权和目录恢复，子任务使用临时线程。上次提交结果未知时请核对工作区并新建会话。
 
 新建 Claude Code 会话时，主对话和 Claude 子代理的 Prompt Cache 默认保留 `5m`。两项设置均可选择 `5m`、`1h` 或 `auto`。保存后对新会话生效，外部 TTL 覆盖仍优先。
 
-运行准备使用 Desktop 提供的独立 Node 与 pnpm 路径，不使用个人 Claude 安装。安装脚本的 PATH 优先使用内置 Node 目录；隔离依赖采用扁平目录，缩短 Windows 安装脚本所在的路径。插件 Config 默认 `version: 2.1.309`、`registry: https://registry.npmmirror.com` 和 `autoInstall: true`。数据目录默认为 `DSH_HOME/zerowall/claude-code/runtime`，可通过 `runtimeRoot` 或 `ZEROWALL_CLAUDE_RUNTIME_ROOT` 覆盖。状态刷新只执行限时版本探测，不安装或移动激活指针。自动准备、手动安装和会话启动共享任务；候选失败保留有效版本。退出时取消并等待安装进程树结束；明确卸载会持久化禁止自动安装的状态，手动安装可恢复。
+运行准备使用 Desktop 提供的独立 Node 与 pnpm 路径，不使用个人 Claude 安装。安装脚本的 PATH 优先使用内置 Node 目录；隔离依赖采用扁平目录，缩短 Windows 安装脚本所在的路径。插件 Config 默认 `version: 2.1.352`、`registry: https://registry.npmmirror.com` 和 `autoInstall: true`。数据目录默认为 `DSH_HOME/zerowall/claude-code/runtime`，可通过 `runtimeRoot` 或 `ZEROWALL_CLAUDE_RUNTIME_ROOT` 覆盖。状态刷新只执行限时版本探测，不安装或移动激活指针。自动准备、手动安装和会话启动共享任务；候选失败保留有效版本。退出时取消并等待安装进程树结束；明确卸载会持久化禁止自动安装的状态，手动安装可恢复。
 
 ## 开发
 

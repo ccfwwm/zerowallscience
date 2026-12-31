@@ -1,0 +1,121 @@
+.line, .summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 6px 10px;
+}
+
+.line {
+  justify-content: space-between;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: 1.5;
+}
+
+.summary, .action {
+  cursor: pointer;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  border-radius: 8px;
+  padding: 5px 8px;
+  text-align: start;
+}
+
+.summary {
+  flex: 1 1 240px;
+}
+
+.summary svg, .name {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.description {
+  flex: 1 1 100px;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.status {
+  border-radius: 6px;
+  padding: 2px 6px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.status[data-status="start"], .status[data-status="finished"] {
+  color: var(--dsw-alias-brand-primary);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.status[data-status="failed"], .card [role="alert"] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 16px;
+  overflow: auto;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: 1.6;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.card h3 {
+  margin: 0;
+  font-size: var(--dsh-content-font-size, 15px);
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.model {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.details summary {
+  padding-block: 3px;
+  cursor: pointer;
+}
+
+.details p {
+  margin: 6px 0;
+  color: var(--dsw-alias-label-primary);
+  white-space: pre-wrap;
+}
+
+.card .action {
+  border-color: var(--dsw-alias-border-l2);
+  justify-self: start;
+}
+
+.summary:hover, .action:enabled:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-brand-primary);
+}
+
+.summary:focus-visible, .action:focus-visible, .details summary:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+
+.action:disabled {
+  opacity: 0.65;
+  cursor: default;
+}

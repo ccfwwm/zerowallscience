@@ -31,7 +31,7 @@ import type {} from '@deepseek-ai/dsh-hmr'
 import type { ProfileContext, ProfileManifest, RuntimeResolution } from '@deepseek-ai/dsh-app-boot'
 import type { PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
 import { bundleManifest, readProfileRegistry, registryArguments, runProfilePnpm, saveManifest, viewProfilePackage } from './operations.ts'
-import { classifyInstallFailure } from './install-failure.ts'
+import { classifyInstallFailure, unavailableVersion } from './install-failure.ts'
 import { officialBundleInstallTarget } from './official-install-target.ts'
 import { dependencySpec, InvalidInstallSpecError, parseInstallSpec, pinnedGitOrigin, type ParsedInstallSpec } from './install-spec.ts'
 import { attributeFailure, normalizeRegistry, NPMMIRROR_REGISTRY, registryPlan } from './registry.ts'
@@ -1073,14 +1073,8 @@ export class PluginManager extends TypertRemoteService {
         throw new Error('Finish or repair the pending business update first')
       }
       const allowlist = readProfileOverrideAllowlist(this.profile.installAnchor)
-      const recorded = { ...readProfileManifest('dsh', this.profile.dir).dependencies, ...businessGenerationDependencies(this.profile.dir) }
-      const dependencies: Record<string, string> = {}
-      for (const existing of Object.keys(recorded).filter(packageName => allowlist.has(packageName))) {
-        const installed = bundleManifest(existing, this.profile.dir, this.profile.installAnchor)?.version
-        if (installed === undefined || semver.valid(installed) === null) throw new ManagementFailure('invalid-spec')
-        dependencies[existing] = installed
-      }
-      for (const target of targets) dependencies[target.name] = target.version
+      // npm need only resolve the requested changes. Unchanged overrides keep their original dependency trees.
+      const dependencies = Object.fromEntries(targets.map(target => [target.name, target.version]))
       const id = randomUUID()
       const directory = businessGenerationDir(this.profile.dir, id)
       mkdirSync(directory, { recursive: true })
@@ -1102,6 +1096,9 @@ export class PluginManager extends TypertRemoteService {
       result.packageResult = run
       if (stopped()) throw new InstallCancelledError()
       if (run.exitCode !== 0 || run.timedOut === true) throw new Error(run.output || `pnpm exited with ${String(run.exitCode)}; see ${run.logPath}`)
+      const installed = readProfileManifest('dsh', directory).dependencies
+      if (!installed || Object.keys(installed).length !== targets.length
+        || targets.some(target => installed[target.name] !== target.version)) throw new ManagementFailure('unexpected-package')
       validateBusinessRuntime(directory, runtime.entries)
       const active = new Map<string, ProfileManifest>()
       for (const dependency of allowlist) {
@@ -1121,7 +1118,7 @@ export class PluginManager extends TypertRemoteService {
       if (stopped()) throw new InstallCancelledError()
       control.phase = 'applying'
       validateLinkedUpdates(active, allowlist)
-      sealBusinessGeneration(this.profile.dir, id)
+      sealBusinessGeneration(this.profile.dir, id, state?.active)
       writeBusinessUpdateState(this.profile.dir, { ...state, schemaVersion: 1, pending: id, phase: 'prepared' })
       result.version = version
       result.bundle = name
@@ -1581,10 +1578,9 @@ export class PluginManager extends TypertRemoteService {
       })
       // A terminated run keeps its own kind even when pnpm trapped the signal and exited 0.
       if (result.exitCode === 0 && result.timedOut !== true) return result
-      return {
-        ...result,
-        kind: classifyInstallFailure({ log: result.output, ...result.timedOut === true ? { timedOut: true } : {} }),
-      }
+      const kind = classifyInstallFailure({ log: result.output, ...result.timedOut === true ? { timedOut: true } : {} })
+      const missing = kind === 'no-matching-version' ? unavailableVersion(result.output) : undefined
+      return { ...result, kind, ...missing === undefined ? {} : { unavailableVersion: missing } }
     } catch (error) {
       this.ownerContext.emit('plugin-manager/install-log',
         { ...identity,

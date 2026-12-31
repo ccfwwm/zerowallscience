@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Claude Code runner",
-    "description": "Run Claude Code with session recovery, permissions, Skills and MCP connections.",
+    "title": "Claude Code and Codex",
+    "description": "Choose an AI Cloud group for each assistant, resume chats and delegate independent tasks.",
     "detail": "plugin-detail.md"
   }
 }

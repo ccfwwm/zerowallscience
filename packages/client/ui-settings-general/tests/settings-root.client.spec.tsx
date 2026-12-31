@@ -425,12 +425,55 @@ describe('SettingsPanel close paths', () => {
 })
 
 describe('SettingsPanel navigation', () => {
+  it('filters sections without changing the page, clears on Escape, and opens the first match on Enter', () => {
+    mount()
+    openPanel()
+    const search = screen.getByRole('searchbox', { name: 'Search sections' })
+    fireEvent.change(search, { target: { value: 'missing' } })
+    expect(screen.getByText('No matching sections')).toBeTruthy()
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+    fireEvent.keyDown(search, { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'General' })).toBeTruthy()
+    fireEvent.change(search, { target: { value: 'ＭＯＤ' } })
+    expect(screen.queryByRole('button', { name: 'General' })).toBeNull()
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(screen.getByTestId('section-models')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'General' })).toBeTruthy()
+    const selected = screen.getByRole('button', { name: 'Models' })
+    expect(scrollIntoView.mock.instances.at(-1)).toBe(selected)
+    scrollIntoView.mockClear()
+    fireEvent(window, new Event('resize'))
+    expect(scrollIntoView.mock.instances.at(-1)).toBe(selected)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    scrollIntoView.mockClear()
+    fireEvent(window, new Event('resize'))
+    expect(scrollIntoView).not.toHaveBeenCalled()
+  })
+
   it('projects rows, marks the first active, and renders only that section', () => {
     mount()
     openPanel()
     expect(screen.getByRole('button', { name: 'General' }).getAttribute('aria-current')).toBe('true')
     expect(screen.getByRole('button', { name: 'Models' }).getAttribute('aria-current')).toBeNull()
     expect(screen.getByTestId('section-general')).toBeTruthy()
+  })
+
+  it('groups sync and data with updates and reuses its refresh icon', () => {
+    mount({ rows: [
+      { id: 'general', order: 0, label: 'General' },
+      { id: 'zerowall-sync', order: 85, label: 'Sync and data' },
+      { id: 'updates', order: 100, label: 'Updates' },
+    ] })
+    openPanel()
+    const sync = screen.getByRole('button', { name: 'Sync and data' })
+    const updates = screen.getByRole('button', { name: 'Updates' })
+    expect(sync.previousElementSibling?.textContent).toBe('System')
+    expect(sync.nextElementSibling).toBe(updates)
+    const glyph = sync.querySelector('svg')?.getAttribute('data-icon')
+    expect(glyph).toBeTruthy()
+    expect(glyph).toBe(updates.querySelector('svg')?.getAttribute('data-icon'))
+    fireEvent.click(sync)
+    expect(screen.getByTestId('section-zerowall-sync')).toBeTruthy()
   })
 
   it('gives every section a nav glyph, distinct for the ids the shell knows', () => {

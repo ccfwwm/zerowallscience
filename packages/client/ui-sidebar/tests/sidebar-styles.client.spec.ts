@@ -56,7 +56,7 @@ function reducedMotion(): string {
 
 describe('SidebarRoot.module.css', () => {
   it('uses a compact expanded navigation gap without shrinking the collapsed rail spacing', () => {
-    expect(declarations('.panelList')?.get('gap')).toBe('2px')
+    expect(declarations('.panelList')?.get('gap')).toBe('3px')
     expect(declarations('.collapsed .panelList')?.get('gap')).toBe('12px')
   })
 
@@ -72,29 +72,28 @@ describe('SidebarRoot.module.css', () => {
     expect(declarations('.collapsed .panelRow')?.get('padding')).toBe('0')
   })
 
-  it('owns a shared scrollport whose gaps scroll away', () => {
+  it('reserves the entire viewport below the fixed navigation for the workspace', () => {
     const root = declarations('.root')
     const scrollport = declarations('.scrollArea')
     expect(root?.get('--dsh-sidebar-inline-padding')).toBe('8px')
     expect(root?.get('--dsh-sidebar-row-padding')).toBe('12px')
-    expect(root?.get('--dsh-sidebar-label-gap')).toBe('6px')
+    expect(root?.get('--dsh-sidebar-label-gap')).toBe('9px')
     expect(root?.get('--dsh-sidebar-paint-inset')).toBe('3px')
     expect(root?.get('padding')).toBe('6px var(--dsh-sidebar-inline-padding)')
     expect(declarations('.scrollRegion')?.get('min-height')).toBe('0')
     expect(declarations('.root:not(.collapsed) .scrollRegion')?.get('container-type')).toBe('size')
     expect(declarations('.scrollRegion')?.get('container-type')).toBeUndefined()
     expect(scrollport?.get('display')).toBe('grid')
-    expect(scrollport?.get('overflow-y')).toBe('auto')
-    expect(scrollport?.get('overflow-x')).toBe('hidden')
+    expect(scrollport?.get('overflow')).toBe('hidden')
     expect(scrollport?.get('grid-template-columns')).toBe('4px minmax(0, 1fr) calc(var(--dsh-sidebar-inline-padding) - 2px)')
-    expect(scrollport?.get('grid-template-rows')).toBe('8px max-content 2px max-content')
+    expect(scrollport?.get('grid-template-rows')).toBe('minmax(0, 1fr)')
     expect(declarations('.scrollRegion')?.get('margin-top')).toBe('4px')
     expect(declarations('.collapsed .scrollRegion')?.get('margin-top')).toBe('0')
     expect(scrollport?.get('margin-left')).toBe('-4px')
     expect(scrollport?.get('margin-right')).toBe('calc(2px - var(--dsh-sidebar-inline-padding))')
     expect(scrollport?.get('scroll-padding-block')).toBeUndefined()
-    expect(declarations('.panelList')?.get('grid-row')).toBe('2')
-    expect(declarations('.regionArea')?.get('grid-row')).toBe('4')
+    expect(declarations('.panelList')?.get('grid-row')).toBeUndefined()
+    expect(declarations('.regionArea')?.get('grid-row')).toBe('1')
     expect(declarations('.regionArea')?.get('overflow')).toBeUndefined()
     expect(declarations('.regionArea')?.get('margin-right')).toBeUndefined()
     expect(declarations('.regionArea')?.get('flex')).toBeUndefined()
@@ -107,11 +106,13 @@ describe('SidebarRoot.module.css', () => {
     expect(declarations('.collapsed .scrollArea')?.get('margin')).toBe('0')
   })
 
-  it('hides the expanded viewport scrollbar and publishes its scroll state to the section', () => {
-    const expanded = declarations('.root:not(.collapsed) .scrollArea')
-    expect(expanded?.get('container-type')).toBe('scroll-state')
-    expect(expanded?.get('scrollbar-width')).toBe('none')
-    expect(declarations('.root:not(.collapsed) .scrollArea::-webkit-scrollbar')?.get('display')).toBe('none')
+  it('scrolls excess navigation buttons independently on short displays', () => {
+    const navigation = declarations('.panelList')
+    expect(navigation?.get('max-height')).toBe('min(34dvh, 44%)')
+    expect(navigation?.get('overflow-y')).toBe('auto')
+    expect(navigation?.get('flex')).toBe('none')
+    expect(declarations('.collapsed .panelList')?.get('width')).toBe(declarations('.collapsed .panelRow')?.get('width'))
+    expect(declarations('.collapsed .footArea')?.get('width')).toBe('36px')
   })
 
   it('keeps the reviewed expanded spacing separate from rail and caption controls', () => {
@@ -199,11 +200,11 @@ describe('SidebarRoot.module.css', () => {
   })
 
   it('keeps full-size brand artwork with a compact mark-to-name gap', () => {
-    expect(declarations('.brandIdentity')?.get('gap')).toBe('5px')
+    expect(declarations('.brandIdentity')?.get('gap')).toBe('8px')
     expect(declarations('.brandIdentity')?.get('height')).toBe('24px')
     expect(declarations('.brandName')?.get('height')).toBe('24px')
     expect(declarations('.brandName')?.get('line-height')).toBe('24px')
-    expect(declarations('.brandName')?.get('font-size')).toBe('18px')
+    expect(declarations('.brandName')?.get('font-size')).toBe('17px')
     expect(declarations('.fallbackBrandName')?.get('font-size')).toBe('17px')
     expect(declarations('.fallbackBrandName')?.get('white-space')).toBe('nowrap')
   })

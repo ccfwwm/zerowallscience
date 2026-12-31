@@ -3,6 +3,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { realpath } from 'node:fs/promises'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
+import { createHash, randomUUID } from 'node:crypto'
 import type { Socket } from 'node:net'
 import { join, resolve } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
@@ -14,6 +15,7 @@ import {
   boot, composeEntries, initProfile, loadProfileDirectory, readProfilePatches, readProfileManifest,
   reconcileProfilePatches, PluginPackages, readPluginMeta, getDshRuntimeVersion,
   readBusinessUpdateState, writeBusinessUpdateState, activateBusinessUpdate, confirmBusinessUpdate,
+  businessGenerationDir, sealBusinessGeneration, resolveBundleDir, restoreBusinessUpdate,
   type ProfileContext, type RuntimeResolution,
 } from '@deepseek-ai/dsh-app-boot'
 import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG } from '@deepseek-ai/dsh-official-bundles'
@@ -2462,6 +2464,198 @@ it('prepares a shipped business update without changing the running version or u
   expect((await manager.listBundles()).find(pkg => pkg.name === 'extra')?.version).toBe('1.0.0')
   expect(ctx.get('managedProbe')).toBe(true)
   expect((await manager.updateBundle('extra', '1.2.0', { registry: MIRROR })).result.application).toBe('failed')
+})
+
+it('updates free search through pnpm after a desktop upgrade and restores an unmodified legacy profile after interruption', async () => {
+  const pnpm = fileURLToPath(new URL('../../../../apps/desktop/node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
+  const env: Record<string, string> = {}
+  const { manager, dir, bundle, profile } = await fixture('startup', false, undefined, {}, {
+    command: process.execPath, args: ['--expose-internals', pnpm], env,
+  })
+  const { home, installAnchor } = profile
+  Object.assign(env, {
+    HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
+    XDG_CACHE_HOME: join(home, 'cache'), XDG_CONFIG_HOME: join(home, 'config'), XDG_DATA_HOME: join(home, 'data'),
+    PNPM_HOME: join(home, 'pnpm'), npm_config_userconfig: join(home, '.npmrc'), npm_config_globalconfig: join(home, 'global.npmrc'),
+    CI: 'true', NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1',
+  })
+  const search = 'dsh-free-search'
+  const mcp = '@zerowall/dsh-plugin-mcp'
+  const dependencies = { [search]: '1.7.9', [mcp]: '0.3.0' }
+  const install = (root: string, name: string, version: string) => {
+    bundle(name, [], root)
+    writeFileSync(join(root, 'node_modules', name, 'package.json'), JSON.stringify({ name, version, dsh: BUNDLE }))
+  }
+  const installation = JSON.stringify({ name: 'installation', dependencies, dsh: { installation: { profileOverrides: [search, mcp] } } })
+  const previous = join(home, 'desktop-9.3.1')
+  for (const [name, version] of Object.entries(dependencies)) install(previous, name, version)
+  writeFileSync(join(previous, 'package.json'), installation)
+  install(dir, mcp, '0.2.1')
+  const manifest = readProfileManifest('test', dir)
+  manifest.dependencies = { ...manifest.dependencies, [mcp]: '0.2.1' }
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+  expect(resolveBundleDir('test', mcp, join(previous, 'package.json'), dir)).toBe(join(previous, 'node_modules', mcp))
+  const before = readFileSync(join(dir, 'package.json'), 'utf8')
+  expect(readBusinessUpdateState(dir)).toBeUndefined()
+  // 9.3.2 keeps both bundled versions. The old profile still records MCP 0.2.1.
+  for (const [name, version] of Object.entries(dependencies)) install(home, name, version)
+  writeFileSync(installAnchor, installation)
+  expect(activateBusinessUpdate(dir)).toBe(false)
+
+  const pack = async (version: string, requires: Record<string, string>) => {
+    const published = join(home, version)
+    mkdirSync(published)
+    const entry = { name: search, version, dependencies: requires, dsh: BUNDLE }
+    writeFileSync(join(published, 'package.json'), JSON.stringify(entry))
+    writeFileSync(join(published, 'cordis.patch.yml'), '[]\n')
+    await execa(process.execPath, ['--expose-internals', pnpm, 'pack', '--config.offline=true'],
+      { cwd: published, env: { ...env, PATH: process.env.PATH }, extendEnv: false })
+    const filename = search + '-' + version + '.tgz'
+    const tarball = readFileSync(join(published, filename))
+    return { entry, path: '/' + search + '/-/' + filename, tarball, integrity: 'sha512-' + createHash('sha512').update(tarball).digest('base64') }
+  }
+  const valid = await pack('1.8.0', {})
+  const invalid = await pack('1.8.1', { [mcp]: '0.3.0' })
+  const releases = [valid, invalid]
+  const requests: string[] = []
+  const server = createServer((request, response) => {
+    const path = decodeURIComponent(request.url ?? '')
+    requests.push(path)
+    const release = releases.find(item => item.path === path)
+    if (release !== undefined) {
+      response.writeHead(200, { 'content-type': 'application/octet-stream' })
+      response.end(release.tarball)
+    } else if (path === '/' + search) {
+      const versions = Object.fromEntries(releases.map(({ entry, path, integrity }) =>
+        [entry.version, { ...entry, dist: { tarball: new URL(path, registry).href, integrity } }]))
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ name: search, 'dist-tags': { latest: valid.entry.version }, versions,
+        time: { '1.8.0': '2025-01-01T00:00:00.000Z', '1.8.1': '2025-01-02T00:00:00.000Z' } }))
+    } else if (path === '/' + mcp) {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ name: mcp, 'dist-tags': { latest: '0.2.1' }, versions: { '0.2.1': { name: mcp, version: '0.2.1' } } }))
+    } else {
+      response.writeHead(404, { 'content-type': 'application/json' })
+      response.end('{"error":"Not found"}')
+    }
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  onTestFinished(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => { server.close((error) => { if (error) reject(error); else resolve() }) })
+  })
+  const address = server.address()
+  if (address === null || typeof address === 'string') throw new Error('registry did not bind a TCP port')
+  const registry = 'http://127.0.0.1:' + String(address.port) + '/'
+  env.npm_config_registry = registry
+  const result = await manager.updateBundle(search, valid.entry.version, { registry })
+  expect(result, JSON.stringify({ requests, result })).toMatchObject({
+    from: '1.7.9', to: valid.entry.version, result: { application: 'restart-required', packageResult: { exitCode: 0 } },
+  })
+  expect(new Set(requests)).toEqual(new Set(['/' + search, valid.path]))
+  const pending = readBusinessUpdateState(dir)?.pending
+  const version = (name: string) => readProfileManifest('test', resolveBundleDir('test', name, installAnchor, dir)).version
+  expect(version(search)).toBe('1.7.9')
+  expect(activateBusinessUpdate(dir)).toBe(true)
+  expect(version(search)).toBe('1.8.0')
+  expect(version(mcp)).toBe('0.3.0')
+  expect(activateBusinessUpdate(dir)).toBe(true)
+  expect(readBusinessUpdateState(dir)).toEqual({ schemaVersion: 1, phase: 'restored', failed: pending })
+  expect(version(search)).toBe('1.7.9')
+  expect(version(mcp)).toBe('0.3.0')
+  const failed = await manager.updateBundle(search, invalid.entry.version, { registry })
+  expect(failed.result.application, JSON.stringify({ requests, failed })).toBe('failed')
+  expect(requests).toContain('/' + mcp)
+  expect(failed.result.packageResult?.output).toContain('ERR_PNPM_NO_MATCHING_VERSION')
+  expect(readBusinessUpdateState(dir)).toEqual({ schemaVersion: 1, phase: 'restored', failed: pending })
+  expect(version(search)).toBe('1.7.9')
+  const retried = await manager.updateBundle(search, valid.entry.version, { registry })
+  expect(retried.result.application).toBe('restart-required')
+  expect(activateBusinessUpdate(dir)).toBe(true)
+  confirmBusinessUpdate(dir, true)
+  expect(readBusinessUpdateState(dir)?.phase).toBe('verified')
+  expect(version(search)).toBe('1.8.0')
+  expect(version(mcp)).toBe('0.3.0')
+  expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
+}, 30_000)
+
+it('updates one package without re-fetching bundled, local or previously updated plugins', async () => {
+  const { manager, dir, bundle, profile } = await fixture()
+  const search = 'dsh-free-search'
+  const mcp = '@zerowall/dsh-plugin-mcp'
+  const cloud = '@zerowall/dsh-plugin-ai-cloud'
+  const versions = { [search]: '1.7.9', [mcp]: '0.3.0', [cloud]: '0.3.0', local: '1.0.0' }
+  const install = (root: string, name: string, version: string) => {
+    bundle(name, [], root)
+    const location = join(root, 'node_modules', name)
+    writeFileSync(join(location, 'package.json'), JSON.stringify({ ...readProfileManifest('test', location), version }))
+  }
+  for (const [name, version] of Object.entries(versions)) install(profile.home, name, version)
+  writeFileSync(profile.installAnchor, JSON.stringify({ name: 'installation', dependencies: versions,
+    dsh: { installation: { profileOverrides: Object.keys(versions) } } }))
+  const old = randomUUID()
+  const active = businessGenerationDir(dir, old)
+  install(active, mcp, '0.2.1')
+  install(active, cloud, '0.3.1')
+  writeFileSync(join(active, 'package.json'), JSON.stringify({ dependencies: { [mcp]: '0.2.1', [cloud]: '0.3.1' } }))
+  sealBusinessGeneration(dir, old)
+  writeBusinessUpdateState(dir, { schemaVersion: 1, active: old, previous: randomUUID(), phase: 'verified' })
+  expect(activateBusinessUpdate(dir)).toBe(false)
+  install(dir, 'local', '1.1.0')
+  const manifest = readProfileManifest('test', dir)
+  manifest.dependencies = { ...manifest.dependencies, local: 'file:../local.tgz' }
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+  const before = readFileSync(join(dir, 'package.json'), 'utf8')
+  viewAnswers(spec => spec === search + '@1.8.0' ? { name: search, version: '1.8.0', dsh: BUNDLE }
+    : { exitCode: 1, stdout: '', stderr: 'ERR_PNPM_NO_MATCHING_VERSION', timedOut: false })
+  const pnpm = vi.spyOn(operations, 'runProfilePnpm').mockImplementation(async (candidate, args) => {
+    expect(args).toContain('--registry=' + MIRROR)
+    expect(readProfileManifest('test', candidate.dir!).dependencies).toEqual({ [search]: '1.8.0' })
+    install(candidate.dir!, search, '1.8.0')
+    return { exitCode: 0, output: '', truncated: false, logPath: '/install.log' }
+  })
+  onTestFinished(() => { pnpm.mockRestore() })
+  expect(await manager.updateBundle(search, '1.8.0', { registry: MIRROR }))
+    .toMatchObject({ from: '1.7.9', to: '1.8.0', result: { application: 'restart-required' } })
+  expect(activateBusinessUpdate(dir)).toBe(true)
+  const location = (name: string) => resolveBundleDir('test', name, profile.installAnchor, dir)
+  expect(readProfileManifest('test', location(search)).version).toBe('1.8.0')
+  expect(location(mcp)).toBe(join(profile.home, 'node_modules', mcp))
+  expect(location(cloud)).toBe(join(active, 'node_modules', cloud))
+  expect(location('local')).toBe(join(dir, 'node_modules', 'local'))
+  restoreBusinessUpdate(dir)
+  expect(readBusinessUpdateState(dir)?.active).toBe(old)
+  expect(readProfileManifest('test', location(search)).version).toBe('1.7.9')
+  expect(location(cloud)).toBe(join(active, 'node_modules', cloud))
+  expect(location('local')).toBe(join(dir, 'node_modules', 'local'))
+  expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
+})
+
+it('does not substitute a missing dependency or accept other direct packages from a candidate install', async () => {
+  const { manager, dir, bundle, profile } = await fixture()
+  bundle('extra', [], profile.home)
+  writeFileSync(profile.installAnchor, JSON.stringify({ name: 'installation', dependencies: { extra: '1.0.0' },
+    dsh: { installation: { profileOverrides: ['extra'] } } }))
+  viewAnswers(extraRegistry)
+  const before = readFileSync(join(dir, 'package.json'), 'utf8')
+  const output = 'ERR_PNPM_NO_MATCHING_VERSION No matching version found for @zerowall/dsh-plugin-mcp@0.3.0 while fetching it'
+  const pnpm = vi.spyOn(operations, 'runProfilePnpm')
+    .mockResolvedValueOnce({ exitCode: 1, output, truncated: false, logPath: '/install.log' })
+    .mockImplementationOnce(async (candidate) => {
+      const manifest = readProfileManifest('test', candidate.dir!)
+      manifest.dependencies = { extra: '1.2.0', unexpected: '1.0.0' }
+      writeFileSync(join(candidate.dir!, 'package.json'), JSON.stringify(manifest))
+      return { exitCode: 0, output: '', truncated: false, logPath: '/install.log' }
+    })
+  onTestFinished(() => { pnpm.mockRestore() })
+  const update = () => manager.updateBundle('extra', '1.2.0', { registry: MIRROR })
+  expect((await update()).result).toMatchObject({ application: 'failed', changed: false,
+    packageResult: { kind: 'no-matching-version', unavailableVersion: '@zerowall/dsh-plugin-mcp@0.3.0' } })
+  expect(pnpm).toHaveBeenCalledOnce()
+  expect((await update()).result).toMatchObject({ application: 'failed', changed: false, error: { code: 'unexpected-package' } })
+  expect(readBusinessUpdateState(dir)).toBeUndefined()
+  expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
 })
 
 it('refuses a candidate that installs another runtime instance and keeps the active profile intact', async () => {

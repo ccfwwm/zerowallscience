@@ -135,17 +135,17 @@ export class AiCloudLlmController {
     // in the broker and are returned only for the immediate tool call.
     this.ctx.provide('zerowallMcpRouteResolver', {
       resolve: async (provider: string, model: string): Promise<BiomniRouteDetails | undefined> => {
-        if (!provider.startsWith(ROUTE_PREFIX)) return undefined
+        if (!provider.startsWith(ROUTE_PREFIX) || !this.verified.get(provider)?.has(model)) return undefined
         const profile = this.profiles.get(provider)
         if (profile === undefined) return undefined
         let apiKey: string | undefined
         try {
-          apiKey = await this.routeCredential(provider)
+          apiKey = await this.routeCredential(provider, model)
         } catch {
           // Route metadata remains useful while the secret store is unavailable.
         }
         const current = this.profiles.get(provider)
-        if (!current || current.baseURL !== profile.baseURL || current.api !== profile.api) return undefined
+        if (!current || !this.verified.get(provider)?.has(model) || current.baseURL !== profile.baseURL || current.api !== profile.api) return undefined
         return {
           provider,
           model,
@@ -160,22 +160,27 @@ export class AiCloudLlmController {
     // the provider-agnostic resolver (and so lazy account refresh remains in
     // the account boundary).
     this.ctx.provide('zerowallAiCloudCredentialResolver', {
-      resolve: (provider: string, _model: string) => this.routeCredential(provider),
+      resolve: (provider: string, model: string) => this.routeCredential(provider, model),
     } as never)
   }
 
   private accountOwner?: string
   private accountGeneration = 0
+  private accountRevision?: number
+  private readonly verified = new Map<string, Set<string>>()
 
-  private async routeCredential(provider: string): Promise<string | undefined> {
+  private async routeCredential(provider: string, model?: string): Promise<string | undefined> {
     const profile = this.profiles.get(provider)
     if (!profile || !provider.startsWith(ROUTE_PREFIX)) return undefined
     const generation = this.accountGeneration
     const active = () => {
       const current = this.profiles.get(provider)
-      return generation === this.accountGeneration && current !== undefined
+      const available = this.verified.get(provider)
+      return this.accountRevision === this.ctx.get('zerowallAccount')?.identityRevision?.()
+        && available !== undefined && (model === undefined || available.has(model)) && generation === this.accountGeneration && current !== undefined
         && current.api === profile.api && current.baseURL === profile.baseURL
     }
+    if (!active()) return undefined
     const name = KEY_PREFIX + groupIdOf(provider)
     let key = (await this.secrets.get(name))?.trim()
     if (!key && active()) {
@@ -221,7 +226,9 @@ export class AiCloudLlmController {
    */
   async update(snapshot: AiCloudAccountSnapshot, discovered = true): Promise<void> {
     const owner = accountKey(snapshot)
-    if (owner !== this.accountOwner) {
+    const revision = this.ctx.get('zerowallAccount')?.identityRevision?.()
+    if (owner !== this.accountOwner || revision !== this.accountRevision) {
+      this.accountRevision = revision
       this.accountGeneration++
       this.accountOwner = owner
       this.credentialRefresh = undefined
@@ -231,6 +238,13 @@ export class AiCloudLlmController {
     const chatModels = snapshot.models.filter(model => model.capability !== 'image-generation' && model.capability !== 'media')
     const next = snapshot.status === 'signedIn' ? managedProfiles(chatModels, this.promptCacheTtl) : new Map<string, ResolvedPiAiProviderProfile>()
     this.profiles = next
+    this.verified.clear()
+    for (const route of chatModels) {
+      if (route.stale || !next.has(route.providerId)) continue
+      const models = this.verified.get(route.providerId) ?? new Set<string>()
+      models.add(route.modelId)
+      this.verified.set(route.providerId, models)
+    }
     const routes = [...next.keys()]
     if (this.registration === undefined) {
       if (routes.length === 0) {
@@ -290,7 +304,8 @@ export class AiCloudLlmController {
     const reasoningEffort = reasoning?.defaultEffort
     const selection = { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) }
     if (sameSelection(defaults.currentSelection(), selection)) return
-    if (this.profiles !== profiles || !sameSelection(defaults.currentSelection(), selected)) throw new Error('ACCOUNT_STATE_CHANGED')
+    if (this.profiles !== profiles || !sameSelection(defaults.currentSelection(), selected)
+      || this.accountRevision !== this.ctx.get('zerowallAccount')?.identityRevision?.()) throw new Error('ACCOUNT_STATE_CHANGED')
     await defaults.saveSelection(selection)
     if (!sameSelection(defaults.currentSelection(), selection)) throw new Error('CLOUD_DEFAULT_NOT_SAVED')
     this.ctx.emit('llm/models-updated', provider)
@@ -330,18 +345,20 @@ export function apply(ctx: Context, config: Config): void {
   const secrets = new DshSecretStore(ctx.credentials)
   const controller = new AiCloudLlmController(ctx, { secrets, promptCacheTtl: config.promptCacheTtl })
   ctx.provide('zerowallCloudDefaults', controller)
-  let accountIdentityKnown = false, accountOwner: string | undefined
+  const account = ctx.get('zerowallAccount')!
+  let accountIdentityKnown = false, accountOwner: string | undefined, accountRevision: number | undefined
   const rememberAccount = (snapshot: AiCloudAccountSnapshot) => {
     accountIdentityKnown = true
     accountOwner = accountKey(snapshot)
+    accountRevision = account.identityRevision?.()
   }
   ctx.on('zerowall/account-updated', (snapshot, discovered) => {
     const previousOwner = accountOwner
+    const previousRevision = accountRevision
     rememberAccount(snapshot)
-    if (discovered !== true && previousOwner === accountOwner && accountOwner) return
+    if (discovered !== true && previousOwner === accountOwner && accountOwner && previousRevision === accountRevision) return
     return controller.update(snapshot, discovered === true)
   })
-  const account = ctx.get('zerowallAccount') as { cached(): Promise<AiCloudAccountSnapshot> }
   const initialAccount = account.cached().then((snapshot) => {
     // A login, logout or gateway publication is newer than this bootstrap
     // request. Its late response must not restore an earlier owner or routes.
@@ -349,12 +366,11 @@ export function apply(ctx: Context, config: Config): void {
     rememberAccount(snapshot)
     return controller.update(snapshot, false)
   })
-  const media = new AiCloudMediaService(ctx.get('zerowallAccount')!, secrets)
+  const media = new AiCloudMediaService(account, secrets)
   ctx.provide('zerowallMedia', media)
   void initialAccount
-    .catch((error: unknown) => {
-      ctx.logger.warn('ZeroWall AI Cloud model routes could not be restored.')
-      ctx.logger.warn(error)
+    .catch(() => {
+      ctx.logger.warn('ZeroWall AI Cloud model routes could not be restored. Refresh the account model list.')
     })
 }
 

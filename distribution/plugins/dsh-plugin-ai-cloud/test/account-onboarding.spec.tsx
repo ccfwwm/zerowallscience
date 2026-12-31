@@ -3,6 +3,7 @@ import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AiCloudAccountButton, type AiCloudAccountView } from '../src/account/client/AiCloudAccountButton.js'
+import { SyncSettings } from '../src/account/client/CloudSync.js'
 import { AccountSurface } from '../src/account/client/account-surface.js'
 import { zh } from '../src/account/client/locales.js'
 
@@ -30,6 +31,28 @@ function actions(getAccount: Props['getAccount']): Props {
     listOrders: vi.fn(async () => []), createOrder: vi.fn(), getOrder: vi.fn(), verifyOrder: vi.fn(),
   }
 }
+it('opens Sync and data without network access and shares explicit balance and model commands', async () => {
+  const surface = new AccountSurface()
+  const sync = vi.fn(async () => undefined), balance = vi.fn(), open = vi.fn()
+  await act(async () => root.render(<SyncSettings surface={surface} t={actions(async () => signedOut).t}
+    sync={sync} balance={balance} open={open} sections={[{ id: 'updates', title: 'Updates' }]} />))
+  expect(container.textContent).toContain(zh['account.syncLocal'])
+  expect(sync).not.toHaveBeenCalled()
+  expect(balance).not.toHaveBeenCalled()
+  await click(zh['account.login'])
+  expect(open).toHaveBeenCalledWith('zerowall-account')
+  await act(async () => surface.update('account', signedIn(5, 'stale')))
+  expect(container.textContent).toContain(zh['account.balanceFailed'])
+  await click(zh['account.refreshAccount'])
+  expect(balance).toHaveBeenCalledOnce()
+  await click(zh['account.modelsSync'])
+  expect(sync).toHaveBeenCalledWith(false)
+  await click(zh['account.syncOpen'])
+  expect(open).toHaveBeenCalledWith('updates')
+  await act(async () => surface.update('account', signedOut))
+  expect(container.textContent).not.toContain(zh['account.balanceFailed'])
+})
+
 const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('button')]
 async function click(text: string) {
   const button = buttons().find(node => node.textContent === text)
@@ -84,7 +107,7 @@ describe('AI Cloud startup and sidebar balance', () => {
     await act(async () => root.render(<AiCloudAccountButton {...actions(async () => signedIn(20))} />))
     await act(async () => document.querySelector<HTMLButtonElement>('[data-zerowall-footer-action]')!.click())
     const tabs = [...document.querySelectorAll('nav button')].map(tab => tab.textContent)
-    expect(tabs).toHaveLength(3)
+    expect(tabs).toHaveLength(4)
     expect(tabs).toMatchSnapshot('account tabs')
   })
 
@@ -206,17 +229,90 @@ describe('AI Cloud startup and sidebar balance', () => {
     expect(document.querySelector('dialog')).toBeNull()
   })
 
-  it('refreshes saved login and models from the account header without creating a payment', async () => {
-    const props = actions(async () => signedIn(20, 'stale'))
-    props.savedLogin = vi.fn(async () => ({ email: 'test@example.com', password: 'fixture-only', baseUrl: 'https://code.aicodeme.xyz', rememberPassword: true as const }))
-    props.refreshModelCatalog = vi.fn(async () => {})
+  it('refreshes funds without authenticating, syncing models or creating an order', async () => {
+    const read = vi.fn(async () => signedIn(20, 'stale'))
+    const props = actions(read)
     await act(async () => root.render(<AiCloudAccountButton {...props} />))
     await act(async () => document.querySelector<HTMLButtonElement>('[data-zerowall-footer-action]')!.click())
-    await click('刷新账户与模型')
-    expect(props.relogin).toHaveBeenCalledTimes(1)
-    expect(props.refreshModelCatalog).toHaveBeenCalledTimes(1)
+    read.mockResolvedValueOnce(signedIn(47))
+    await click('刷新余额')
+    expect(document.body.textContent).toContain('47.00 CNY')
+    expect(props.relogin).not.toHaveBeenCalled()
+    expect(props.discoverModels).not.toHaveBeenCalled()
     expect(props.createOrder).not.toHaveBeenCalled()
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(props.listOrders).not.toHaveBeenCalled()
+  })
+
+  it('offers the saved account without filling a password and clears it only on request', async () => {
+    const props = actions(async () => signedOut)
+    props.savedLogin = vi.fn(async () => ({ email: 'test@example.com', baseUrl: 'https://code.aicodeme.xyz', rememberPassword: true as const }))
+    await act(async () => root.render(<AiCloudAccountButton {...props} />))
+    expect(document.body.textContent).toContain('t•••@example.com')
+    expect(document.querySelector('input[type=password]')).toBeNull()
+    expect(props.relogin).not.toHaveBeenCalled()
+    await click(zh['account.forgetLogin'])
+    expect(props.forgetLogin).toHaveBeenCalledOnce()
+    expect(document.querySelector<HTMLInputElement>('input[type=password]')?.value).toBe('')
+    expect(document.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(false)
+  })
+
+  it('continues via the host saved login without resubmitting a password', async () => {
+    const props = actions(async () => signedOut)
+    props.savedLogin = vi.fn(async () => ({ email: 'test@example.com', baseUrl: 'https://code.aicodeme.xyz', rememberPassword: true as const }))
+    await act(async () => root.render(<AiCloudAccountButton {...props} />))
+    await click(zh['account.relogin'])
+    expect(props.relogin).toHaveBeenCalledOnce()
+    expect(props.login).not.toHaveBeenCalled()
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+  })
+
+  it('shows per-group failures and retries only the failed groups without probing or opening billing', async () => {
+    const checkedAt = '2026-01-02T04:02:00Z'
+    const account: AiCloudAccountView = { ...signedIn(2, 'stale'), modelSync: {
+      checkedAt, status: 'partial', groups: [
+        { groupId: '1', groupName: 'Claude', status: 'succeeded', count: 2, checkedAt },
+        { groupId: '2', groupName: 'Codex', status: 'failed', count: 1, checkedAt, error: 'GROUP_TIMEOUT', lastSuccessAt: '2026-01-01T04:02:00Z' },
+      ],
+    } }
+    const props = actions(async () => account)
+    props.probeGateways = vi.fn(async () => [])
+    await act(async () => root.render(<AiCloudAccountButton {...props} />))
+    const footer = document.querySelector<HTMLButtonElement>('[data-zerowall-footer-action]')!
+    expect(footer.dataset.connection).toBe('online')
+    expect(footer.dataset.lowBalance).toBe('false')
+    await act(async () => footer.click())
+    await click(zh['account.tab.sync'])
+    expect(document.body.textContent).toContain(zh['account.groupTimeout'])
+    expect(document.body.textContent).toContain(zh['account.lastSuccess'])
+    await click(zh['account.retryGroup'])
+    expect(props.discoverModels).toHaveBeenCalledExactlyOnceWith(true)
+    expect(props.probeGateways).not.toHaveBeenCalled()
+    expect(props.listOrders).not.toHaveBeenCalled()
+    expect(props.createOrder).not.toHaveBeenCalled()
+    expect(document.body.textContent).not.toContain(zh['account.groupTimeout'])
+  })
+
+  it('does not expose unknown upstream error details in the login dialog', async () => {
+    const props = actions(async () => signedOut)
+    props.savedLogin = vi.fn(async () => ({ email: 'test@example.com', baseUrl: 'https://code.aicodeme.xyz', rememberPassword: true as const }))
+    props.relogin = vi.fn(async () => { throw new Error('secret echo: fixture-key') })
+    await act(async () => root.render(<AiCloudAccountButton {...props} />))
+    await click(zh['account.relogin'])
+    expect(document.body.textContent).toContain(zh['account.requestFailed'])
+    expect(document.body.textContent).not.toContain('fixture-key')
+  })
+
+  it('retries a transient restore on reconnection but never retries a rejected saved login', async () => {
+    const read = vi.fn(async () => ({ ...signedOut, status: 'authExpired' as const }))
+    const props = actions(vi.fn().mockResolvedValueOnce({ ...signedOut, autoLoginRetryable: true }).mockImplementation(read))
+    await act(async () => root.render(<AiCloudAccountButton {...props} />))
+    expect(document.querySelector('[data-zerowall-footer-action]')?.getAttribute('data-connection')).toBe('unavailable')
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+    await act(async () => window.dispatchEvent(new Event('online')))
+    expect(read).toHaveBeenCalledOnce()
+    expect(document.querySelector('[data-zerowall-footer-action]')?.getAttribute('data-connection')).toBe('expired')
+    await act(async () => window.dispatchEvent(new Event('online')))
+    expect(read).toHaveBeenCalledOnce()
   })
 
   it('removes background balance listeners when the footer unmounts', async () => {
@@ -232,11 +328,12 @@ describe('AI Cloud startup and sidebar balance', () => {
 
   it('keeps the refreshed balance visible and reports a failed shared model refresh', async () => {
     const props = actions(async () => signedIn(20, 'stale'))
-    props.savedLogin = vi.fn(async () => ({ email: 'test@example.com', password: 'fixture-only', baseUrl: 'https://code.aicodeme.xyz', rememberPassword: true as const }))
     props.refreshModelCatalog = vi.fn(async () => { throw new Error('fetch failed') })
     await act(async () => root.render(<AiCloudAccountButton {...props} />))
     await act(async () => document.querySelector<HTMLButtonElement>('[data-zerowall-footer-action]')!.click())
-    await click('刷新账户与模型')
+    await click(zh['account.tab.models'])
+    await click(zh['account.modelsSync'])
+    await click(zh['account.tab.overview'])
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('20.00 CNY')
     expect(document.querySelector('[role="alert"]')?.textContent).toContain(zh['account.networkError'])
     expect(document.body.textContent).not.toContain(zh['account.reloginSuccess'])

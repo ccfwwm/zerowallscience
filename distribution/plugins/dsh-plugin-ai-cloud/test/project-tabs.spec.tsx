@@ -26,6 +26,7 @@ function desktop() {
     effect: (factory: () => unknown) => factory(),
     on: (event: string, listener: () => void) => events.set(event, listener),
     emit: vi.fn(),
+    provide: vi.fn(),
     locale: { register: () => () => {}, bind: () => t },
     get: (name: string) => {
       if (name === 'desktopBrowserLogin') return { open, reset, registerRestore }

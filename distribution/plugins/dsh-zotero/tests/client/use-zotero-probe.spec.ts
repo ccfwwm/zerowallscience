@@ -12,6 +12,36 @@ import type { ZoteroStatusView } from '../../src/contract.ts'
 import { deferred } from '../helpers/sync.ts'
 
 describe('useZoteroProbe', () => {
+  it('only confirms the current Host when the earlier probe finishes after reconnecting', async () => {
+    const earlier = deferred<RemoteResult<ZoteroStatusView>>()
+    const current = deferred<RemoteResult<ZoteroStatusView>>()
+    const first = vi.fn(() => earlier.promise)
+    const second = vi.fn(() => current.promise)
+    const { result, rerender } = renderHook(
+      (read: (() => Promise<RemoteResult<ZoteroStatusView>>) | undefined) => useZoteroProbe(read, { initialAutoRun: true }),
+      { initialProps: first },
+    )
+    const oldRefresh = result.current.runProbe
+    rerender(second)
+    await act(async () => {
+      earlier.resolve({ ok: true, value: { providerId: 'local', connected: true, serverId: 'old' } })
+      await oldRefresh()
+      await result.current.runProbe()
+    })
+    expect(first).toHaveBeenCalledOnce()
+    expect(second).toHaveBeenCalledOnce()
+    expect(result.current.settled).toBe(false)
+    expect(result.current.state.data).toBeUndefined()
+    await act(async () => {
+      current.resolve({ ok: true, value: { providerId: 'local', connected: false, diagnosis: 'offline' } })
+    })
+    expect(result.current.settled).toBe(true)
+    expect(result.current.state.error).toBe('offline')
+    rerender(undefined)
+    expect(result.current.settled).toBe(false)
+    expect(result.current.state).toEqual({ loading: false })
+  })
+
   it('initializes with loading false by default', () => {
     const { result } = renderHook(() => useZoteroProbe())
     expect(result.current.state.loading).toBe(false)

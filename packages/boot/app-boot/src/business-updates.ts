@@ -1,6 +1,7 @@
 /** Immutable business package generations activated only while the Desktop Host is stopped. */
 import { existsSync, readFileSync, writeFileSync, readdirSync, lstatSync, realpathSync } from 'node:fs'
 import { writeFileAtomicSync } from '@deepseek-ai/dsh-atomic-write'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { RETIRED_DESKTOP_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
 import { join, relative, isAbsolute } from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
@@ -61,6 +62,40 @@ export function writeBusinessUpdateState(profileDir: string, state: BusinessUpda
   writeFileAtomicSync(path, JSON.stringify(state, null, 2) + '\n', { mode: 0o600, dirMode: 0o700 })
 }
 
+interface PackageSource {
+  id: string
+  sha256: string
+}
+
+/** Each retained package points directly to the generation that installed it, even after several updates. */
+function generationManifest(profileDir: string, id: string) {
+  const value: unknown = JSON.parse(readFileSync(join(businessGenerationDir(profileDir, id), 'package.json'), 'utf8'))
+  if (typeof value !== 'object' || value === null || !('dependencies' in value) || typeof value.dependencies !== 'object' || value.dependencies === null
+    || Array.isArray(value.dependencies) || !Object.values(value.dependencies).every(version => typeof version === 'string' && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u.test(version))) {
+    throw new HarnessError('Active business update manifest is damaged', 'BUSINESS_MANIFEST_INVALID')
+  }
+  const sources = new Map<string, PackageSource>()
+  if ('businessSources' in value) {
+    const entries = value.businessSources
+    if (!entries || typeof entries !== 'object' || Array.isArray(entries)) {
+      throw new HarnessError('Business package sources are damaged', 'BUSINESS_MANIFEST_INVALID')
+    }
+    for (const [name, source] of Object.entries(entries as Record<string, unknown>)) {
+      if (!Object.hasOwn(value.dependencies, name) || !source || typeof source !== 'object' || !('id' in source)
+        || typeof source.id !== 'string' || source.id === id || !('sha256' in source)
+        || typeof source.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(source.sha256)) {
+        throw new HarnessError('Invalid business package source for ' + name, 'BUSINESS_MANIFEST_INVALID')
+      }
+      businessGenerationDir(profileDir, source.id)
+      sources.set(name, { id: source.id, sha256: source.sha256 })
+    }
+  }
+  // The sealed generation stays intact for verification and rollback. Only live packages can override the installation.
+  const dependencies = value.dependencies as Record<string, string>
+  const live = Object.fromEntries(Object.entries(dependencies).filter(([name]) => !RETIRED_DESKTOP_PLUGINS.has(name)))
+  return { manifest: value, dependencies: live, sources }
+}
+
 /**
  * Read the active generation's exact npm dependencies without falling back on unreadable data.
  * @param profileDir - User-owned profile directory.
@@ -68,15 +103,22 @@ export function writeBusinessUpdateState(profileDir: string, state: BusinessUpda
  */
 export function businessGenerationDependencies(profileDir: string): Record<string, string> {
   const active = readBusinessUpdateState(profileDir)?.active
-  if (active === undefined) return {}
-  const value: unknown = JSON.parse(readFileSync(join(businessGenerationDir(profileDir, active), 'package.json'), 'utf8'))
-  if (typeof value !== 'object' || value === null || !('dependencies' in value) || typeof value.dependencies !== 'object' || value.dependencies === null
-    || Array.isArray(value.dependencies) || !Object.values(value.dependencies).every(version => typeof version === 'string' && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u.test(version))) {
-    throw new Error('Active business update manifest is damaged')
-  }
-  // The sealed generation stays intact for verification and rollback. Only live packages can override the installation.
-  const dependencies = value.dependencies as Record<string, string>
-  return Object.fromEntries(Object.entries(dependencies).filter(([name]) => !RETIRED_DESKTOP_PLUGINS.has(name)))
+  return active === undefined ? {} : generationManifest(profileDir, active).dependencies
+}
+
+/**
+ * Find the sealed directory containing a selected plugin and its original dependencies.
+ * @param profileDir - User-owned profile directory.
+ * @param name - Allowed installation override.
+ * @returns Owning generation directory and pinned version, or undefined for an unmodified plugin.
+ */
+export function businessPackageSource(profileDir: string, name: string): { directory: string; version: string } | undefined {
+  const active = readBusinessUpdateState(profileDir)?.active
+  if (active === undefined) return undefined
+  const { dependencies, sources } = generationManifest(profileDir, active)
+  const version = dependencies[name]
+  if (!Object.hasOwn(dependencies, name) || version === undefined) return undefined
+  return { directory: businessGenerationDir(profileDir, sources.get(name)?.id ?? active), version }
 }
 
 /**
@@ -89,9 +131,6 @@ export function activateBusinessUpdate(profileDir: string): boolean {
   if (state === undefined) return false
   if (state.phase === 'activating') {
     restoreBusinessUpdate(profileDir)
-    const restored = readBusinessUpdateState(profileDir)
-    try { if (restored?.active !== undefined) verifyBusinessGeneration(profileDir, restored.active) }
-    catch (error) { confirmBusinessUpdate(profileDir, false); throw error }
     return true
   }
   if (state.pending === undefined) {
@@ -104,24 +143,30 @@ export function activateBusinessUpdate(profileDir: string): boolean {
   catch (_error) {
     // Candidate bytes are untrusted; verify recovery before a Host can start.
     restoreBusinessUpdate(profileDir)
-    const restored = readBusinessUpdateState(profileDir)
-    try { if (restored?.active !== undefined) verifyBusinessGeneration(profileDir, restored.active) }
-    catch (error) { confirmBusinessUpdate(profileDir, false); throw error }
   }
   return true
 }
 
 /**
- * Restore the previously verified generation after a candidate startup fails.
+ * Restore the previous generation only after checking its files and all retained plugin sources.
  * @param profileDir - Profile whose failed Host has stopped.
+ * @throws If the selection cannot be recovered. A failed integrity check is recorded before retry is blocked.
  */
 export function restoreBusinessUpdate(profileDir: string): void {
   const state = readBusinessUpdateState(profileDir)
   if (state === undefined) throw new Error('Business update recovery has no journal')
-  writeBusinessUpdateState(profileDir, {
+  const restored: BusinessUpdateState = {
     schemaVersion: 1, ...state.previous === undefined ? {} : { active: state.previous },
     ...state.active === undefined ? {} : { failed: state.active }, phase: 'restored',
-  })
+  }
+  if (restored.active !== undefined) {
+    try { verifyBusinessGeneration(profileDir, restored.active) }
+    catch (cause) {
+      writeBusinessUpdateState(profileDir, { ...restored, phase: 'restore-failed' })
+      throw new HarnessError('Previous plugin files failed verification. Restore the bundled plugins before restarting.', 'BUSINESS_RESTORE_INVALID', { cause })
+    }
+  }
+  writeBusinessUpdateState(profileDir, restored)
 }
 
 /**
@@ -175,9 +220,33 @@ function generationDigest(directory: string): string {
  * Seal a completed candidate before it can be scheduled for activation.
  * @param profileDir - User profile owning the immutable candidate.
  * @param id - Generation UUID.
+ * @param retainFrom - Active generation whose unchanged packages must survive the update. Omit for a fresh baseline.
  */
-export function sealBusinessGeneration(profileDir: string, id: string): void {
+export function sealBusinessGeneration(profileDir: string, id: string, retainFrom?: string): void {
   const directory = businessGenerationDir(profileDir, id)
+  if (existsSync(join(directory, 'seal.json'))) {
+    throw new HarnessError('Business generation is already sealed', 'BUSINESS_GENERATION_SEALED')
+  }
+  const candidate = generationManifest(profileDir, id)
+  if ('businessSources' in candidate.manifest) {
+    throw new HarnessError('Unexpected business package sources in the candidate', 'BUSINESS_MANIFEST_INVALID')
+  }
+  if (retainFrom !== undefined) {
+    const previous = generationManifest(profileDir, retainFrom)
+    const sha256 = verifiedDigest(profileDir, retainFrom)
+    // The previous version of the updated plugin must also remain usable for rollback.
+    verifySources(profileDir, previous.sources)
+    const sources = new Map<string, PackageSource>()
+    for (const [name, version] of Object.entries(previous.dependencies)) {
+      if (Object.hasOwn(candidate.dependencies, name)) continue
+      sources.set(name, previous.sources.get(name) ?? { id: retainFrom, sha256 })
+      candidate.dependencies[name] = version
+    }
+    if (sources.size) {
+      const manifest = { ...candidate.manifest, dependencies: candidate.dependencies, businessSources: Object.fromEntries(sources) }
+      writeFileAtomicSync(join(directory, 'package.json'), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 })
+    }
+  }
   writeFileSync(join(directory, 'seal.json'), JSON.stringify({ schemaVersion: 1, sha256: generationDigest(directory) }) + '\n', { flag: 'wx', flush: true })
 }
 
@@ -187,8 +256,25 @@ export function sealBusinessGeneration(profileDir: string, id: string): void {
  * @param id - Generation UUID.
  */
 export function verifyBusinessGeneration(profileDir: string, id: string): void {
+  verifiedDigest(profileDir, id)
+  verifySources(profileDir, generationManifest(profileDir, id).sources)
+}
+
+function verifySources(profileDir: string, sources: ReadonlyMap<string, PackageSource>): void {
+  const digests = new Map<string, string>()
+  for (const { id, sha256 } of sources.values()) {
+    const actual = digests.get(id) ?? verifiedDigest(profileDir, id)
+    if (actual !== sha256) throw new HarnessError('Retained plugin failed integrity verification', 'BUSINESS_SOURCE_INVALID')
+    digests.set(id, actual)
+  }
+}
+
+function verifiedDigest(profileDir: string, id: string): string {
   const directory = businessGenerationDir(profileDir, id)
   const seal: unknown = JSON.parse(readFileSync(join(directory, 'seal.json'), 'utf8'))
   if (typeof seal !== 'object' || seal === null || !('schemaVersion' in seal) || seal.schemaVersion !== 1
-    || !('sha256' in seal) || seal.sha256 !== generationDigest(directory)) throw new Error('Business update files failed integrity verification')
+    || !('sha256' in seal) || seal.sha256 !== generationDigest(directory)) {
+    throw new HarnessError('Business update files failed integrity verification', 'BUSINESS_SOURCE_INVALID')
+  }
+  return seal.sha256
 }

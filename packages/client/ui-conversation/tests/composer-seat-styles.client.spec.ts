@@ -22,6 +22,12 @@ describe('docked composer seat styles', () => {
   // `:where(:scope, *)` keeps the phase ancestor reachable when isolation scopes this sheet below a hoc layer.
   const seat = rule(conversationCss, ".root[data-phase='active'] :where(:scope, *) .composerSeat,")
 
+  it('keeps the top of a tall home stack reachable on short screens', () => {
+    const hero = rule(conversationCss, ".root[data-phase='hero'] :where(:scope, *) .scrollBody,")
+    expect(hero).toMatch(/justify-content:\s*safe center;/)
+    expect(hero).toMatch(/overflow-y:\s*auto;/)
+  })
+
   it('keeps the seat at one stacking rank in every state', () => {
     expect(seat).toMatch(/position:\s*sticky;/)
     expect(seat).toMatch(/z-index:\s*9;/)

@@ -234,4 +234,4 @@ None.
 
 </details>
 
-updateBundles prepares eligible shipped business packages in one sealed candidate generation. Every exact target must pass registry and compatibility checks before preparation; invalid targets prevent the whole candidate. Cancellation discards preparation, and activation requires one explicit restart.
+updateBundles prepares eligible shipped business packages in one sealed candidate generation. Every exact target must pass registry and compatibility checks before preparation; invalid targets prevent the whole candidate. Cancellation discards preparation, and activation requires one explicit restart. Only selected packages and their actual dependencies go to pnpm. Other profile sources and sealed installations keep their original versions and directories. The manager checks linked packages against the combined selection before recording a pending update.

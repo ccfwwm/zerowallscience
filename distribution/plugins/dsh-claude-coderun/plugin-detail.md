@@ -1,11 +1,11 @@
-# Claude Code runner
+# Claude Code and Codex
 
 English | [中文](plugin-detail.zh.md)
 
 ## Summary
 
-Run Claude Code with session recovery, permissions, Skills and MCP connections.
+Choose an AI Cloud group for each assistant, resume chats and delegate independent tasks.
 
 ## Configuration
 
-Use the configuration below to select the CLI and permission settings. Claude requires its own login or API credentials. Resume a session from its original conversation.
+In Settings → Assistants and collaboration, review the group, model and rate for each assistant. Choose Claude Code or Codex as the chat mode. Groups bill independently. Managed mode uses your ZeroWall sign-in.

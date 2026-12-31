@@ -1,13 +1,27 @@
 /** Display labels and toast sentences for global plugin management. */
 
 import { EXPERIMENTAL_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
-import type { ManagementError, Registry, RestartReason } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ManagementError, PluginInstallFailureKind, Registry, RestartReason } from '@deepseek-ai/dsh-api-remotes/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PluginManagerLocaleKey } from './locales.ts'
 import type { FailedAction, ManagerNotice, PackageRow, PackageView, PluginManagerFace } from './manager-store.ts'
 
 /** The translate seat of the manager's dictionary. */
 export type Translate = PropsLocale<'pluginManager'>['t']
+
+/** The one-line reading of a classified pnpm failure. */
+export const FAILURE_KIND_KEYS = {
+  'pnpm-missing': 'installFailurePnpmMissing',
+  'timeout': 'installFailureTimeout',
+  'not-found': 'installFailureNotFound',
+  'no-matching-version': 'installFailureNoMatchingVersion',
+  'network': 'installFailureNetwork',
+  'disk-full': 'installFailureDiskFull',
+  'permission': 'installFailurePermission',
+  'build-blocked': 'installFailureBuildBlocked',
+  'integrity': 'installFailureIntegrity',
+  'unknown': 'installFailureGeneric',
+} satisfies Record<PluginInstallFailureKind, PluginManagerLocaleKey>
 
 /** The registries with a name of their own, by host. */
 const REGISTRY_COPY = new Map<string, PluginManagerLocaleKey>([

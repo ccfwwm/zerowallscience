@@ -813,13 +813,15 @@ async function main(): Promise<void> {
         starting = true
         await restartActivation.begin()
         let ready
+        let hostAttempted = false
         try {
           restartActivation.activateBusiness()
+          hostAttempted = true
           ready = await host.start()
         }
         catch (error) {
           await host.stop()
-          const failedRuntime = lastHostRuntimeResolution
+          const failedRuntime = hostAttempted ? lastHostRuntimeResolution : undefined
           if (restartActivation.pending) await restartActivation.rollback('HOST_BOOT_FAILED')
           else if (failedRuntime?.selection.source === 'external' && failedRuntime.state !== undefined) {
             const restored = rollbackHostRuntime(hostRuntimeRoot, failedRuntime.state,
@@ -1504,7 +1506,7 @@ async function main(): Promise<void> {
   const checkRuntime = async (component?: string): Promise<void> => {
     if (hostRuntimeFeedUrl === undefined || development) return
     if (hostRuntimeTrustKey === undefined || hostRuntimeKeyId === undefined) {
-      publishHostRuntime({ ...hostRuntimeUpdates.state, phase: 'error', message: 'HOST_RUNTIME_TRUST_UNCONFIGURED' })
+      hostRuntimeUpdates.reportMissingTrust()
       return
     }
     const feed = component === undefined ? hostRuntimeFeedUrl
@@ -1520,7 +1522,7 @@ async function main(): Promise<void> {
     assertProductSender(event)
     if (hostRuntimeFeedUrl === undefined || development) return
     if (hostRuntimeTrustKey === undefined || hostRuntimeKeyId === undefined) {
-      publishHostRuntime({ ...hostRuntimeUpdates.state, phase: 'error', message: 'HOST_RUNTIME_TRUST_UNCONFIGURED' })
+      hostRuntimeUpdates.reportMissingTrust()
       return
     }
     await withRestartTransaction(async () => {
@@ -1846,8 +1848,8 @@ async function main(): Promise<void> {
       || (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE && process.getuid?.() !== 0)
       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
     { type: 'separator' },
-    { label: currentDesktopLocale().messages.restartApplication, click: () => requestApplicationRestart() },
-    ...migrateDefaultHome ? [{ label: aboutCopy(locale.id).retryHistory, click: () => requestApplicationRestart(true) }] : [],
+    { label: currentDesktopLocale().messages.restartApplication, click: () => { requestApplicationRestart() } },
+    ...migrateDefaultHome ? [{ label: aboutCopy(locale.id).retryHistory, click: () => { requestApplicationRestart(true) } }] : [],
     ...development ? [
       { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
     ] : [],
@@ -1881,7 +1883,7 @@ async function main(): Promise<void> {
     try {
       tray = new DesktopTray({ iconPath: process.platform === 'linux' ? applicationIconPath : trayIconPath, locale: currentDesktopLocale,
         open: () => { focusPrimaryWindow() }, quit: () => { app.quit() },
-        restart: () => requestApplicationRestart() })
+        restart: () => { requestApplicationRestart() } })
     } catch (error) { console.warn('desktop tray: unavailable', error) }
   }
   if (process.platform === 'win32' || (process.platform === 'linux' && desktopSettings.linuxTrayEnabled && await hasLinuxTrayHost())) createDesktopTray()

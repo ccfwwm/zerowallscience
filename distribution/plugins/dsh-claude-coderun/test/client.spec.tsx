@@ -33,6 +33,24 @@ describe('composer permission selection', () => {
     expect(selectPermission).toHaveBeenCalledWith('plan')
     expect(selector.title).toContain('Claude 当前模式：默认；下一轮：计划模式')
   })
+  it('retires the old permission control immediately when switching assistants', async () => {
+    const pending = Promise.withResolvers<ClaudePermissionView>()
+    let preset = 'claude'
+    const selectPermission = vi.fn()
+    const props = { t, locked: false, selectPermission, loadPermission: () => preset === 'claude' ? Promise.resolve(view) : pending.promise,
+      useProjection: (key: string) => key === 'agentPreset' ? preset : {} }
+    const mounted = render(<ClaudePermissionSelect {...(props as never)} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude 会话权限' }))
+    preset = 'codex'
+    mounted.rerender(<ClaudePermissionSelect {...(props as never)} />)
+    expect(screen.queryByRole('menuitem')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Claude 会话权限' })).toBeNull()
+    const next = screen.getByRole('button') as HTMLButtonElement
+    expect(next.disabled).toBe(true)
+    pending.resolve({ ...view, active: false, source: 'native' })
+    await waitFor(() => expect(next.disabled).toBe(false))
+    expect(selectPermission).not.toHaveBeenCalled()
+  })
   it('uses canonical Host options for native control and exposes load failures', async () => {
     const mounted = render(<ClaudePermissionSelect {...({ loadPermission: async () => ({ ...view, source: 'native', hostPreset: 'auto' }), selectPermission: vi.fn(), locked: false, t, useProjection } as never)} />)
     const selector = await screen.findByRole('button', { name: 'ZeroWall 会话权限' })
@@ -99,13 +117,15 @@ describe('Claude Code client entry points', () => {
     }
     const ctx = {
       locale: { register: vi.fn(), bind: vi.fn(() => (key: string) => key) },
-      effect: vi.fn(effect => effect()), slots,
+      effect: vi.fn(effect => effect()), slots, inject: vi.fn(),
       get: vi.fn((key: string) => key === 'uiConversation' ? uiConversation : remote),
     }
     expect(inject).toContain('locale')
     expect(inject).toContain('uiConversation')
     apply(ctx as never)
-    expect(calls.map(call => call.name)).toEqual(['conversation.input.permission', 'conversation.chat.node', 'settings.section', 'plugins.bundle.config'])
+    expect(calls.map(call => call.name)).toEqual(['conversation.input.permission', 'conversation.chat.node', 'settings.section', 'plugins.bundle.config', 'settings.section'])
+    expect(calls[4]?.options).toMatchObject({ id: 'zerowall-assistants', order: 34 })
+    expect(ctx.inject).toHaveBeenCalledWith(['sidebarRightTabs', 'sidebarRight'], expect.any(Function))
     expect(uiConversation.events.register).toHaveBeenCalledWith(expect.objectContaining({ kind: 'zerowall-claude-transcript' }))
     expect(calls[2]?.options).toMatchObject({ id: 'zerowall-claude-code', order: 35, locale: 'zerowall.claude-code' })
     expect(calls[2]?.component).toBe(ClaudeCodeSettingsSection)

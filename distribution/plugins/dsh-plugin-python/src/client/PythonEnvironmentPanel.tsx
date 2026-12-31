@@ -43,33 +43,57 @@ export function PythonEnvironmentPanel({ t, api }: PropsLocale<typeof NS> & { ap
   const call = api.pythonEnvironment!
   const refresh = useCallback(async () => {
     const revision = ++epoch.current
-    const response = await call({ action: 'status', requestId: crypto.randomUUID() })
-    if (!alive.current || revision !== epoch.current) return
-    setStatus(response.status)
-    setOcr(response.ocr)
-    setMirror(value => value || response.mirrorUrl || '')
-    if (response.status?.phase === 'ready') {
+    try {
+      const response = await call({ action: 'status', requestId: crypto.randomUUID() })
+      if (!alive.current || revision !== epoch.current) return
+      setStatus(response.status)
+      setOcr(response.ocr)
+      setMirror(value => value || response.mirrorUrl || '')
+      if (response.status?.phase !== 'ready') {
+        setInfo(undefined)
+        setPlan(undefined)
+        return
+      }
       const result = await call({ action: 'list_packages', requestId: crypto.randomUUID() })
       if (alive.current && revision === epoch.current) setInfo(result.inventory)
+    } catch (error) {
+      if (alive.current && revision === epoch.current) {
+        setInfo(undefined)
+        setPlan(undefined)
+        setFeedback(error instanceof Error ? error.message : String(error))
+      }
     }
   }, [call])
   useEffect(() => {
     alive.current = true
-    void refresh().catch(error => { if (alive.current) setFeedback(error instanceof Error ? error.message : String(error)) })
+    void refresh()
     return () => { alive.current = false; epoch.current++; searchEpoch.current++ }
   }, [refresh])
   useEffect(() => {
-    if (!status || (['ready', 'failed'].includes(status.phase) && (!ocr || ['ready', 'failed'].includes(ocr.phase)))) return
-    const timer = setTimeout(() => void refresh().catch(error => { if (alive.current) setFeedback(String(error)) }), 1500)
+    if (busy || !status || (['ready', 'failed'].includes(status.phase) && (!ocr || ['ready', 'failed'].includes(ocr.phase)))) return
+    const timer = setTimeout(() => void refresh(), 1500)
     return () => clearTimeout(timer)
-  }, [status, ocr, refresh])
-  const perform = async (operation: () => Promise<void>) => {
+  }, [status, ocr, refresh, busy])
+  const perform = async (operation?: () => Promise<void>) => {
+    const revision = ++epoch.current
     setBusy(true); setFeedback('')
-    try { await operation(); if (alive.current) await refresh() }
-    catch (error) { if (alive.current) setFeedback(`${t('error')}: ${error instanceof Error ? error.message : String(error)}`) }
-    finally { if (alive.current) setBusy(false) }
+    try {
+      await operation?.()
+      if (alive.current && revision === epoch.current) await refresh()
+    } catch (error) {
+      if (alive.current && revision === epoch.current) setFeedback(`${t('error')}: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      if (alive.current) setBusy(false)
+    }
+  }
+  const preview = async () => {
+    const revision = ++searchEpoch.current
+    setPlan(undefined)
+    const result = await call({ action: 'preview_sync', packageSpec: spec, requestId: crypto.randomUUID() })
+    if (alive.current && revision === searchEpoch.current) setPlan(result.plan)
   }
   const request = async (action: 'install_runtime' | 'rollback' | 'diagnose') => {
+    if (action !== 'diagnose') setPlan(undefined)
     await call({ action, requestId: crypto.randomUUID(), confirm: true })
     if (alive.current && action === 'diagnose') setFeedback(t('healthy'))
   }
@@ -93,7 +117,7 @@ export function PythonEnvironmentPanel({ t, api }: PropsLocale<typeof NS> & { ap
   const phase = status?.phase
   const ocrError = ocr?.phase !== 'failed' ? undefined : ocr.code === 'OCR_DOWNLOAD_FAILED' ? t('ocrDownloadFailed') : ocr.code === 'OCR_MODEL_INTEGRITY' ? t('ocrIntegrityFailed') : ocr.code === 'OCR_CANCELLED' ? t('ocrCancelled') : t('ocrStorageFailed')
   return <section className={css.panel} aria-label={t('title')}>
-    <header className={css.heading}><div><h2>{t('title')}</h2><p className={css.subtitle}>{t('description')}</p></div><button disabled={busy} onClick={() => void perform(refresh)}>{t('refresh')}</button></header>
+    <header className={css.heading}><div><h2>{t('title')}</h2><p className={css.subtitle}>{t('description')}</p></div><button disabled={busy} onClick={() => void perform()}>{t('refresh')}</button></header>
     <p role="status">{busy ? t('busy') : phase === 'ready' ? t('ready') : phase === 'failed' ? t('failed') : phase === 'downloading' ? t('downloading') : phase === 'verifying' ? t('verifying') : phase === 'installing' ? t('busy') : t('idle')}</p>
     {status?.message && <p role="alert" className={css.warning}>{status.message}</p>}
     {feedback && <p role="status" className={css.feedback}>{feedback}</p>}
@@ -105,17 +129,20 @@ export function PythonEnvironmentPanel({ t, api }: PropsLocale<typeof NS> & { ap
     <section className={css.card}><h3>{t('custom')}</h3><p>{t('customNote')}</p>
       <div className={css.toolbar}><input aria-label={t('spec')} placeholder={t('searchPlaceholder')} value={spec} onChange={event => { ++searchEpoch.current; setSearching(false); setSearched(false); setSpec(event.target.value); setPlan(undefined); setCatalog(undefined); setMatches([]); setSearchError('') }} onKeyDown={event => { if (event.key === 'Enter' && spec.trim().length >= 2) { event.preventDefault(); void lookup() } }} />
         <button disabled={busy || searching || spec.trim().length < 2} onClick={() => void lookup()}>{searching ? t('searching') : t('searchCatalog')}</button>
-        <button disabled={busy || searching || !spec.trim() || phase !== 'ready'} onClick={() => void perform(async () => { const result = await call({ action: 'preview_sync', packageSpec: spec, requestId: crypto.randomUUID() }); if (alive.current) setPlan(result.plan) })}>{t('preview')}</button>
+        <button disabled={busy || searching || !spec.trim() || phase !== 'ready'} onClick={() => void perform(preview)}>{t('preview')}</button>
       </div>
       {searchError && <p role="alert" className={css.warning}>{searchError}</p>}
       {matches.length > 0 && <div className={css.results} aria-label={t('searchResults')}>{matches.map(row => <button key={row.name} disabled={searching} onClick={() => void lookup(row.name)}>{row.name}</button>)}</div>}
       {searched && matches.length === 0 && !catalog && !searching && !searchError && <p role="status">{t('noMatches')}</p>}
       {catalog && <div className={css.catalog}><strong>{catalog.name}</strong><p>{catalog.summary}</p><div className={css.toolbar}>
         <input aria-label={t('filterVersions')} placeholder={t('filterVersions')} value={versionQuery} onChange={event => setVersionQuery(event.target.value)} />
-        <select aria-label={t('chooseVersion')} value={spec.includes('==') ? spec.split('==')[1] : ''} onChange={event => { setSpec(catalog.name + '==' + event.target.value); setPlan(undefined) }}><option value="" disabled>{t('chooseVersion')}</option>{visibleVersions.map(version => <option value={version} key={version}>{version}</option>)}</select>
+        <select aria-label={t('chooseVersion')} value={spec.includes('==') ? spec.split('==')[1] : ''} onChange={event => { ++searchEpoch.current; setSpec(catalog.name + '==' + event.target.value); setPlan(undefined) }}><option value="" disabled>{t('chooseVersion')}</option>{visibleVersions.map(version => <option value={version} key={version}>{version}</option>)}</select>
       </div><small>{t('versionSource')}</small></div>}
-      {plan && <div className={css.plan}><h4>{t('plannedChanges', { count: changes.length })}</h4><div className={css.list}>{changes.map(row => <div className={css.row} key={row.name}><strong>{row.name}</strong><span>{row.to.replace(/^.*==/u, '')}</span></div>)}</div><button disabled={busy} onClick={() => void perform(async () => { await call({ action: 'apply_sync', planId: plan.planId, requestId: crypto.randomUUID(), confirm: true }); if (alive.current) setPlan(undefined) })}>{t('apply')}</button></div>}
+      {plan && <div className={css.plan}><h4>{t('plannedChanges', { count: changes.length })}</h4><div className={css.list}>{changes.map(row => <div className={css.row} key={row.name}><strong>{row.name}</strong><span>{row.to.replace(/^.*==/u, '')}</span></div>)}</div><button disabled={busy || phase !== 'ready'} onClick={() => void perform(async () => {
+        setPlan(undefined)
+        await call({ action: 'apply_sync', planId: plan.planId, requestId: crypto.randomUUID(), confirm: true })
+      })}>{t('apply')}</button></div>}
     </section>
-    <section className={css.card}><h3>{t('mirror')}</h3><label>{t('mirrorPreset')}<select aria-label={t('mirrorPreset')} value={packageIndexes.some(row => row.indexUrl === mirror) ? mirror : ''} onChange={event => { if (event.target.value) setMirror(event.target.value) }}><option value="">{t('customMirror')}</option>{packageIndexes.map(row => <option key={row.id} value={row.indexUrl}>{row.label}</option>)}</select></label><div className={css.toolbar}><input aria-label={t('mirror')} value={mirror} onChange={event => setMirror(event.target.value)} /><button disabled={busy || !mirror.trim()} onClick={() => void perform(async () => { await call({ action: 'configure', mirrorUrl: mirror, requestId: crypto.randomUUID(), confirm: true }); if (alive.current) setFeedback(t('saved')) })}>{t('save')}</button></div></section>
+    <section className={css.card}><h3>{t('mirror')}</h3><label>{t('mirrorPreset')}<select aria-label={t('mirrorPreset')} value={packageIndexes.some(row => row.indexUrl === mirror) ? mirror : ''} onChange={event => { if (event.target.value) setMirror(event.target.value) }}><option value="">{t('customMirror')}</option>{packageIndexes.map(row => <option key={row.id} value={row.indexUrl}>{row.label}</option>)}</select></label><div className={css.toolbar}><input aria-label={t('mirror')} value={mirror} onChange={event => setMirror(event.target.value)} /><button disabled={busy || !mirror.trim()} onClick={() => void perform(async () => { setPlan(undefined); await call({ action: 'configure', mirrorUrl: mirror, requestId: crypto.randomUUID(), confirm: true }); if (alive.current) setFeedback(t('saved')) })}>{t('save')}</button></div></section>
   </section>
 }

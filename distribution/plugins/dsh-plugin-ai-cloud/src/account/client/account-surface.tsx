@@ -2,10 +2,12 @@ import type { Dispatch, SetStateAction } from 'react'
 import type { AiCloudAccountView, AiCloudCheckoutView, AiCloudOrderView } from './AiCloudAccountButton.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-export type AccountTab = 'overview' | 'billing' | 'models'
+export type AccountTab = 'overview' | 'billing' | 'models' | 'sync'
 export interface AccountData {
   startupReady?: boolean
+  projectFailed?: boolean
   syncing?: boolean
+  refreshingBalance?: boolean
   syncError?: string | undefined
   selection?: { provider: string; model: string } | undefined
   explicit?: boolean

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { DetailDocument, detailDocumentState, useDetailDocumentLabels, type MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { bundleDetailKey, type BundleDetailFailure, type BundleDetailsState } from './detail-store.ts'
+import css from './PluginManagerPage.module.css'
 
 type Translate = PropsLocale<'pluginManager'>['t']
 
@@ -93,5 +94,15 @@ export function BundleDetailSection(props: BundleDetailSectionProps): ReactNode 
     : state === undefined || state.status === 'loading' ? state : { status: 'ready', markdown: detail?.status === 'found' ? detail.markdown : undefined })
   const retryDetail = useCallback((): void => { retry(name, version, language, fromNpm) },
     [fromNpm, language, name, retry, version])
-  return <DetailDocument state={shown} labels={labels} images={images} onRetry={retryDetail} />
+  const body = <DetailDocument state={shown} labels={labels} images={images} onRetry={retryDetail} />
+  if (detail?.status !== 'found' || detail.origin !== 'readme') return body
+  return (
+    <>
+      {fromNpm ? <p className={css.updateText}>{t('detailInstallHint')}</p> : null}
+      <details key={key} className={css.readme}>
+        <summary>{t('detailReadme')}</summary>
+        {body}
+      </details>
+    </>
+  )
 }

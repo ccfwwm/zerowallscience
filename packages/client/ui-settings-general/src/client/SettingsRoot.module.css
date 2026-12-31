@@ -27,6 +27,10 @@
   margin: 8px 0 10px;
 }
 
+@media (max-height: 440px) {
+  .triggerRow.railRow { margin: 0; }
+}
+
 .trigger {
   flex: 1;
   min-width: 0;
@@ -110,7 +114,7 @@
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 212px minmax(0, 1fr);
+  grid-template-columns: clamp(196px, 24vw, 232px) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
     'title header'
@@ -120,7 +124,7 @@
   max-width: calc(100vw - 48px);
   border-radius: var(--dsw-radius-panel);
   overflow: hidden;
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--dsw-alias-bg-layer-1);
   box-shadow: var(--dsw-elevation-prominent);
   /* Elevated surface: the scrollbar thumb takes the l2 elevation tokens.
      Declared on the panel rather than the scrolling `.options` child so the
@@ -135,8 +139,65 @@
   outline: none;
 }
 
-/* Nav rail (figma .Setting-nav 501:29958): the track's cells, pad
-   (12,0), no own fill — the panel white shows through. */
+.nav,
+.navTitle {
+  background: var(--dsw-specific-sidebar-fill);
+  border-inline-end: 1px solid var(--dsw-alias-border-l2);
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin: 0 3px 12px;
+  padding-inline: 10px;
+  height: 36px;
+  color: var(--dsw-alias-label-secondary);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.search:focus-within {
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.search input::placeholder { color: var(--dsw-alias-label-secondary); }
+
+@media (pointer: coarse) {
+  .search input { font-size: 16px; }
+}
+
+.groupLabel,
+.empty {
+  padding: 12px 12px 2px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.groupLabel:first-child { padding-top: 2px; }
+
+@media (max-width: 767px) {
+  .navTitle, .nav { background: transparent; border: none; }
+  .search { margin: 10px 16px 0; }
+  .groupLabel { display: none; }
+}
+
 .nav {
   grid-area: nav;
   min-width: 0;
@@ -148,8 +209,7 @@
 }
 
 /* Title row (figma 501:29959): 16/500 lh24, at the rail's 24px text inset.
-   Its 54px row aligns with the content header; the nav adds the remaining
-   10px before the first cell. */
+   Its 54px row aligns with the content header, with 10px before search. */
 .navTitle {
   grid-area: title;
   padding: 22px 12px 8px 24px;
@@ -161,6 +221,7 @@
 
 /* Cell stack (figma 501:29961): gap 4. */
 .navList {
+  padding-bottom: 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -174,8 +235,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  padding: 9px 16px 9px 12px;
+  flex: none;
+  min-height: 40px;
+  padding: 9px 12px;
   box-sizing: border-box;
   border: none;
   border-radius: var(--dsw-radius-md);
@@ -196,6 +258,8 @@
 }
 
 .navCell.active {
+  color: var(--dsw-alias-brand-primary);
+  font-weight: 500;
   background: var(--dsw-specific-sidebar-nav-item-active);
 }
 

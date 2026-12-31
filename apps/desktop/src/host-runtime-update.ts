@@ -227,6 +227,13 @@ export class HostRuntimeUpdateCoordinator {
     return this.publish({ phase: 'idle', ...(version === undefined ? {} : { activeVersion: version }) })
   }
 
+  /** Invalidate any download offer when this installation lacks the key for signature verification. */
+  reportMissingTrust(): void {
+    this.feed = undefined
+    const { activeVersion } = this.current
+    this.publish({ phase: 'error', failure: 'trust-unconfigured', ...activeVersion === undefined ? {} : { activeVersion } })
+  }
+
   /** Discover a compatible signed runtime without downloading its archive. */
   check(feedUrl: string, expected: HostRuntimeCompatibility, publicKey: string | Buffer,
     keyId?: string, fetcher: typeof fetch = fetch): Promise<HostRuntimeUpdateState> {

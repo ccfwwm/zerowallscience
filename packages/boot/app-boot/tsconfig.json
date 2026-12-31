@@ -36,6 +36,9 @@
       "path": "../../util/atomic-write"
     },
     {
+      "path": "../../util/error"
+    },
+    {
       "path": "../../util/native-command"
     }
   ]

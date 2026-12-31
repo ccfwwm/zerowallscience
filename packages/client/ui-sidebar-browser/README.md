@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Desktop opens a project in its original pane. Only a temporary ID enters the tab parameters. The first HTTPS request consumes the login proof. Desktop renews the session without refreshing the editor. Changing accounts clears pending requests and closes the previous account’s pages. Restoring a registered project home page reopens its card in the same pane and requests a fresh sign-in proof. Other saved URLs use normal navigation.
+Desktop opens projects in the original pane. Tab parameters contain only a temporary ID. The first HTTPS request consumes a one-time login proof. Desktop renews sessions without refreshing the editor. Switching accounts cancels pending requests and closes previous pages. Restoring a registered project home reopens its card with fresh authorization. Other URLs reopen normally.
 
 Browse HTTP(S) pages, including loopback services, inside independent right-Sidebar tabs. Web uses an iframe with application-managed history; Desktop uses Electron `<webview>` with native navigation history and retained pages. The package never injects Electron or Node access into visited content.
 

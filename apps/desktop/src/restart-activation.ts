@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { activateBusinessUpdate, businessGenerationDir, readBusinessUpdateState, writeBusinessUpdateState,
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import { activateBusinessUpdate, businessGenerationDir, readBusinessUpdateState, verifyBusinessGeneration, writeBusinessUpdateState,
   type BusinessUpdateState } from '@deepseek-ai/dsh-app-boot'
 import { confirmHostRuntime, parseHostRuntimeState, readHostRuntimeState, writeHostRuntimeState,
   type HostRuntimeResolution, type HostRuntimeState } from './host-runtime.ts'
@@ -126,7 +127,7 @@ export class DesktopRestartActivation {
       || resolution.selection.version !== planned.version)) throw new Error('desktop restart: Host candidate failed verification')
   }
 
-  /** Restore both original generations; the candidate and failure records remain on disk. */
+  /** Restore both selections and block Host retry if the original plugin files no longer verify. */
   rollback(code: string): Promise<void> { return this.serialize(() => this.rollbackNow(code)) }
 
   private async rollbackNow(code: string): Promise<void> {
@@ -140,11 +141,24 @@ export class DesktopRestartActivation {
         phase: 'restart-transaction', code, at: new Date().toISOString() } }
     }
     const business = journal.before.business
-    if (business !== undefined) states.business = { schemaVersion: 1, phase: 'restored',
-      ...(business.active === undefined ? {} : { active: business.active }),
-      ...(business.pending === undefined ? {} : { failed: business.pending }) }
+    if (business !== undefined) {
+      // A legacy interrupted activation still names the unconfirmed candidate as active.
+      const active = business.phase === 'activating' ? business.previous : business.active
+      const failed = business.phase === 'activating' ? business.active : business.pending ?? business.failed
+      states.business = { schemaVersion: 1, phase: 'restored',
+        ...(active === undefined ? {} : { active }), ...(failed === undefined ? {} : { failed }) }
+    }
+    let failure: HarnessError | undefined
+    if (states.business?.active !== undefined) {
+      try { verifyBusinessGeneration(this.profile, states.business.active) }
+      catch (cause) {
+        states.business.phase = 'restore-failed'
+        failure = new HarnessError('Previous plugin files failed verification. Restore the bundled plugins before restarting.', 'BUSINESS_RESTORE_INVALID', { cause })
+      }
+    }
     await this.apply(states)
     await this.persist({ ...journal, phase: 'rolled-back', failure: code })
+    if (failure !== undefined) throw failure
   }
 
   private async finishConfirmation(journal: RestartJournal): Promise<void> {

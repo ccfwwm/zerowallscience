@@ -12,7 +12,7 @@ import { mountClaudeSubagentTools } from '../src/host/subagent-tool.js'
 const contexts: Context[] = []
 afterEach(async () => { await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose())) })
 
-async function fixture(enabled: boolean | null = true) {
+async function fixture(enabled: boolean | null = true, managed = false) {
   const ctx = new Context()
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
@@ -28,8 +28,11 @@ async function fixture(enabled: boolean | null = true) {
       return { id: SessionId(`claude-child-${++counter}`), result: Promise.resolve({ output: [{ type: 'text' as const, text: 'child result' }], stopReason: 'completed' as const }), dispose: async () => {} }
     },
   })
+  if (managed) for (const name of ['zerowall-claude', 'zerowall-codex']) {
+    ctx.subagents.registerProvider({ ...ctx.subagents.getProvider('claude-code')!, name })
+  }
   const resolveCallConfig = vi.spyOn(ctx.llm, 'resolveCallConfig').mockResolvedValue({} as never)
-  const mounting = await ctx.use({ name: 'claude-subagent-tools-test', apply: mountClaudeSubagentTools })
+  const mounting = await ctx.use({ name: 'claude-subagent-tools-test', apply: scope => mountClaudeSubagentTools(scope, managed ? () => true : undefined) })
   const parent = (await ctx.agents.create({ sessionId: SessionId('openai-parent'), agentOptions: { provider: 'openai-route', model: 'selected-gpt', reasoningEffort: ReasoningEffortId('high') },
     // Standard's own selection-aware tool must coexist in this same Agent scope.
     setup: async (scope, agent) => {
@@ -40,6 +43,19 @@ async function fixture(enabled: boolean | null = true) {
   })).agent
   return { ctx, parent, requests, resolveCallConfig, mounting }
 }
+
+it('returns the actual partner answer once and keeps independent delegation out of the parent inbox', async () => {
+  const f = await fixture(true, true)
+  const before = f.parent.inbox.nextTurn.length
+  for (const name of ['zerowall_codex_subagent', 'claude_subagent']) {
+    const output = await f.ctx.tools.execute({ signal: new AbortController().signal, agent: f.parent, calls: [{
+      type: 'tool-call', id: ToolCallId('request-' + name), name, arguments: JSON.stringify({ description: 'Review', prompt: 'Check the document' }),
+    }] })
+    expect(output.results[0]?.result.content).toMatchObject([{ type: 'text', text: 'child result' }])
+  }
+  expect(f.parent.inbox.nextTurn.length).toBe(before)
+  expect(f.requests).toHaveLength(2)
+})
 
 it('registers official Claude delegation beside existing tools, selects only an allowed child route, and disposes cleanly', async () => {
   const f = await fixture()

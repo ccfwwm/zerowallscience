@@ -51,7 +51,7 @@ export class MineruEngine {
     return responseData(await request(cfg.apiBaseUrl.replace(/\/+$/u, '') + endpoint, {
       method: body ? 'POST' : 'GET', headers: { accept: 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
-    }, signal))
+    }, signal, body ? undefined : () => this.budget.acquire(cfg, 'poll', 0, signal)))
   }
   private async prepare(input: ParseInput, token: string | undefined): Promise<{ source: Source; cfg: MineruConfig; options: MineruParseOptions; api: MineruApi; pages?: number[] }> {
     const options = optionsSchema.parse(input.overrides ?? {})

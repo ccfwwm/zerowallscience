@@ -15,16 +15,13 @@ export function updateCopy(state: DesktopUpdatePresentation, t: SettingsTranslat
     idle: '',
     checking: t('desktop.update.checking'),
     available: t('desktop.update.available'),
-    downloading: t('desktop.update.progress', { percent: state.percent ?? 0 }),
+    downloading: state.percent === undefined ? t('desktop.update.downloading') : t('desktop.update.progress', { percent: state.percent }),
     verifying: t('desktop.update.verifying'),
     installing: t('desktop.update.installing'),
     ready: t('desktop.update.ready'),
     error: t('desktop.update.retry'),
   }
   const label = labels[state.phase]
-  if (state.phase === 'checking' || state.phase === 'verifying' || state.phase === 'installing') {
-    return { label, detail: state.version ?? label }
-  }
   if (state.phase === 'error') {
     const failures: Readonly<Record<DesktopUpdateFailureKind, string>> = {
       configuration: t('desktop.update.configurationFailed'),
@@ -43,8 +40,8 @@ export function updateCopy(state: DesktopUpdatePresentation, t: SettingsTranslat
     }
     return { label, detail: failures[state.failure ?? 'install'] }
   }
-  if (state.phase === 'downloading' && state.version !== undefined) {
-    return { label, detail: t('desktop.update.downloadDetail', { percent: state.percent ?? 0, version: state.version }) }
+  if (state.phase === 'downloading' && state.version !== undefined && state.percent !== undefined) {
+    return { label, detail: t('desktop.update.downloadDetail', { percent: state.percent, version: state.version }) }
   }
   return { label, detail: state.version === undefined
     ? label
@@ -70,11 +67,13 @@ export function DesktopUpdateIndicator({ wide, hidden, t, view, summary, onOpen 
     || state?.hostRuntime?.phase === 'available' || state?.hostRuntime?.phase === 'staged'
   if (!wide || hidden || state === undefined && !available) return null
   const version = state?.installedVersion
-  const label = version === undefined ? t('updates.open') : `v${version}`
+  const label = version === undefined ? t('updates.open') : t('desktop.update.installed', { version })
+  const status = t('desktop.update.available')
+  const name = available ? t('desktop.update.badge', { version: label, status }) : label
   return <Tooltip label={available ? t('desktop.update.available') : t('updates.open')} side="top">
-    <button type="button" className={css.indicator} data-update-available={available || undefined} aria-label={available ? `${label} · ${t('desktop.update.available')}` : label} onClick={onOpen}>
+    <button type="button" className={css.indicator} data-update-available={available || undefined} aria-label={name} onClick={onOpen}>
       <span>{label}</span>
-      {available ? <span className={css.icon} aria-hidden="true"><IconRightUpOutlineRegular size={18} /><span>{t('desktop.update.available')}</span></span> : null}
+      {available ? <span className={css.icon} aria-hidden="true"><IconRightUpOutlineRegular size={18} /><span>{status}</span></span> : null}
     </button>
   </Tooltip>
 }

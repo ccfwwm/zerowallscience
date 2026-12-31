@@ -22,7 +22,8 @@
 }
 
 .sessionRow.selected {
-  background-color: var(--dsw-alias-interactive-bg-hover);
+  background-color: var(--dsw-specific-sidebar-nav-item-active);
+  color: var(--dsw-alias-brand-primary);
 }
 
 .dragPreview {
@@ -55,7 +56,8 @@
 }
 
 .searchResultRow.selected {
-  background-color: var(--dsw-alias-interactive-bg-hover);
+  background-color: var(--dsw-specific-sidebar-nav-item-active);
+  color: var(--dsw-alias-brand-primary);
 }
 
 .searchResultHeading {

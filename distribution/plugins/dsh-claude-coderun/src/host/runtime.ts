@@ -5,7 +5,9 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 export const CLAUDE_CODE_PACKAGE = '@anthropic-ai/claude-code'
-export const CLAUDE_CODE_VERSION = '2.1.309'
+export const CLAUDE_CODE_VERSION = '2.1.352'
+export const CODEX_VERSION = '0.180.0'
+export const CODEX_PACKAGE = '@openai/codex'
 export const CLAUDE_CODE_REGISTRY = 'https://registry.npmmirror.com'
 
 /** A failed isolated pnpm attempt may be repeated without changing the active CLI. */
@@ -68,6 +70,7 @@ type RuntimeLockSnapshot = { owner: RuntimeLock; identity: Stats }
 export type ClaudeRuntimeManagerOptions = {
   /** Dedicated plugin-owned data directory, never the user's Claude home directory. */
   dataDir: string
+  product?: 'claude' | 'codex'
   version?: string
   registry?: string
   signal?: AbortSignal
@@ -152,11 +155,17 @@ export class ClaudeRuntimeManager {
   #busy = false
 
   readonly #version: string
+  readonly #package: string
+  private versionOutput(version: string): string {
+    return this.#package === CODEX_PACKAGE ? 'codex-cli ' + version : version + ' (Claude Code)'
+  }
   readonly #registry: string
   readonly #signal?: AbortSignal
   readonly #onPhase?: ClaudeRuntimeManagerOptions['onPhase']
   constructor(options: ClaudeRuntimeManagerOptions) {
-    this.#version = options.version ?? CLAUDE_CODE_VERSION
+    const codex = options.product === 'codex'
+    this.#package = codex ? CODEX_PACKAGE : CLAUDE_CODE_PACKAGE
+    this.#version = options.version ?? (codex ? CODEX_VERSION : CLAUDE_CODE_VERSION)
     this.#registry = options.registry ?? CLAUDE_CODE_REGISTRY
     if (!/^\d+\.\d+\.\d+$/.test(this.#version) || new URL(this.#registry).protocol !== 'https:') throw new Error('Claude runtime requires an exact version and HTTPS npm registry.')
     this.#signal = options.signal
@@ -194,6 +203,7 @@ export class ClaudeRuntimeManager {
     }
     if (!await this.#exists(executablePath)) return { installed: false, ...(state.previous ? { previousVersion: state.previous.version } : {}) }
     await this.#verifyRealPathInside(activePath, executablePath, 'Claude Code runtime executable', 'file', true)
+    await this.#verifyEntry(activePath, state.current)
     return {
       installed: true,
       version: state.current.version,
@@ -211,7 +221,7 @@ export class ClaudeRuntimeManager {
       javascript ? [status.executablePath, '--version'] : ['--version'], {
         cwd: this.dataDir, env: this.getCliEnvironment(), windowsHide: true, signal: this.#signal, timeoutMs: 15_000,
       })
-    if (probe.code !== 0 || probe.stdout?.trim() !== `${status.version} (Claude Code)`) throw new Error('Claude Code version verification failed. Repair the managed installation.')
+    if (probe.code !== 0 || probe.stdout?.trim() !== this.versionOutput(status.version!)) throw new Error('Claude Code version verification failed. Repair the managed installation.')
     return status
   }
 
@@ -234,10 +244,10 @@ export class ClaudeRuntimeManager {
         await this.#secureDirectory(candidate)
         candidateCreated = true
         await this.#fs.writeFile(join(candidate, 'package.json'), JSON.stringify({
-          name: 'zerowall-claude-code-runtime',
+          name: this.#package === CODEX_PACKAGE ? 'zerowall-codex-runtime' : 'zerowall-claude-code-runtime',
           private: true,
           version: '1.0.0',
-          dependencies: { [CLAUDE_CODE_PACKAGE]: this.#version },
+          dependencies: { [this.#package]: this.#version },
         }, null, 2), { mode: 0o600 })
         await this.#fs.writeFile(join(candidate, '.npmrc'), `registry=${this.#registry}\n`, { mode: 0o600 })
         // pnpm 11 rejects unapproved dependency build scripts. The pinned
@@ -248,7 +258,7 @@ export class ClaudeRuntimeManager {
           'packages: []',
           'strictDepBuilds: true',
           'allowBuilds:',
-          `  '${CLAUDE_CODE_PACKAGE}@${this.#version}': true`,
+          `  '${this.#package}@${this.#version}': true`,
           '',
         ].join('\n'), { mode: 0o600 })
 
@@ -265,13 +275,13 @@ export class ClaudeRuntimeManager {
         })
         if (result.code !== 0) throw new ClaudeInstallError(`Claude Code installation failed (pnpm exited ${result.code}).`)
 
-        const packageRoot = join(candidate, 'node_modules', '@anthropic-ai', 'claude-code')
+        const packageRoot = join(candidate, 'node_modules', this.#package)
         const packageJson = JSON.parse(String(await this.#fs.readFile(join(packageRoot, 'package.json'), 'utf8'))) as {
           name?: string
           version?: string
           bin?: string | Record<string, string>
         }
-        if (packageJson.name !== CLAUDE_CODE_PACKAGE || packageJson.version !== this.#version) {
+        if (packageJson.name !== this.#package || packageJson.version !== this.#version) {
           throw new Error(`Installed Claude Code package did not match the pinned ${this.#version} release.`)
         }
         const relativeCli = this.#resolveCliRelative(packageJson)
@@ -296,7 +306,7 @@ export class ClaudeRuntimeManager {
             env: this.getCliEnvironment(),
             windowsHide: true, signal: this.#signal, timeoutMs: 15_000,
           })
-        if (probe.code !== 0 || probe.stdout?.trim() !== `${this.#version} (Claude Code)`) {
+        if (probe.code !== 0 || probe.stdout?.trim() !== this.versionOutput(this.#version)) {
           throw new Error('Installed Claude Code CLI failed its pinned version health check.')
         }
 
@@ -334,6 +344,14 @@ export class ClaudeRuntimeManager {
         throw new Error('The previous Claude Code installation is incomplete and cannot be restored.')
       }
       await this.#verifyRealPathInside(oldPath, oldExecutable, 'Previous Claude Code executable', 'file', true)
+      await this.#verifyEntry(oldPath, state.previous)
+      const js = /\.[cm]?js$/iu.test(oldExecutable)
+      const result = await this.#run(js ? this.#pnpm.executable : oldExecutable, js ? [oldExecutable, '--version'] : ['--version'], {
+        cwd: this.dataDir, env: this.getCliEnvironment(), windowsHide: true, signal: this.#signal, timeoutMs: 15_000,
+      })
+      if (result.code !== 0 || result.stdout?.trim() !== this.versionOutput(state.previous.version)) {
+        throw new Error('The previous runtime failed its version check. The active installation was retained.')
+      }
       await this.#writeState({ schema: 1, current: state.previous, previous: state.current })
       return this.status()
     })
@@ -371,14 +389,14 @@ export class ClaudeRuntimeManager {
         const generationRoot = this.#generationPath(id)
         try {
           await this.#verifyRealPathInside(versionsRoot, generationRoot, 'Retained Claude Code generation', 'directory', true)
-          const packageRoot = join(generationRoot, 'node_modules', '@anthropic-ai', 'claude-code')
+          const packageRoot = join(generationRoot, 'node_modules', this.#package)
           await this.#verifyRealPathInside(generationRoot, packageRoot, 'Retained Claude Code package', 'directory')
           const packageJson = JSON.parse(String(await this.#fs.readFile(join(packageRoot, 'package.json'), 'utf8'))) as {
             name?: string
             version?: string
             bin?: string | Record<string, string>
           }
-          if (packageJson.name !== CLAUDE_CODE_PACKAGE || packageJson.version !== this.#version) continue
+          if (packageJson.name !== this.#package || packageJson.version !== this.#version) continue
 
           const executablePath = resolve(packageRoot, this.#resolveCliRelative(packageJson))
           if (!isInside(packageRoot, executablePath) || !await this.#exists(executablePath)) continue
@@ -391,7 +409,7 @@ export class ClaudeRuntimeManager {
               env: this.getCliEnvironment(),
               windowsHide: true,
             })
-          if (probe.code !== 0 || probe.stdout?.trim() !== `${this.#version} (Claude Code)`) continue
+          if (probe.code !== 0 || probe.stdout?.trim() !== this.versionOutput(this.#version)) continue
           healthy.push({ id, version: this.#version, executable: relative(generationRoot, executablePath) })
           if (healthy.length === 2) break
         } catch {
@@ -484,7 +502,8 @@ export class ClaudeRuntimeManager {
     env.DISABLE_UPDATES = '1'
     // These paths deliberately override inherited values, preventing Claude
     // from reading/writing the user's ~/.claude or platform user profile.
-    env.CLAUDE_CONFIG_DIR = this.configDir
+    if (this.#package === CODEX_PACKAGE) env.CODEX_HOME = this.configDir
+    else env.CLAUDE_CONFIG_DIR = this.configDir
     env.HOME = this.homeDir
     env.USERPROFILE = this.homeDir
     if (this.#platform === 'win32') {
@@ -518,7 +537,26 @@ export class ClaudeRuntimeManager {
     return env
   }
 
+  /** A retained pointer can name an older version, but only the installed package's declared executable. */
+  async #verifyEntry(directory: string, entry: RuntimeState['current']): Promise<void> {
+    const root = join(directory, 'node_modules', this.#package)
+    const realRoot = await this.#verifyRealPathInside(directory, root, 'Managed runtime package', 'directory')
+    const path = join(root, 'package.json')
+    await this.#verifyRealPathInside(realRoot, path, 'Managed runtime manifest', 'file', true)
+    const pkg = JSON.parse(String(await this.#fs.readFile(path, 'utf8')))
+    if (pkg?.name !== this.#package || pkg.version !== entry.version ||
+        resolve(root, this.#resolveCliRelative(pkg)) !== resolve(directory, entry.executable)) {
+      throw new Error('The active runtime does not match the recorded package and version.')
+    }
+    await this.#verifyRealPathInside(realRoot, resolve(directory, entry.executable), 'Managed runtime executable', 'file', true)
+  }
+
   #resolveCliRelative(packageJson: { bin?: string | Record<string, string> }): string {
+    if (this.#package === CODEX_PACKAGE) {
+      const cli = typeof packageJson.bin === 'string' ? packageJson.bin : packageJson.bin?.codex
+      if (cli !== 'bin/codex.js' && cli !== './bin/codex.js') throw new Error('Invalid managed Codex CLI entrypoint.')
+      return cli
+    }
     if (this.#platform === 'win32') return join('bin', 'claude.exe')
     const declared = typeof packageJson.bin === 'string'
       ? packageJson.bin
@@ -615,7 +653,7 @@ export class ClaudeRuntimeManager {
     const state = JSON.parse(text) as RuntimeState
     const validGeneration = (entry: RuntimeState['current'] | null): entry is RuntimeState['current'] => Boolean(entry
       && safeId.test(entry.id)
-      && entry.version === this.#version
+      && typeof entry.version === 'string' && /^\d+\.\d+\.\d+$/u.test(entry.version)
       && typeof entry.executable === 'string'
       && entry.executable.length > 0
       && !isAbsolute(entry.executable)

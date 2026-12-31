@@ -68,6 +68,7 @@
       "attachments"
     ],
     "optionalServices": [
+      "zerowallAccount",
       "zerowallAiCloudCredentialResolver",
       "zerowallMcpRouteResolver",
       "zerowallMcp",
@@ -76,7 +77,8 @@
       "subagentModelSelection"
     ],
     "capabilities": [
-      "claude-code"
+      "claude-code",
+      "codex"
     ],
     "permissions": [
       "processes",
@@ -134,7 +136,7 @@
     "@modelcontextprotocol/sdk": "^1.29.0",
     "react-dom": ">=19.3.1",
     "zod": "4.6.6",
-    "@anthropic-ai/claude-agent-sdk": "0.3.330"
+    "@anthropic-ai/claude-agent-sdk": "0.3.352"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.3.1-alpha.1",
@@ -149,6 +151,7 @@
     "@deepseek-ai/dsh-session-store": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-session": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-scope": ">=0.4.1-alpha.1",
+    "@deepseek-ai/dsh-sdk-protocol": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-session-persistence": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-settings": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-skill": ">=0.4.1-alpha.1",
@@ -193,7 +196,7 @@
   },
   "devDependencies": {
     "@deepseek-ai/dsh-agent-loop-testkit": "0.4.1-alpha.1",
-    "@anthropic-ai/claude-agent-sdk": "0.3.330",
+    "@anthropic-ai/claude-agent-sdk": "0.3.352",
     "typescript": "6.0.3",
     "vitest": "^4.1.10",
     "@deepseek-ai/cordis": "workspace:~",
@@ -207,6 +210,7 @@
     "@deepseek-ai/dsh-session-store": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-session": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-scope": "0.4.1-alpha.1",
+    "@deepseek-ai/dsh-sdk-protocol": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-session-persistence": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-settings": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-skill": "0.4.1-alpha.1",
@@ -230,6 +234,7 @@
     "@deepseek-ai/dsh-client-ui-session": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-slots": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-sidebar": "0.4.1-alpha.1",
+    "@deepseek-ai/dsh-client-ui-sidebar-right": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-settings": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-conversation": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-attachment": "0.4.1-alpha.1",

@@ -30,6 +30,7 @@ export function apply(ctx: ClientContext): void {
     },
     refresh: async () => { const result = await remote.refresh(); if (!result.ok) throw new Error(result.error.message) },
     save: async input => { const result = await remote.save(input); if (!result.ok) throw new Error(result.error.message); return result.value },
+    openAccount: () => { ctx.emit('settings/open-section', 'zerowall-account') },
     notify,
   }
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config', key: '@zerowall/dsh-imagecreate', locale: NS, inject: () => face }, ImageSettingsPanel))

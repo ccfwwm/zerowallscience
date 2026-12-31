@@ -197,6 +197,7 @@ function renderTab(
     useTheme: bindSnapshotSelector(theme),
   }
   const navigation = createNavigationStore().create()
+  const activeLocale = createSnapshotStore<LocaleSnapshot>({ active: 'en', locales: [], revision: 0 })
   const props: PluginManagerPageProps = {
     useStore: bindSnapshotSelector(navigation), actions: navigation.actions,
     ...standard,
@@ -211,7 +212,7 @@ function renderTab(
     usePluginTabs: bindSnapshotSelector(tabLedger),
     useSections: bindSnapshotSelector(sectionLedger),
     useBundleDetails: bindSnapshotSelector(bundleDetails),
-    useLocale: bindSnapshotSelector(createSnapshotStore<LocaleSnapshot>({ active: 'en', locales: [], revision: 0 })),
+    useLocale: bindSnapshotSelector(activeLocale),
     useConfigurations: bindSnapshotSelector(createSnapshotStore<SettingsMirrorSnapshot>({
       status: 'ready', error: null,
       view: { writable: true, hasDocument: true, namespaces: Object.keys(forms).map(ns => ({
@@ -269,6 +270,7 @@ function renderTab(
     setLanguage: (dict: typeof en) => {
       locale.setLocale(dict === zh ? 'zh' : 'en')
       currentT = translate(dict)
+      act(() => { activeLocale.set({ active: dict === zh ? 'zh' : 'en', locales: [], revision: activeLocale.getSnapshot().revision + 1 }) })
       rerender(contents())
     },
   }
@@ -751,6 +753,22 @@ describe('PluginManagerPage', () => {
     // A read the controller forgot, after a profile change, starts again.
     b.setDetails({})
     expect(b.actions.loadDetail).toHaveBeenLastCalledWith('dsh-better-sidebar', '0.16.0', 'en', false)
+  })
+
+  it('keeps the package README accessible behind a disclosure in the localized overview', () => {
+    const name = 'dsh-better-sidebar'
+    const b = renderTab({ packages: [pkg()] })
+    b.setLanguage(zh)
+    act(() => { b.navigation.actions.setView({ kind: 'package', name }) })
+    b.setDetails({ [bundleDetailKey(name, '0.16.0', 'zh')]: {
+      status: 'ready', detail: { status: 'found', origin: 'readme', path: 'README.md', markdown: '# Developer guide' },
+    } })
+    fireEvent.click(screen.getByRole('tab', { name: zh.unifiedOverview }))
+    const toggle = screen.getByText(zh.detailReadme)
+    expect(toggle.closest('details')?.open).toBe(false)
+    fireEvent.click(toggle)
+    expect(toggle.closest('details')?.open).toBe(true)
+    expect(screen.getByRole('heading', { name: 'Developer guide' })).toBeTruthy()
   })
 
   it('renders official convention hero previews synchronously without an enlargement modal and never lifts third-party images into the hero', () => {
@@ -4261,6 +4279,35 @@ describe('registry versions and updates', () => {
       ...base, phase: 'done', result: { from: '1.3.0', to: '1.4.0', step: 'install', result: change('failed', { error }), restore: change('applied') },
     } })
     expect(within(dialog()).getByText(detail)).toBeTruthy()
+  })
+
+  it('identifies the unpublished plugin in Chinese and hides local paths and credentials in diagnostics', () => {
+    const spec = '@zerowall/dsh-plugin-mcp@0.3.0'
+    const output = '[ERR_PNPM_NO_MATCHING_VERSION] No matching version found for ' + spec
+      + ' at C:\\Users\\private-user\\AppData https://private-token@registry.example/'
+    const result = change('failed', { changed: false, error: { code: 'operation-error', diagnostic: output },
+      packageResult: { kind: 'no-matching-version', unavailableVersion: spec, exitCode: 1, output, truncated: false, logPath: '/private' } })
+    const update: UpdateState = { ...base, phase: 'done', outputOpen: true, result: { from: base.from, to: base.to, step: 'install', result } }
+    const b = renderTab({ packages: [updatable()], update })
+    b.setLanguage(zh)
+    const details = screen.getByRole('region', { name: zh.updateTitle.replace('{name}', base.packageName) })
+    expect(details.textContent).toContain(zh.updateMissingVersion.replace('{spec}', spec))
+    expect(details.textContent).toContain(base.from)
+    expect(details.querySelector('pre')?.textContent).toContain('ERR_PNPM_NO_MATCHING_VERSION')
+    expect(details.textContent).not.toMatch(/private-user|private-token/u)
+    expect(within(details).queryByRole('button', { name: zh.retry })).toBeNull()
+  })
+
+  it('offers a retry for an interrupted transfer only when the installed version was untouched', () => {
+    const outcome = (changed: boolean): UpdateState => ({ ...base, phase: 'done', result: {
+      from: base.from, to: base.to, step: 'install', result: change('failed', { changed,
+        packageResult: { kind: 'network', exitCode: 1, output: 'ECONNRESET', truncated: false, logPath: '/l' } }),
+    } })
+    const b = renderTab({ packages: [updatable()], update: outcome(false) })
+    fireEvent.click(within(dialog()).getByRole('button', { name: en.retry }))
+    expect(b.actions.runUpdate).toHaveBeenCalledOnce()
+    b.set({ update: outcome(true) })
+    expect(within(dialog()).queryByRole('button', { name: en.retry })).toBeNull()
   })
 
   it('lists the steps the answer implies beside the announced ones', () => {

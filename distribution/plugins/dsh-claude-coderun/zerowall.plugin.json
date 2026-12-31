@@ -33,6 +33,7 @@
     "attachments"
   ],
   "optionalServices": [
+    "zerowallAccount",
     "zerowallAiCloudCredentialResolver",
     "zerowallMcpRouteResolver",
     "zerowallMcp",
@@ -41,7 +42,8 @@
     "subagentModelSelection"
   ],
   "capabilities": [
-    "claude-code"
+    "claude-code",
+    "codex"
   ],
   "permissions": [
     "processes",

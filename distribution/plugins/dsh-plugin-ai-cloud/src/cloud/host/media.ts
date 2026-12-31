@@ -15,7 +15,7 @@ import { mediaAbortable } from './media-abort.js'
 import { mediaHttpError } from './media-retry.js'
 import { referenceBytes, referenceValue, referenceProperties, normalizeMediaReferences, validateFrameReferences, MAX_MEDIA_REQUEST_BYTES } from './media-reference.js'
 
-interface Account { current(): Promise<AiCloudAccountSnapshot>; discoverModels(): Promise<AiCloudAccountSnapshot> }
+interface Account { identityRevision?(): number; current(): Promise<AiCloudAccountSnapshot>; discoverModels(): Promise<AiCloudAccountSnapshot> }
 interface StoredArtifact extends MediaArtifact { source?: string; file?: string }
 interface StoredTask extends MediaTask { keyHash: string; artifacts: StoredArtifact[] }
 const JOURNAL = 'zerowall.ai-cloud.media-journal.v1'
@@ -51,7 +51,7 @@ export class AiCloudMediaService implements ZeroWallMedia {
   private readonly fetcher: typeof fetch
   private readonly cacheDir: string
   private readonly externalFetch: typeof externalArtifact
-  private readonly operations = new Map<string, Promise<MediaTask>>()
+  private readonly operations = new Map<string, { revision: number | undefined; promise: Promise<MediaTask> }>()
   private writes: Promise<unknown> = Promise.resolve()
   constructor(private readonly account: Account, private readonly secrets: AccountSecretStore, options: { fetch?: typeof fetch; cacheDir?: string } = {}) {
     this.fetcher = options.fetch ?? fetch
@@ -59,15 +59,24 @@ export class AiCloudMediaService implements ZeroWallMedia {
     this.externalFetch = options.fetch ? (url, signal, headers) => options.fetch!(url, { redirect: 'error', signal, ...(headers ? { headers } : {}) }) : externalArtifact
   }
 
+  private checkOwner(revision: number | undefined): void {
+    if (this.account.identityRevision?.() !== revision) throw new Error('MEDIA_TASK_ACCOUNT_MISMATCH')
+  }
+
   async catalog(refresh = false): Promise<MediaCatalog> {
+    const revision = this.account.identityRevision?.()
     const snapshot = await (refresh ? this.account.discoverModels() : this.account.current())
+    this.checkOwner(revision)
     if (snapshot.status !== 'signedIn') return { models: [], status: 'signedOut', error: '请登录 AI 云平台。' }
     const status = snapshot.mediaSync?.status ?? 'unavailable'
-    return { models: uniqueMediaModels(snapshot.mediaModels ?? []), status, ...(status === 'succeeded' ? {} : { error: '媒体能力目录不可用，请刷新账号目录。' }) }
+    return { models: uniqueMediaModels(snapshot.mediaModels ?? []), status,
+      ...(status === 'succeeded' ? {} : { error: status === 'partial' ? '部分媒体分组待验证，请在「节点与同步」中重试。' : '媒体能力目录不可用，请刷新账号目录。' }) }
   }
 
   private async resolve(input: MediaSelection): Promise<{ model: AiCloudMediaModel; key: string; snapshot: AiCloudAccountSnapshot; base: string }> {
+    const revision = this.account.identityRevision?.()
     const snapshot = await this.account.current()
+    this.checkOwner(revision)
     if (snapshot.status !== 'signedIn') throw new Error('MEDIA_SIGN_IN_REQUIRED')
     const candidates = uniqueMediaModels(snapshot.mediaModels ?? []).filter(m => m.groupId === input.groupId && m.modelId === input.modelId && m.profileId === input.profileId && m.operations.includes(input.operation))
     let model = candidates.length === 1 ? candidates[0] : undefined
@@ -75,6 +84,7 @@ export class AiCloudMediaService implements ZeroWallMedia {
     if (!model || model.stale || (group?.protocol && model.imageProtocol && model.imageProtocol !== group.protocol) || !snapshot.mediaSync?.groups.some(g => g.groupId === input.groupId && g.status === 'succeeded')) throw new Error('MEDIA_SELECTION_INVALID: 请刷新分组目录并重新选择当前模型。')
     if (!model.imageProtocol) model = { ...model, imageProtocol: group?.protocol ?? 'openai', imageProtocolSource: group?.protocolSource ?? 'openai-default' }
     const key = await this.secrets.get(`zerowall.ai-cloud.group.${model.groupId}`)
+    this.checkOwner(revision)
     if (!key?.trim()) throw new Error('MEDIA_CREDENTIAL_UNAVAILABLE: 请刷新账号。')
     return { model, key: key.trim(), snapshot, base: gateway(model.baseUrl) }
   }
@@ -201,9 +211,12 @@ export class AiCloudMediaService implements ZeroWallMedia {
 
   async estimate(input: MediaRequest): Promise<{ currency: string; maximumCharge?: string; total?: string }> {
     if (input.operation === 'video') input = normalizeMediaReferences(input)
+    const revision = this.account.identityRevision?.()
     const { model, key, base } = await this.resolve(input)
+    this.checkOwner(revision)
     this.validate(input, model)
     const reply = await this.json(base, '/v1/sub2api/estimates', key, { method: 'POST', body: JSON.stringify({ operation: input.operation, request: this.wire(input, model).payload }) })
+    this.checkOwner(revision)
     return { currency: String(reply.currency ?? ''), ...(reply.maximum_charge != null ? { maximumCharge: String(reply.maximum_charge) } : {}), ...(reply.calculation?.total != null ? { total: String(reply.calculation.total) } : {}) }
   }
 
@@ -212,21 +225,34 @@ export class AiCloudMediaService implements ZeroWallMedia {
     // Hash the request before sharing in-flight work: reusing an id for a different
     // prompt must never silently join another submission.
     const parametersHash = hash(JSON.stringify(canonical(input)))
+    const revision = this.account.identityRevision?.()
     const previous = this.operations.get(input.requestId)
-    if (previous) { const result = await previous; if (result.parametersHash !== parametersHash) throw new Error('MEDIA_IDEMPOTENCY_CONFLICT'); return result }
-    const operation = this.submitOnce(input, parametersHash, signal)
-    this.operations.set(input.requestId, operation)
-    try { return await operation } finally { this.operations.delete(input.requestId) }
+    if (previous) {
+      this.checkOwner(previous.revision)
+      const result = await previous.promise
+      this.checkOwner(revision)
+      if (result.parametersHash !== parametersHash) throw new Error('MEDIA_IDEMPOTENCY_CONFLICT')
+      return result
+    }
+    const promise = this.submitOnce(input, parametersHash, revision, signal)
+    this.operations.set(input.requestId, { revision, promise })
+    try {
+      const result = await promise
+      this.checkOwner(revision)
+      return result
+    } finally { this.operations.delete(input.requestId) }
   }
 
-  private async submitOnce(input: MediaRequest, parametersHash: string, signal?: AbortSignal): Promise<MediaTask> {
+  private async submitOnce(input: MediaRequest, parametersHash: string, revision: number | undefined, signal?: AbortSignal): Promise<MediaTask> {
     const { model, key, snapshot, base } = await this.resolve(input)
     this.validate(input, model)
     const { path, payload, body } = this.wire(input, model)
     if (model.maxRequestBytes && Buffer.byteLength(typeof body === 'string' ? body : JSON.stringify(payload)) > model.maxRequestBytes) throw new Error('MEDIA_REQUEST_TOO_LARGE')
     const old = await this.get(input.requestId)
+    this.checkOwner(revision)
     if (old) {
       await this.assertOwner(old, snapshot, key)
+      this.checkOwner(revision)
       if (old.parametersHash !== parametersHash) throw new Error('MEDIA_IDEMPOTENCY_CONFLICT')
       if (old.status === 'rejected') throw Object.assign(new Error('MEDIA_REQUEST_REJECTED: 修正素材或参数后请使用新请求。'), { rejected: true })
       if (old.taskId || old.status === 'completed') return old.taskId ? this.query(old.requestId, signal) : dto(old)
@@ -237,6 +263,7 @@ export class AiCloudMediaService implements ZeroWallMedia {
     const task: StoredTask = old ?? { requestId: input.requestId, parametersHash, account: snapshot.email ?? '', gateway: base, keyHash: hash(key), selection: { groupId: input.groupId, modelId: input.modelId, profileId: input.profileId, operation: input.operation }, status: 'submitting', artifacts: [], createdAt: now, updatedAt: now }
     task.diagnostics = { stage: 'attempted', requestHash: hash(JSON.stringify(canonical(payload))), request: safeMediaValue(payload, [key]), references: Object.fromEntries(['image', 'video', 'audio'].map(kind => [kind, (input.references ?? []).filter(ref => ref.mediaType.startsWith(kind + '/')).length])) }
     await this.save(task)
+    this.checkOwner(revision)
     try {
       const reply = await this.json(base, path, key, { method: 'POST', body, headers: { 'Idempotency-Key': input.requestId }, ...(signal ? { signal } : {}) })
       task.diagnostics.response = safeMediaResponse(reply, [key]); task.diagnostics.upstream = safeMediaResponse(reply.inputs, [key])
@@ -329,20 +356,26 @@ export class AiCloudMediaService implements ZeroWallMedia {
   }
 
   async query(requestId: string, signal?: AbortSignal): Promise<MediaTask> {
+    const revision = this.account.identityRevision?.()
     const task = await this.get(requestId)
+    this.checkOwner(revision)
     if (!task) throw new Error('MEDIA_TASK_NOT_FOUND')
     const key = await this.owner(task)
+    this.checkOwner(revision)
     if (!task.taskId) { if (task.status === 'completed') return dto(task); throw new Error('MEDIA_SUBMISSION_UNCERTAIN: 请使用原请求及同一 requestId 恢复。') }
     const reply = await this.json(task.gateway, `/v1/tasks/${encodeURIComponent(task.taskId)}`, key, signal ? { signal } : {})
     if (reply.id !== task.taskId || reply.model !== task.selection.modelId) throw new Error('MEDIA_TASK_IDENTITY_MISMATCH')
     if (task.diagnostics) { task.diagnostics.response = safeMediaResponse(reply, [key]); task.diagnostics.upstream = safeMediaResponse(reply.inputs, [key]) }
     await this.accept(task, reply)
+    this.checkOwner(revision)
     return dto(task)
   }
 
   async wait(requestId: string, timeoutMs = 600_000, signal?: AbortSignal): Promise<MediaTask> {
+    const revision = this.account.identityRevision?.()
     const end = Date.now() + Math.min(Math.max(timeoutMs, 1), 3_600_000)
     for (;;) {
+      this.checkOwner(revision)
       const task = await this.query(requestId, signal)
       if (['completed', 'succeeded', 'failed', 'cancelled', 'manual_review', 'unknown'].includes(task.status)) return task
       if (Date.now() >= end) return task
@@ -353,9 +386,12 @@ export class AiCloudMediaService implements ZeroWallMedia {
   }
 
   async download(requestId: string, artifactKey: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; mediaType: string; sha256: string; duration?: number }> {
+    const revision = this.account.identityRevision?.()
     const task = await this.get(requestId)
+    this.checkOwner(revision)
     if (!task) throw new Error('MEDIA_TASK_NOT_FOUND')
     const key = await this.owner(task)
+    this.checkOwner(revision)
     const artifact = task.artifacts.find(a => a.key === artifactKey)
     if (!artifact) throw new Error('MEDIA_ARTIFACT_NOT_FOUND')
     if (artifact.file) {
@@ -368,6 +404,7 @@ export class AiCloudMediaService implements ZeroWallMedia {
       if (actual.mediaType.split('/')[0] !== artifact.mediaType.split('/')[0]) throw new Error('MEDIA_ARTIFACT_TYPE_MISMATCH')
       Object.assign(artifact, actual)
       await this.save(task)
+      this.checkOwner(revision)
       return { bytes, mediaType: artifact.mediaType, sha256: artifact.sha256, ...(artifact.duration!==undefined?{duration:artifact.duration}:{}) }
     }
     if (!artifact.source) throw new Error('MEDIA_ARTIFACT_UNAVAILABLE')
@@ -378,6 +415,7 @@ export class AiCloudMediaService implements ZeroWallMedia {
         : this.externalFetch })
       await this.cache(task, artifact, result.bytes)
       await this.save(task)
+      this.checkOwner(revision)
       return { bytes: result.bytes, mediaType: artifact.mediaType, sha256: artifact.sha256! }
     }
     const downloadSignal = signal ?? new AbortController().signal
@@ -388,6 +426,7 @@ export class AiCloudMediaService implements ZeroWallMedia {
     if (artifact.bytes !== undefined && artifact.bytes !== bytes.length) throw new Error('MEDIA_TRUNCATED_ARTIFACT')
     await this.cache(task, artifact, bytes)
     await this.save(task)
+    this.checkOwner(revision)
     return { bytes, mediaType: artifact.mediaType, sha256: artifact.sha256!, ...(artifact.duration!==undefined?{duration:artifact.duration}:{}) }
   }
 
@@ -441,10 +480,13 @@ export class AiCloudMediaService implements ZeroWallMedia {
     this.writes = operation; await operation
   }
   async list(): Promise<MediaTask[]> {
+    const revision = this.account.identityRevision?.()
     const signal = AbortSignal.timeout(30_000)
     const snapshot = await mediaAbortable(this.account.current(), signal)
     if (snapshot.status !== 'signedIn') return []
     await mediaAbortable(this.writes, signal)
-    return (await mediaAbortable(this.all(), signal)).filter(t => t.account === snapshot.email && t.gateway === gateway(snapshot.gatewayBaseUrl ?? '')).map(dto)
+    const tasks = await mediaAbortable(this.all(), signal)
+    this.checkOwner(revision)
+    return tasks.filter(t => t.account === snapshot.email && t.gateway === gateway(snapshot.gatewayBaseUrl ?? '')).map(dto)
   }
 }

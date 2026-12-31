@@ -11,7 +11,6 @@ import { join } from 'node:path'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 import type { GenerateImageInput, EditImageInput, GenerateImageResult } from './generator.js'
-import { AiCloudClient } from '@zerowall/dsh-plugin-ai-cloud/account'
 import { AiCloudImageGenerator } from './generator.js'
 import { SecretBrokerClient } from '@zerowall/dsh-plugin-ai-cloud/secrets'
 
@@ -33,7 +32,7 @@ export function createImageConfiguration(environment: ImageEnvironmentSettings) 
 // Declare the service explicitly so Cordis does not reject ctx.get('attachments')
 // in the composed Host loader.
 export const inject = [
-  'credentials', 'settings', 'skills', 'zerowallMedia','tools', 'zerowallEnvironment', 'attachments', 'llm']
+  'credentials', 'settings', 'skills', 'zerowallMedia', 'zerowallAccount', 'tools', 'zerowallEnvironment', 'attachments', 'llm']
 
 export interface ResolvedImageModel {
   providerId: string
@@ -195,7 +194,7 @@ export function apply(ctx: Context, config: ImageSettingsConfig = {}): void {
   ctx.effect(() => ctx.skills.registerProvider(() => createImageSkillProvider()))
 
   const secrets = new SecretBrokerClient(ctx.credentials)
-  const account = new AiCloudClient({ secrets })
+  const account = ctx.get('zerowallAccount')!
   const environment = settings
   const generator = new AiCloudImageGenerator({
     secrets,
@@ -206,7 +205,7 @@ export function apply(ctx: Context, config: ImageSettingsConfig = {}): void {
   })
   let accountRevision = 0
   ctx.on('zerowall/account-updated', snapshot => { accountRevision++; generator.update(snapshot) })
-  void account.current().then(async snapshot => { if (accountRevision) return; generator.update(snapshot); await settings.updateAccount(snapshot) }).catch(() => ctx.logger.warn('Image account restore failed. Refresh the image model catalog to retry.'))
+  void account.cached().then(async snapshot => { if (accountRevision) return; generator.update(snapshot); await settings.updateAccount(snapshot) }).catch(() => ctx.logger.warn('Image account restore failed. Refresh the image model catalog to retry.'))
   const service: ZeroWallImageGenerationService = {
     resolveModel: async model => {
       const resolved = await generator.resolveModel(model)

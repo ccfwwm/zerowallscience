@@ -167,6 +167,27 @@ it('shows download bytes, extraction and verification before offering runtime re
 })
 
 
+it('shows a pending download without inventing a byte count or percentage', () => {
+  const t = translate(zh)
+  const state: DesktopUpdatePresentation = { phase: 'downloading', version: '9.4.0', hostRuntime: { phase: 'downloading' } }
+  expect(updateCopy(state, t).detail).toContain('正在下载更新')
+  expect(updateCopy(state, t).detail).not.toContain('%')
+  expect(updateCopy({ phase: 'verifying', version: '9.4.0' }, t).detail).toContain('正在校验更新文件')
+  render(<HostRuntimeUpdateRow t={t} openHostRuntimeUpdate={vi.fn()}
+    useDesktopUpdate={select => select({ failed: false, opening: false, presentation: state })} />)
+  expect(screen.getByRole('status').textContent).toBe('正在下载更新…')
+  expect(screen.getByRole('progressbar').hasAttribute('value')).toBe(false)
+})
+
+it('explains missing runtime trust configuration without exposing native diagnostics', () => {
+  const state: DesktopUpdatePresentation = {
+    phase: 'idle', hostRuntime: { phase: 'error', failure: 'trust-unconfigured', message: 'native diagnostic' },
+  }
+  render(<HostRuntimeUpdateRow t={translate(zh)} openHostRuntimeUpdate={vi.fn()}
+    useDesktopUpdate={select => select({ failed: false, opening: false, presentation: state })} />)
+  expect(screen.getByRole('alert').textContent).toMatchInlineSnapshot('"当前安装缺少组件更新所需的验证密钥。请从官网下载并重新安装桌面应用。"')
+})
+
 it('keeps the download configuration error visible in update status', () => {
   expect(updateCopy({ phase: 'idle', configurationError: 'format' }, translate(zh)).detail)
     .toBe('更新已暂停：配置文件格式有误')

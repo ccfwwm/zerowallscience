@@ -6,6 +6,8 @@ import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CLAUDE_CODE_PACKAGE,
+  CODEX_PACKAGE,
+  CODEX_VERSION,
   CLAUDE_CODE_REGISTRY,
   CLAUDE_CODE_VERSION,
   createClaudeRuntimeManager,
@@ -46,6 +48,37 @@ function installFixture(runResult: { code: number } = { code: 0 }, healthResult:
 }
 
 describe('Claude Code private runtime manager', () => {
+  it('installs the Codex wrapper in a private home, preserves a verified version across upgrades and rejects a tampered rollback', async () => {
+    const dataDir = await makeDataDirectory()
+    let version = '0.179.0'
+    const run: ProcessRunner = async (command, args, options) => {
+      if (args.includes('--version')) {
+        expect(command).toBe(resolve('bundled-node'))
+        expect(options.env.CODEX_HOME).toBe(join(dataDir, 'config'))
+        expect(options.env.OPENAI_API_KEY).toBeUndefined()
+        const manifest = JSON.parse(await readFile(join(dirname(args[0]!), '..', 'package.json'), 'utf8'))
+        return { code: 0, stdout: 'codex-cli ' + manifest.version }
+      }
+      const root = join(options.cwd, 'node_modules', CODEX_PACKAGE)
+      await mkdir(join(root, 'bin'), { recursive: true })
+      await writeFile(join(root, 'bin', 'codex.js'), '/* fixture */')
+      await writeFile(join(root, 'package.json'), JSON.stringify({ name: CODEX_PACKAGE, version, bin: { codex: 'bin/codex.js' } }))
+      return { code: 0 }
+    }
+    const create = () => createClaudeRuntimeManager({ product: 'codex', dataDir, version, run,
+      pnpm: { executable: resolve('bundled-node'), pnpmPath: resolve('bundled-pnpm.cjs') }, env: { HOME: '/personal', CODEX_HOME: '/personal', OPENAI_API_KEY: 'not-used' } })
+    const first = await create().installOrUpdate()
+    version = CODEX_VERSION
+    const next = create()
+    expect((await next.inspect()).version).toBe('0.179.0')
+    const second = await next.installOrUpdate()
+    expect(second.version).toBe(CODEX_VERSION)
+    expect((await next.rollback()).executablePath).toBe(first.executablePath)
+    await writeFile(join(dirname(second.executablePath!), '..', 'package.json'), JSON.stringify({ name: 'other' }))
+    await expect(next.rollback()).rejects.toThrow('recorded package')
+    expect((await next.inspect()).version).toBe('0.179.0')
+  })
+
   it('uses carrier-provided pnpm.mjs and rejects paths outside the runtime', () => {
     const runtimeRoot = resolve('Application 中文 with spaces', 'resources', 'runtime')
     const pnpmEntry = join(runtimeRoot, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
@@ -220,7 +253,7 @@ describe('Claude Code private runtime manager', () => {
     const installed = await manager.installOrUpdate()
     await rm(installed.executablePath!, { force: true })
 
-    await expect(manager.recover()).rejects.toThrow(/no retained managed generation passed the 2\.1\.309 health check.*Reinstall Claude Code/u)
+    await expect(manager.recover()).rejects.toThrow(/no retained managed generation passed the 2\.1\.352 health check.*Reinstall Claude Code/u)
   })
 
   it.each([

@@ -13,6 +13,7 @@
   "references": [
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },
+    { "path": "../../util/text-search" },
     { "path": "../ui-slots" },
     { "path": "../ui-primitives" },
     { "path": "../ui-renderer" },

@@ -10,7 +10,7 @@ The same npm package includes `@zerowall/dsh-zotero/pubmed`, a default literatur
 
 ## Use
 
-ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.2 targets DSH 0.4.1-alpha.1 and Node.js 24.22.3. Preserve existing configuration and data when updating.
+ZeroWall Desktop selects this package from its installation manifest. Open Plugins to inspect status and package-owned settings. ZeroWall Science 9.2 targets DSH 0.4.1-alpha.1 and Node.js 24.22.3. Preserve existing configuration and data when updating. Status checks and the diagnostics feed reset when the Host reconnects. Earlier responses cannot authorize reading a replacement library. Refresh checks the current connection.
 
 See the [retained migration reference](migration-reference.md) for detailed workflows and historical platform requirements. The package manifest owns current dependency versions.
 

@@ -9,19 +9,8 @@
   box-sizing: border-box;
 }
 
-/* The expanded section is at most one shell viewport tall: once the shell has
-   scrolled the navigation away, the toolbar sits at the top and the list below
-   it scrolls on its own. A section that fits leaves the shell nothing to scroll.
-   `flex: none` keeps the size; the parent column has no definite height, so a
-   percentage flex basis would size it to content. */
+/* Search and workspace rows share the space below the navigation. */
 .root:not(.rail) {
-  flex: none;
-  max-height: 100cqh;
-}
-
-/* Search keeps the full viewport height, so few or no results do not shorten the
-   section and pull the navigation back under a toolbar already at the top. */
-.root:not(.rail):has(.searchExpanded) {
   height: 100cqh;
 }
 
@@ -354,6 +343,11 @@
   color: var(--dsw-alias-label-primary);
 }
 
+@media (max-height: 440px) {
+  .rail .sectionHeader { margin-bottom: 4px; }
+  .rail .search { margin-bottom: 0; }
+}
+
 @media (hover: hover) {
   .rail .searchButton:hover {
     background: var(--dsw-alias-interactive-bg-hover);
@@ -403,14 +397,6 @@
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
-}
-
-/* While the sidebar viewport can still scroll down, the seat does not take user
-   scrolling, so touch and native scrolling move the navigation away first. */
-@container scroll-state(scrollable: bottom) {
-  .root:not(.rail) .listArea {
-    overflow-y: hidden;
-  }
 }
 
 /* Positions the top insertion marker and the exit overlay of animated rows. */

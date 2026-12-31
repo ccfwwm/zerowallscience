@@ -27,7 +27,7 @@ English | [中文](README.zh.md)
 
 Allowlisted profile copies override the installation only while their version is at least the bundled version. A newer bundled plugin takes effect after an application upgrade without rewriting retained profile generations; newer independent updates remain selected.
 
-Business update journals use flushed atomic replacement with bounded Windows sharing-violation retries. Confirming an unchanged phase performs no write.
+Business update journals use flushed atomic replacement with bounded Windows sharing-violation retries. Confirming an unchanged phase performs no write. A generation can reference unchanged packages in earlier sealed directories through the optional `businessSources` map. Startup verifies each referenced directory against its recorded digest. Preparing an update also checks the original version of the package being replaced. Rollback rechecks the selected generation and all its sources. Missing or damaged files block retry and leave the journal in `restore-failed`.
 
 The installation may opt in business packages through `dsh.installation.profileOverrides`. Only allowlisted names explicitly declared by the profile or its active `.business-updates` generation override bundled copies. Bundle patches and the Host, Client, Worker and resource resolvers share that effective version. Missing overrides or damaged generation files stop startup instead of selecting an older copy. The resolver checks the whole sealed generation and ignores retired Desktop packages without resetting the other updates. Core runtime packages cannot enter the allowlist. Desktop owns activation and independent Client readiness; [business update operations](../../../docs/developer/zerowall/desktop-updates.md) describe recovery.
 

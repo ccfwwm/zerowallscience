@@ -46,8 +46,7 @@ describe('WorkspaceBrowser.module.css list', () => {
   const list = declarations('.list')
 
   // The scroll-state rule repeats the expanded list-area selector, so ordinary rules are read before it.
-  const [ordinaryCss = '', scrollStateCss = ''] = css.split('@container scroll-state(scrollable: bottom)')
-  const expandedListArea = declarationsFrom(ordinaryCss, '.root:not(.rail) .listArea')
+  const expandedListArea = declarations('.root:not(.rail) .listArea')
 
   it('scrolls the expanded list area as the section\'s own scroller while rows keep natural height', () => {
     expect(list?.get('overflow')).toBe('visible')
@@ -69,18 +68,10 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(declarations('.list::-webkit-scrollbar')).toBeUndefined()
   })
 
-  it('leaves user scrolling to the sidebar viewport until it reaches its end', () => {
-    const block = /^ \{([\s\S]*?)\n\}/.exec(scrollStateCss)?.[1] ?? ''
-    expect(declarationsFrom(block, '.root:not(.rail) .listArea')?.get('overflow-y')).toBe('hidden')
-  })
-
-  it('keeps the expanded section at most one viewport tall, and exactly that tall while searching', () => {
-    const expanded = declarations('.root:not(.rail)')
+  it('keeps the list scrollable independently of the navigation and search state', () => {
+    expect(css).not.toContain('scroll-state(scrollable: bottom)')
     expect(root?.get('position')).toBe('relative')
-    expect(expanded?.get('flex')).toBe('none')
-    expect(expanded?.get('max-height')).toBe('100cqh')
-    expect(expanded?.get('height')).toBeUndefined()
-    expect(declarations('.root:not(.rail):has(.searchExpanded)')?.get('height')).toBe('100cqh')
+    expect(declarations('.root:not(.rail)')?.get('height')).toBe('100cqh')
     expect(declarations('.sectionHeader')?.get('background')).toBeUndefined()
     expect(root?.get('--workspace-toolbar-height')).toBe('36px')
     expect(root?.get('--workspace-toolbar-gap')).toBe('0px')
@@ -135,7 +126,7 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(rowDeclarations('.searchResultRow')?.get('min-height')).toBe('48px')
     expect(rowDeclarations('.searchResultTitle')?.get('margin')).toBe('0 var(--dsh-sidebar-label-gap)')
     expect(rowDeclarations('.sessionRow.selected')?.get('background-color'))
-      .toBe('var(--dsw-alias-interactive-bg-hover)')
+      .toBe('var(--dsw-specific-sidebar-nav-item-active)')
   })
 
   it('shares action spacing and inset backgrounds without moving the title column', () => {

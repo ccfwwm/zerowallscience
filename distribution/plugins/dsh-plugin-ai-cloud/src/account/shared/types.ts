@@ -21,7 +21,7 @@ export interface AiCloudGroup {
 export interface AiCloudGroupCatalog {
   gatewayBaseUrl?: string
   groups: AiCloudGroup[]
-  routes: Array<{ providerId: string; groupId: string; modelId: string }>
+  routes: Array<{ providerId: string; groupId: string; modelId: string; stale?: boolean }>
 }
 
 /** Old snapshots can still name groups, without inventing a price or description. */
@@ -34,7 +34,7 @@ export function accountGroupCatalog(account: Pick<AiCloudAccountSnapshot, 'statu
   return {
     ...(account.gatewayBaseUrl ? { gatewayBaseUrl: account.gatewayBaseUrl } : {}),
     groups: [...groups.values()],
-    routes: account.models.map(({ providerId, groupId, modelId }) => ({ providerId, groupId, modelId })),
+    routes: account.models.map(({ providerId, groupId, modelId, stale }) => ({ providerId, groupId, modelId, ...(stale ? { stale: true } : {}) })),
   }
 }
 
@@ -121,7 +121,7 @@ export interface AiCloudManagedModel {
 export interface AiCloudModelSync {
   checkedAt: string
   status: 'succeeded' | 'partial' | 'failed'
-  groups: Array<{ groupId: string; groupName: string; status: 'succeeded' | 'failed'; count: number; checkedAt: string; error?: string }>
+  groups: Array<{ groupId: string; groupName: string; status: 'succeeded' | 'failed'; count: number; checkedAt: string; lastSuccessAt?: string; error?: string }>
 }
 
 export interface AiCloudMediaModel extends AiCloudManagedModel {
@@ -147,9 +147,12 @@ export interface AiCloudMediaModel extends AiCloudManagedModel {
 
 export interface AiCloudAccountSnapshot {
   status: AiCloudAccountStatus
+  /** The Host understands a read-only retry of failed model groups. */
+  supportsGroupRetry?: boolean
   /** A transient restore failure may be retried in the background; explicit logout and rejected credentials never opt in. */
   autoLoginRetryable?: boolean
   email?: string
+  balanceUpdatedAt?: string
   balance?: number
   currency?: string
   balanceFreshness: AiCloudBalanceFreshness
@@ -185,7 +188,7 @@ export interface AiCloudGatewayProbe extends AiCloudGateway {
 }
 
 export interface AiCloudLoginRequest { email: string; password: string; rememberPassword?: boolean }
-export interface AiCloudSavedLogin { email: string; password: string; baseUrl: string; rememberPassword: true }
+export interface AiCloudSavedLogin { email: string; baseUrl: string; rememberPassword: true }
 export interface AiCloudRegisterRequest { email: string; password: string; verificationCode: string; rememberPassword?: boolean; gatewayBaseUrl?: string }
 export interface AiCloudSendCodeRequest { email: string; gatewayBaseUrl?: string }
 export interface AiCloudSendCodeResult { countdown: number; gatewayBaseUrl: string }

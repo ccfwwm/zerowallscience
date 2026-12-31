@@ -1,11 +1,11 @@
-# Claude 编程助手
+# Claude Code 与 Codex
 
 [English](plugin-detail.md) | 中文
 
 ## 摘要
 
-使用 Claude Code 编程，保留会话恢复、权限、Skills 和 MCP 连接。
+登录 ZeroWall 后分别授权两个助手的分组，支持连续对话和单层协作。
 
 ## 配置
 
-在下方配置 CLI 与权限。Claude 需要自己的登录或 API 凭据；从原对话继续已有会话。
+打开「设置 → 助手与协作」，核对分组、模型和倍率后授权。在会话模式里选择 Claude Code 或 Codex。两边独立计费，可随时关闭新委派。托管模式只需要 ZeroWall 账号。

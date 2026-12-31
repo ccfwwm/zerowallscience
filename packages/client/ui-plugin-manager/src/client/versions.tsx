@@ -14,8 +14,8 @@ import {
   IconDownloadOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Modal, StateDot, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { BuildApproval } from './BuildApproval.tsx'
-import { failedChange, pendingUpdateBuilds, installable, updateCandidate, type PackageView, type UpdateSource, type UpdateState, type VersionCheck } from './manager-store.ts'
-import { managementText, registryText, restartText, type Translate } from './presentation.ts'
+import { failedChange, pendingUpdateBuilds, retryableUpdate, installable, updateCandidate, type PackageView, type UpdateSource, type UpdateState, type VersionCheck } from './manager-store.ts'
+import { FAILURE_KIND_KEYS, managementText, registryText, restartText, type Translate } from './presentation.ts'
 import css from './PluginManagerPage.module.css'
 
 /** The tone of a summary or outcome glyph. */
@@ -367,17 +367,33 @@ const STEP_GLYPHS = {
   unknown: null,
 } as const
 
+/** Restrict diagnostics to machine codes and an exact package spec. Logs can contain registry credentials and local paths. */
+function updateDiagnostics(change: PluginUpdateResult['result']): string | undefined {
+  const run = change.packageResult
+  if (!failed(change.application) || !run?.output) return undefined
+  const pattern = /\b(?:(?:ERR_PNPM|UND_ERR)_[A-Z_0-9]+|ETARGET|ECONNRESET|ETIMEDOUT|EACCES|EPERM|ENOSPC|ENOTFOUND|EBUSY)\b/gu
+  const codes = new Set(run.output.match(pattern))
+  const lines = [...codes].slice(0, 5)
+  if (!lines.length) lines.push(run.kind ?? 'unknown')
+  if (run.unavailableVersion) lines.push(run.unavailableVersion)
+  return lines.join('\n')
+}
+
 /** What the update's outcome reads as: its glyph, title, and the sentence under it. */
 function outcomeOf(update: UpdateState, title: string, t: Translate): Omit<Summary, 'sub' | 'newer'> & { detail: string } {
   const error = { tone: 'error' as const, glyph: <IconCloseOutlineRegular size={14} /> }
   const result = update.result
   // A finished update without the Host's answer carries the transport's words.
   if (result === null) return { ...error, title: t('updateLost'), detail: t('updateLostDetail', { reason: String(update.lost) }) }
-  // A failed step always carries the Host's refusal; an absent one reads as the generic operation error.
-  const reason = (change: PluginUpdateResult['result']): string => managementText({ code: 'operation-error',
-    ...change.error,
-    installing: true },
-  t)
+  const reason = (change: PluginUpdateResult['result']): string => {
+    const run = change.packageResult
+    if (change.error && change.error.code !== 'operation-error') return managementText({ ...change.error, installing: true }, t)
+    if (run?.unavailableVersion) return t('updateMissingVersion', { spec: run.unavailableVersion })
+    if (run?.kind) return t(FAILURE_KIND_KEYS[run.kind])
+    const code = change.error?.diagnostic
+    if (code && /^[A-Z][A-Z_0-9]{2,79}$/u.test(code)) return code
+    return t('reasonOperationError')
+  }
   if (result.step === 'check') return { ...error, title: t('updateRefused', { version: update.to }), detail: reason(result.result) }
   if (result.step === 'remove') return { ...error, title: t('updateRemoveFailed', { version: update.from }), detail: reason(result.result) }
   if (!failed(result.result.application)) {
@@ -411,7 +427,7 @@ function outcomeOf(update: UpdateState, title: string, t: Translate): Omit<Summa
         { version: update.from }),
       detail: t('updateRestoredDetail',
         { from: update.from,
-          to: update.to }) + (result.result.error === undefined ? '' : ' ' + reason(result.result)) }
+          to: update.to }) + (result.result.error || result.result.packageResult ? ' ' + reason(result.result) : '') }
 }
 
 /**
@@ -444,7 +460,7 @@ export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput,
   const outcome = update.phase === 'done' ? outcomeOf(update, title, t) : undefined
   // The failed run's own output: the target's installation, else the removal or the reinstallation.
   const output = [update.result?.result, update.result?.restore]
-    .map(change => change !== undefined && failed(change.application) ? change.packageResult?.output : undefined)
+    .map(change => change && updateDiagnostics(change))
     .find(text => text !== undefined && text !== '')
   const footer = update.phase === 'confirm' ? (
     <>
@@ -453,7 +469,10 @@ export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput,
     </>
   ) : running
     ? <Button variant="outline" disabled={onCancel === undefined || update.cancelling || !update.steps.includes('installing')} onClick={onCancel}>{onCancel === undefined || update.cancelling ? t('updateRunning') : t('cancel')}</Button>
-    : <Button variant="outline" onClick={onClose}>{t('updateFinish')}</Button>
+    : <>
+      <Button variant="outline" onClick={onClose}>{t('updateFinish')}</Button>
+      {retryableUpdate(update) ? <Button variant="primary" onClick={onRun}>{t('retry')}</Button> : null}
+    </>
   const body = (
     <div className={css.updateBody} data-plugin-update={update.phase}>
       {update.cancelFailed ? <p role="alert">{t('installCancelUnconfirmed', { reason: '' })}</p> : null}

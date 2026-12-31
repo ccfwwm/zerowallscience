@@ -231,4 +231,4 @@ None.
 
 </details>
 
-Settings → Updates provides compact package rows with individual update actions and expandable details. One preparation action updates ordinary profile plugins first, then stages compatible shipped business updates together. A failed, cancelled or unknown result stops the sequence and retains its output and log link; restarting remains an explicit action in the update center.
+Settings → Updates provides compact package rows with individual update actions and expandable details. One preparation action updates ordinary profile plugins first, then stages compatible shipped business updates together. A failed, cancelled or unknown result stops the sequence and retains its output and log link; restarting remains an explicit action in the update center. Individual update failures show a short reason, the missing package version when known and expandable diagnostic codes. A network failure allows retry when the previous installation stayed intact. Plugin details show package README files on demand.

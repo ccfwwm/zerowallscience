@@ -8,7 +8,7 @@ import { load } from 'js-yaml'
 import { stagePlatformFeeds, verifyMacFeed, verifyPluginInventory } from './desktop-inventory.mjs'
 import { releaseSigningKey } from './release-signing.mjs'
 import { candidateSource, promotionPolicy, verifyExpeditedRun } from './promotion-policy.mjs'
-import { catalogIcons, pendingRegistryTags, pluginReleaseTrack } from './release-packages.mjs'
+import { catalogIcons, pendingRegistryTags, pluginReleaseTrack, verifyPublishedPlugins } from './release-packages.mjs'
 import { openQiniuStore } from '../../apps/desktop/scripts/zerowall-qiniu-store.mjs'
 import { stageStableRelease, promoteStableRelease } from '../../apps/desktop/scripts/publish-zerowall-stable.ts'
 import { verifyDesktopUpdateIndex } from '../../apps/desktop/src/signed-update-index.ts'
@@ -245,19 +245,14 @@ if (mode === 'candidate') {
     await promoteStableRelease(record, store)
     console.log('Verified all ten stable and newui feeds for ' + version)
   }
-  if (direct) {
-    await switchDesktopFeeds()
-  } else {
-    await publishWithCatalog()
-  }
+  const track = pluginReleaseTrack(dsh)
+  if (!direct) await publishWithCatalog()
+  await verifyPublishedPlugins(store.base + '/' + track.prefix + 'plugins.json', host, archives)
+  if (!direct) await publishDesktop()
+  await switchDesktopFeeds()
   async function publishWithCatalog() {
-    const track = pluginReleaseTrack(dsh)
     const catalog = await readFile(track.index)
     const icons = await catalogIcons(process.cwd(), JSON.parse(catalog.toString('utf8')).plugins)
-    if (expedited) {
-      await publishDesktop()
-      await switchDesktopFeeds()
-    }
     const npm = args => execFileSync('npm', args, { encoding: 'utf8', env: { ...env, NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org' } })
     for (const item of archives) {
       const response = await fetch('https://registry.npmjs.org/' + encodeURIComponent(item.name) + '/' + item.version)
@@ -277,9 +272,7 @@ if (mode === 'candidate') {
       await writeFile(file(icon), bytes)
       await upload(icon, track.prefix + icon)
     }
-    if (!expedited) await publishDesktop()
     await writeFile(file('plugins.json'), catalog)
     await upload('plugins.json', track.prefix + 'plugins.json', true)
-    if (!expedited) await switchDesktopFeeds()
   }
 }

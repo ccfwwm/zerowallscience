@@ -2,7 +2,7 @@
 import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GroupedModelSelect } from '../src/account/client/GroupedModelSelect.js'
+import { ConversationModelSelect, GroupedModelSelect } from '../src/account/client/GroupedModelSelect.js'
 import { GroupCatalogStore } from '../src/account/client/group-catalog.js'
 
 type Props = ComponentProps<typeof GroupedModelSelect>
@@ -49,6 +49,48 @@ async function escape() {
 }
 
 describe('Grouped model menu motion and focus', () => {
+  it.each(['codex', 'claude'])('hides the unrelated standard default in %s mode', async preset => {
+    const state: ReturnType<Props['directory']['getSnapshot']> = {
+      current: { provider: 'deepseek-official', model: 'deepseek-flash' }, routable: true, groups: [], failures: [], status: 'ready', pending: null, error: null,
+    }
+    const directory: Props['directory'] = { subscribe: () => () => {}, getSnapshot: () => state, update: () => {}, set: () => {} }
+    await act(async () => root!.render(<ConversationModelSelect available directory={directory}
+      catalog={new GroupCatalogStore()} load={() => {}} resolveText={() => ''} useProjection={(() => preset) as never}
+      select={async () => ({ ok: true, value: undefined })} t={key => key} />))
+    expect(container.querySelector('button')).toBeNull()
+  })
+
+  it('marks the selected cached route and disables it without disabling a matching name in a healthy group', async () => {
+    const catalog = new GroupCatalogStore()
+    const models = ['1', '2'].map(groupId => ({
+      groupId, groupName: 'Project ' + groupId, modelId: 'gpt-test', providerId: 'cloud-' + groupId,
+      baseUrl: 'https://example.org', stale: groupId === '1',
+    }))
+    catalog.update({ status: 'signedIn', models, balanceFreshness: 'stale', lowBalance: false })
+    const state: ReturnType<Props['directory']['getSnapshot']> = {
+      current: { provider: 'cloud-1', model: 'gpt-test' }, routable: true,
+      groups: models.map(entry => ({ id: entry.providerId, name: entry.groupName, models: [{ id: entry.modelId, name: entry.modelId }] })),
+      failures: [], status: 'ready', pending: null, error: null,
+    }
+    const directory: Props['directory'] = { subscribe: () => () => {}, getSnapshot: () => state, update: () => {}, set: () => {} }
+    const select = vi.fn<Props['select']>()
+    await act(async () => root!.render(<GroupedModelSelect available directory={directory} catalog={catalog}
+      load={() => {}} resolveText={() => ''} select={select} t={key => key} />))
+    const trigger = container.querySelector('button')!
+    expect(trigger.textContent).toContain('stale')
+    await act(async () => trigger.click())
+    const choice = (label: string) => document.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]')!
+    await act(async () => choice('model gpt-test').click())
+    const stale = document.querySelector<HTMLButtonElement>('[role=menuitemradio]')!
+    expect(stale.disabled).toBe(true)
+    expect(stale.textContent).toContain('stale')
+    await escape()
+    await act(async () => choice('group Project 1').click())
+    await act(async () => document.querySelector<HTMLButtonElement>('button[title="Project 2"]')!.click())
+    expect(document.querySelector<HTMLButtonElement>('[role=menuitemradio]')!.disabled).toBe(false)
+    expect(select).not.toHaveBeenCalled()
+  })
+
   it('focuses a choice after placement and keeps an inert panel until exit finishes', async () => {
     const trigger = await render()
     await act(async () => trigger.click())

@@ -2578,6 +2578,26 @@ describe('version checks and updates', () => {
     expect(updateBundle).toHaveBeenCalledTimes(3)
   })
 
+  it('rechecks an interrupted transfer on explicit retry and refuses another run once the version is unavailable', async () => {
+    const failure = (kind: string) => ok({ ...UPDATED, result: { ...UPDATED.result, application: 'failed', changed: false,
+      packageResult: { kind, exitCode: 1, output: 'failed', truncated: false, logPath: '/l' } } })
+    const updateBundle = vi.fn().mockResolvedValueOnce(failure('network')).mockResolvedValueOnce(failure('no-matching-version'))
+    const listVersions = vi.fn(() => Promise.resolve(ok(LISTED)))
+    const { controller, face, state } = bench({ updateBundle, listVersions, listBundles: vi.fn(() => Promise.resolve(ok([UPDATABLE]))) })
+    await controller.load()
+    face.checkVersions('dsh-better-sidebar')
+    await vi.waitFor(() => { expect(state().versions['dsh-better-sidebar']?.phase).toBe('done') })
+    face.openUpdate('dsh-better-sidebar', '0.17.0')
+    face.runUpdate()
+    await vi.waitFor(() => { expect(state().update?.phase).toBe('done') })
+    const first = state().update?.requestId
+    face.runUpdate()
+    expect(state().update?.requestId).not.toBe(first)
+    await vi.waitFor(() => { expect(state().update?.phase).toBe('done') })
+    face.runUpdate()
+    expect(updateBundle).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps a lost update answer as unknown and ignores an answer after disposal', async () => {
     const updateBundle = vi.fn().mockResolvedValueOnce(refused('gateway/internal', 'socket closed'))
     const listVersions = vi.fn(() => Promise.resolve(ok(LISTED)))

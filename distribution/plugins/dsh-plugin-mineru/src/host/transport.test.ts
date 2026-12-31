@@ -7,6 +7,41 @@ import { requestedPages, remapPages } from './pages.ts'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 describe('MinerU request ownership', () => {
+  it('recovers a lost GET and a temporary gateway error within the original polling budget', async () => {
+    vi.useFakeTimers()
+    const reserve = vi.fn(async () => {})
+    const unavailable = new Response('try again', { status: 503, headers: { 'retry-after': '2' } })
+    const fetcher = vi.fn().mockRejectedValueOnce(new TypeError('connection lost'))
+      .mockResolvedValueOnce(unavailable).mockResolvedValueOnce(new Response('done'))
+    vi.stubGlobal('fetch', fetcher)
+    const operation = request('https://mineru.test/id', { method: 'GET' }, new AbortController().signal, reserve)
+    await vi.advanceTimersByTimeAsync(2499)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(unavailable.bodyUsed).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await (await operation).text()).toBe('done')
+    expect(reserve).toHaveBeenCalledTimes(2)
+    expect(fetcher.mock.calls.map(([, init]) => init.method)).toEqual(['GET', 'GET', 'GET'])
+  })
+  it.each([['POST', 503], ['PUT', 502], ['GET', 401], ['GET', 404]] as const)(
+    'does not repeat %s after HTTP %d', async (method, status) => {
+      const fetcher = vi.fn(async () => new Response('', { status }))
+      vi.stubGlobal('fetch', fetcher)
+      expect((await request('https://mineru.test', { method }, new AbortController().signal)).status).toBe(status)
+      expect(fetcher).toHaveBeenCalledOnce()
+    },
+  )
+  it('stops retrying an unavailable result after the bounded read attempts', async () => {
+    vi.useFakeTimers()
+    const fetcher = vi.fn().mockRejectedValue(new TypeError('offline'))
+    vi.stubGlobal('fetch', fetcher)
+    const operation = request('https://mineru.test', { method: 'GET' }, new AbortController().signal)
+    const failed = expect(operation).rejects.toMatchObject({ code: 'MINERU_NETWORK' })
+    await vi.runAllTimersAsync()
+    await failed
+    expect(fetcher).toHaveBeenCalledTimes(4)
+    expect(vi.getTimerCount()).toBe(0)
+  })
   it('does not repeat an uncertain POST', async () => {
     const fetcher = vi.fn().mockRejectedValue(new TypeError('connection lost'))
     vi.stubGlobal('fetch', fetcher)

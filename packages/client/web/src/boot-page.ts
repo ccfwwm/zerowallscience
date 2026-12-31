@@ -57,6 +57,7 @@ export class BootPage {
     this.root = div(css.boot)
     this.root.dataset.dshBoot = ''
     this.root.setAttribute('role', 'status')
+    if (options) this.root.dataset.branded = ''
     if (options?.artwork !== undefined) {
       const artwork = document.createElement('img')
       artwork.className = css.artwork ?? ''
@@ -167,9 +168,21 @@ export class BootPage {
     }
     const report = div(css.failed)
     this.stop()
+    const details = document.createElement('details')
+    const summary = document.createElement('summary')
+    summary.textContent = this.labels.details
+    details.append(summary)
+    for (const id of failed) details.append(div(css.failedItem, id))
+    if (this.failure !== undefined) details.append(div(css.failedItem, this.failure))
     report.append(div(css.failedTitle, this.labels.failed))
-    for (const id of failed) report.append(div(css.failedItem, id))
-    if (this.failure !== undefined) report.append(div(css.failedItem, this.failure))
+    if (this.failure !== undefined) {
+      const reload = document.createElement('button')
+      reload.type = 'button'
+      reload.textContent = this.labels.reload
+      reload.addEventListener('click', () => { window.location.reload() })
+      report.append(div(css.hint, this.labels.recovery), reload)
+    }
+    report.append(details)
     this.card.replaceChildren(this.wordmark, report)
   }
 

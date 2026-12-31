@@ -1,6 +1,21 @@
-.root { color: var(--dsw-alias-label-primary); font-size: 13px; min-width: 0; }
-.root h2 { font-weight: 500; }
-.root p { color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; line-height: 1.6; }
-.root label { display: flex; flex-direction: column; gap: 8px; margin-block: 16px; }
-.root select { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; padding: 8px; width: 100%; min-width: 0; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-block: 16px; }
+.root { container: image-settings / inline-size; min-width: 0; color: var(--dsw-alias-label-primary); font-size: 13px; }
+.header, .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.header > div { min-width: 0; flex: 1 1 210px; }
+.root h2 { margin: 0; font-size: 18px; font-weight: 500; }
+.root p { margin: 5px 0 0; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; line-height: 1.6; }
+.root [role=alert] { color: var(--dsw-alias-state-error-primary); }
+.state { padding: 14px 16px; margin: 18px 0; border-radius: 10px; background: var(--dsw-alias-bg-layer-2); overflow-wrap: anywhere; }
+.state strong { font-weight: 500; }
+.state[data-ready=true] strong { color: var(--dsw-alias-link); }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.fields label { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.fields label:first-child, .fields p { grid-column: 1 / -1; }
+.root select { color: inherit; font: inherit; background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; min-height: 38px; padding: 8px; width: 100%; min-width: 0; text-overflow: ellipsis; }
+.root select:focus-visible { outline: 2px solid var(--dsw-alias-link); outline-offset: 2px; }
+.root select:disabled { color: var(--dsw-alias-label-tertiary); }
+.actions { justify-content: flex-end; margin-block: 20px; padding-top: 16px; border-top: 1px solid var(--dsw-alias-border-l1); }
+@container image-settings (max-width: 440px) {
+  .fields { grid-template-columns: minmax(0, 1fr); }
+  .actions > button { flex: 1; }
+}
+@media (pointer: coarse) { .root select { font-size: 16px; } }

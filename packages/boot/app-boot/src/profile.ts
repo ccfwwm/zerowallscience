@@ -32,7 +32,8 @@ import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugi
 import { readProfileVersionExemptions } from './profile-compatibility.ts'
 import { loadOverlayPatches } from './index.ts'
 import { realModuleDirectory } from './profile-resolution/legacy-links.ts'
-import { businessGenerationDependencies, businessGenerationDir, readBusinessUpdateState } from './business-updates.ts'
+import { businessGenerationDependencies, businessPackageSource } from './business-updates.ts'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { barePackageName } from './profile-resolution/resolver.ts'
 import { isGroupRow } from './group-row.ts'
 
@@ -808,18 +809,18 @@ export function resolveBundleDir(
 ): string {
   const allowlist = readProfileOverrideAllowlist(installAnchor)
   const manifestPath = join(profileDir, 'package.json')
-  const active = readBusinessUpdateState(profileDir)?.active
-  const generation = active === undefined ? undefined : businessGenerationDir(profileDir, active)
-  const generationOwns = Object.hasOwn(businessGenerationDependencies(profileDir), packageName)
-  if (allowlist.has(packageName) && (generationOwns || (existsSync(manifestPath)
+  const source = allowlist.has(packageName) ? businessPackageSource(profileDir, packageName) : undefined
+  if (allowlist.has(packageName) && (source !== undefined || (existsSync(manifestPath)
     && Object.hasOwn(readPackageManifest(manifestPath).dependencies ?? {}, packageName)))) {
-    if (generationOwns && generation === undefined) throw new Error(`${binName}: business generation is missing`)
-    const local = join(generationOwns && generation !== undefined ? generation : profileDir, 'node_modules', packageName)
+    const local = join(source?.directory ?? profileDir, 'node_modules', packageName)
     if (!existsSync(join(local, 'package.json'))) {
       throw new Error(`${binName}: explicit profile override ${packageName} is missing; repair the profile before starting`)
     }
     const manifest = readPackageManifest(join(local, 'package.json'))
     if (manifest.name !== packageName) throw new Error(`${binName}: profile override package identity differs from ${packageName}`)
+    if (source !== undefined && manifest.version !== source.version) {
+      throw new HarnessError(`${binName}: profile override ${packageName} requires ${source.version}`, 'BUSINESS_SOURCE_INVALID')
+    }
     const bundled = installationPackageDir(installAnchor, packageName)
     if (bundled !== undefined) {
       const installed = readPackageManifest(join(bundled, 'package.json'))

@@ -6,7 +6,7 @@
 
 通过公开界面插槽和主题服务提供 ZeroWall 标识与配色。侧栏与空白会话标题显示 `ZeroWall Science`，品牌首页不显示预览版标签。首页标题需要 ZeroWall Desktop 提供的 `conversation.hero.brand.title` 插槽。窗口、安装器和更新流程由桌面应用维护。
 
-明暗语义变量统一背景、文字配色、边框、主操作与侧栏选中态。新的 Science profile 默认浅色，已保存的主题选择优先。Windows 外壳读取独立的 `--dsw-specific-titlebar-fill`，并在原生标题栏按钮上合成弹窗遮罩色。插件保留现有标识。
+明暗主题使用蓝绿色突出主操作、选中行和外观选项，输入框与设置卡片有独立的背景色。新的 Science profile 默认浅色，已保存的主题选择优先。Windows 外壳读取独立的 `--dsw-specific-titlebar-fill`，并在原生标题栏按钮上合成弹窗遮罩色。插件保留现有标识。
 
 ## 使用
 

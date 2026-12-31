@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Palette, Presentation } from 'lucide-react'
+import { AlertCircle, LoaderCircle, Palette, Presentation } from 'lucide-react'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import css from './AiCloudAccountButton.module.css'
 import { NS } from '../../base-client-helpers.js'
 
 /** Both cards fit under Files and Side chat even in the single-column guide. */
@@ -33,11 +34,18 @@ export function ProjectTab({ application, openProject, openSettings, useTabInfo,
     return () => { lifetime.abort() }
   }, [actions, application, failed, openProject, signal, visible])
 
-  return <div style={{ display: 'grid', gap: 12, justifyItems: 'center', padding: 24 }}>
-    <span role="status">{t(failed ? 'account.projectFailed' : 'account.projectOpening')}</span>
-    {failed && <>
-      <button type="button" onClick={() => setFailed(false)}>{t('account.projectRetry')}</button>
-      <button type="button" onClick={openSettings}>{t('account.settingsNav')}</button>
-    </>}
-  </div>
+  const card = projectCards.find(entry => entry.application === application)!
+  const ProjectIcon = card.icon
+  return <section className={css.projectStatus} aria-busy={!failed}>
+    <ProjectIcon size={28} aria-hidden="true" />
+    <h3>{t(card.title)}</h3>
+    <p role="status">
+      {failed ? <AlertCircle size={16} aria-hidden="true" /> : <LoaderCircle className={css.spin} size={16} aria-hidden="true" />}
+      {t(failed ? 'account.projectFailed' : 'account.projectOpening')}
+    </p>
+    {failed && <div className={css.providerActions}>
+      <button type="button" className={css.primary} onClick={() => setFailed(false)}>{t('account.projectRetry')}</button>
+      <button type="button" className={css.secondary} onClick={openSettings}>{t('account.settingsNav')}</button>
+    </div>}
+  </section>
 }

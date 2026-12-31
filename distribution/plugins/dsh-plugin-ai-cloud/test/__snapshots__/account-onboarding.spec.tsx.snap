@@ -3,8 +3,9 @@
 exports[`AI Cloud startup and sidebar balance > records the localized login, registration, password reset and signed-in account controls without credentials > account tabs 1`] = `
 [
   "账户概览",
-  "充值与订单",
-  "模型服务",
+  "模型与分组",
+  "用量与订单",
+  "节点与同步",
 ]
 `;
 
@@ -21,7 +22,7 @@ exports[`AI Cloud startup and sidebar balance > records the localized login, reg
   "fields": [
     "邮箱",
     "密码",
-    "记住密码",
+    "在本机记住密码",
   ],
 }
 `;
@@ -52,7 +53,7 @@ exports[`AI Cloud startup and sidebar balance > records the localized login, reg
   "fields": [
     "邮箱",
     "密码",
-    "记住密码",
+    "在本机记住密码",
     "验证码",
   ],
 }

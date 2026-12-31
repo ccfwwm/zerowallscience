@@ -2469,6 +2469,31 @@ button.versionSummary:focus-visible {
   gap: 12px;
 }
 
+.updateOutcome .versionSummarySub {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.readme > summary {
+  padding-block: 12px;
+  cursor: pointer;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .readme > summary:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.readme[open] > summary {
+  color: var(--dsw-alias-label-primary);
+}
+
 .updateOutput {
   margin: 0;
   max-height: 200px;

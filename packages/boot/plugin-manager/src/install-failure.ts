@@ -17,6 +17,16 @@ export interface InstallFailureFacts {
   readonly timedOut?: boolean
 }
 
+/**
+ * Read the missing exact spec from a registry diagnostic, excluding paths, URLs and credential-bearing specs.
+ * @param log - Captured output of an install that reported no matching version.
+ * @returns A scoped or unscoped package with its version, or undefined when the source cannot be identified.
+ */
+export function unavailableVersion(log: string): string | undefined {
+  const spec = /\bNo matching version found for ((?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*@\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?)(?=\s|$)/iu
+  return spec.exec(log)?.[1]
+}
+
 /** Patterns in the order they decide: a specific code before the generic network family. */
 const LOG_KINDS: readonly [PluginInstallFailureKind, RegExp][] = [
   ['build-blocked', /ERR_PNPM_IGNORED_BUILDS|Ignored build scripts|ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED/],
@@ -26,6 +36,7 @@ const LOG_KINDS: readonly [PluginInstallFailureKind, RegExp][] = [
   ['permission', /\bEACCES\b|\bEPERM\b|permission denied/i],
   ['integrity', /ERR_PNPM_TARBALL_INTEGRITY|ERR_PNPM_BAD_TARBALL_SIZE|\bEINTEGRITY\b/],
   ['unknown', /The requested URL returned error: 40[134]\b/],
+  ['network', /\bUND_ERR_(?:DESTROYED|SOCKET|CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT)\b/u],
   ['network', /\bENOTFOUND\b|\bECONNRESET\b|\bETIMEDOUT\b|\bECONNREFUSED\b|\bEAI_AGAIN\b|ERR_PNPM_META_FETCH_FAIL|ERR_PNPM_FETCH_5\d\d|ERR_PNPM_FETCH_TIMEOUT|\bFETCH_ERROR\b|socket hang up|Could not resolve host|unable to access/],
 ]
 

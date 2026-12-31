@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 Brand UI. Uses public UI slots and the theme service for ZeroWall artwork and colors. The sidebar and blank-session title show `ZeroWall Science`; the branded hero omits the preview badge. The hero title requires the `conversation.hero.brand.title` slot supplied by ZeroWall Desktop. The desktop application owns windows, installers and updates.
 
-Light and dark semantic tokens unify surfaces, typography colors, borders, primary controls and sidebar selection. New Science profiles default to light; saved theme choices retain precedence. The Windows shell consumes the dedicated `--dsw-specific-titlebar-fill` token and composites modal masks over native caption controls. The plugin keeps the existing artwork.
+Light and dark themes use teal accents for primary controls, selected rows and appearance settings. The composer and settings cards use separate surface colors. New Science profiles default to light; saved theme choices retain precedence. The Windows shell consumes the dedicated `--dsw-specific-titlebar-fill` token and composites modal masks over native caption controls. The plugin keeps the existing artwork.
 
 ## Use
 

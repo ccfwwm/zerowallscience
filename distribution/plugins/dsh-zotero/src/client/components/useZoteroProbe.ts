@@ -7,7 +7,8 @@
  * @module dsh-zotero/client/useZoteroProbe
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
+import { useStatusRead } from './useStatusRead.ts'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ZoteroStatusView } from '../../contract.ts'
 
@@ -42,67 +43,19 @@ function probeStateOf(status: ZoteroStatusView): ZoteroProbeState {
 }
 
 /**
- * Shared hook to manage live Zotero connectivity probe state.
- *
- * Provides:
- * - An in-flight guard, so rapid clicks never stack probes. It is the only
- *   concurrency mechanism here: a second call returns before it can start, so
- *   there is never a second response to race the first.
- * - Unmount safety, so an asynchronous probe resolution never calls setState on
- *   an unmounted component. This one cannot be pinned by a test: React 18
- *   removed the setState-on-unmounted warning, so a late resolution is
- *   unobservable from outside the component. The guard is kept because it is
- *   right, not because a spec proves it.
- * - Full ZoteroStatusView data preservation so all telemetry fields can update live.
+ * Check Zotero connectivity without treating cached data as a live confirmation.
+ * @param probe - Current Host status reader.
+ * @param options - Optional cached status and whether to check on connection.
+ * @returns Latest status and an explicit recheck action.
  */
 export function useZoteroProbe(
   probe?: () => Promise<RemoteResult<ZoteroStatusView>>,
   options?: UseZoteroProbeOptions,
 ): UseZoteroProbeReturn {
-  const [state, setState] = useState<ZoteroProbeState>(() =>
-    options?.initialData !== undefined
-      ? probeStateOf(options.initialData)
-      : { loading: options?.initialAutoRun === true },
-  )
-  const [settled, setSettled] = useState(false)
-
-  const inFlightRef = useRef(false)
-  const unmountedRef = useRef(false)
-
-  useEffect(() => {
-    unmountedRef.current = false
-    return () => {
-      unmountedRef.current = true
-    }
-  }, [])
-
-  const runProbe = useCallback(async (): Promise<void> => {
-    if (!probe || inFlightRef.current) return
-    inFlightRef.current = true
-    setState((prev) => ({ ...prev, loading: true }))
-
-    try {
-      const res = await probe()
-      if (unmountedRef.current) return
-      if (res.ok) {
-        setState(probeStateOf(res.value))
-      } else {
-        setState({
-          loading: false,
-          error: res.error.message,
-        })
-      }
-    } catch (err) {
-      if (unmountedRef.current) return
-      setState({
-        loading: false,
-        error: err instanceof Error ? err.message : String(err),
-      })
-    } finally {
-      inFlightRef.current = false
-      if (!unmountedRef.current) setSettled(true)
-    }
-  }, [probe])
+  const initial = options?.initialData && probe
+    ? probeStateOf(options.initialData)
+    : { loading: options?.initialAutoRun === true && probe !== undefined }
+  const { state, settled, refresh: runProbe } = useStatusRead(probe, initial, probeStateOf)
 
   useEffect(() => {
     if (options?.initialAutoRun && probe) {

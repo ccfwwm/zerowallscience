@@ -2,7 +2,8 @@
   display: inline-flex;
   gap: 6px;
   align-items: center;
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 70%;
   min-height: 32px;
   padding: 4px 10px;
   box-sizing: border-box;
@@ -15,7 +16,8 @@
   font-weight: 500;
   line-height: 18px;
   text-align: left;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
   cursor: pointer;
 }
 
@@ -45,7 +47,7 @@
 @media (hover: hover) {
   .indicator:hover { background: color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color) 24%, var(--dsw-alias-bg-layer-2)); }
 }
-.indicator[data-update-available] { border-color: var(--dsw-alias-brand-primary-new-colorprimary-new-color); color: var(--dsw-alias-brand-primary-new-colorprimary-new-color); background: color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color) 16%, var(--dsw-alias-bg-layer-2)); }
+.indicator[data-update-available] { border-color: var(--dsw-alias-brand-primary-new-colorprimary-new-color); color: var(--dsw-alias-brand-primary); background: var(--dsw-specific-sidebar-nav-item-active); }
 .indicator:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 
 .errorDot { background: currentColor; width: 6px; height: 6px; border-radius: 50%; corner-shape: round; }

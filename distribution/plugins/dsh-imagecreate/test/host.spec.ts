@@ -8,7 +8,6 @@ import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AiCloudImageGenerator } from '../src/host/generator.js'
 import { apply, createImageConfiguration, renderImageResult } from '../src/host/index.js'
-import { AiCloudClient } from '@zerowall/dsh-plugin-ai-cloud/account'
 import type { AiCloudMediaModel } from '@zerowall/dsh-plugin-ai-cloud/account-types'
 import type { AccountSecretStore } from '@zerowall/dsh-plugin-ai-cloud/account'
 import { assertCredentialKey } from '../../../tests/support/credentials.ts'
@@ -64,7 +63,6 @@ function signedIn() {
 
 it('exposes preflight and task overrides through the registered tool schemas and execution boundary', async () => {
   const definitions = new Map<string, any>(), disposers: (() => void)[] = []
-  vi.spyOn(AiCloudClient.prototype, 'current').mockResolvedValue(signedIn())
   const preflight = vi.spyOn(AiCloudImageGenerator.prototype, 'describeConfiguration').mockResolvedValue({ model: 'gpt-image-2', protocol: 'openai' } as any)
   const generate = vi.spyOn(AiCloudImageGenerator.prototype, 'generate').mockResolvedValue({} as any)
   const edit = vi.spyOn(AiCloudImageGenerator.prototype, 'edit').mockResolvedValue({} as any)
@@ -72,7 +70,7 @@ it('exposes preflight and task overrides through the registered tool schemas and
     vi.spyOn(ImageSettingsService.prototype, 'get').mockResolvedValue({ quality: 'medium', origin: 'automatic', availability: 'pending' })
     const environment = { readImageModelSelection: async () => undefined }
     vi.spyOn(ImageSettingsService.prototype, 'updateAccount').mockResolvedValue()
-    apply({ effect: (factory: () => () => void) => disposers.push(factory()), on: () => {}, get: (name: string) => name === 'zerowallEnvironment' ? environment : {}, provide: () => {}, skills: { registerProvider: () => () => {} }, tools: { register: (definition: any) => definitions.set(definition.name, definition) } } as any)
+    apply({ effect: (factory: () => () => void) => disposers.push(factory()), on: () => {}, get: (name: string) => name === 'zerowallAccount' ? { cached: async () => signedIn(), current: async () => signedIn() } : name === 'zerowallEnvironment' ? environment : {}, provide: () => {}, skills: { registerProvider: () => () => {} }, tools: { register: (definition: any) => definitions.set(definition.name, definition) } } as any)
     const workspace = await root(), signal = new AbortController().signal
     const exec = { agent: { session: { header: { cwd: workspace }, snapshotEvents: () => [] } }, signal }
     const options = definitions.get('image_generation_options')
@@ -139,10 +137,9 @@ it('exposes only the selected protocol fields and fresh configured quality in ea
   const definitions = new Map<string, any>(), hooks = new Map<string, any>(), disposers: (() => void)[] = []
   let protocol: 'openai' | 'gemini' = 'openai'
   let quality = 'max'
-  vi.spyOn(AiCloudClient.prototype, 'current').mockResolvedValue(signedIn())
   vi.spyOn(AiCloudImageGenerator.prototype, 'describeConfiguration').mockImplementation(async () => ({ protocol, configuredQuality: quality, model: 'selected-model', groupId: '57' }) as any)
   try {
-    apply({ effect: (factory: () => () => void) => disposers.push(factory()), on: (name: string, hook: any) => hooks.set(name, hook), get: (name: string) => name === 'zerowallEnvironment' ? { readImageModelSelection: async () => undefined } : {}, provide: () => {}, skills: { registerProvider: () => () => {} }, tools: { register: (definition: any) => definitions.set(definition.name, definition) } } as any)
+    apply({ effect: (factory: () => () => void) => disposers.push(factory()), on: (name: string, hook: any) => hooks.set(name, hook), get: (name: string) => name === 'zerowallAccount' ? { cached: async () => signedIn(), current: async () => signedIn() } : name === 'zerowallEnvironment' ? { readImageModelSelection: async () => undefined } : {}, provide: () => {}, skills: { registerProvider: () => () => {} }, tools: { register: (definition: any) => definitions.set(definition.name, definition) } } as any)
     const preStep = async () => {
       const assembly = { tools: [...definitions.values()].map(definition => ({ name: definition.name, description: definition.description, parameters: definition.parameters })) }
       const result = await hooks.get('system-prompt/assemble')(assembly, {}, async () => ({ tools: [...definitions.values()].map(definition => ({ name: definition.name, description: definition.description, parameters: definition.parameters })) }))
@@ -965,4 +962,43 @@ describe('AI Cloud image generation and editing', () => {
     await expect(service.generate({ prompt: 'x', outputPath: 'inside.png' }, workspace)).rejects.toThrow('名称含“图片”或“生图”的分组')
     expect(fetcher).not.toHaveBeenCalled()
   })
+})
+
+it.each(['publication', 'revision'] as const)('stops a pending image submission on account %s during the key read', async change => {
+  const workspace = await root()
+  const secrets = new MemorySecrets()
+  let release!: (key: string) => void
+  const pending = new Promise<string>(resolve => { release = resolve })
+  const read = vi.spyOn(secrets, 'get').mockImplementation(() => pending)
+  const image = {
+    providerId: 'zerowall-ai-cloud-7-responses', groupId: '7', groupName: '生图', capability: 'image-generation' as const,
+    modelId: 'gpt-image-2', baseUrl: 'https://code.aicodeme.xyz/v1', imageProtocol: 'openai' as const,
+  }
+  const account = { ...signedIn(), models: [image], mediaModels: [] }
+  const fetcher = vi.fn<typeof fetch>()
+  let revision = 0
+  const service = new AiCloudImageGenerator({ secrets, account: { current: async () => account, identityRevision: () => revision }, imageModel: async () => image, fetch: fetcher })
+  const generation = service.generate({ prompt: 'fixture', outputPath: 'fixture.png', size: '1024x1024' }, workspace)
+  const failure = expect(generation).rejects.toThrow('IMAGE_ACCOUNT_CHANGED')
+  await vi.waitFor(() => expect(read).toHaveBeenCalled())
+  if (change === 'publication') service.update({ ...account, email: 'another@example.test' })
+  else revision++
+  release('fixture-key')
+  await failure
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+it.each(['network', 'malformed response'] as const)('keeps raw %s details out of direct image errors and does not submit twice', async failure => {
+  const workspace = await root()
+  const secrets = new MemorySecrets()
+  secrets.values.set('zerowall.ai-cloud.group.57', 'host-only-secret')
+  const model = { providerId: 'zerowall-ai-cloud-57', groupId: '57', groupName: 'OpenAI', modelId: 'gpt-image-2', baseUrl: 'https://code.aicodeme.xyz/v1', capability: 'image-generation' as const }
+  const fetcher = vi.fn<typeof fetch>(async () => {
+    if (failure === 'network') throw new Error('host-only-secret')
+    return new Response('host-only-secret')
+  })
+  const service = new AiCloudImageGenerator({ secrets, account: { current: async () => ({ ...signedIn(), models: [model], mediaModels: [] }) }, imageModel: async () => model, fetch: fetcher })
+  await expect(service.generate({ prompt: 'test', outputPath: 'failed.png', size: '1024x1024' }, workspace)).rejects.toThrow('IMAGE_SUBMISSION_UNCERTAIN')
+  expect(fetcher).toHaveBeenCalledOnce()
+  expect(await readFile(join(workspace, 'failed.png.generation.failed.json'), 'utf8')).not.toContain('host-only-secret')
 })

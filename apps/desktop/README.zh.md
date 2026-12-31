@@ -184,7 +184,7 @@ macOS 上自定义菜单保留 Electron 的标准 Window 菜单及应用隐藏�
 1. 主窗口在 profile 准备或后端启动前，从打包静态资源于屏幕外加载共享 Web 加载页。共享 profile 初始化创建缺失的 manifest、空用户 patch 与 pnpm workspace 文件，不覆盖现有文件。
 2. 启动 Host 前，Desktop 校验运行时描述符并准备 profile，不改动已安装的包、依赖声明与锁文件；只删除早期 Link 后端启动写下的 `.dsh-module-fallback` 投影，启动从不运行 pnpm。profile 内的包保持原生优先级，本体包名通过 runtime resolution 解析（[查找顺序](../../.agents/notes/implemented/architecture/2026-09-19-profile-resolution-lookup-order.zh.md)）。
 3. Host 的 Node 版本、平台或架构变化时保留已安装插件。原生兼容性问题在加载时报错，可通过 pnpm 修复。
-4. 主应用的“插件”页面通过共享[插件管理器](../../packages/boot/plugin-manager/README.zh.md)操作 Desktop profile。包操作使用内置 pnpm 及正常的用户和 profile 配置。
+4. 主应用的“插件”页面通过共享[插件管理器](../../packages/boot/plugin-manager/README.zh.md)操作 Desktop profile。包操作使用内置 pnpm 及正常的用户和 profile 配置。若更新后启动失败，桌面应用会先校验原插件文件，再重试启动 Host。文件缺失或损坏时参见[插件恢复](../../docs/developer/zerowall/desktop-updates.zh.md#recovery)。
 5. 共享管理器负责安装错误、激活和重启要求。即使 Host 无法启动，原生恢复仍可禁用第三方 bundle。
 
 [Web 插件 UI](../../packages/client/ui-plugin-manager/README.zh.md)负责管理界面。Desktop profile 初始化和恢复保留已安装插件文件。
@@ -283,7 +283,7 @@ Windows 卸载程序会随应用一起删除 Electron 用户数据目录（`%APP
 
 ## 更新
 
-ZeroWall 通过完整安装包分发桌面壳。可以在 Host Runtime 中选择 DSH、前端、Host Node.js、工具 Node.js、pnpm、Python 或 LibreOffice Kit。每个组件分别检查 `stable/host-runtime/dsh-0.4/<平台>-<架构>/modules/<组件>/latest.json` 下的签名更新。更新会列出联动变更，下载兼容的完整运行环境并在重启时切换版本。渲染进程确认启动前会保留上一版本。切换 Host 协议或 Node ABI 需要兼容的安装包。
+ZeroWall 通过完整安装包分发桌面壳。可以在 Host Runtime 中选择 DSH、前端、Host Node.js、工具 Node.js、pnpm、Python 或 LibreOffice Kit。每个组件分别检查 `stable/host-runtime/dsh-0.4/<平台>-<架构>/modules/<组件>/latest.json` 下的签名更新。更新会列出联动变更，下载兼容的完整运行环境并在重启时切换版本。渲染进程确认启动前会保留上一版本。切换 Host 协议或 Node ABI 需要兼容的安装包。安装中缺少更新验证密钥或密钥标识时，设置页会提示缺少密钥并引导用户从官网重新安装桌面应用。修复前不能检查或准备运行组件更新。
 
 正式发布时先校验插件包摘要，再更新对应 DSH 主次版本标签和 `latest` 标签。插件目录和相对路径图标发布到桌面端读取的同一目录，保留旧版 DSH 目录。
 

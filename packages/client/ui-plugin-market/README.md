@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Discover is the second tab of the **Plugins** page, after **Installed**. It lists the bundles that plugin indexes offer; users manage index sources, switch between indexes, search, filter by category and label, sort, open an entry's page, install an entry after confirming it, and update a bundle installed from Git to a newer Git version. Entry pages show each entry's long description as Markdown with images. The Host [`pluginMarket`](../../boot/plugin-market/README.md) service fetches and validates indexes; this package only presents them.
+In **Plugins**, **Discover** lists bundles from configured indexes. Users can manage sources, search, filter, sort, read illustrated Markdown descriptions, confirm installations and update Git bundles. The Host [`pluginMarket`](../../boot/plugin-market/README.md) service fetches and validates indexes. **Skills** searches the loaded catalog by name, description, id or suite title. Suite actions apply only to matches shown for confirmation.
 
 ## Table of Contents
 

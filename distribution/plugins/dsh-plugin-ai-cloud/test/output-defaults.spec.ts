@@ -241,3 +241,29 @@ it('withholds credentials from unknown routes and discards reads crossing an acc
   resolveKey('old-key')
   await expect(pending).resolves.toBeUndefined()
 })
+
+it('withholds credentials for stale or absent models even when their provider still exists', async () => {
+  const { ctx, controller } = defaultsFixture(nativeDefault)
+  await controller.update({
+    ...defaultSnapshot, models: defaultSnapshot.models.map(entry => ({ ...entry, stale: entry.groupId === '1' })),
+  }, false)
+  const resolver = ctx.zerowallAiCloudCredentialResolver
+  await expect(resolver.resolve(route('1'), 'gpt-6.2-sol')).resolves.toBeUndefined()
+  await expect(resolver.resolve(route('2'), 'unlisted')).resolves.toBeUndefined()
+  await expect(resolver.resolve(route('2'), 'gpt-6.2-sol')).resolves.toBe('fixture-key')
+})
+
+it('blocks model grants between an account switch and the next catalog publication', async () => {
+  let revision = 0
+  const { ctx, controller } = defaultsFixture(nativeDefault)
+  ctx.provide('zerowallAccount', { identityRevision: () => revision } as typeof ctx.zerowallAccount)
+  await controller.update(defaultSnapshot, false)
+  const resolver = ctx.zerowallAiCloudCredentialResolver
+  const first = resolver.resolve(route('1'), 'gpt-6.2-sol')
+  revision++
+  await expect(first).resolves.toBeUndefined()
+  await expect(resolver.resolve(route('1'), 'gpt-6.2-sol')).resolves.toBeUndefined()
+  await expect(controller.choose(defaultSnapshot, '4', route('4'), 'gpt-6.3-astra')).rejects.toThrow('ACCOUNT_STATE_CHANGED')
+  await controller.update(defaultSnapshot, false)
+  await expect(resolver.resolve(route('1'), 'gpt-6.2-sol')).resolves.toBe('fixture-key')
+})

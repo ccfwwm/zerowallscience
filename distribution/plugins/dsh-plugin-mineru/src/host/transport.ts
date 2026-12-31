@@ -13,27 +13,33 @@ export async function sleepAbort(ms: number, signal: AbortSignal): Promise<void>
   })
 }
 
-/** Fetch with retry only after explicit rejection; transport failures never repeat a submission.
+/** Retry transient reads and explicit throttling. A lost connection never repeats a submission or upload.
  * @param url - Validated endpoint or signed upload/result URL.
  * @param init - Request fields.
  * @param signal - Operation lifetime.
+ * @param reservePoll - Reserve another status read from the service's polling budget before each retry.
  * @returns The response, including a final non-success status.
  */
-export async function request(url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
+export async function request(url: string, init: RequestInit, signal: AbortSignal, reservePoll?: () => Promise<void>): Promise<Response> {
+  const read = init.method === 'GET'
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted()
-    let response: Response
+    if (read && attempt > 0) await reservePoll?.()
+    const retry = attempt < 3
+    let response: Response | undefined
     try { response = await fetch(url, { ...init, signal }) }
     catch (error) {
       signal.throwIfAborted()
-      throw new MineruError(init.method === 'POST' ? 'MINERU_SUBMISSION_UNKNOWN' : 'MINERU_NETWORK',
-        init.method === 'POST' ? 'MinerU 提交结果未知；请先检查服务端任务，避免重复提交。' : 'MinerU 网络请求失败；保留任务编号后重试查询。', undefined, { cause: error })
+      if (!read || !retry || !(error instanceof TypeError)) {
+        throw new MineruError(init.method === 'POST' ? 'MINERU_SUBMISSION_UNKNOWN' : 'MINERU_NETWORK',
+          init.method === 'POST' ? 'MinerU 提交结果未知；请先检查服务端任务，避免重复提交。' : 'MinerU 网络请求失败；保留任务编号后重试查询。', undefined, { cause: error })
+      }
     }
-    if (response.status !== 429 || attempt === 3) return response
-    const header = response.headers.get('retry-after')
+    if (response && (!retry || (response.status !== 429 && !(read && [408, 502, 503, 504].includes(response.status))))) return response
+    const header = response?.headers.get('retry-after') ?? null
     const seconds = header === null ? NaN : Number(header)
     const delay = Number.isFinite(seconds) ? seconds * 1000 : header ? Date.parse(header) - Date.now() : 500 * 2 ** attempt
-    await response.body?.cancel()
+    await response?.body?.cancel()
     await sleepAbort(Math.max(0, Math.min(Number.isFinite(delay) ? delay : 500 * 2 ** attempt, 60_000)), signal)
   }
 }

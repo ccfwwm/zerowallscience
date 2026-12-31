@@ -367,44 +367,45 @@ export function SidebarRoot({
         </div>
       )}
 
+      {panels.length > 0 && (
+        <nav className={css.panelList} aria-label={t('panels.label')}>
+          {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
+            <PanelRow
+              key={id}
+              id={id}
+              label={label}
+              wide={wide}
+              unpinLabel={t('panels.unpin', { name: label })}
+              unpinTooltip={t('panels.unpinTooltip')}
+              canUnpin={hasEntryActions && id !== FIXED_PANEL_ID}
+              setPinned={setPinned}
+              usePanelInfo={usePanelInfo}
+              selectPanel={selectPanel}
+              trackEntryClick={trackEntryClick}
+              renderFactorySlot={renderFactorySlot}
+            />
+          ))}
+          {hasEntryActions && (
+            <PanelMoreMenu
+              wide={wide}
+              label={t('panels.more')}
+              entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
+                .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
+              onOpen={openPanel}
+              onPinnedChange={setPinned}
+              trackEntryClick={trackEntryClick}
+              renderSlot={renderSlot}
+            />
+          )}
+        </nav>
+      )}
+
       <div className={css.scrollRegion}>
         <div
           ref={scrollHandoff.bindViewportRef}
           className={css.scrollArea}
           data-sidebar-scrollport={wide ? '' : undefined}
         >
-          {panels.length > 0 && (
-            <nav className={css.panelList} aria-label={t('panels.label')}>
-              {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
-                <PanelRow
-                  key={id}
-                  id={id}
-                  label={label}
-                  wide={wide}
-                  unpinLabel={t('panels.unpin', { name: label })}
-                  unpinTooltip={t('panels.unpinTooltip')}
-                  canUnpin={hasEntryActions && id !== FIXED_PANEL_ID}
-                  setPinned={setPinned}
-                  usePanelInfo={usePanelInfo}
-                  selectPanel={selectPanel}
-                  trackEntryClick={trackEntryClick}
-                  renderFactorySlot={renderFactorySlot}
-                />
-              ))}
-              {hasEntryActions && (
-                <PanelMoreMenu
-                  wide={wide}
-                  label={t('panels.more')}
-                  entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
-                    .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
-                  onOpen={openPanel}
-                  onPinnedChange={setPinned}
-                  trackEntryClick={trackEntryClick}
-                  renderSlot={renderSlot}
-                />
-              )}
-            </nav>
-          )}
           <div className={css.regionArea}>
             {renderSlot('sidebar.workspaces', {
               wide,

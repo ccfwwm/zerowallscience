@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline'
 /** Independent from CLI generations and disposable resource projections. */
 export interface ClaudeSessionBinding {
   schema: 1
+  grant?: string
   nativeId: string
   cwd: string
   initialized: boolean

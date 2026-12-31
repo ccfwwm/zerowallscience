@@ -9,8 +9,8 @@ export function gatewayPlatformUrl(baseUrl = 'https://code.aicodeme.xyz'): strin
 }
 
 export function accountConnection(account?: AiCloudAccountView, unavailable = false): 'loading' | 'online' | 'offline' | 'expired' | 'unavailable' {
-  if (unavailable || account?.status === 'signedIn' && account.balanceFreshness === 'stale') return 'unavailable'
-  if (account === undefined) return 'loading'
+  if (account === undefined) return unavailable ? 'unavailable' : 'loading'
+  if (account.autoLoginRetryable) return 'unavailable'
   if (account.status === 'authExpired') return 'expired'
   return account.status === 'signedIn' ? 'online' : 'offline'
 }

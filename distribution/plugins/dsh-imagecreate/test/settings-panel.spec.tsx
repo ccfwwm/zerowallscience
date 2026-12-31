@@ -60,3 +60,26 @@ it('preserves unsaved parameters across polling and an explicit catalog refresh'
   expect(save).toHaveBeenCalledWith({ selection: { ...selection, imageSize: '4K', resolution: '' }, quality: 'medium' })
   expect(screen.getByText(en.userChoice)).toBeTruthy()
 })
+
+it('keeps an unavailable selection visible and offers the account page instead of saving stale settings', async () => {
+  const openAccount = vi.fn()
+  const save = vi.fn()
+  render(<ImageSettingsPanel load={async () => ({ settings, models: [{ ...model, stale: true }] })} save={save} refresh={async () => {}} notify={() => {}} openAccount={openAccount} t={key => en[key]} />)
+  await screen.findByText(en.stale)
+  const button = screen.getByRole('button', { name: en.save })
+  expect(button).toHaveProperty('disabled', true)
+  fireEvent.click(button)
+  expect(save).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: en.account }))
+  expect(openAccount).toHaveBeenCalledOnce()
+})
+
+it('recovers from a temporary read failure and discards its warning', async () => {
+  vi.useFakeTimers()
+  const load = vi.fn(async () => ({ settings, models: [model] })).mockRejectedValueOnce(new Error('offline'))
+  await act(async () => { render(<ImageSettingsPanel load={load} save={async () => settings} refresh={async () => {}} notify={() => {}} t={key => en[key]} />) })
+  expect(screen.getByRole('alert').textContent).toBe(en.failed)
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('button', { name: en.save })).toHaveProperty('disabled', false)
+})

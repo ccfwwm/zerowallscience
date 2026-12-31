@@ -1,6 +1,6 @@
 /** Skills share the existing Plugins workspace and update center. */
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Button, Modal, PluginArtworkDefault, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useEffect, useState, type ChangeEvent, type ReactNode } from 'react'
+import { Button, IconSearchOutlineRegular, Input, Modal, PluginArtworkDefault, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { MarketSkillCatalog } from '@deepseek-ai/dsh-plugin-market/types'
 import { pendingSkillReleases, type createSkillCatalogController } from './skill-catalog-store.ts'
@@ -37,7 +37,7 @@ function SkillRow({ row, busy, t, resolveText, select, withdraw }: RowProps): Re
     <div className={css.main}>
       <span className={css.strong}>{resolveText(row.title)}</span>
       <span className={css.description}>{resolveText(row.description)}</span>
-      <span className={css.meta}>{row.status === 'update' && row.installedVersion + ' → '}{version}</span>
+      <span className={css.meta}>{row.status === 'update' && row.installedVersion !== undefined && row.installedVersion + ' → '}{version}</span>
       <details className={css.meta}>
         <summary>{t('details')}</summary>
         <p>{resolveText(row.description)}</p>
@@ -87,6 +87,8 @@ function SkillSuite({ entries, busy, t, resolveText, select, withdraw, choose }:
 export function SkillCatalogTab({ useSkills, t, read, install, remove, resolveText }: Props): ReactNode {
   const { catalog, busy, checked } = useSkills(value => value)
   const [selected, setSelected] = useState<Selection>()
+  const [query, setQuery] = useState('')
+  const search = useCallback((event: ChangeEvent<HTMLInputElement>) => { setQuery(event.currentTarget.value) }, [])
   const close = useCallback(() => { setSelected(undefined) }, [])
   const refresh = useCallback(() => { void read(true) }, [read])
   const choose = useCallback((entries: Entry[]) => { setSelected({ action: 'install', entries }) }, [])
@@ -100,7 +102,13 @@ export function SkillCatalogTab({ useSkills, t, read, install, remove, resolveTe
   useEffect(() => { void read(false) }, [read])
   const suites = new Map<string, Entry[]>()
   const single: Entry[] = []
+  const needle = query.trim().normalize('NFKC').toLowerCase()
   for (const row of catalog.entries) {
+    if (needle) {
+      const fields = [row.id, ...row.names, resolveText(row.title), resolveText(row.description)]
+      if (row.suite) fields.push(resolveText(row.suite.title))
+      if (!fields.some(field => field.normalize('NFKC').toLowerCase().includes(needle))) continue
+    }
     if (!row.suite) { single.push(row); continue }
     const entries = suites.get(row.suite.id) ?? []
     entries.push(row)
@@ -108,9 +116,16 @@ export function SkillCatalogTab({ useSkills, t, read, install, remove, resolveTe
   }
   const removing = selected?.action === 'remove'
   const targets = removing ? [selected.row] : selected?.entries ?? []
-  const title = targets.length > 1 ? 'confirmSuite' : 'confirm'
+  const installTitle = t(targets.length > 1 ? 'confirmSuite' : 'confirm')
   return <section className={css.section} aria-label={t('title')} aria-busy={busy}>
-    <div className={css.toolbar}><p className={css.muted}>{t('description')}</p><Button variant="outline" size="sm" disabled={busy} onClick={refresh}>{t('refresh')}</Button></div>
+    <p className={css.muted}>{t('description')}</p>
+    <div className={css.toolbar}>
+      <Input className={css.search as string} type="search" icon={<IconSearchOutlineRegular size={14} />}
+        value={query} placeholder={t('search')} aria-label={t('search')} onChange={search} />
+      <Button variant="outline" size="sm" disabled={busy} onClick={refresh}>{t('refresh')}</Button>
+    </div>
+    {checked && catalog.entries.length > 0 && !single.length && !suites.size &&
+      <p className={css.muted} role="status">{t('noMatches')}</p>}
     <Failure catalog={catalog} t={t} />
     {!checked ? <ListSkeleton label={t('loading')} /> : null}
     {checked && !catalog.available ? <p className={css.muted}>{t('unavailable')}</p> : null}
@@ -122,7 +137,7 @@ export function SkillCatalogTab({ useSkills, t, read, install, remove, resolveTe
       <SkillSuite key={id} entries={entries} busy={busy} t={t} resolveText={resolveText}
         select={select} withdraw={withdraw} choose={choose} />
     ))}
-    <Modal open={selected !== undefined} onClose={close} closeLabel={t('cancel')} title={t(removing ? 'confirmRemove' : title)}>
+    <Modal open={selected !== undefined} onClose={close} closeLabel={t('cancel')} title={removing ? t('confirmRemove') : installTitle}>
       <ul className={css.skillTargets}>{targets.map(row => (
         <li key={row.id}>{resolveText(row.title)} · {removing ? row.installedVersion : row.version}</li>
       ))}</ul>

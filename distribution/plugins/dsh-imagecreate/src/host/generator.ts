@@ -96,7 +96,7 @@ export interface GenerateImageResult {
   maskProtection?: { sourceSha256: string; maskSha256: string; protectedPixels: number; editablePixels: number }
 }
 
-export interface AccountReader { current(): Promise<AiCloudAccountSnapshot> }
+export interface AccountReader { identityRevision?(): number; current(): Promise<AiCloudAccountSnapshot> }
 export interface ImageAttachmentWriter { saveImage(input: SaveImageAttachment): Promise<ImageAttachmentRef> }
 export interface AiCloudImageGeneratorOptions {
   secrets: AccountSecretStore
@@ -160,15 +160,37 @@ export class AiCloudImageGenerator {
 
   private readonly fetcher: typeof fetch
   private snapshot?: AiCloudAccountSnapshot
+  private owner = new AbortController()
+  private accountRevision?: number
   private readonly media: ZeroWallMedia
   private readonly responseInfo = new WeakMap<Response, { providerMs: number; downloadMs?: number; pendingKey?: string; resumed?: boolean }>()
 
   constructor(private readonly options: AiCloudImageGeneratorOptions) {
     this.fetcher = options.fetch ?? fetch
+    this.accountRevision = options.account.identityRevision?.()
     this.media = options.media ?? new AiCloudMediaService({ current: () => options.account.current(), discoverModels: () => options.account.current() }, options.secrets, { ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.mediaCacheDir?{cacheDir:options.mediaCacheDir}:{}) })
   }
 
-  update(snapshot: AiCloudAccountSnapshot): void { this.snapshot = snapshot }
+  update(snapshot: AiCloudAccountSnapshot): void {
+    const revision = this.options.account.identityRevision?.()
+    if (snapshot.status !== 'signedIn' || revision !== this.accountRevision ||
+        (this.snapshot && (snapshot.email !== this.snapshot.email || snapshot.gatewayBaseUrl !== this.snapshot.gatewayBaseUrl))) {
+      this.owner.abort(new Error('IMAGE_ACCOUNT_CHANGED'))
+      this.owner = new AbortController()
+    }
+    this.accountRevision = revision
+    this.snapshot = snapshot
+  }
+
+  private checkOwner(signal?: AbortSignal): void {
+    signal?.throwIfAborted()
+    // The account starts switching before the replacement catalog is published.
+    if (this.accountRevision !== this.options.account.identityRevision?.()) throw new Error('IMAGE_ACCOUNT_CHANGED')
+  }
+
+  private ownerSignal(signal?: AbortSignal): AbortSignal {
+    return signal ? AbortSignal.any([signal, this.owner.signal]) : this.owner.signal
+  }
 
   /** Resolve the exact quality value that must be sent to the image API. */
   async resolveQuality(explicit?: ImageGenerationQuality): Promise<ImageGenerationQuality> {
@@ -176,6 +198,7 @@ export class AiCloudImageGenerator {
   }
 
   async generate(input: GenerateImageInput, cwd: string, signal?: AbortSignal): Promise<GenerateImageResult> {
+    signal = this.ownerSignal(signal)
     const concurrency = imageConcurrency(input.concurrency)
     return this.withOutputLock(`image:${resolve(cwd, input.outputPath)}`, () => withImageSlot(concurrency, () => this.generateOnce(input, cwd, signal), signal))
   }
@@ -192,7 +215,9 @@ export class AiCloudImageGenerator {
     if (cached) return cached
     await safeOutputPath(workspace, input.outputPath, input.overwrite ?? false)
     try {
+    this.checkOwner(signal)
     const response = await this.imageResponse(model, { prompt, ...options, requestId: 'image-' + createHash('sha256').update(target + requestHash).digest('hex') }, signal)
+    this.checkOwner(signal)
     const result = await this.finishResponse(response, workspace, target, model, size, requestQuality, input.overwrite ?? false, signal)
     if (options.aspectRatio) result.requestedAspectRatio = options.aspectRatio
     if (options.imageSize) result.requestedImageSize = options.imageSize
@@ -204,6 +229,7 @@ export class AiCloudImageGenerator {
   }
 
   async edit(input: EditImageInput, cwd: string, signal?: AbortSignal): Promise<GenerateImageResult> {
+    signal = this.ownerSignal(signal)
     const concurrency = imageConcurrency(input.concurrency)
     return this.withOutputLock(`image:${resolve(cwd, input.outputPath)}`, () => withImageSlot(concurrency, () => this.editOnce(input, cwd, signal), signal))
   }
@@ -244,7 +270,9 @@ export class AiCloudImageGenerator {
     if (cached) return cached
     await safeOutputPath(workspace, input.outputPath, input.overwrite ?? false)
     try {
+    this.checkOwner(signal)
     const response = await this.imageResponse(model, { prompt, ...options, requestId: 'image-' + createHash('sha256').update(target + requestHash).digest('hex'), references: images.map(image => ({ mediaType: image.mediaType, base64: Buffer.from(image.data).toString('base64'), name: basename(image.path) })), ...(mask ? { mask: { mediaType: mask.mediaType, base64: Buffer.from(mask.data).toString('base64') } } : {}) }, signal)
+    this.checkOwner(signal)
     const result = await this.finishResponse(response, workspace, target, model, size, requestQuality, input.overwrite ?? false, signal, input.preserveOutsideMask ? { source: images[0]!.data, mask: mask!.data } : undefined)
     if (options.aspectRatio) result.requestedAspectRatio = options.aspectRatio
     if (options.imageSize) result.requestedImageSize = options.imageSize
@@ -265,7 +293,7 @@ export class AiCloudImageGenerator {
     return digest(Buffer.from(JSON.stringify({ operation, model: model.modelId, provider: model.providerId, group: model.groupId, endpoint: model.baseUrl, prompt, size, quality, inputs: inputs.map(digest), mask: mask ? digest(mask) : null })))
   }
   private async cached(target: string, requestHash: string, signal?: AbortSignal): Promise<GenerateImageResult | undefined> {
-    signal?.throwIfAborted()
+    this.checkOwner(signal)
     try {
       const receipt = JSON.parse(await readFile(target + '.generation.json', 'utf8'))
       if (receipt.requestHash !== requestHash) return undefined
@@ -274,12 +302,17 @@ export class AiCloudImageGenerator {
       const metadata = await sharp(bytes).metadata()
       if (metadata.width !== receipt.actualWidth || metadata.height !== receipt.actualHeight) return undefined
       const { prompt: _prompt, createdAt: _createdAt, requestHash: _requestHash, mediaType: _mediaType, ...result } = receipt
+      this.checkOwner(signal)
       // Attachment stores are session/runtime scoped. Refresh the reference.
       delete result.image; delete result.attachment
       const attachments = this.options.attachments?.()
       if (attachments) { const ref = await attachments.saveImage({ data: bytes, mediaType: 'image/png', name: basename(target) }); result.image = attachmentValue(ref); result.attachment = result.image }
+      this.checkOwner(signal)
       return { ...result, path: target, cached: true }
-    } catch (error) { if (signal?.aborted) throw error; return undefined }
+    } catch {
+      this.checkOwner(signal)
+      return undefined
+    }
   }
   private async receipt(result: GenerateImageResult, prompt: string, inputs: Uint8Array[], workspace: string, requestHash: string): Promise<GenerateImageResult> {
     const hash = (data: Uint8Array | string) => createHash('sha256').update(data).digest('hex')
@@ -317,7 +350,9 @@ export class AiCloudImageGenerator {
   }
 
   private async resolveModelWithSelection(requested: string | undefined, configured: ImageModelSelection | undefined): Promise<AiCloudManagedModel> {
+    const owner = this.owner.signal
     const snapshot = this.snapshot ?? await this.options.account.current()
+    this.checkOwner(owner)
     this.snapshot = snapshot
     if (snapshot.status !== 'signedIn') throw new Error('请先登录 ZeroWall AI Cloud，再生成演示文稿视觉。')
     const groups = new Map((snapshot.groups ?? []).map(group => [group.groupId, group]))
@@ -345,16 +380,30 @@ export class AiCloudImageGenerator {
     throw new Error('请在生图插件配置中选择图片能力目录列出的模型；旧版本名称含“图片”或“生图”的分组需要刷新目录后重选。')
   }
 
+  private async submitImage(url: string, headers: Record<string, string>, body: string | FormData, signal?: AbortSignal): Promise<{ response: Response; payload?: unknown }> {
+    this.checkOwner(signal)
+    try {
+      const response = await this.fetcher(url, { method: 'POST', headers, body, redirect: 'error', ...(signal ? { signal } : {}) })
+      return response.ok ? { response, payload: await response.json() } : { response }
+    } catch {
+      this.checkOwner(signal)
+      // Transport and JSON parser messages can contain the signed image URL or a request header.
+      throw new Error('IMAGE_SUBMISSION_UNCERTAIN 请先在平台确认生成记录，避免重复提交。')
+    }
+  }
+
   private async imageResponse(model: AiCloudManagedModel, input: ImageRequestOptions & { prompt: string; requestId: string; references?: ImageReference[]; mask?: ImageReference }, signal?: AbortSignal): Promise<Response> {
     if (model.capability === 'media') return this.mediaResponse(model as AiCloudMediaModel, input, signal)
     if (model.imageProtocol === 'gemini') return this.geminiResponse(model, input, signal)
     const url = this.assertTrustedGateway(model)
     // The saved image selection is authoritative for this exact route.
     const key = await this.options.secrets.get(`zerowall.ai-cloud.group.${model.groupId}`)
+    this.checkOwner(signal)
     if (!key?.trim()) throw new Error('IMAGE_CREDENTIAL_UNAVAILABLE: 请刷新账号。')
     const pendingKey = `zerowall.ai-cloud.image-pending.${input.requestId}`
     const owner = createHash('sha256').update(key.trim()).digest('hex')
     const pending = await this.pendingResponse(pendingKey, owner)
+    this.checkOwner(signal)
     if (pending) return pending
     const headers: Record<string, string> = { authorization: `Bearer ${key.trim()}`, 'Idempotency-Key': input.requestId }
     // Do not infer wire details from group names or model IDs. If a gateway
@@ -380,9 +429,8 @@ export class AiCloudImageGenerator {
     } else { headers['content-type'] = 'application/json'; body = JSON.stringify(parameters) }
     const started = performance.now()
     {
-      const raw = await this.fetcher(`${url.origin}/v1/images/${editing ? 'edits' : 'generations'}`, { method: 'POST', headers, body, redirect: 'error', ...(signal ? { signal } : {}) })
+      const { response: raw, payload } = await this.submitImage(`${url.origin}/v1/images/${editing ? 'edits' : 'generations'}`, headers, body, signal)
       if (!raw.ok) return raw
-      const payload: unknown = await raw.json()
       const providerMs = Math.round(performance.now() - started)
       const hasUrl = isRecord(payload) && Array.isArray(payload.data) && isRecord(payload.data[0]) && typeof payload.data[0].url === 'string' && !payload.data[0].b64_json
       // URLs can contain private signatures. Keep recovery state in the
@@ -408,11 +456,13 @@ export class AiCloudImageGenerator {
   private async geminiResponse(model: AiCloudManagedModel, input: { prompt: string; size: ImageSize; quality: ImageGenerationQuality; requestId: string; aspectRatio?: string; imageSize?: string; references?: ImageReference[]; mask?: ImageReference }, signal?: AbortSignal): Promise<Response> {
     const url = this.assertTrustedGateway(model)
     const key = await this.options.secrets.get(`zerowall.ai-cloud.group.${model.groupId}`)
+    this.checkOwner(signal)
     if (!key?.trim()) throw new Error('IMAGE_CREDENTIAL_UNAVAILABLE: 请刷新账号。')
     if (input.mask && model.supportsImageMask !== true) throw new Error('IMAGE_GEMINI_MASK_UNSUPPORTED: 当前 Gemini 分组未声明支持蒙版。')
     const pendingKey = `zerowall.ai-cloud.image-pending.${input.requestId}`
     const owner = createHash('sha256').update(key.trim()).digest('hex')
     const pending = await this.pendingResponse(pendingKey, owner)
+    this.checkOwner(signal)
     if (pending) return pending
     const parts: Record<string, unknown>[] = [{ text: input.prompt }]
     for (const reference of input.references ?? []) parts.push({ inlineData: { mimeType: reference.mediaType, data: reference.base64 } })
@@ -422,18 +472,21 @@ export class AiCloudImageGenerator {
     if (input.imageSize) imageConfig.imageSize = input.imageSize
     const generationConfig: Record<string, unknown> = { candidateCount: 1, responseModalities: ['IMAGE', 'TEXT'], ...(Object.keys(imageConfig).length ? { imageConfig } : {}) }
     const started = performance.now()
-    const raw = await this.fetcher(`${url.origin}/v1beta/models/${encodeURIComponent(model.modelId)}:generateContent`, {
-      method: 'POST', redirect: 'error', ...(signal ? { signal } : {}),
-      headers: { authorization: `Bearer ${key.trim()}`, 'content-type': 'application/json', 'Idempotency-Key': input.requestId },
-      body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig }),
-    })
+    const { response: raw, payload: value } = await this.submitImage(
+      `${url.origin}/v1beta/models/${encodeURIComponent(model.modelId)}:generateContent`,
+      { authorization: `Bearer ${key.trim()}`, 'content-type': 'application/json', 'Idempotency-Key': input.requestId },
+      JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig }), signal,
+    )
     if (!raw.ok) return raw
-    const value = await raw.json() as any
     const data = []
-    for (const candidate of Array.isArray(value?.candidates) ? value.candidates : []) for (const part of Array.isArray(candidate?.content?.parts) ? candidate.content.parts : []) {
-      if (typeof part?.inlineData?.data === 'string') data.push({ b64_json: part.inlineData.data, mime_type: part.inlineData.mimeType })
-      else if (typeof part?.fileData?.fileUri === 'string') data.push({ url: part.fileData.fileUri })
-      else if (typeof part?.text === 'string' && /^https?:\/\//iu.test(part.text.trim())) data.push({ url: part.text.trim() })
+    for (const candidate of isRecord(value) && Array.isArray(value.candidates) ? value.candidates : []) {
+      if (!isRecord(candidate) || !isRecord(candidate.content) || !Array.isArray(candidate.content.parts)) continue
+      for (const part of candidate.content.parts) {
+        if (!isRecord(part)) continue
+        if (isRecord(part.inlineData) && typeof part.inlineData.data === 'string') data.push({ b64_json: part.inlineData.data, mime_type: part.inlineData.mimeType })
+        else if (isRecord(part.fileData) && typeof part.fileData.fileUri === 'string') data.push({ url: part.fileData.fileUri })
+        else if (typeof part.text === 'string' && /^https?:\/\//iu.test(part.text.trim())) data.push({ url: part.text.trim() })
+      }
     }
     const payload = { data }, providerMs = Math.round(performance.now() - started)
     const hasUrl = data.some(item => 'url' in item)
@@ -453,10 +506,12 @@ export class AiCloudImageGenerator {
         : { ...(input.size === 'auto' && input.resolution ? {} : { size: input.size }), quality: input.quality, ...(input.resolution ? { resolution: input.resolution } : {}), ...(input.size === 'auto' && input.aspectRatio ? { aspect_ratio: input.aspectRatio } : {}) }
       const request: MediaRequest = { groupId: model.groupId, modelId: model.modelId, profileId: model.profileId, operation, requestId: input.requestId, prompt: input.prompt, parameters, ...(input.references ? { references: input.references } : {}), ...(input.mask ? { mask: input.mask } : {}), async: true }
       const submitted = await this.media.submit(request, signal)
+      this.checkOwner(signal)
       return ['completed', 'succeeded'].includes(submitted.status) ? submitted : this.media.wait(submitted.requestId, 600_000, signal)
     })()
     if (!['completed', 'succeeded'].includes(task.status) || !task.artifacts.length) throw new Error('媒体任务未完成，请恢复原任务：' + task.requestId)
     const providerMs = Math.round(performance.now() - started)
+    this.checkOwner(signal)
     const result = await this.media.download(task.requestId, task.artifacts[0]!.key, signal)
     const response = new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(result.bytes).toString('base64'), revised_prompt: task.artifacts[0]?.revisedPrompt, quality: task.artifacts[0]?.quality }] }), { headers: { 'content-type': 'application/json' } })
     this.responseInfo.set(response, { providerMs, downloadMs: Math.round(performance.now() - started) - providerMs })
@@ -558,7 +613,7 @@ export class AiCloudImageGenerator {
       }
       throw new Error(`Image request failed (HTTP ${response.status}).${hint} ${action}`)
     }
-    signal?.throwIfAborted()
+    this.checkOwner(signal)
     const started = performance.now()
     const info = this.responseInfo.get(response)
     const decoded = await decodeImagePayload(await response.json() as unknown, this.options.fetch, signal, this.options.downloadTimeoutMs)
@@ -571,6 +626,7 @@ export class AiCloudImageGenerator {
     if (!Number.isInteger(metadata.width) || !Number.isInteger(metadata.height)) {
       throw new Error('Generated image has no readable dimensions.')
     }
+    this.checkOwner(signal)
     await atomicWrite(workspace, target, png, overwrite)
 
     const base: GenerateImageResult = {
@@ -594,6 +650,7 @@ export class AiCloudImageGenerator {
     }
     const attachments = this.options.attachments?.()
     if (info?.pendingKey) await this.options.secrets.delete(info.pendingKey)
+    this.checkOwner(signal)
     if (attachments === undefined) {
       return { ...base, previewWarning: 'Image preview is unavailable because no attachment service is mounted.' }
     }

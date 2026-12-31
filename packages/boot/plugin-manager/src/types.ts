@@ -159,6 +159,8 @@ export interface PackageResult {
   logPath: string
   /** Present when the run failed: what kind of failure its exit and output describe. */
   kind?: PluginInstallFailureKind
+  /** Exact registry package and version pnpm could not find, when its diagnostic identifies one. */
+  unavailableVersion?: string
   /**
    * The run outlived its bound: the manager terminated it after it printed nothing for its silence bound, or the GitHub
    * connection check hit its deadline. Such a run reports no exit status of its own, so `exitCode` records the status

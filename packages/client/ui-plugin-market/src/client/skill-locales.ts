@@ -1,5 +1,6 @@
 /** Online skill copy owned by the existing market UI. */
 export const skillZh = {
+  search: '搜索技能或套装', noMatches: '没有匹配的技能，请尝试其他关键词',
   title: '技能', description: '从在线目录添加技能，也可以在更新中心获取随更新发布的技能',
   refresh: '刷新目录', install: '安装', update: '更新', installed: '已安装', empty: '暂无可用技能',
   unavailable: '请先在已安装插件中启用 Skills 管理', failed: '操作未完成，请查看详情后重试',
@@ -11,6 +12,7 @@ export const skillZh = {
 }
 /** English skill catalog copy, also used by the locale fallback. */
 export const skillEn = {
+  search: 'Search skills and suites', noMatches: 'No matching skills. Try a different search.',
   title: 'Skills', description: 'Browse the online catalog or get newly released skills in Updates.',
   refresh: 'Refresh catalog', install: 'Install', update: 'Update', installed: 'Installed', empty: 'No skills available',
   unavailable: 'Enable Skills management in Installed plugins first.', failed: 'The operation did not finish. Review the details and retry.',
@@ -23,6 +25,7 @@ export const skillEn = {
 
 /** Japanese skill catalog copy. */
 export const skillJa = {
+  search: 'スキルやセットを検索', noMatches: '一致するスキルがありません。別のキーワードをお試しください。',
   title: 'スキル',
   description: 'オンラインカタログや更新画面から新しいスキルを追加できます。',
   refresh: 'カタログを更新',
@@ -53,6 +56,7 @@ export const skillJa = {
 
 /** Spanish skill catalog copy. */
 export const skillEs = {
+  search: 'Buscar habilidades y paquetes', noMatches: 'No hay resultados. Prueba otra búsqueda.',
   title: 'Habilidades',
   description: 'Explora el catálogo en línea o añade nuevas habilidades desde Actualizaciones.',
   refresh: 'Actualizar catálogo',
@@ -83,6 +87,7 @@ export const skillEs = {
 
 /** French skill catalog copy. */
 export const skillFr = {
+  search: 'Rechercher des compétences et des suites', noMatches: 'Aucun résultat. Essayez une autre recherche.',
   title: 'Compétences',
   description: 'Parcourez le catalogue en ligne ou ajoutez des compétences depuis les mises à jour.',
   refresh: 'Actualiser le catalogue',
@@ -113,6 +118,7 @@ export const skillFr = {
 
 /** German skill catalog copy. */
 export const skillDe = {
+  search: 'Skills und Pakete suchen', noMatches: 'Keine passenden Skills. Versuche eine andere Suche.',
   title: 'Skills',
   description: 'Neue Skills finden Sie im Onlinekatalog oder unter Updates.',
   refresh: 'Katalog aktualisieren',
@@ -143,6 +149,7 @@ export const skillDe = {
 
 /** Russian skill catalog copy. */
 export const skillRu = {
+  search: 'Поиск навыков и наборов', noMatches: 'Подходящих навыков нет. Измените запрос.',
   title: 'Навыки',
   description: 'Новые навыки доступны в онлайн-каталоге и разделе обновлений.',
   refresh: 'Обновить каталог',
@@ -173,6 +180,7 @@ export const skillRu = {
 
 /** Portuguese skill catalog copy. */
 export const skillPt = {
+  search: 'Buscar habilidades e pacotes', noMatches: 'Nenhum resultado. Tente outra busca.',
   title: 'Habilidades',
   description: 'Explore o catálogo online ou adicione novas habilidades em Atualizações.',
   refresh: 'Atualizar catálogo',

@@ -21,7 +21,7 @@ try {
   const el = document.getElementById('root')
   if (el === null) throw new Error('web app: missing #root')
   const entry = new AppWebEntry(el, { page: {
-    name: 'zerowallscience', locale: navigator.language,
+    name: 'ZeroWall Science', locale: navigator.language,
     artwork: startupArtwork, logo: startupLogo,
   } })
   if (desktop !== undefined) {

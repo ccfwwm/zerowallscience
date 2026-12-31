@@ -760,6 +760,13 @@
   z-index: 1;
 }
 
+@media (max-height: 600px) {
+  .composerHero {
+    padding-block: 8px;
+    gap: 6px;
+  }
+}
+
 .heroWorkspaceRow {
   display: flex;
   align-items: center;
@@ -790,7 +797,7 @@
    the tree seat matches active (sticky footer) without a Root remount. */
 .root[data-phase='hero'] :where(:scope, *) .scrollBody,
 .embeddedBody[data-content-phase='hero'] :where(:scope, *) .scrollBody {
-  justify-content: center;
+  justify-content: safe center;
   overflow-y: auto;
 }
 

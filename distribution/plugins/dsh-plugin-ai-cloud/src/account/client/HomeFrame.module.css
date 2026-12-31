@@ -1,13 +1,110 @@
-.layer { display: contents; }
-.background { position: absolute; inset: 0; z-index: -1; background-position: center; background-repeat: no-repeat; background-size: cover; opacity: .62; pointer-events: none; }
-.starters { container-type: inline-size; margin: 0 16px 8px; }
-.quickStart { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); max-height: 30dvh; overflow-y: auto; }
-.card { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 84px; padding: 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 88%, transparent); box-shadow: 0 8px 24px color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent); color: var(--dsw-alias-label-primary); font: inherit; text-align: left; pointer-events: auto; }
-button.card { cursor: pointer; }
-button.card:hover { border-color: var(--dsw-alias-link); background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 96%, transparent); }
-.cardIcon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 12px; color: var(--dsw-alias-link); background: color-mix(in srgb, var(--dsw-alias-link) 12%, var(--dsw-alias-bg-layer-1)); }
-.card span:last-child { display: grid; gap: 4px; min-width: 0; }
-.card strong { font-size: 14px; font-weight: 500; text-wrap: balance; }
-.card small { overflow: hidden; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
-@container (max-width: 760px) { .quickStart { grid-template-columns: repeat(2, minmax(0, 1fr)); } .card { min-height: 66px; } }
-@container (max-width: 440px) { .quickStart { grid-template-columns: 1fr; } .card { min-height: 54px; padding: 6px 10px; } }
+.layer {
+  display: contents;
+}
+
+.background {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: center / cover no-repeat;
+  mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / 42%) 66%, transparent);
+  opacity: 0.26;
+  pointer-events: none;
+}
+
+:global(body[data-ds-dark-theme]) .background {
+  opacity: 0.08;
+  mix-blend-mode: luminosity;
+}
+
+.starters {
+  container-type: inline-size;
+  margin: 8px var(--dsh-composer-side-clearance, 16px) 0;
+}
+
+.quickStart {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-height: min(34dvh, 240px);
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 70px;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 85%, transparent);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  line-height: 20px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.card:hover {
+  border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 48%, transparent);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 0;
+}
+
+.cardIcon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--dsw-alias-brand-primary);
+  background: color-mix(in srgb, currentColor 9%, var(--dsw-alias-bg-layer-1));
+}
+
+.card span:last-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.card strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.card small {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@container (max-width: 480px) {
+  .quickStart {
+    grid-template-columns: 1fr;
+    max-height: min(45dvh, 300px);
+    gap: 6px;
+  }
+
+  .card {
+    min-height: 56px;
+    padding: 6px 12px;
+  }
+}
+
+@media (max-height: 520px) {
+  .starters { margin-top: 0; }
+  .quickStart { gap: 6px; }
+  .card { min-height: 48px; gap: 8px; padding: 6px 10px; }
+  .cardIcon { width: 28px; height: 28px; }
+  .card small { position: absolute; clip-path: inset(50%); }
+}

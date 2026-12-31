@@ -3,10 +3,11 @@
  * and leave its dialog to the step so pending decisions show no empty panel.
  * @see [Onboarding steps](../../README.md#onboarding-steps)
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useMemo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import {
-  ConnectionIndicator, Tooltip, useModalLayer,
+  ConnectionIndicator, Tooltip, useModalLayer, IconSearchOutlineRegular, IconRefreshOutlineMedium,
   IconAgentPresetOutlineMedium, IconArchiveOutlineMedium, IconCloseOutlineRegular, IconDataOutlineMedium,
   IconRemoteConnectionOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -22,15 +23,24 @@ const CONNECTING_MIN_VISIBLE_MS = 800
 
 /** Nav glyph by section id; unknown ids fall back to the settings gear. */
 function navIcon(id: string) {
-  if (id === 'account') return <IconUserOutlineMedium size={16} />
+  if (id === 'updates' || id === 'zerowall-sync') return <IconRefreshOutlineMedium size={16} />
+  if (id === 'account' || id === 'zerowall-account') return <IconUserOutlineMedium size={16} />
   if (id === 'models') return <IconDataOutlineMedium size={16} />
-  if (id === 'agent-presets') return <IconAgentPresetOutlineMedium size={16} />
+  if (id === 'agent-presets' || id === 'zerowall-claude-code' || id === 'zerowall-assistants') return <IconAgentPresetOutlineMedium size={16} />
   if (id === 'archived-sessions') return <IconArchiveOutlineMedium size={16} />
   if (id === 'remote-connection') return <IconRemoteConnectionOutlineMedium size={16} />
   return <IconSettingsOutlineMedium size={16} />
 }
 
+function sectionGroup(id: string | undefined) {
+  if (id === 'account' || id === 'general' || id === 'zerowall-account') return 'nav.preferences'
+  if (id === 'models' || id === 'agent-presets' || id === 'zerowall-claude-code' || id === 'zerowall-assistants') return 'nav.assistants'
+  if (id === 'updates' || id === 'zerowall-sync') return 'nav.system'
+  return 'nav.tools'
+}
+
 type PanelProps = {
+  t: SettingsRootComponentProps['t']
   rows: readonly SettingsSectionRow[]
   renderSlot: SettingsRootComponentProps['renderSlot']
   renderFactorySlot: SettingsRootComponentProps['renderFactorySlot']
@@ -45,7 +55,7 @@ type PanelProps = {
  * document-level Escape (mounted only while open, so the listener lifetime is
  * the panel's).
  */
-function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect, onClose }: PanelProps) {
+function SettingsPanel({ t, rows, renderSlot, renderFactorySlot, activeId, onSelect, onClose }: PanelProps) {
   // Opened without a requested section, the panel shows the first row and keeps showing that section when another
   // row registers ahead of it, as the account section does once a sign-in completes.
   const [openedOn] = useState(() => rows[0]?.id)
@@ -54,8 +64,37 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect
   // projection falls back to the first row when the id is gone.
   const active = rows.find(r => r.id === wanted)?.id ?? rows[0]?.id
   const titleId = useId()
+  const [query, setQuery] = useState('')
+  const index = useMemo(() => new TextSearchIndex(rows, row => ({
+    fuzzy: [row.label, row.id, t(sectionGroup(row.id))],
+  })), [rows, t])
+  const filtered = query.trim().length > 0
+  const entries = useMemo(() => {
+    if (filtered) return index.search(query)
+    const groups = new Map<string, SettingsSectionRow[]>()
+    for (const row of rows) {
+      const key = sectionGroup(row.id)
+      const group = groups.get(key)
+      if (group === undefined) groups.set(key, [row])
+      else group.push(row)
+    }
+    return [...groups.values()].flat()
+  }, [filtered, rows, index, query])
+  const choose = (id: string) => {
+    onSelect(id)
+    setQuery('')
+  }
 
   const panel = useRef<HTMLDivElement>(null)
+  const activeRow = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (filtered) return
+    const reveal = () => activeRow.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const view = panel.current?.ownerDocument.defaultView
+    reveal()
+    view?.addEventListener('resize', reveal)
+    return () => { view?.removeEventListener('resize', reveal) }
+  }, [active, filtered])
   useModalLayer(panel, true, onClose)
 
   // Portalled beside #root like the Modal primitive: a covering surface mounted
@@ -71,24 +110,44 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect
         <div className={css.navTitle} id={titleId} tabIndex={-1}
           data-modal-autofocus={active === undefined ? '' : undefined}>{renderSlot('settings.header', {})}</div>
         <nav className={css.nav}>
+          <label className={css.search}>
+            <IconSearchOutlineRegular size={16} aria-hidden="true" />
+            <input type="search" value={query} aria-label={t('nav.search')} placeholder={t('nav.search')}
+              onChange={(event) => { setQuery(event.currentTarget.value) }}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return
+                if (event.key === 'Escape' && query) {
+                  event.preventDefault()
+                  setQuery('')
+                } else if (event.key === 'Enter' && filtered && entries[0]) {
+                  event.preventDefault()
+                  choose(entries[0].id)
+                }
+              }} />
+          </label>
           <div className={css.navList}>
-            {rows.map(row => (
-              <button
-                key={row.id}
-                type="button"
-                className={clsx(css.navCell, row.id === active && css.active)}
-                aria-current={row.id === active ? 'true' : undefined}
-                data-modal-autofocus={row.id === active ? '' : undefined}
-                onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
-                onClick={() => { onSelect(row.id) }}
-              >
-                <span className={css.navIcon} aria-hidden="true">
-                  {renderSlot('settings.section.icon', { size: 16, active: row.id === active }, {
-                    only: row.id, fallback: navIcon(row.id),
-                  })}
-                </span>
-                <span className={css.navLabel}>{row.label}</span>
-              </button>
+            {filtered && entries.length === 0 && <span className={css.empty} role="status">{t('nav.noMatches')}</span>}
+            {entries.map((row, index) => (
+              <Fragment key={row.id}>
+                {!filtered && (index === 0 || sectionGroup(entries[index - 1]?.id) !== sectionGroup(row.id)) &&
+                  <span className={css.groupLabel}>{t(sectionGroup(row.id))}</span>}
+                <button
+                  type="button"
+                  ref={row.id === active ? activeRow : undefined}
+                  className={clsx(css.navCell, row.id === active && css.active)}
+                  aria-current={row.id === active ? 'true' : undefined}
+                  data-modal-autofocus={row.id === active ? '' : undefined}
+                  onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
+                  onClick={() => { choose(row.id) }}
+                >
+                  <span className={css.navIcon} aria-hidden="true">
+                    {renderSlot('settings.section.icon', { size: 16, active: row.id === active }, {
+                      only: row.id, fallback: navIcon(row.id),
+                    })}
+                  </span>
+                  <span className={css.navLabel}>{row.label}</span>
+                </button>
+              </Fragment>
             ))}
           </div>
         </nav>
@@ -99,7 +158,7 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect
             <span className={css.hiddenLabel}>{renderSlot('settings.close', {})}</span>
           </button>
         </div>
-        <div className={css.options} data-section={activeId}>
+        <div className={css.options} data-section={active}>
           {active !== undefined && renderFactorySlot('settings.section.view', { id: active, close: onClose })}
         </div>
       </div>
@@ -257,6 +316,7 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
       {open && (
         <Portal>
           <SettingsPanel
+            t={t}
             rows={rows}
             renderSlot={renderSlot}
             renderFactorySlot={renderFactorySlot}

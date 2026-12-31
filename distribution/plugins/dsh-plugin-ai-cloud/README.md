@@ -10,13 +10,21 @@ On official Desktop 9.x, remembered credentials use an OS-encrypted Electron vau
 
 AI Cloud. Provides ZeroWall sign-in, model catalogs, chat and image requests. Credentials stay in Host secure storage. Sign in and synchronize the catalog before choosing models in each feature plugin.
 
-Sign-in, registration and password recovery use one responsive branded dialog sequenced after first-run notices. After a reconnect, the dialog ignores account checks from the previous connection. Connection details stay collapsed by default. The Cloud account settings page has Overview, Recharge and orders, and Model services tabs with one content scroller. The plugin instance shares billing and model state across tabs; payment polling survives page closure. Passwords and verification codes remain local to the authentication form, while explicitly remembered credentials stay in Host secure storage.
+Sign-in, registration and password recovery share a dialog after first-run notices. Saved sign-ins show a masked address and node. Choose Continue with this account to reuse Host credentials, Use another account to enter a different login, or Remove saved sign-in to forget it on this device. Signing out or a rejected saved password suspends automatic sign-in until a successful explicit login. On reconnect the app retries transient login or balance failures without replaying orders. Renewing a session on the same account and node keeps its group keys. The `savedLogin()` remote returns only the email, base URL and remember flag.
+
+Settings → Sync and data explains device storage and shows balance and catalog status. Links to environment, tools and update controls depend on installed modules. Opening this page does not start a sync.
+
+AI Cloud has four tabs. Overview separates sign-in from the last confirmed balance. Models and groups lists routes and rates, with a link to assistant settings. Usage and orders links to platform usage and shows top-ups and orders. Closing the page leaves active payment polling running. Nodes and sync shows the last check and most recent successful update for each group. Public probes measure connectivity only.
+
+Retry failed groups requests the current group and key lists and only refreshes catalogs for failed groups. It creates no keys, orders or payments. If a key is missing, check access on the platform before running a full sync. Unverified routes remain visible and cannot be selected until refreshed. Account sync leaves local conversations, drafts and project files on this device.
 
 Chat models in groups explicitly typed Gemini use Google's native Generative Language streaming protocol. Groups whose names contain 生图 are treated as image-generation groups and remain on the media routes.
 
 Claude chat models expose Low, Medium and High thinking intensity. Adaptive Claude models also expose Max and, where supported, Xhigh; they send native adaptive thinking and output effort. Older thinking models use token budgets. Unsupported levels and the gateway-incompatible Off option stay hidden. After updating this plugin, restart Desktop to load the new model capabilities.
 
 ## Use
+
+Project pages offer retry and account controls if the project cannot open. A new account or node invalidates outstanding media lookups. A submitted task stays associated with its original account, node and request identifier.
 
 Model requests and MCP tools resolve credentials only for registered account routes. Switching accounts, signing out or changing the gateway invalidates pending credential lookups. Concurrent lookups share one catalog refresh. The adapter reports rate limits and temporary server failures to DSH for retry. Authentication, exhausted balances and unsupported requests require user action.
 
@@ -42,4 +50,4 @@ Run `pnpm run zerowall:build` from the repository root to compile the plugins. T
 
 Keep the package LICENSE and any third-party notices with redistributions.
 
-The account header refreshes account details and models. Saved credentials reauthenticate first; sessions without a saved password refresh their token and model catalog. New profiles default to XYZ direct, followed by HK Hong Kong and CN backup. Explicit gateway selections remain stored.
+Refresh balance updates the current account independently of the catalog. New profiles default to XYZ direct, followed by HK Hong Kong and CN backup. Explicit gateway selections remain stored.
