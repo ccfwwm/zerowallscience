@@ -267,12 +267,12 @@ export class AiCloudLlmController {
       }
       return
     }
-    // Older catalogs assigned Codex IDs to the compatibility provider. Keep the
-    // approved group and exact model when the current catalog corrects the route.
+    // Older catalogs assigned Codex and vendor-prefixed IDs to Chat Completions.
+    // Preserve the exact model and group when the catalog corrects the protocol.
     if (!current && selected.provider.startsWith(ROUTE_PREFIX)) {
       const previous = /^zerowall-ai-cloud-([1-9]\d*)(?:-completions)?$/u.exec(selected.provider)
       const migrated = previous && chatModels.find(row => !row.stale && row.modelId === selected.model && row.groupId === previous[1]
-        && (selected.provider === ROUTE_PREFIX + row.groupId || row.providerId.endsWith('-responses') && /^(?:openai\/)?codex/iu.test(row.modelId)))
+        && (selected.provider === ROUTE_PREFIX + row.groupId || row.providerId === ROUTE_PREFIX + row.groupId + '-' + managedChatProtocol(row.modelId)))
       if (migrated && (await this.secrets.get(KEY_PREFIX + migrated.groupId))?.trim()) {
         await this.persist(migrated, selected, next, true)
         return

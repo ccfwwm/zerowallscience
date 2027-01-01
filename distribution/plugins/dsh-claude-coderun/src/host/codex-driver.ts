@@ -197,7 +197,8 @@ export async function runCodex(request: CodexRequest): Promise<{ text: string; u
     await request.onThread(threadId)
     pending.throwIfAborted()
     submitting = true
-    const result = await wire.request('turn/start', { threadId, input: request.input, effort: request.effort }, startup)
+    const effort = request.effort === 'off' ? 'none' : request.effort
+    const result = await wire.request('turn/start', { threadId, input: request.input, effort }, startup)
     acceptTurn(row(row(result).turn).id)
     const failed = () => completion.reject(pending.reason)
     pending.addEventListener('abort', failed, { once: true })

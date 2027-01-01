@@ -291,6 +291,20 @@ it('resolves mixed native assistant protocols and keeps a migrated Codex default
   await expect(resolver.resolve('zerowall-ai-cloud-4-completions', 'other-fixture')).resolves.toMatchObject({ api: 'openai-completions' })
 })
 
+it.each([
+  ['openai/gpt-6.3-astra', 'responses'],
+  ['anthropic/claude-opus-4-6', 'messages'],
+])('restores the protocol for %s without changing the saved group or supported effort', async (model, protocol) => {
+  const reasoningEffort = ReasoningEffortId('low')
+  const { controller, save } = defaultsFixture({ provider: 'zerowall-ai-cloud-4-completions', model, reasoningEffort })
+  const models = ['2', '4'].map(groupId => ({
+    groupId, groupName: 'Group ' + groupId, baseUrl: 'https://code.aicodeme.xyz',
+    providerId: 'zerowall-ai-cloud-' + groupId + '-' + protocol, modelId: model,
+  }))
+  await controller.update({ ...defaultSnapshot, models }, false)
+  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: models[1]!.providerId, model, reasoningEffort })
+})
+
 it('keeps an explicit low-rate selection across restart and avoids silently switching a missing Claude default to GPT', async () => {
   const snapshot: AiCloudAccountSnapshot = {
     ...defaultSnapshot, modelSync: { checkedAt: '2026-12-01T00:00:00Z', status: 'succeeded', groups: [] },

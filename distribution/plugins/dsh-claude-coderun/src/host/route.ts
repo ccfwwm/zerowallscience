@@ -1,9 +1,15 @@
 /** Host-only route resolution. No value returned here may be sent over Remote. */
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 
+const claudeEfforts = ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+
 export interface ClaudeSelection { provider: string; model: string; reasoningEffort?: string }
 export interface ClaudeRequestHeader { config: ClaudeSelection; adapterDefaults?: { reasoningEffort?: boolean } }
-export interface ClaudeRoute extends ClaudeSelection { baseUrl: string; apiKey: string }
+export interface ClaudeRoute extends ClaudeSelection {
+  baseUrl: string
+  apiKey: string
+  reasoningEffort?: typeof claudeEfforts[number]
+}
 export interface ClaudeRouteServices {
   directory(): readonly { provider: string; settingsNs: string; settingsPath: readonly string[]; defaultBaseURL?: string }[]
   settings(): readonly { ns: string; value: unknown }[]
@@ -68,7 +74,8 @@ function endpoint(raw: unknown): URL {
 export async function resolveClaudeRoute(selection: ClaudeSelection, services: ClaudeRouteServices): Promise<ClaudeRoute> {
   // The pinned CLI silently ignores unknown efforts. Reject them before any
   // credentials are resolved instead of changing the user's selected effort.
-  if (selection.reasoningEffort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(selection.reasoningEffort)) {
+  const reasoningEffort = claudeEfforts.find(value => value === selection.reasoningEffort)
+  if (selection.reasoningEffort !== undefined && reasoningEffort === undefined) {
     throw new ClaudeRouteError('UNSUPPORTED_EFFORT')
   }
   let baseUrl: string, apiKey: string | undefined
@@ -99,7 +106,7 @@ export async function resolveClaudeRoute(selection: ClaudeSelection, services: C
     if (typeof ref === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/u.test(ref)) apiKey = await services.credential(ref)
   }
   if (typeof apiKey !== 'string' || !apiKey.trim() || apiKey.includes('\0')) throw new ClaudeRouteError('MISSING_CREDENTIAL')
-  return { ...selection, baseUrl, apiKey: apiKey.trim() }
+  return { provider: selection.provider, model: selection.model, ...reasoningEffort === undefined ? {} : { reasoningEffort }, baseUrl, apiKey: apiKey.trim() }
 }
 
 /** Hold a suffix until enough bytes arrive to redact secrets spanning chunks. */

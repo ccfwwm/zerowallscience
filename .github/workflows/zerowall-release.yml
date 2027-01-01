@@ -1,7 +1,7 @@
 name: ZeroWall Science desktop
 on:
   push:
-    branches: [main, 'build/zerowall-9.3.3']
+    branches: [main, 'build/zerowall-9.3.4']
   workflow_dispatch:
     inputs:
       operation:
@@ -201,9 +201,16 @@ jobs:
           pnpm --filter @zerowall/dsh-plugin-mcp exec vitest run test/cellgemma.spec.ts
       - run: pnpm --filter @zerowall/dsh-plugin-python exec vitest run test/runtime-assets.spec.ts
       - run: pnpm exec vitest run apps/desktop-host/tests/profile.spec.ts
+      - name: Check Windows self-signing
+        if: runner.os == 'Windows'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node --test apps/desktop/tests/zerowall-self-sign.test.mjs
       - name: Build and smoke test the packaged runtime
-        if: runner.os != 'Linux'
-        run: pnpm --dir apps/desktop run package:zerowall:stable --target ${{ matrix.target }}
+        if: runner.os == 'Windows'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: pnpm --dir apps/desktop run package:zerowall:stable --target ${{ matrix.target }} --self-sign
       - name: Build and smoke test the AppImage under Xvfb
         if: runner.os == 'Linux'
         run: xvfb-run -a pnpm --dir apps/desktop run package:zerowall:stable --target linux-x64
@@ -228,6 +235,8 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - run: node distribution/scripts/desktop-assets.mjs
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
       - name: Install and launch the desktop in a Unicode directory
         if: runner.os != 'Linux'
         env:

@@ -6,11 +6,11 @@ import type { SessionFace } from '@deepseek-ai/dsh-api-session-controller/client
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
-     * A dedicated model picker can replace the default model command and check readiness before ordinary sends.
+     * Check readiness before ordinary sends without replacing the Session's model controls.
      * The check receives no draft data. A localized reason keeps the draft and its attachments in the editor.
      * @mode bail
-     * @param session - Session addressed by the composer or model command.
-     * @returns The first owner's check, or undefined to use standard model selection.
+     * @param session - Session addressed by the composer.
+     * @returns The first owner's check, or undefined to proceed without a check.
      */
     'conversation/model-control'(session: SessionFace): ((signal: AbortSignal) => Promise<string | undefined>) | undefined
   }

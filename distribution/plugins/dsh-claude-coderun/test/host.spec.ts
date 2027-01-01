@@ -77,7 +77,7 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 })
 })
 
-async function fixture(options: { previousVersion?: string; installedVersion?: string; account?: { identityRevision(): number; cached(): Promise<object> }; missing?: boolean; autoInstall?: boolean; installing?: Promise<void> } = {}) {
+async function fixture(options: { previousVersion?: string; installedVersion?: string; account?: { identityRevision?(): number; cached(): Promise<object> }; missing?: boolean; autoInstall?: boolean; installing?: Promise<void> } = {}) {
   const configDir = join(directory, 'private-runtime', 'config')
   const cli = join(directory, 'private-runtime', 'versions', 'current', 'claude.js')
   const runtime = {
@@ -475,7 +475,7 @@ describe('Claude Code Host session boundary', () => {
     expect(binding.pending).toBeUndefined()
   })
 
-  it('applies consent before model resolution, keeps independent child credentials and blocks work after logout', async () => {
+  it('keeps the DSH choice and independent child credentials and blocks work after logout', async () => {
     let revision = 1
     const claude = { provider: 'zerowall-ai-cloud-a', model: 'claude-test' }
     const codex = { provider: 'zerowall-ai-cloud-b', model: 'gpt-test' }
@@ -486,12 +486,9 @@ describe('Claude Code Host session boundary', () => {
     }
     const f = await fixture({ account: { identityRevision: () => revision, cached: async () => view } })
     const parent = await f.agent('managed-parent', 'codex')
-    const select = vi.fn()
-    Object.defineProperty(parent, 'model', { value: { select } })
     const initial = await f.host.assistantPanel()
     for (const row of initial.choices) await f.host.assistantAuthorize(row.engine, row.id)
-    f.handlers.get('agent/inbox/claimed')!({ agent: parent })
-    expect(select).toHaveBeenCalledWith(codex)
+    expect(f.handlers.has('agent/inbox/claimed')).toBe(false)
     f.selected.set(parent.id, codex)
     f.managedRoute.mockResolvedValue({ api: 'anthropic-messages', baseUrl: view.gatewayBaseUrl })
     const provider = f.registeredSubagentProviders.find(item => item.name === 'zerowall-claude')!
@@ -522,11 +519,12 @@ describe('Claude Code Host session boundary', () => {
       groups: [{ groupId: 'b', rateMultiplier: 0.5 }],
       models: [{ providerId: routes.provider, modelId: routes.model, groupId: 'b', groupName: 'B' }],
     }
-    const f = await fixture({ account: { identityRevision: () => 1, cached: async () => view } })
+    const f = await fixture({ account: { cached: async () => view } })
     vi.stubEnv('ZEROWALL_DESKTOP_PNPM_ENTRY', directory)
     vi.stubEnv('DSH_DESKTOP_NODE_EXECUTABLE', process.execPath)
     const agent = await f.agent('codex-chat', 'codex')
     const panel = await f.host.assistantPanel()
+    expect(panel).toMatchObject({ connected: true, outdatedAccount: false, choices: [routes] })
     await f.host.assistantAuthorize('codex', panel.choices[0]!.id)
     f.managedRoute.mockResolvedValue({ api: 'openai-responses', baseUrl: view.gatewayBaseUrl + '/v1' })
     const calls: string[] = []
@@ -569,8 +567,8 @@ describe('Claude Code Host session boundary', () => {
     view.models.push({ ...view.models[0]!, modelId: routes.model })
     const second = (await f.host.assistantPanel()).choices.find(choice => choice.model === routes.model)!
     expect(second.routeId).toBe(panel.choices[0]!.routeId)
-    await f.host.assistantAuthorize('codex', second.id)
     expect((await run(['first', 'second'])).at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+    expect((await f.host.assistantPanel()).choices.find(row => row.approved)?.id).toBe(panel.choices[0]!.id)
     expect(calls.filter(name => name.startsWith('thread/'))).toEqual(['thread/start', 'thread/resume'])
     expect(sent[1]).toBe('second')
     expect(f.launches[1]?.env.ZEROWALL_CODEX_KEY).toBe('host-only-key-for-gpt-next-1234567890')
@@ -869,19 +867,24 @@ describe('Claude Code Host session boundary', () => {
   it('passes the selected AI Cloud model, gateway root and group credential to Claude Code on each turn', async () => {
     const model = 'claude-test'
     const provider = 'zerowall-ai-cloud-10-messages'
-    const f = await fixture({ account: { identityRevision: () => 0, cached: async () => ({
+    const followUp = 'anthropic/claude-test-next'
+    const f = await fixture({ account: { cached: async () => ({
       status: 'signedIn', email: 'test@example.test', gatewayBaseUrl: 'https://gateway.example.test',
-      groups: [{ groupId: '10' }], models: [{ providerId: provider, modelId: model, groupId: '10', groupName: 'Test' }],
+      groups: [{ groupId: '10' }], models: [model, followUp].map(modelId => ({ providerId: provider, modelId, groupId: '10', groupName: 'Test' })),
     }) } }), agent = await f.agent('switch')
     f.managedRoute.mockResolvedValueOnce({ api: 'anthropic-messages', baseUrl: 'https://gateway.example.test/v1' })
-    f.selected.set(agent.id, { provider, model })
+    f.selected.set(agent.id, { provider, model, reasoningEffort: 'off' })
     const blocked = await f.begin(agent, 'before consent')
     await blocked.done
     expect(f.managedRoute).not.toHaveBeenCalled()
     expect(f.launches).toHaveLength(0)
-    await f.host.assistantAuthorize('claude', (await f.host.assistantPanel()).choices[0]!.id)
+    const panel = await f.host.assistantPanel()
+    expect(panel.outdatedAccount).toBe(false)
+    await f.host.assistantAuthorize('claude', panel.choices.find(row => row.model === model)!.id)
     const first = await f.start(agent, 'first task')
     expect(first).toMatchObject({ provider, model, running: true })
+    expect(optionValue(f.launches[0]!.argv, '--thinking')).toBe('disabled')
+    expect(optionValue(f.launches[0]!.argv, '--effort')).toBeUndefined()
     expect(f.launches[0]?.env).toMatchObject({
       ANTHROPIC_MODEL: model, ANTHROPIC_API_KEY: 'host-only-key-for-claude-test-1234567890',
       ANTHROPIC_BASE_URL: 'https://gateway.example.test',
@@ -897,14 +900,14 @@ describe('Claude Code Host session boundary', () => {
     f.managedRoute.mockImplementationOnce(async (_provider, model) => ({
       api: 'anthropic-messages', baseUrl: 'https://gateway.example.test/v1', apiKey: 'current-route-key-for-' + model,
     }))
-    f.selected.set(agent.id, { provider, model, reasoningEffort: 'xhigh' })
+    f.selected.set(agent.id, { provider, model: followUp, reasoningEffort: 'xhigh' })
     await f.start(agent, 'second task')
     expect(f.launches[1]?.env).toMatchObject({
-      ANTHROPIC_MODEL: model, ANTHROPIC_API_KEY: 'current-route-key-for-' + model,
+      ANTHROPIC_MODEL: followUp, ANTHROPIC_API_KEY: 'current-route-key-for-' + followUp,
       ANTHROPIC_BASE_URL: 'https://gateway.example.test',
     })
     expect(f.managedRoute.mock.calls).toEqual([
-      [provider, model], [provider, model],
+      [provider, model], [provider, followUp],
     ])
     expect(f.managedCredential).toHaveBeenCalledOnce()
     expect(optionValue(f.launches[1]!.argv, '--effort')).toBe('xhigh')

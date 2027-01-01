@@ -15,12 +15,12 @@ import { CLAUDE_NS, en, zh } from './locales.js'
 import { ClaudePermissionSelect } from './ClaudePermissionSelect.js'
 import type { ClaudePermissionView } from '../shared/types.js'
 import { AssistantSettings, type AssistantSettingsActions } from './AssistantSettings.js'
-import { registerAssistantModels } from './AssistantModelSelect.js'
+import { registerAssistantModels } from './assistant-models.js'
 import type { AssistantEngine, AssistantPanel } from '../shared/types.js'
 import { registerCollaborationTasks } from './CollaborationTasks.js'
 import { registerClaudeStats } from './ClaudeStats.js'
 
-export const inject = ['slots', 'locale', 'uiConversation', 'remote:zerowallClaudeCode']
+export const inject = ['slots', 'locale', 'uiConversation', 'modelDirectories', 'remote:zerowallClaudeCode']
 
 type ClaudeCodeRemote = TypertRemoteNamespace<'zerowallClaudeCode'>
 
@@ -54,15 +54,13 @@ export function apply(ctx: ClientContext): void {
   const runtime = (engine?: AssistantEngine) => {
     ctx.emit('settings/open-section', engine === 'codex' ? 'zerowall-codex' : engine === 'claude' ? 'zerowall-claude-code' : 'zerowall-assistants')
   }
-  const authorize = registerAssistantModels(ctx, {
-    load, account, settings: runtime,
-    authorize: (engine, choice) => unwrap(remote.assistantAuthorize(engine, choice)),
-  })
   const assistants: AssistantSettingsActions = {
-    load, account, runtime, authorize,
+    load, account, runtime,
+    authorize: (engine, choice) => unwrap(remote.assistantAuthorize(engine, choice)),
     collaborate: enabled => unwrap(remote.assistantCollaborate(enabled)),
     prepareCodex: rollback => unwrap(remote.prepareCodex(rollback)),
   }
+  registerAssistantModels(ctx, assistants)
   const settingsApi: ClaudeCodeSettingsApi & { assistants: AssistantSettingsActions } = {
     assistants,
     status: async () => unwrap(remote.settingsStatus()),

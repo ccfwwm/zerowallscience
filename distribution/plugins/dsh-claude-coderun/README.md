@@ -10,7 +10,9 @@ Choose an AI Cloud group for each assistant, resume chats and delegate independe
 
 ## Use
 
-Select Claude Code or Codex and confirm the group, rate and model beside the message field. Each assistant also has a Settings page. Switching models in the same group retains the conversation when the account, gateway, protocol and rate still match. Start a new conversation to change groups. Suggestions prioritize known rates, dedicated assistant groups and lower rates within each tier. Trial and free groups remain selectable. Model names guide the choice within a group. A failed request never switches to a different group. Approval identifiers stay on this device and must match the account, endpoint, group, model and rate. Signing out clears approvals.
+Choose Claude Code or Codex, then select a compatible model and thinking level with the DSH model menu or `/model`. Confirm the AI Cloud group and rate on the first send. The selected model becomes the default for delegated tasks. Change that default or revoke access in Settings → Assistants and collaboration. Each assistant also has its own Settings page.
+
+You can switch chat models within the approved group without changing the delegation default. The account, gateway, provider and rate must still match. Start a new chat to change groups. A failed request never switches groups. If the selected model is unavailable or approval fails, the draft stays in the composer. Approval identifiers stay on this device. Signing out clears approvals.
 
 See the [retained migration reference](migration-reference.md) for detailed workflows and historical platform requirements. The package manifest owns current dependency versions.
 

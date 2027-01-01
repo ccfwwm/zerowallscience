@@ -235,8 +235,10 @@ export type AssistantEngine = 'claude' | 'codex'
 
 export interface AssistantChoice {
   id: string
+  /** DSH provider ID distinguishes identical model names in different groups. */
+  provider: string
   /** Same account, gateway, group, protocol and rate across models. */
-  routeId?: string
+  routeId: string
   group: string
   model: string
   multiplier?: number

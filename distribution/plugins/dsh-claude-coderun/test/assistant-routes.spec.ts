@@ -35,6 +35,15 @@ describe('assistant approvals on this device', () => {
   it('excludes unsupported, stale and media routes and presents lower known rates first', () => {
     expect(assistantChoices(account()).map(item => item.model)).toEqual(['openai/gpt-5.4', 'anthropic/claude-opus-4-6', 'claude-sonnet-4-6'])
   })
+  it('uses legacy per-model group names without inventing a rate or restoring deleted groups', () => {
+    const data = account()
+    delete data.groups
+    const rows = assistantChoices(data)
+    expect(rows).toHaveLength(3)
+    expect(rows.every(row => row.multiplier === undefined && !row.approved)).toBe(true)
+    data.groups = []
+    expect(assistantChoices(data)).toEqual([])
+  })
   it('prefers dedicated groups and skips review-only models and incompatible protocols', () => {
     const data = account()
     const row = data.models[1]!
@@ -85,8 +94,40 @@ describe('assistant approvals on this device', () => {
     const grant = await routes.require('codex', false)
     expect(grant.legacyGrants.has(codex.id)).toBe(true)
     expect(grant.legacyGrants.has(rows.find(row => row.model === 'gpt-other')!.id)).toBe(false)
-    await expect(routes.require('codex', false, { provider: current.providerId, model: codex.model }))
-      .rejects.toMatchObject({ code: 'ASSISTANT_CHANGED' })
+    const requested = { provider: current.providerId, model: codex.model }
+    const selected = await routes.require('codex', false, requested)
+    expect(selected).toMatchObject({ ...requested, grant: next.id, routeId: next.routeId })
+    expect(routes.selection('codex')?.model).toBe(next.model)
+    await expect(routes.require('codex', true, requested)).rejects.toMatchObject({ code: 'ASSISTANT_CHANGED' })
+    await expect(routes.require('codex', false, { ...requested, model: 'gpt-other' })).rejects.toMatchObject({ code: 'ASSISTANT_CHANGED' })
+    await expect(routes.require('codex', false, { ...requested, provider: 'zerowall-ai-cloud-other' })).rejects.toMatchObject({ code: 'ASSISTANT_CHANGED' })
+    await routes.verifyCredentials('codex', selected)
+    current.stale = true
+    expect(() => routes.check('codex', selected, false)).toThrow()
+  })
+  it('checks legacy snapshots after key lookup and rejects a sign-out even if the same account returns', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'assistant-legacy-'))
+    roots.push(root)
+    let current = account()
+    const source = { cached: async () => current }
+    const routes = new AssistantRoutes(root, () => source)
+    const codex = (await routes.panel()).choices.find(item => item.engine === 'codex')!
+    await routes.authorize('codex', codex.id)
+    const first = await routes.require('codex', false)
+    current = { ...current, balance: 5 }
+    expect(routes.update(current)).toBe(false)
+    await routes.verifyCredentials('codex', first)
+    current = { ...current, email: 'other@example.test' }
+    await expect(routes.verifyCredentials('codex', first)).rejects.toMatchObject({ code: 'ASSISTANT_CHANGED' })
+    current = account()
+    const second = await routes.require('codex', false)
+    routes.update({ status: 'signedOut', models: [] })
+    routes.update(current)
+    expect(() => routes.check('codex', second, false)).toThrow()
+    const third = await routes.require('codex', false)
+    routes.disconnect()
+    expect(routes.selection('codex')).toBeUndefined()
+    await expect(routes.verifyCredentials('codex', third)).rejects.toMatchObject({ code: 'ASSISTANT_CHANGED' })
   })
   it.each(['email', 'gateway', 'rate', 'stale', 'group', 'model'])('stops on a changed %s without substituting another group', async field => {
     const { routes, codex, state } = await fixture()

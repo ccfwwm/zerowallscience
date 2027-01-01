@@ -1,4 +1,4 @@
-/** Explicit ZeroWall unsigned official release lane; no signing secrets or upload credentials enter the build. */
+/** Package ZeroWall with Ed25519 updates and optional per-build Windows Authenticode signatures. */
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readFileSync, copyFileSync } from 'node:fs'
@@ -12,8 +12,16 @@ import { resolveZeroWallReleaseConfig } from './zerowall-release-config.mjs'
 import { desktopBuildCommitEnvironment, readDesktopBuildCommit } from './desktop-build-commit.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
-const { values } = parseArgs({ options: { target: { type: 'string', default: 'win-x64' }, dir: { type: 'boolean', default: false }, check: { type: 'boolean', default: false } } })
+const { values } = parseArgs({ options: {
+  target: { type: 'string', default: 'win-x64' },
+  dir: { type: 'boolean', default: false },
+  check: { type: 'boolean', default: false },
+  'self-sign': { type: 'boolean', default: false },
+} })
 const target = resolveDesktopPackageTarget(values.target)
+if (values['self-sign'] && (target.name !== 'win-x64' || values.dir)) {
+  throw new Error('--self-sign requires a complete win-x64 installer')
+}
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version as string
 const release = JSON.parse(readFileSync(join(root, 'config/zerowall-release.json'), 'utf8')) as { mandatoryPolicyOrigin: string }
 if (!/^9\.\d+\.\d+$/u.test(version)) throw new Error('ZeroWall stable packaging requires a stable 9.x product version')
@@ -41,7 +49,7 @@ if (!values.check) {
   process.env.DSH_DESKTOP_PACKAGING_RUN_DIR = run.directory
   let success = false
   try {
-    await packageTarget({ target, unsigned: true, directory: values.dir, prepareOnly: false, skipNotarization: false,
+    await packageTarget({ target, unsigned: true, windowsSelfSign: values['self-sign'], directory: values.dir, prepareOnly: false, skipNotarization: false,
       check: false, requestedBuildVersion: undefined }, environment, run)
     const paths = desktopTargetBuildPaths(target.name, environment)
     if (!values.dir && target.platform === 'win32') copyFileSync(join(paths.dsh, 'bundled-plugins.json'), join(paths.unsignedArtifacts, `zerowall-science-${version}-win-x64.exe.plugins.json`))

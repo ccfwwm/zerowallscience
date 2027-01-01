@@ -19,24 +19,21 @@ type Nodes = {
 }
 
 type Pane = 'gateway' | 'root' | 'group' | 'model' | 'effort'
-type Props = ModelSelectInjected & PropsLocale<typeof MODEL_NS> & { nodes?: Nodes; openSync?: () => void; locked?: boolean; catalog: GroupCatalogStore }
+type Props = ModelSelectInjected & PropsLocale<typeof MODEL_NS> & {
+  nodes?: Nodes
+  openSync?: () => void
+  refresh?: () => Promise<void>
+  locked?: boolean
+  catalog: GroupCatalogStore
+}
 
-/** Native presets display the approved route in the assistant control, independent of the standard default. */
+/** All presets share the DSH directory. Close any open picker when the preset changes. */
 export function ConversationModelSelect(props: Props & Pick<PropsRuntime<'conversation.input.model'>, 'useProjection'>) {
   const preset = props.useProjection('agentPreset')
-  if (preset === 'codex') return null
-  if (preset === 'claude') return <ClaudeModelSelect {...props} />
-  return <GroupedModelSelect {...props} />
+  return <GroupedModelSelect key={preset} {...props} />
 }
 
-function ClaudeModelSelect(props: Props) {
-  const current = useSyncExternalStore(fn => props.directory.subscribe(fn), () => props.directory.getSnapshot().current)
-  // An explicitly configured manual route still owns its native model selector.
-  if (!current || current.provider.startsWith('zerowall-ai-cloud-') || !/claude|anthropic/iu.test(current.provider)) return null
-  return <GroupedModelSelect {...props} />
-}
-
-export function GroupedModelSelect({ available, locked, directory, load, select, catalog, nodes, openSync, t }: Props) {
+export function GroupedModelSelect({ available, locked, directory, load, select, catalog, nodes, openSync, refresh, t }: Props) {
   const state = useSyncExternalStore(fn => directory.subscribe(fn), () => directory.getSnapshot())
   const metadata = useSyncExternalStore(catalog.subscribe, catalog.getSnapshot)
   const groups = useMemo(() => displayGroups(state.groups, metadata), [state.groups, metadata])
@@ -49,7 +46,11 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
   const [gateways, setGateways] = useState<AiCloudGateway[]>([])
   const [probes, setProbes] = useState<AiCloudGatewayProbe[]>([])
   const [testing, setTesting] = useState(false)
-  const busy = state.pending !== null || testing
+  const [refreshing, setRefreshing] = useState(false)
+  const busy = state.pending !== null || testing || refreshing
+  const loading = state.status === 'idle' || state.status === 'loading'
+  const noCloudRoutes = !groups.some(group => group.cloud && group.models.some(row => !row.stale))
+  const needsSync = missing || noCloudRoutes || metadata.routes.some(item => item.stale)
   const [open, setOpen] = useState(false)
   const [closing, setClosing] = useState(false)
   const [pane, setPane] = useState<Pane>('root')
@@ -72,6 +73,9 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
   const drill = (next: Pane) => { setQuery(''); setPane(next); if (next === 'root') setBrowseKey(undefined) }
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => {
+    if (available && state.status === 'idle') load()
+  }, [available, state.status, load])
+  useEffect(() => {
     if (!open) return
     const outside = (event: MouseEvent) => {
       const target = event.target as HTMLElement
@@ -83,7 +87,8 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
   }, [open])
   useEffect(() => {
     if (!open || position.visibility === 'hidden') return
-    const target = search.current ?? menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled), [data-choice]:not(:disabled)')
+    const target = search.current ?? menu.current?.querySelector<HTMLElement>('input[type=range]:not(:disabled), [aria-checked="true"]:not(:disabled)')
+      ?? menu.current?.querySelector<HTMLElement>('[data-choice]:not(:disabled), button:not(:disabled)')
     target?.focus()
   }, [open, pane, position.visibility])
   useEffect(() => {
@@ -99,6 +104,16 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
   useEffect(() => {
     if (pane === 'effort' && reasoning) setEffortIndex(Math.max(0, reasoning.efforts.findIndex(level => level.id === effectiveEffort)))
   }, [pane, reasoning, effectiveEffort])
+
+  const reload = async () => {
+    if (!refresh) { load(); return }
+    setRefreshing(true)
+    setRetrySelection(undefined)
+    setError(undefined)
+    try { await refresh() }
+    catch (_error) { if (mounted.current) setError(t('reloadFailed')) }
+    finally { if (mounted.current) setRefreshing(false) }
+  }
 
   const submit = async (selection: ModelSelection) => {
     const route = catalog.getSnapshot().routes.find(row => row.providerId === selection.provider && row.modelId === selection.model)
@@ -188,17 +203,32 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
       <Cpu size={16} className={css.triggerIcon} aria-hidden="true" /><span className={css.triggerName}>{modelLabel}</span>
       {(missing || current?.stale) && <span className={css.triggerMeta}>{t(missing ? 'unavailable' : 'stale')}</span>}
       {rate && <span className={css.triggerMeta}>· {rate}</span>}{effortLabel && <span className={css.triggerMeta}>· {effortLabel}</span>}
-      {busy ? <LoaderCircle size={14} className={css.spin} /> : <ChevronDown size={13} aria-hidden="true" />}
+      {busy || loading ? <LoaderCircle size={14} className={css.spin} /> : <ChevronDown size={13} aria-hidden="true" />}
     </button>
     {(open || closing) && createPortal(<div ref={menu} id={id} className={css.menu} data-closing={closing || undefined} inert={!open} style={position} role="dialog" aria-label={t('menu')} onKeyDown={keyDown}>
       {pane === 'root' ? <>
-        {openSync && (missing || metadata.routes.some(item => item.stale)) && <button data-choice type="button" className={css.row} disabled={busy} onClick={() => { close(); openSync() }}>{t('repair')}<ChevronRight size={14} /></button>}
+        {!groups.length && !loading && !busy && !state.error && <p className={css.help}>{t('empty')}</p>}
+        {openSync && needsSync && <button data-choice type="button" className={css.row} disabled={busy} onClick={() => { close(); openSync() }}>{t(noCloudRoutes ? 'openCloud' : 'repair')}<ChevronRight size={14} /></button>}
+        {needsSync && !state.error && !error && <button data-choice type="button" className={css.row} disabled={busy || loading} onClick={() => void reload()}>{t('reload')}</button>}
         {nodes && metadata.gatewayBaseUrl && <button data-choice type="button" className={css.row} disabled={busy} onClick={() => drill('gateway')}>
           <span>{t('gateway')}</span><span className={css.value}>{gateways.find(row => row.baseUrl === active)?.label ?? active}</span><ChevronRight size={14} />
         </button>}
-        <div className={css.rootRow}><button data-choice type="button" className={css.row} disabled={busy} aria-label={`${t('group')} ${currentGroup?.name ?? ''}`} onClick={() => drill('group')}><span>{t('group')}</span><span className={css.value}>{currentGroup?.name ?? t('group')}</span>{currentGroup?.cloud && <RateBadge group={currentGroup.metadata} t={t} />}<ChevronRight size={14} /></button>{currentGroup && <GroupInfo name={currentGroup.name} group={currentGroup.metadata} cloud={currentGroup.cloud} t={t} />}</div>
-        <button data-choice type="button" className={css.row} disabled={busy} aria-label={`${t('model')} ${modelLabel}`} onClick={() => drill('model')}><span>{t('model')}</span><span className={css.value}>{modelLabel}</span>{currentGroup?.cloud && <RateBadge group={currentGroup.metadata} t={t} />}<ChevronRight size={14} /></button>
-        <button data-choice type="button" className={css.row} disabled={!reasoning || busy} onClick={() => drill('effort')} title={!reasoning ? t('noEffort') : undefined}><span>{t('effort')}</span><span className={css.value}>{effortLabel ?? t('noEffort')}</span><ChevronRight size={14} /></button>
+        {groups.length > 0 && <>
+          <div className={css.rootRow}>
+            <button data-choice type="button" className={css.row} disabled={busy} aria-label={`${t('group')} ${currentGroup?.name ?? ''}`} onClick={() => drill('group')}>
+              <span>{t('group')}</span><span className={css.value}>{currentGroup?.name ?? t('group')}</span>
+              {currentGroup?.cloud && <RateBadge group={currentGroup.metadata} t={t} />}<ChevronRight size={14} />
+            </button>
+            {currentGroup && <GroupInfo name={currentGroup.name} group={currentGroup.metadata} cloud={currentGroup.cloud} t={t} />}
+          </div>
+          <button data-choice type="button" className={css.row} disabled={busy} aria-label={`${t('model')} ${modelLabel}`} onClick={() => drill('model')}>
+            <span>{t('model')}</span><span className={css.value}>{modelLabel}</span>
+            {currentGroup?.cloud && <RateBadge group={currentGroup.metadata} t={t} />}<ChevronRight size={14} />
+          </button>
+          <button data-choice type="button" className={css.row} disabled={!reasoning || busy} onClick={() => drill('effort')} title={!reasoning ? t('noEffort') : undefined}>
+            <span>{t('effort')}</span><span className={css.value}>{effortLabel ?? t('noEffort')}</span><ChevronRight size={14} />
+          </button>
+        </>}
       </> : <>
         <header className={css.paneHeader}><button type="button" className={css.infoButton} aria-label={t('back')} onClick={() => drill('root')}><ArrowLeft size={16} /></button><strong>{pane === 'model' ? browsing?.name ?? t('model') : t(pane)}</strong>{pane === 'model' && browsing && <GroupInfo name={browsing.name} group={browsing.metadata} cloud={browsing.cloud} t={t} />}</header>
         {pane !== 'effort' && pane !== 'gateway' && <input ref={search} className={css.search} type="search" aria-label={t(pane === 'group' ? 'searchGroups' : 'searchModels')} placeholder={t(pane === 'group' ? 'searchGroups' : 'searchModels')} value={query} onChange={event => setQuery(event.target.value)} />}
@@ -229,8 +259,8 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
       </>}
       {(state.routable === false || missing) && <p className={css.help}>{t('unavailable')}</p>}
       {state.failures.map((failure: { id: string; name: string; message: string }) => <p key={failure.id} className={css.help}>{failure.name}: {failure.message}</p>)}
-      {(error || state.error) && <div className={css.error} role="alert">{error ?? state.error}<button type="button" onClick={() => retrySelection ? void submit(retrySelection) : load()} disabled={busy}>{t('retry')}</button></div>}
-      {(state.status === 'loading' || busy) && <div role="status" className={css.loading}><LoaderCircle size={15} className={css.spin} />{t('syncing')}</div>}
+      {(error || state.error) && <div className={css.error} role="alert">{error ?? state.error}<button data-choice type="button" onClick={() => retrySelection ? void submit(retrySelection) : void reload()} disabled={busy || loading}>{t('retry')}</button></div>}
+      {(loading || busy) && <div role="status" className={css.loading}><LoaderCircle size={15} className={css.spin} />{t('syncing')}</div>}
     </div>, document.body)}
   </div>
 }

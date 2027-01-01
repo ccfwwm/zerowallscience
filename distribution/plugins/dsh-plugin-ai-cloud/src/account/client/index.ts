@@ -8,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-models/client'
 import type { AiCloudGateway, AiCloudGatewayProbe, AiCloudAccountSnapshot, AiCloudSavedLogin } from '../shared/types.js'
@@ -116,7 +117,7 @@ export function apply(ctx: ClientContext): void {
   })
   const modelsRemote = ctx.get('remote:models')
   let active: AiCloudAccountSnapshot | undefined
-  let discovery: Promise<AiCloudAccountSnapshot> | undefined
+  let discovery: { operation: Promise<AiCloudAccountSnapshot>; full: boolean } | undefined
   let started = false
   const reset = (releaseBrowser = true) => {
     if (releaseBrowser) resetBrowser?.()
@@ -192,16 +193,24 @@ export function apply(ctx: ClientContext): void {
     ...directory, balance: funds.balance, currency: funds.currency, balanceUpdatedAt: funds.balanceUpdatedAt,
     balanceFreshness: funds.balanceFreshness, lowBalance: funds.lowBalance,
   })
-  const sync = (failedOnly = false, existingOnly = false) => {
-    if (discovery) return discovery
+  const sync = (failedOnly = false, existingOnly = false): Promise<AiCloudAccountSnapshot> => {
+    const revision = surface.identityRevision
+    const full = !failedOnly && !existingOnly
+    if (discovery) {
+      if (!full || discovery.full) return discovery.operation
+      // An explicit full sync may provision a missing key. A background check cannot.
+      return discovery.operation.then(() => {
+        if (revision !== surface.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+        return sync()
+      })
+    }
     if (failedOnly && !active?.supportsGroupRetry) {
       surface.update('syncError', t('account.retryUnavailable'))
       return Promise.reject(new Error('GROUP_RETRY_UNAVAILABLE'))
     }
-    const revision = surface.identityRevision
     surface.update('syncing', true)
     surface.update('syncError', undefined)
-    discovery = Promise.resolve().then(async () => {
+    const operation = Promise.resolve().then(async () => {
       try {
         if (revision !== surface.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
         // The generated RPC client checks the full argument count before sending.
@@ -219,7 +228,8 @@ export function apply(ctx: ClientContext): void {
         if (revision === surface.identityRevision) { discovery = undefined; surface.update('syncing', false) }
       }
     })
-    return discovery
+    discovery = { operation, full }
+    return operation
   }
   const refreshBalance = (checkGroups = false) => {
     if (surface.getSnapshot().refreshingBalance) return
@@ -316,9 +326,10 @@ export function apply(ctx: ClientContext): void {
     const guarded = new WeakSet<object>()
     scope.slots.inject('conversation.input.model', () => scope.slots.register({
       name: 'conversation.input.model', priority: -20, locale: MODEL_NS,
-      inject: (sessionId: any) => {
+      inject: sessionId => {
         const directory = models.directoryFor(sessionId)
-        const available = sessions.subagentAddress(sessionId) === undefined
+        const address = sessions.subagentAddress(sessionId)
+        const available = address === undefined || address.mode === 'continuable'
         const binding = sessions.binding(sessionId)
         const owner = sessions.scope(sessionId)
         if (available && binding && owner && !guarded.has(binding)) {
@@ -358,8 +369,13 @@ export function apply(ctx: ClientContext): void {
           })
         }
         return { catalog, nodes, openSync: () => surface.open('sync'), available, directory: directory.store, t: modelText, resolveText: (text: Parameters<typeof scope.locale.resolveText>[0]) => scope.locale.resolveText(text),
-          load: () => { if (available) void directory.load().catch(() => {}) },
-          select: (selection: any) => available ? directory.select(selection) : Promise.resolve(undefined),
+          load: () => { if (available) void directory.load().catch((_error) => { /* The directory publishes the failure. */ }) },
+          refresh: async () => {
+            if (!available) return
+            if (active?.status === 'signedIn' && active.supportsGroupCheck) await sync(false, true)
+            else await refreshModelCatalog()
+          },
+          select: (selection: ModelSelection) => available ? directory.select(selection) : Promise.resolve(undefined),
         }
       },
     }, ConversationModelSelect))

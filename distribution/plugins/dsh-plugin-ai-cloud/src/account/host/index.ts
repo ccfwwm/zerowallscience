@@ -928,7 +928,13 @@ export class AiCloudClient {
     if (!this.bases.includes(parsed.baseUrl) || typeof parsed.accessToken !== 'string' || parsed.accessToken.length === 0) {
       throw new Error('Stored AI Cloud session is invalid.')
     }
-    const groups = (parsed.groups ?? []).map(group => ({ ...group,
+    // Older sessions stored group names only on their model rows. Restore the
+    // same groups for assistants and the DSH directory, without inventing rates.
+    const boundGroups = new Set(parsed.groupIds)
+    const savedGroups = parsed.groups?.length ? parsed.groups : accountGroupCatalog({
+      status: 'signedIn', models: parsed.models.filter(model => boundGroups.has(model.groupId)),
+    }).groups
+    const groups = savedGroups.map(group => ({ ...group,
       protocol: normalizeImageProtocol(group.protocolSource === 'group-type' ? group.protocol : group.platform ?? group.protocol),
       protocolSource: group.protocolSource === 'group-type' || ['openai', 'gemini'].includes(group.platform ?? '') ? 'group-type' as const : 'openai-default' as const,
     }))
@@ -939,9 +945,11 @@ export class AiCloudClient {
       groups,
       models: parsed.models.filter(model => model.capability !== 'media').map(model => ({
         ...model,
+        ...(!boundGroups.has(model.groupId) ? { stale: true } : {}),
         ...(model.capacitySource !== 'models-dev' && (model.contextWindow !== undefined || model.maxOutputTokens !== undefined) ? {} : modelCapacity('{"data":[]}', model.modelId, this.metadata)),
         providerId: managedProviderId(model.groupId, model.modelId,
           model.capability !== 'image-generation' && geminiChatGroup({ ...groupsById.get(model.groupId), groupName: model.groupName }) ? 'gemini' : undefined),
+        baseUrl: modelBaseUrl(parsed.baseUrl, model.modelId),
         ...(model.capability === 'image-generation' || groupsById.get(model.groupId)?.imageCapability === true
           || isImageGenerationGroup(model.groupName) || isImageGenerationGroup(groupsById.get(model.groupId)?.groupName ?? '')
           || (model.capability !== 'chat' && isKnownImageModel(model.modelId)) ? {

@@ -266,6 +266,8 @@ export interface SessionCreateValue {
 /** Session model-selection request. */
 export interface SessionSelectModelRequest extends ModelSelection {
   readonly sessionId: SessionId
+  /** Keep automatically resolved preset choices local to this Session. */
+  readonly sessionOnly?: boolean
 }
 
 /** Accepted model selection after Host resolution. */

@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-claude-coderun",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Run an isolated Claude Code CLI from ZeroWall conversations.",
   "repository": {
     "type": "git",
@@ -44,6 +44,7 @@
         "@deepseek-ai/dsh-api-remotes",
         "@deepseek-ai/dsh-client-ui-slots",
         "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-model-selection",
         "@deepseek-ai/dsh-client-ui-settings"
       ],
       "platform": "web"
@@ -182,6 +183,7 @@
     "@deepseek-ai/dsh-client-ui-sidebar": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-settings": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-conversation": ">=0.4.1-alpha.1",
+    "@deepseek-ai/dsh-client-ui-model-selection": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-attachment": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-tool": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-primitives": ">=0.4.1-alpha.1",
@@ -197,7 +199,7 @@
     "@deepseek-ai/dsh-client-ui-plugin-manager": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-renderer": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-home-paths": ">=0.4.1-alpha.1",
-    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1"
+    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.2"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-agent-loop-testkit": "0.4.1-alpha.1",
@@ -242,6 +244,7 @@
     "@deepseek-ai/dsh-client-ui-sidebar-right": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-settings": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-conversation": "0.4.1-alpha.1",
+    "@deepseek-ai/dsh-client-ui-model-selection": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-attachment": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-tool": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-primitives": "0.4.1-alpha.1",
@@ -259,7 +262,7 @@
     "@deepseek-ai/dsh-client-ui-plugin-manager": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-renderer": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-home-paths": "0.4.1-alpha.1",
-    "@zerowall/dsh-plugin-ai-cloud": "0.3.1"
+    "@zerowall/dsh-plugin-ai-cloud": "0.3.2"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",

@@ -140,7 +140,7 @@ minimumReleaseAgeExclude:
   - '@browserbasehq/stagehand@4.4.0'
   - '@michengai/dsh-archive-manager@1.12.5'
   - dsh-better-sidebar@0.37.0
-  - dsh-free-search@1.8.8
+  - dsh-free-search@1.8.9
   - dsh-ssh-ops@0.4.21
 patchedDependencies:
   dsh-better-sidebar@0.37.0: patches/dsh-better-sidebar@0.37.0.patch

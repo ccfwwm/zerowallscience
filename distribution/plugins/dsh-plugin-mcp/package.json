@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-plugin-mcp",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "ZeroWall Science mcp domain plugin.",
   "repository": {
     "type": "git",
@@ -146,7 +146,7 @@
     "plugin-detail.zh.md"
   ],
   "dependencies": {
-    "@zerowall/research-store": "0.3.1",
+    "@zerowall/research-store": "0.3.2",
     "lucide-react": "^0.468.0",
     "react-dom": ">=19.3.1",
     "zod": "4.6.6",
@@ -200,9 +200,9 @@
     "dsh-better-sidebar": ">=0.37.0",
     "@deepseek-ai/dsh-home-paths": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-tool-registry-native": ">=0.4.1-alpha.1",
-    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1",
-    "@zerowall/dsh-plugin-environment": ">=0.3.1",
-    "@zerowall/dsh-plugin-python": ">=0.3.1"
+    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.2",
+    "@zerowall/dsh-plugin-environment": ">=0.3.2",
+    "@zerowall/dsh-plugin-python": ">=0.3.2"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-agent-loop-testkit": "0.4.1-alpha.1",
@@ -258,9 +258,9 @@
     "dsh-better-sidebar": "0.37.0",
     "@deepseek-ai/dsh-home-paths": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-tool-registry-native": "0.4.1-alpha.1",
-    "@zerowall/dsh-plugin-ai-cloud": "0.3.1",
-    "@zerowall/dsh-plugin-environment": "0.3.1",
-    "@zerowall/dsh-plugin-python": "0.3.1"
+    "@zerowall/dsh-plugin-ai-cloud": "0.3.2",
+    "@zerowall/dsh-plugin-environment": "0.3.2",
+    "@zerowall/dsh-plugin-python": "0.3.2"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",

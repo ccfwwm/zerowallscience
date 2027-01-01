@@ -19,6 +19,15 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     modelDirectories: ModelDirectoryResolver
   }
+  interface Events {
+    /**
+     * Restrict the Session model menu and /model to routes supported by the current preset.
+     * @mode bail
+     * @param preset - Current agentPreset projection, possibly absent during startup.
+     * @returns The first applicable provider and model predicate, or undefined for the full catalog.
+     */
+    'conversation/model-filter'(preset: unknown): ((provider: string, model: string) => boolean) | undefined
+  }
 }
 
 /** Live mutable state in one holder (service methods run behind the caller-ctx tracker). */
@@ -108,6 +117,11 @@ export class ModelDirectoryResolver extends Service {
       binding.session.projections.faceOf('modelSelection'),
       () => binding.session.getSnapshot().blank,
       (name, attributes) => this.ctx.get('productAnalytics')?.track(name, attributes),
+      {
+        preset: binding.session.projections.faceOf('agentPreset'),
+        filter: preset => this.ctx.bail('conversation/model-filter', preset),
+        unavailable: () => this.ctx.locale.bind('model')('error.unavailable'),
+      },
     )
     live.directories.set(binding, directory)
     actx.effect(() => () => {

@@ -60,7 +60,10 @@ export function AssistantSettings({ t, load, authorize, collaborate, prepareCode
       </>}</div>
       <button type="button" disabled={busy} onClick={() => void update(load, 'assistantLoad')}>{t('assistantRefresh')}</button>
     </header>
-    {failed && <p role="alert">{t('assistantError')}</p>}
+    {failed && <div className={css.actions}>
+      <p role="alert">{t('assistantError')}</p>
+      <button type="button" onClick={account}>{t('assistantAccount')}</button>
+    </div>}
     {busy && <p role="status">{t(pending)}</p>}
     {panel && <>
       {!engine && <label className={css.row}>
@@ -74,11 +77,14 @@ export function AssistantSettings({ t, load, authorize, collaborate, prepareCode
           const choices = panel.choices.filter(row => row.engine === item)
           const saved = choices.find(row => row.approved)
           const current = choices.find(row => row.id === draft[item]) ?? saved ?? choices[0]
+          const authorized = !!saved && saved.routeId === current?.routeId
+          const authLabel = saved ? 'assistantSwitched' : 'assistantAuth'
+          const saveLabel = authorized ? 'assistantSetDefault' : authLabel
           const name = t(item === 'claude' ? 'assistantClaude' : 'assistantCodex')
           return <div key={item} className={engine ? css.single : css.group}>
             <div className={css.row}>
               <h3>{!engine ? name : engine === 'codex' ? t('assistantGroupModel') : name}</h3>
-              <span className={current?.approved ? css.active : css.note}>{t(current?.approved ? 'assistantOn' : 'assistantOff')}</span>
+              <span className={authorized ? css.active : css.note}>{t(authorized ? 'assistantOn' : 'assistantOff')}</span>
             </div>
             {!current ? <p>{t('assistantMissing')}</p> : <>
               <select value={current.id} disabled={busy} aria-label={name} onChange={event => setDraft({ ...draft, [item]: event.currentTarget.value })}>
@@ -88,7 +94,7 @@ export function AssistantSettings({ t, load, authorize, collaborate, prepareCode
               </select>
               <div className={css.actions}>
                 {!current.approved && <button type="button" className={css.primary} disabled={busy} onClick={() => void update(() => authorize(item, current.id))}>
-                  {t(saved ? 'assistantSwitched' : 'assistantAuth')}</button>}
+                  {t(saveLabel)}</button>}
                 {saved && <button type="button" disabled={busy} onClick={() => void update(() => authorize(item, ''))}>{t('assistantRevoke')}</button>}
               </div>
             </>}

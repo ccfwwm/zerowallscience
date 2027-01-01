@@ -123,11 +123,7 @@ export function apply(ctx: ClientContext): void {
     const command = scope.commandUi
     const models = scope.modelDirectories
     const sessions = scope.sessions
-    const available = (sessionId: SessionId): boolean => {
-      if (!modelSelectable(sessions.subagentAddress(sessionId))) return false
-      const session = sessions.binding(sessionId)?.session
-      return !session || scope.bail('conversation/model-control', session) === undefined
-    }
+    const available = (sessionId: SessionId): boolean => modelSelectable(sessions.subagentAddress(sessionId))
     scope.effect(() => command.register({
       name: 'model',
       label: () => t('command.label'),
@@ -154,7 +150,7 @@ export function apply(ctx: ClientContext): void {
           const directory = models.directoryFor(session.sessionId)
           const selection = selectionOf(directory.store.getSnapshot(), option.id)
           if (selection === undefined) {
-            throw new Error('this provider\'s catalog failed to load — pick a model from a loaded group')
+            throw new Error(t('error.unavailable'))
           }
           const result = await directory.select(selection)
           if (!result.ok) {

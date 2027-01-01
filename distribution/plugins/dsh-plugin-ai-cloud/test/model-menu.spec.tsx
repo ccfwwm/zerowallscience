@@ -49,15 +49,71 @@ async function escape() {
 }
 
 describe('Grouped model menu motion and focus', () => {
-  it.each(['codex', 'claude'])('hides the unrelated standard default in %s mode', async preset => {
+  it.each([
+    ['codex', 'responses', 'openai/gpt-fixture'],
+    ['claude', 'messages', 'anthropic/claude-fixture'],
+  ])('selects the exact DSH group, model and effort in %s mode', async (preset, protocol, modelId) => {
+    const catalog = new GroupCatalogStore()
+    const models = ['1', '2'].map(groupId => ({
+      groupId, groupName: 'Team ' + groupId, modelId, providerId: 'zerowall-ai-cloud-' + groupId + '-' + protocol,
+      baseUrl: 'https://example.org',
+    }))
+    catalog.update({ status: 'signedIn', models, balanceFreshness: 'current', lowBalance: false })
     const state: ReturnType<Props['directory']['getSnapshot']> = {
-      current: { provider: 'deepseek-official', model: 'deepseek-flash' }, routable: true, groups: [], failures: [], status: 'ready', pending: null, error: null,
+      current: { provider: models[0]!.providerId, model: modelId, reasoningEffort: 'low' }, routable: true,
+      groups: models.map(row => ({ id: row.providerId, name: row.groupName, models: [{
+        id: modelId, name: modelId, reasoning: { defaultEffort: 'high', efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] },
+      }] })),
+      failures: [], status: 'ready', pending: null, error: null,
     }
     const directory: Props['directory'] = { subscribe: () => () => {}, getSnapshot: () => state, update: () => {}, set: () => {} }
-    await act(async () => root!.render(<ConversationModelSelect available directory={directory}
-      catalog={new GroupCatalogStore()} load={() => {}} resolveText={() => ''} useProjection={(() => preset) as never}
-      select={async () => ({ ok: true, value: undefined })} t={key => key} />))
-    expect(container.querySelector('button')).toBeNull()
+    const select = vi.fn<Props['select']>().mockResolvedValue({ ok: true, value: undefined })
+    await act(async () => root!.render(<ConversationModelSelect available directory={directory} catalog={catalog}
+      load={() => {}} resolveText={() => ''} useProjection={(() => preset) as never} select={select} t={key => key} />))
+    const trigger = container.querySelector('button')!
+    expect(trigger.title).toContain(modelId + ' · Team 1')
+    expect(trigger.title).toContain('Low')
+    await act(async () => trigger.click())
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="group Team 1"]')!.click())
+    await act(async () => document.querySelector<HTMLButtonElement>('button[title="Team 2"]')!.click())
+    await act(async () => document.querySelector<HTMLButtonElement>('[role=menuitemradio]')!.click())
+    expect(select).toHaveBeenCalledExactlyOnceWith({ provider: models[1]!.providerId, model: modelId, reasoningEffort: 'low' })
+    await act(async () => trigger.click())
+    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'effortLow')!.click())
+    const range = document.querySelector<HTMLInputElement>('input[type=range]')!
+    expect(document.activeElement).toBe(range)
+    range.value = '1'
+    await act(async () => { range.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })) })
+    expect(select).toHaveBeenLastCalledWith({ provider: models[0]!.providerId, model: modelId, reasoningEffort: 'high' })
+  })
+
+  it('keeps the picker and account actions available while loading and when a preset has no matches', async () => {
+    const state: ReturnType<Props['directory']['getSnapshot']> = {
+      current: null, routable: null, groups: [], failures: [], status: 'idle', pending: null, error: null,
+    }
+    const directory: Props['directory'] = { subscribe: () => () => {}, getSnapshot: () => state, update: () => {}, set: () => {} }
+    const load = vi.fn(), refresh = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined)
+    const openSync = vi.fn(), select = vi.fn<Props['select']>()
+    const renderPreset = async (preset: string) => act(async () => root!.render(<ConversationModelSelect available directory={directory}
+      catalog={new GroupCatalogStore()} load={load} refresh={refresh} openSync={openSync}
+      resolveText={() => ''} useProjection={(() => preset) as never} select={select} t={key => key} />))
+    await renderPreset('codex')
+    expect(load).toHaveBeenCalledOnce()
+    await act(async () => container.querySelector('button')!.click())
+    expect(document.querySelector('[role=status]')?.textContent).toContain('syncing')
+    state.status = 'ready'
+    await renderPreset('claude')
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+    await act(async () => container.querySelector('button')!.click())
+    const chooseAction = async (key: string) => act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === key)!.click())
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('empty')
+    await chooseAction('reload')
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('reloadFailed')
+    await chooseAction('retry')
+    expect(refresh).toHaveBeenCalledTimes(2)
+    await chooseAction('openCloud')
+    expect(openSync).toHaveBeenCalledOnce()
+    expect(select).not.toHaveBeenCalled()
   })
 
   it('marks the selected cached route and disables it without disabling a matching name in a healthy group', async () => {

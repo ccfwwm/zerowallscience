@@ -9,8 +9,8 @@ import type { AssistantEngine, AssistantPanel } from '../src/shared/types.js'
 afterEach(cleanup)
 const panel: AssistantPanel = {
   desktop: true, outdatedAccount: false, connected: true, collaboration: true, codexInstalled: false, codexTarget: '0.180.0', rollbackAvailable: false,
-  choices: [{ id: 'a', group: 'Study', model: 'claude-test', engine: 'claude', approved: true, multiplier: 2 },
-    { id: 'b', group: 'Lab', model: 'gpt-test', engine: 'codex', approved: false, multiplier: 0.5 }],
+  choices: [{ id: 'a', routeId: 'study', provider: 'zerowall-ai-cloud-1-messages', group: 'Study', model: 'claude-test', engine: 'claude', approved: true, multiplier: 2 },
+    { id: 'b', routeId: 'lab', provider: 'zerowall-ai-cloud-2-responses', group: 'Lab', model: 'gpt-test', engine: 'codex', approved: false, multiplier: 0.5 }],
 }
 function setup(initial: AssistantPanel, engine?: AssistantEngine) {
   const service = {
@@ -36,6 +36,16 @@ it('keeps a recommended group unapproved until confirmation and revokes the sele
   fireEvent.click(screen.getAllByText(zh.assistantRevoke)[1]!)
   await screen.findByText(zh.assistantAuth)
   expect(service.authorize).toHaveBeenLastCalledWith('codex', '')
+})
+it('shows authorization for the whole group and changes its delegation default only on request', async () => {
+  const second = { ...panel.choices[0]!, id: 'c', approved: false, model: 'claude-next' }
+  const service = setup({ ...panel, choices: [...panel.choices, second] }, 'claude')
+  fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'c' } })
+  expect(screen.getByText(zh.assistantOn)).toBeTruthy()
+  expect(service.authorize).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText(zh.assistantSetDefault))
+  await screen.findByText('Study · claude-next · 2× ✓')
+  expect(service.authorize).toHaveBeenCalledWith('claude', 'c')
 })
 it('turns collaboration off and prepares the runner only after an explicit action', async () => {
   const service = setup(panel)

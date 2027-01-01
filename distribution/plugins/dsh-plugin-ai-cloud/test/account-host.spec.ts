@@ -456,7 +456,27 @@ describe('AI Cloud account client', () => {
     const fetcher = vi.fn<typeof fetch>()
     const client = new AiCloudClient({ secrets, fetch: fetcher })
     await expect(client.groupCatalog()).resolves.toMatchObject({ groups: [{ groupId: '7', groupName: 'Legacy' }] })
+    const cached = await client.cached()
+    expect(cached.groups).toEqual((await client.groupCatalog()).groups)
+    expect(cached.groups?.[0]?.rateMultiplier).toBeUndefined()
+    expect(cached.models[0]).toMatchObject({ providerId: 'zerowall-ai-cloud-7-responses', baseUrl: 'https://code.aicodeme.xyz/v1' })
     expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('restores the Messages endpoint and only bound groups from a legacy mixed catalog', async () => {
+    const secrets = new MemorySecrets()
+    const baseUrl = 'https://code.aicodeme.xyz'
+    secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({
+      baseUrl, email: 'fixture@example.test', accessToken: 'fixture', groupIds: ['3'], groups: [],
+      models: ['3', '4'].map(groupId => ({
+        providerId: 'zerowall-ai-cloud-' + groupId + '-completions', groupId, groupName: 'Group ' + groupId,
+        modelId: 'anthropic/claude-fixture', baseUrl: baseUrl + '/v1',
+      })),
+    }))
+    const account = await new AiCloudClient({ secrets }).cached()
+    expect(account.groups?.map(group => group.groupId)).toEqual(['3'])
+    expect(account.models[0]).toMatchObject({ providerId: 'zerowall-ai-cloud-3-messages', baseUrl })
+    expect(account.models[1]?.stale).toBe(true)
   })
 
   it('coalesces model sync, reports partial failure with retained stale models and rejects a late response after logout', async () => {

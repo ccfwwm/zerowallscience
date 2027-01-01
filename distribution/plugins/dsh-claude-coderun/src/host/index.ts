@@ -38,7 +38,7 @@ import type { PermissionPresetService } from '@deepseek-ai/dsh-permission-preset
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { SANDBOX_BY_CLAUDE_MODE, isClaudePermissionMode, CLAUDE_MODE_BY_SANDBOX } from './permission-mode.js'
 import { ClaudeSessionBindings, inputKey, type ClaudeSessionBinding } from './session-binding.js'
-import { createHostToolBridge, hostToolApproval, managedSdkSpawner, sdkGenerationEnvironment, sdkInput, sdkSystemPrompt, startSdkQuery, type Query, type Options as ClaudeSdkOptions } from './sdk-driver.js'
+import { createHostToolBridge, hostToolApproval, managedSdkSpawner, sdkGenerationEnvironment, sdkInput, sdkSystemPrompt, startSdkQuery, type Query } from './sdk-driver.js'
 import { claudeFailureCategory } from './diagnostic.js'
 import type { ClaudePermissionView } from '../shared/types.js'
 import { resourceStatus } from './resource-status.js'
@@ -180,35 +180,29 @@ export class ClaudeCodeService extends TypertRemoteService {
       catch (error) { /* The panel and the next request surface the failure. Other presets remain available. */ }
     }
     ctx.inject(['zerowallAccount'], scope => {
-      const account = scope.get('zerowallAccount')!
-      if (typeof account.identityRevision !== 'function') {
+      const account: AccountReader = scope.get('zerowallAccount')!
+      if (typeof account.cached !== 'function') {
         this.outdatedAccount = true
         scope.effect(() => () => { this.outdatedAccount = false })
         return
       }
       this.account = account
-      let last = account.identityRevision()
+      let last = account.identityRevision?.()
       scope.on('zerowall/account-updated', view => {
-        if (last !== account.identityRevision() || view.status !== 'signedIn') this.interruptAssistants()
-        last = account.identityRevision()
-        this.assistantRoutes.update(view)
+        const revision = account.identityRevision?.()
+        const changed = this.assistantRoutes.update(view)
+        if (changed || last !== revision || view.status !== 'signedIn') this.interruptAssistants()
+        last = revision
         if (view.status === 'signedOut') void this.assistantRoutes.clear().catch(() => undefined)
       })
-      scope.effect(() => () => { this.account = undefined; this.interruptAssistants() })
+      scope.effect(() => () => {
+        this.account = undefined
+        this.assistantRoutes.disconnect()
+        this.interruptAssistants()
+      })
       return refresh()
     })
     ctx.on('agent/created', async () => { await refresh() })
-    ctx.on('agent/inbox/claimed', ({ agent }) => {
-      const projections = ctx.get('sessionProjections') as { stateOf(session: unknown, key: string): unknown }
-      const engine = projections.stateOf(agent.session, 'agentPreset')
-      if (engine !== 'claude' && engine !== 'codex') return
-      const selection = this.assistantRoutes.selection(engine)
-      if (!selection) return
-      const pending = (projections.stateOf(agent.session, 'modelSelection') as { pending?: ClaudeSelection } | undefined)?.pending
-      if (pending && pending.model === selection.model && pending.provider === selection.provider) return
-      if (engine === 'claude' && pending && !pending.provider.startsWith('zerowall-ai-cloud-') && /claude|anthropic/iu.test(pending.provider)) return
-      agent.model.select({ provider: selection.provider, model: selection.model })
-    })
     this.secrets = new SecretBrokerClient(ctx.credentials)
     this.runtimeInitialization = this.initializeRuntime().catch(() => { this.readiness = 'failed'; this.runtimeDiagnostic = 'Claude Code 自动准备失败。请检查网络、镜像和应用运行文件，然后在插件设置中重试。' })
     ctx.sessionProjections.register(claudeMetricsProjection)
@@ -452,7 +446,8 @@ export class ClaudeCodeService extends TypertRemoteService {
     if (route?.api !== 'openai-responses' || !route.baseUrl || new URL(route.baseUrl).origin !== new URL(grant.gateway).origin) throw new CodexError('access')
     const apiKey = route.apiKey || await this.managedCredential?.(grant.provider, grant.model)
     if (!apiKey?.trim()) throw new CodexError('access')
-    validate()
+    await this.assistantRoutes.verifyCredentials('codex', grant)
+    signal.throwIfAborted()
     const folder = join(manager.configDir, 'bindings')
     const file = join(folder, inputKey(agent.id) + '.json')
     await mkdir(folder, { recursive: true, mode: 0o700 })
@@ -927,7 +922,7 @@ export class ClaudeCodeService extends TypertRemoteService {
     const mode = source === 'plugin' ? selected : CLAUDE_MODE_BY_SANDBOX[sandbox as keyof typeof CLAUDE_MODE_BY_SANDBOX]
     if (!mode) throw new Error('当前 Host 权限无法映射到 Claude；请先选择明确的权限预设。')
     const preset = (this.ctx.get('sessionProjections') as { stateOf(session: unknown, key: string): unknown }).stateOf(agent.session, 'agentPreset')
-    const route = preset === 'claude' || preset === 'codex' ? this.assistantRoutes.approved(preset) : undefined
+    const route = preset === 'claude' || preset === 'codex' ? this.assistantRoutes.approved(preset, agent.model?.current()) : undefined
     return { active: preset === 'claude', source, mode, ...(route ? { assistant: { engine: route.engine, group: route.group, model: route.model } } : {}), hostPreset, hostSandbox: sandbox, hostApproval: approval,
       ...(this.owner(agent).turn?.view.running && this.owner(agent).turn?.view.permission ? { runningMode: this.owner(agent).turn!.view.permission!.mode } : {}),
       nativeOptions: presets ? presets.names.map(value => presets.optionOf(value)) : [],
@@ -997,7 +992,7 @@ export class ClaudeCodeService extends TypertRemoteService {
       const route = await this.route(agent, selection)
       if (grant) {
         if (new URL(route.baseUrl).origin !== new URL(grant.gateway).origin) throw new AssistantError('ASSISTANT_CHANGED')
-        this.assistantRoutes.check('claude', grant, false)
+        await this.assistantRoutes.verifyCredentials('claude', grant)
       }
       cancel.signal.throwIfAborted()
       const skillsRegistry = agent.ctx.get('skills') as SkillsProjectionApi
@@ -1116,7 +1111,8 @@ export class ClaudeCodeService extends TypertRemoteService {
         turn.query = startSdkQuery({
           ...(grant || execution.scope ? { disallowedTools: ['Agent', 'Task'] } : {}),
           pathToClaudeCodeExecutable: executable, cwd, env: { ...environment, ...generationEnvironment, CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS: '1' },
-          abortController: cancel, model: route.model, ...(route.reasoningEffort ? { effort: route.reasoningEffort as NonNullable<ClaudeSdkOptions['effort']> } : {}),
+          abortController: cancel, model: route.model,
+          ...(route.reasoningEffort === 'off' ? { thinking: { type: 'disabled' } } : { effort: route.reasoningEffort }),
           ...(binding.initialized ? { resume: binding.nativeId } : { sessionId: binding.nativeId }), persistSession: true,
           permissionMode: permission.mode, permissionPrompts: 'host', allowDangerouslySkipPermissions: permission.mode === 'bypassPermissions',
           settingSources: grant ? [] : ['user'], plugins: [{ type: 'local', path: projectionRoot }],

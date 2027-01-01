@@ -13,6 +13,7 @@ import { desktopArtifactOutput, desktopTargetBuildPaths, type DesktopBuildTarget
 import { packageMacOSArtifacts, type DesktopPrepackagedArtifact } from './package-macos.ts'
 import { loadDesktopPackageEnvironment, localUnsignedPackageEnvironment, validateDesktopPackageEnvironment } from './desktop-package-environment.mjs'
 import { createPackagingRun, recordPackagingEvent } from './packaging-run.mjs'
+import { withWindowsSelfSigning } from './zerowall-self-sign.mjs'
 import { withWindowsSigningStage } from './windows-signing-stage.mjs'
 import { prepareWindowsSignatureCacheDirectory, resolveWindowsSignatureCacheDirectory } from './windows-signature-cache-directory.mjs'
 import { withMacOSSigningKeychain } from './macos-signing-keychain.mjs'
@@ -206,6 +207,7 @@ export function resolveDesktopPackageTarget(
 
 interface DesktopPackageInvocation {
   readonly target: DesktopPackageTarget
+  readonly windowsSelfSign?: boolean
   readonly directory: boolean
   readonly prepareOnly: boolean
   readonly unsigned: boolean
@@ -435,6 +437,10 @@ export async function packageTarget(
   run: ReturnType<typeof createPackagingRun> | undefined,
 ): Promise<void> {
   const { target } = invocation
+  if (invocation.windowsSelfSign && (!invocation.unsigned || environment.ZEROWALL_OFFICIAL_UNSIGNED !== '1'
+    || target.name !== 'win-x64' || invocation.directory || invocation.prepareOnly)) {
+    throw new Error('Windows self-signing requires a full ZeroWall win-x64 installer')
+  }
   const execute = (args: readonly string[], env: NodeJS.ProcessEnv, cwd: string = APP_ROOT) => runPnpm(args, env, cwd, run)
   const journal = target.platform === 'darwin' ? process.env.DSH_DESKTOP_PACKAGING_RUN_DIR : undefined
   const proxyEvent = (status: string) => { if (journal) recordPackagingEvent(journal, { type: 'notarization-proxy', status }) }
@@ -460,6 +466,7 @@ export async function packageTarget(
   }
   const downloadEnv = macOSDownloadEnvironment(targetEnv, mac?.downloadProxy)
   const electronBuilderEnv = desktopElectronBuilderEnvironment(downloadEnv, invocation.unsigned)
+  delete electronBuilderEnv.ZEROWALL_WINDOWS_SELF_CERT
   if (target.platform === 'win32') {
     electronBuilderEnv.ELECTRON_BUILDER_COMPRESSION_LEVEL = String(resolveWindowsPackageSettings(environment).compressionLevel)
   }
@@ -608,7 +615,13 @@ export async function packageTarget(
         await buildMacArtifact({ format, appPath, output: artifactsRoot })
       }
     } else {
-      await signedStage('artifacts', () => execute(desktopElectronBuilderArguments(target, invocation.directory), electronBuilderEnv))
+      const args = desktopElectronBuilderArguments(target, invocation.directory)
+      if (invocation.windowsSelfSign) {
+        await withWindowsSelfSigning(artifactsRoot, buildEnv.DSH_CLIENT_VERSION, certificate =>
+          execute(args, { ...electronBuilderEnv, ZEROWALL_WINDOWS_SELF_CERT: certificate }))
+      } else {
+        await signedStage('artifacts', () => execute(args, electronBuilderEnv))
+      }
     }
     await execute(['exec', 'tsx', 'scripts/smoke-packaged-runtime.ts',
       ...(invocation.unsigned ? ['--unsigned'] : []), ...(invocation.skipNotarization ? ['--skip-notarization'] : [])], targetEnv)

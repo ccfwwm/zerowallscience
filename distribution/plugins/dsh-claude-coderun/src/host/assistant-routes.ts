@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
+import { managedAssistant } from '../shared/assistant-model.js'
 import type { AssistantChoice, AssistantEngine } from '../shared/types.js'
 import type { ClaudeSelection } from './route.js'
 
@@ -19,7 +20,8 @@ export interface AccountView {
 
 export interface AccountReader {
   cached(): Promise<AccountView>
-  identityRevision(): number
+  /** Older AI Cloud plugins only publish snapshots and account changes. */
+  identityRevision?(): number
 }
 
 interface Preferences {
@@ -36,7 +38,8 @@ export interface AuthorizedRoute extends ClaudeSelection {
   routeId: string
   /** Previous releases bound history to the approved model, including the route. */
   legacyGrants: ReadonlySet<string>
-  revision: number
+  binding: number
+  revision?: number
 }
 
 function fingerprint(values: readonly unknown[]): string {
@@ -56,24 +59,28 @@ function modelRank(row: AssistantChoice): number {
   return /(?:preview|spark|test)/iu.test(row.model) ? 1 : 0
 }
 
-/** Only model families with a compatible managed adapter enter the approval list. */
-export function assistantChoices(account: AccountView): Array<AssistantChoice & { provider: string; groupId: string; routeId: string }> {
+type GroupChoice = AssistantChoice & { groupId: string }
+
+/**
+ * Resolve the managed routes currently available to each assistant.
+ * @param account - Host account snapshot.
+ * @returns Compatible chat models with group and rate bound to each approval.
+ */
+export function assistantChoices(account: AccountView): GroupChoice[] {
   if (account.credentialState === 'missing' || account.credentialState === 'invalid' || account.status !== 'signedIn' || !account.email || !account.gatewayBaseUrl) return []
-  const rows: Array<AssistantChoice & { provider: string; groupId: string; routeId: string }> = []
+  const owner = ownerOf(account)
+  const groups = account.groups && new Map(account.groups.map(group => [group.groupId, group]))
+  const rows: GroupChoice[] = []
   for (const model of account.models) {
-    if (model.providerId.endsWith('-gemini') || model.stale || (model.capability && model.capability !== 'chat') || !model.providerId.startsWith('zerowall-ai-cloud-')) continue
-    const group = account.groups?.find(item => item.groupId === model.groupId)
-    if (!group) continue
-    const family = model.modelId.replace(/^(?:anthropic|openai)\//iu, '')
-    let engine: AssistantEngine
-    if (/^claude/iu.test(family)) engine = 'claude'
-    else if (/^(?:gpt|o[1-9]|chatgpt|codex)/iu.test(family) && !/^(?:gpt-image|codex-auto-review)/iu.test(family)) engine = 'codex'
-    else continue
-    if (engine === 'claude' ? /-(?:responses|completions)$/u.test(model.providerId) : /-(?:messages|completions)$/u.test(model.providerId)) continue
-    const multiplier = group.rateMultiplier
+    if (model.stale || (model.capability && model.capability !== 'chat')) continue
+    const engine = managedAssistant(model.providerId, model.modelId)
+    if (!engine) continue
+    // Early snapshots only named a group on each model. An explicit catalog still governs access.
+    if (!model.groupId || groups && !groups.has(model.groupId)) continue
+    const multiplier = groups?.get(model.groupId)?.rateMultiplier
     if (multiplier !== undefined && (!Number.isFinite(multiplier) || multiplier < 0)) continue
-    const id = fingerprint([ownerOf(account), engine, model.groupId, model.providerId, model.modelId, multiplier])
-    const routeId = fingerprint([ownerOf(account), engine, model.groupId, model.providerId, multiplier])
+    const id = fingerprint([owner, engine, model.groupId, model.providerId, model.modelId, multiplier])
+    const routeId = fingerprint([owner, engine, model.groupId, model.providerId, multiplier])
     rows.push({ id, routeId, engine, provider: model.providerId, groupId: model.groupId, group: model.groupName,
       model: model.modelId, multiplier, approved: false })
   }
@@ -90,7 +97,7 @@ function ownerOf(account: AccountView): string {
 export class AssistantError extends HarnessError {
   constructor(code: 'ASSISTANT_AUTH' | 'ASSISTANT_DISABLED' | 'ASSISTANT_CHANGED' | 'ASSISTANT_PREFERENCES' | 'ASSISTANT_BALANCE' | 'ASSISTANT_BUSY' | 'ASSISTANT_HISTORY', cause?: unknown) {
     super({
-      ASSISTANT_AUTH: '请在输入框的模型菜单中确认助手分组和模型。若列表为空，请先登录并同步模型。',
+      ASSISTANT_AUTH: '请在对话中选择可用的分组模型，或在「设置 → 助手与协作」中授权。若列表为空，请先登录并同步模型。',
       ASSISTANT_DISABLED: '智能协作已关闭。可以直接选择此助手开启主会话。',
       ASSISTANT_CHANGED: '账号、节点、分组、模型或倍率已变化，请刷新后重新确认。任务没有自动切换分组。',
       ASSISTANT_PREFERENCES: '无法读取或保存本机助手授权，请检查应用数据目录权限。',
@@ -106,6 +113,8 @@ export class AssistantRoutes {
   private prefs: Preferences = { collaboration: true }
   private account?: AccountView
   private updated = 0
+  private binding = 0
+  private identity?: string
   private live?: AccountView
   private readonly ready: Promise<void>
   private pending: Promise<void>
@@ -151,11 +160,17 @@ export class AssistantRoutes {
 
   get enabled(): boolean { return !this.failure && this.prefs.collaboration }
 
-  /** Synchronous selection runs before the agent freezes a step's model. Execution checks live identity again. */
-  approved(engine: AssistantEngine) {
+  /** Resolve a chat selection within the approved group, or the delegated default. */
+  approved(engine: AssistantEngine, requested?: ClaudeSelection) {
+    if (this.failure || !this.account || !this.prefs[engine]) return
+    return this.match(assistantChoices(this.account), engine, requested)
+  }
+
+  private match(choices: GroupChoice[], engine: AssistantEngine, requested?: ClaudeSelection) {
     const id = this.prefs[engine]
-    if (this.failure || !this.account || !id) return
-    return assistantChoices(this.account).find(item => item.engine === engine && item.id === id)
+    const saved = choices.find(item => item.engine === engine && item.id === id)
+    if (!requested || !saved) return saved
+    return choices.find(row => row.routeId === saved.routeId && row.provider === requested.provider && row.model === requested.model)
   }
 
   selection(engine: AssistantEngine): ClaudeSelection | undefined {
@@ -163,16 +178,29 @@ export class AssistantRoutes {
     if (row) return { provider: row.provider, model: row.model }
   }
 
-  update(view: AccountView): void {
+  private observe(view?: AccountView): boolean {
+    const identity = view && fingerprint([view.status, ownerOf(view), view.credentialState === 'invalid' || view.credentialState === 'missing'])
+    const changed = this.identity !== identity
+    if (changed) ++this.binding
+    this.identity = identity
+    this.account = view
+    return changed
+  }
+
+  update(view: AccountView): boolean {
     this.updated++
     this.live = view
-    this.account = view
+    return this.observe(view)
+  }
+
+  disconnect(): void {
+    this.updated++
+    this.live = undefined
+    this.observe()
   }
 
   clear(): Promise<void> {
-    this.updated++
-    this.live = undefined
-    this.account = undefined
+    this.disconnect()
     return this.write(() => ({ claude: undefined, codex: undefined })).catch(cause => {
       this.failure = new AssistantError('ASSISTANT_PREFERENCES', cause)
       throw this.failure
@@ -183,22 +211,22 @@ export class AssistantRoutes {
     await this.pending
     if (this.failure) throw this.failure
     const source = this.source()
-    if (!source) { this.account = undefined; return }
-    const revision = source.identityRevision()
+    if (!source) { this.disconnect(); return }
+    const revision = source.identityRevision?.()
     const updated = this.updated
     const current = await source.cached()
-    if (source !== this.source() || revision !== source.identityRevision()) throw new AssistantError('ASSISTANT_CHANGED')
+    if (source !== this.source() || revision !== source.identityRevision?.()) throw new AssistantError('ASSISTANT_CHANGED')
     if (updated !== this.updated) return
     const live = this.live
-    this.account = live?.balanceFreshness === 'current' && ownerOf(live) === ownerOf(current) && live.balance === current.balance
-      ? { ...current, balanceFreshness: 'current' } : current
+    this.observe(live?.balanceFreshness === 'current' && ownerOf(live) === ownerOf(current) && live.balance === current.balance
+      ? { ...current, balanceFreshness: 'current' } : current)
   }
 
   async panel(): Promise<{ choices: AssistantChoice[]; connected: boolean; collaboration: boolean }> {
     await this.refresh()
     const choices = this.account ? assistantChoices(this.account) : []
     return { connected: this.account?.status === 'signedIn', collaboration: this.enabled,
-      choices: choices.map(({ provider, groupId, ...choice }) => ({ ...choice, approved: choice.id === this.prefs[choice.engine] })) }
+      choices: choices.map(({ groupId, ...choice }) => ({ ...choice, approved: choice.id === this.prefs[choice.engine] })) }
   }
 
   async authorize(engine: AssistantEngine, id: string): Promise<void> {
@@ -222,20 +250,29 @@ export class AssistantRoutes {
     if (delegated && !this.enabled) throw new AssistantError('ASSISTANT_DISABLED')
     const source = this.source()
     const snapshot = this.account
-    if (!source || !snapshot?.gatewayBaseUrl || !this.prefs[engine]) throw new AssistantError('ASSISTANT_AUTH')
+    const grant = this.prefs[engine]
+    if (!source || !snapshot?.gatewayBaseUrl || !grant) throw new AssistantError('ASSISTANT_AUTH')
     if (snapshot.balanceFreshness === 'current' && snapshot.balance !== undefined && snapshot.balance <= 0) throw new AssistantError('ASSISTANT_BALANCE')
     const choices = assistantChoices(snapshot)
-    const row = choices.find(item => item.id === this.prefs[engine] && item.engine === engine)
-    if (!row || requested && (requested.provider !== row.provider || requested.model !== row.model)) throw new AssistantError('ASSISTANT_CHANGED')
-    return { owner: ownerOf(snapshot), gateway: snapshot.gatewayBaseUrl, groupId: row.groupId, grant: row.id,
-      routeId: row.routeId, legacyGrants: new Set(choices.filter(choice => choice.routeId === row.routeId).map(choice => choice.id)),
-      provider: row.provider, model: row.model, revision: source.identityRevision() }
+    const row = this.match(choices, engine, requested)
+    if (!row || delegated && row.id !== grant) throw new AssistantError('ASSISTANT_CHANGED')
+    const legacyGrants = new Set(choices.filter(choice => choice.routeId === row.routeId).map(choice => choice.id))
+    return { owner: ownerOf(snapshot), gateway: snapshot.gatewayBaseUrl, groupId: row.groupId, grant,
+      routeId: row.routeId, legacyGrants, provider: row.provider, model: row.model,
+      binding: this.binding, revision: source.identityRevision?.() }
+  }
+
+  /** Re-read legacy snapshots after credential lookup when the provider cannot expose in-flight identity changes. */
+  async verifyCredentials(engine: AssistantEngine, consent: AuthorizedRoute): Promise<void> {
+    if (consent.revision === undefined) await this.refresh()
+    this.check(engine, consent, false)
   }
 
   /** Refuse credentials obtained while the account, authorization or subscription changed. */
   check(engine: AssistantEngine, consent: AuthorizedRoute, delegated: boolean): void {
     if (delegated && !this.enabled) throw new AssistantError('ASSISTANT_DISABLED')
-    if (consent.revision !== this.source()?.identityRevision() || consent.grant !== this.prefs[engine] ||
-      !this.account || !assistantChoices(this.account).some(item => item.id === consent.grant)) throw new AssistantError('ASSISTANT_CHANGED')
+    const source = this.source()
+    if (!source || consent.binding !== this.binding || consent.revision !== source.identityRevision?.()
+      || consent.grant !== this.prefs[engine] || this.approved(engine, consent)?.routeId !== consent.routeId) throw new AssistantError('ASSISTANT_CHANGED')
   }
 }

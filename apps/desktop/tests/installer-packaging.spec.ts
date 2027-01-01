@@ -164,6 +164,30 @@ describe('installer preparation preserves application dependencies', () => {
       .toThrow('requires an HTTPS origin')
   })
 
+  it('adds the Windows signing hook while retaining Ed25519 update verification and stable names', async () => {
+    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+    const signing = await import('../scripts/zerowall-self-sign.mjs')
+    const sign = vi.fn(async () => undefined)
+    const factory = vi.spyOn(signing, 'createWindowsSelfSigner').mockReturnValue(sign)
+    try {
+      const env = { DSH_DESKTOP_APP_ID: 'com.zerowall.science', DSH_DESKTOP_UNSIGNED: '1',
+        ZEROWALL_OFFICIAL_UNSIGNED: '1', DSH_DESKTOP_UPDATE_PROVIDER: 'qiniu',
+        DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_CHANNEL: 'latest',
+        DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://zerowall.chengxunkeji.cn',
+        ZEROWALL_WINDOWS_SELF_CERT: 'public-certificate' }
+      const config = createElectronBuilderConfig(env, 'win32', 'x64')
+      expect(factory).toHaveBeenCalledWith(config.directories.output,
+        expect.stringMatching(/^9\.\d+\.\d+$/u), env.ZEROWALL_WINDOWS_SELF_CERT)
+      expect(config.win.forceCodeSigning).toBe(true)
+      expect(config.win.signtoolOptions).toEqual({ sign, publisherName: undefined, signingHashAlgorithms: ['sha256'] })
+      expect(config.extraMetadata).toHaveProperty('zerowallOfficialUnsigned', true)
+      expect(config.extraMetadata).toHaveProperty('zerowallResourceTrust.publicKey', expect.stringMatching(/\S/u))
+      expect(config.nsis).toHaveProperty('differentialPackage', true)
+      expect(config.artifactName).toBe('zerowall-science-${version}-${os}-${arch}.${ext}')
+      expect(() => createElectronBuilderConfig(env, 'linux', 'x64')).toThrow('stable win-x64 target')
+    } finally { factory.mockRestore() }
+  })
+
   it.each(['arm64', 'x64'] as const)('embeds the stable Qiniu feed for production macOS %s', async (arch) => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     const { resolveMacOSAppUpdateFeed } = await import('../scripts/macos-app-update-config.mjs')

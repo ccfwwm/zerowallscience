@@ -77,6 +77,8 @@ For a new machine, keep the runner disabled while preparing and testing network 
 
 ## Signing configuration
 
+On a GitHub-hosted Windows runner, `pnpm --dir apps/desktop run package:zerowall:stable --target win-x64 --self-sign` uses a separate, non-exportable `CN=ZeroWall Science` key per build. The runner signs the app, uninstaller and installer with SHA-256 and removes the key after packaging. The release artifacts include a public `.cer` and a `.signing.json` receipt with the certificate fingerprint and file digests. Staging checks the signatures and rebuilds the installer block map for comparison. Self-signing leaves the certificate untrusted by Windows and SmartScreen can still warn users. Updates retain Ed25519 verification.
+
 Windows packaging requires PowerShell 7 (`pwsh`) on `PATH`. The toolchain check verifies Authenticode support before building; runtime signature checks use this engine to handle paths longer than 260 characters.
 
 The [machine preset configuration](../packaging/README.md#configuration-and-local-builds) selects public settings and the signing file. Without a preset, use the target dotenv file.

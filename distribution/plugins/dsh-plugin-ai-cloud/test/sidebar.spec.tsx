@@ -85,19 +85,24 @@ describe('AI Cloud navigation', () => {
   })
 })
 
-it('rechecks a restored empty directory after balance verification and follows the shared default across group changes', async () => {
+it.each([false, true])('rechecks a restored empty directory, preserves an overlapping full sync (%s) and follows the shared default', async full => {
   const account: AiCloudAccountSnapshot = {
     status: 'signedIn', email: 'user@example.test', gatewayBaseUrl: 'https://code.aicodeme.xyz',
     supportsGroupCheck: true, models: [], lowBalance: false, balanceFreshness: 'stale',
   }
   let finish!: () => void
   const checked = new Promise<void>(resolve => { finish = resolve })
+  let completeCheck!: () => void
+  const checking = new Promise<void>(resolve => { completeCheck = resolve })
   const remote = {
     cached: async () => ({ ok: true, value: account }),
     current: vi.fn(async () => { await checked; return { ok: true, value: { ...account, balanceFreshness: 'current', balance: 10 } } }),
-    discoverModels: vi.fn(async () => ({ ok: true, value: { ...account, models: [{
-      providerId: 'zerowall-ai-cloud-1-responses', modelId: 'gpt-fixture', groupId: '1', groupName: 'Group 1', baseUrl: 'https://code.aicodeme.xyz',
-    }] } })),
+    discoverModels: vi.fn(async (_failedOnly: boolean, existingOnly: boolean) => {
+      if (existingOnly) await checking
+      return { ok: true, value: { ...account, models: full && existingOnly ? [] : [{
+        providerId: 'zerowall-ai-cloud-1-responses', modelId: 'gpt-fixture', groupId: '1', groupName: 'Group 1', baseUrl: 'https://code.aicodeme.xyz',
+      }] } }
+    }),
     hasSavedDefault: async () => ({ ok: true, value: false }),
   }
   let selected = { provider: 'zerowall-ai-cloud-1-responses', model: 'gpt-fixture', reasoningEffort: 'medium' }
@@ -129,13 +134,17 @@ it('rechecks a restored empty directory after balance verification and follows t
   await actions.getAccount()
   expect(remote.discoverModels).not.toHaveBeenCalled()
   finish()
+  await vi.waitFor(() => expect(remote.discoverModels).toHaveBeenCalledExactlyOnceWith(false, true))
+  const pending = full ? [actions.discoverModels(), actions.discoverModels()] : []
+  completeCheck()
+  await Promise.all(pending)
   await vi.waitFor(() => expect(actions.surface!.getSnapshot().account?.models).toHaveLength(1))
-  expect(remote.discoverModels).toHaveBeenCalledExactlyOnceWith(false, true)
+  if (full) expect(remote.discoverModels).toHaveBeenLastCalledWith(false, false)
   const snapshot = () => actions.surface!.getSnapshot()
   expect(snapshot().selection).toMatchObject(selected)
   expect(snapshot().account?.balance).toBe(10)
   selected = { ...selected, provider: 'zerowall-ai-cloud-2-responses', reasoningEffort: 'low' }
   receive()
   expect(snapshot().selection).toMatchObject(selected)
-  expect(remote.discoverModels).toHaveBeenCalledOnce()
+  expect(remote.discoverModels).toHaveBeenCalledTimes(full ? 2 : 1)
 })

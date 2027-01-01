@@ -18,6 +18,20 @@
       },
       "versions": [
         {
+          "version": "0.3.2",
+          "publishTimestamp": 1798830404,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "releaseNotes": {
+            "en": "Unify session model selection and update the bundled search plugin.",
+            "zh": "统一会话模型选择，更新内置免费搜索。"
+          }
+        },
+        {
           "version": "0.3.1",
           "publishTimestamp": 1798806339,
           "source": {
@@ -67,6 +81,20 @@
         ]
       },
       "versions": [
+        {
+          "version": "0.3.2",
+          "publishTimestamp": 1798830404,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "releaseNotes": {
+            "en": "Use the session model menu for Claude Code and Codex and check the selected group and model before sending.",
+            "zh": "Claude Code 和 Codex 共用会话模型菜单，按分组和模型核对授权。"
+          }
+        },
         {
           "version": "0.3.1",
           "publishTimestamp": 1798806339,
@@ -122,6 +150,20 @@
       },
       "versions": [
         {
+          "version": "0.3.2",
+          "publishTimestamp": 1798830404,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "releaseNotes": {
+            "en": "Align bundled plugins with ZeroWall Science 9.3.4.",
+            "zh": "与 ZeroWall Science 9.3.4 的内置插件同步。"
+          }
+        },
+        {
           "version": "0.3.1",
           "publishTimestamp": 1798806339,
           "source": {
@@ -158,6 +200,23 @@
         "zh": "使用 Claude Code 编程，保留会话恢复、权限、Skills 和 MCP 连接。"
       },
       "versions": [
+        {
+          "version": "0.3.2",
+          "publishTimestamp": 1798830404,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Use the session model menu for Claude Code and Codex and check the selected group and model before sending.",
+            "zh": "Claude Code 和 Codex 共用会话模型菜单，按分组和模型核对授权。"
+          }
+        },
         {
           "version": "0.3.1",
           "publishTimestamp": 1798806339,
@@ -201,6 +260,24 @@
         "zh": "在对话中生成、编辑图片，并在工具结果中查看图片。"
       },
       "versions": [
+        {
+          "version": "0.3.2",
+          "publishTimestamp": 1798830404,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1",
+            "@zerowall/dsh-plugin-environment": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Align bundled plugins with ZeroWall Science 9.3.4.",
+            "zh": "与 ZeroWall Science 9.3.4 的内置插件同步。"
+          }
+        },
         {
           "version": "0.3.1",
           "publishTimestamp": 1798806339,
@@ -247,6 +324,23 @@
       },
       "versions": [
         {
+          "version": "0.3.2",
+          "publishTimestamp": 1798830404,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Align bundled plugins with ZeroWall Science 9.3.4.",
+            "zh": "与 ZeroWall Science 9.3.4 的内置插件同步。"
+          }
+        },
+        {
           "version": "0.3.1",
           "publishTimestamp": 1798806339,
           "source": {
@@ -289,6 +383,26 @@
         "zh": "管理 MCP 服务器连接和凭据引用。"
       },
       "versions": [
+        {
+          "version": "0.3.2",
+          "publishTimestamp": 1798830404,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "dsh-better-sidebar": ">=0.37.0",
+            "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1",
+            "@zerowall/dsh-plugin-environment": ">=0.3.1",
+            "@zerowall/dsh-plugin-python": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Align bundled plugins with ZeroWall Science 9.3.4.",
+            "zh": "与 ZeroWall Science 9.3.4 的内置插件同步。"
+          }
+        },
         {
           "version": "0.3.1",
           "publishTimestamp": 1798806339,
@@ -342,6 +456,23 @@
         "zh": "支持环境变量密钥、页码锚点、长 PDF 续跑和内置技能的远程 MinerU 解析。"
       },
       "versions": [
+        {
+          "version": "0.3.2",
+          "publishTimestamp": 1798830404,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Align bundled plugins with ZeroWall Science 9.3.4.",
+            "zh": "与 ZeroWall Science 9.3.4 的内置插件同步。"
+          }
+        },
         {
           "version": "0.3.1",
           "publishTimestamp": 1798806339,
@@ -397,6 +528,23 @@
       },
       "versions": [
         {
+          "version": "0.3.2",
+          "publishTimestamp": 1798830404,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-environment": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Align bundled plugins with ZeroWall Science 9.3.4.",
+            "zh": "与 ZeroWall Science 9.3.4 的内置插件同步。"
+          }
+        },
+        {
           "version": "0.3.1",
           "publishTimestamp": 1798806339,
           "source": {
@@ -439,6 +587,23 @@
         "zh": "管理科研工作流，自动补充 OCR，生成默认 10 条重点、内嵌证据的论文核验报告，支持 Word/PDF 导出。"
       },
       "versions": [
+        {
+          "version": "0.3.2",
+          "publishTimestamp": 1798830404,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-python": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Align bundled plugins with ZeroWall Science 9.3.4.",
+            "zh": "与 ZeroWall Science 9.3.4 的内置插件同步。"
+          }
+        },
         {
           "version": "0.3.1",
           "publishTimestamp": 1798806339,
@@ -501,6 +666,24 @@
         ]
       },
       "versions": [
+        {
+          "version": "0.3.2",
+          "publishTimestamp": 1798830404,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1",
+            "@zerowall/dsh-plugin-environment": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Align bundled plugins with ZeroWall Science 9.3.4.",
+            "zh": "与 ZeroWall Science 9.3.4 的内置插件同步。"
+          }
+        },
         {
           "version": "0.3.1",
           "publishTimestamp": 1798806339,

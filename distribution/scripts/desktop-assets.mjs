@@ -17,7 +17,7 @@ const { version } = await read('apps/desktop/package.json')
 const releaseNotes = (await readFile('distribution/release-notes/' + version + '.txt', 'utf8')).trim()
 if (!releaseNotes) throw new Error('Missing Desktop release notes for ' + version)
 const windows = target === 'win-x64'
-const extensions = windows ? ['exe', 'exe.blockmap', 'exe.plugins.json'] : target === 'linux-x64' ? ['AppImage'] : ['dmg', 'zip', 'zip.blockmap']
+const extensions = windows ? ['exe', 'exe.blockmap', 'exe.plugins.json', 'cer', 'signing.json'] : target === 'linux-x64' ? ['AppImage'] : ['dmg', 'zip', 'zip.blockmap']
 await mkdir(dir, { recursive: true })
 let signing
 if (mac) {
@@ -58,7 +58,12 @@ for (const ext of extensions) {
   const matches = files.filter(entry => entry.endsWith('.' + ext) && entry.includes(version))
   if (matches.length !== 1) throw new Error('Expected one ' + ext + ' for ' + target + ' in ' + files.join(', '))
   if (mac && matches[0] !== filename) throw new Error('Unexpected Mac artifact name')
+  if (windows && matches[0] !== filename) throw new Error('Unexpected Windows artifact name')
   await copyFile(join(output, matches[0]), join(dir, filename))
+}
+if (windows) {
+  const { verifyWindowsSelfSignedAssets } = await import('../../apps/desktop/scripts/zerowall-self-sign.mjs')
+  signing = { windowsSigning: await verifyWindowsSelfSignedAssets(output, dir, version) }
 }
 const { plugins, dsh } = await read(join(paths.dsh, 'bundled-plugins.json'))
 const { nodeAbi: abi } = await read(join(paths.runtime, 'versions.json'))

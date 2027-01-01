@@ -17,9 +17,34 @@ import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ModelCatalogDirectory } from './catalog.ts'
 
+type ModelFilter = (provider: string, model: string) => boolean
+
+interface PresetOptions {
+  preset: ObservableSnapshot<unknown>
+  filter(preset: unknown): ModelFilter | undefined
+  unavailable(): string
+}
+
+function includesModel(groups: readonly ModelProviderGroup[], selection: ModelSelection): boolean {
+  return groups.some(group => group.id === selection.provider && group.models.some(model => model.id === selection.model))
+}
+
+/** Keep a saved route visible if it disappears. Only incompatible presets need a different initial choice. */
+function presetSelection(
+  groups: readonly ModelProviderGroup[], filter: ModelFilter | undefined,
+  saved: ModelSelection | null | undefined, initial: ModelSelection | undefined,
+): ModelSelection | undefined {
+  if (!filter) return saved ?? initial
+  if (saved && filter(saved.provider, saved.model)) return saved
+  if (initial && includesModel(groups, initial)) return initial
+  const first = groups[0]
+  const model = first?.models[0]
+  return first && model ? { provider: first.id, model: model.id } : undefined
+}
+
 /** Directory snapshot both entries render from. */
 export interface ModelDirectoryState {
-  /** Saved selection, retained even when its provider or model leaves the catalog. */
+  /** Compatible saved selection or the preset's initial choice before the first send. */
   current: ModelSelection | null
   /** Saved effort caption retained when the selected model is unavailable. */
   retainedEffort?: string
@@ -58,6 +83,7 @@ export class ModelDirectory {
   private disposed = false
   private readonly unsubscribeCatalog: () => void
   private readonly unsubscribeSelection: () => void
+  private readonly unsubscribePreset: (() => void) | undefined
 
   /**
    * @param selectModel - submit a choice through this Session's owning Remote service.
@@ -67,10 +93,11 @@ export class ModelDirectory {
    * @param projected - durable model selection projected from Session history.
    * @param isBlank - whether this Session has no first message yet.
    * @param track - desktop-only callback after a successful user selection.
+   * @param options - Live preset and its supported provider and model pairs.
    */
   constructor(
     private readonly selectModel: (
-      selection: ModelSelection,
+      selection: ModelSelection & { sessionOnly?: boolean },
     ) => Promise<RemoteResult<SessionSelectModelValue>>,
     private readonly sessionId: SessionId,
     private readonly address: () => SubagentAddress | undefined,
@@ -78,9 +105,11 @@ export class ModelDirectory {
     private readonly projected: ObservableSnapshot<unknown>,
     private readonly isBlank: () => boolean,
     private readonly track?: TrackProductEvent,
+    private readonly options?: PresetOptions,
   ) {
     this.unsubscribeCatalog = catalog.store.subscribe(() => { this.syncInputs() })
     this.unsubscribeSelection = projected.subscribe(() => { this.syncInputs() })
+    this.unsubscribePreset = options?.preset.subscribe(() => { this.syncInputs() })
     this.syncInputs()
   }
 
@@ -100,16 +129,21 @@ export class ModelDirectory {
    * carry the saved choice; failures surface on the store
    * and return with the operation so each entry can present its own failure.
    * @param selection - provider, provider-owned model id, and optional adapter-owned effort.
+   * @param options - Set sessionOnly when applying a preset without changing the profile default.
    * @returns the selection outcome, including the original Remote failure.
    */
-  async select(selection: ModelSelection): Promise<RemoteResult<void>> {
+  async select(selection: ModelSelection, options?: { sessionOnly: true }): Promise<RemoteResult<void>> {
     this.assertAvailable()
+    const filter = this.currentFilter()
+    if (filter && (!filter(selection.provider, selection.model) || !includesModel(this.store.getSnapshot().groups, selection))) {
+      throw new Error(this.options?.unavailable())
+    }
     const previous = this.store.getSnapshot().current
     const previousEffort = previous?.reasoningEffort ?? (previous === null ? undefined : this.catalog.reasoningFor(previous)?.defaultEffort)
     const nextEffort = selection.reasoningEffort ?? this.catalog.reasoningFor(selection)?.defaultEffort
     const generation = ++this.generation
     this.store.update((s) => { s.status = 'selecting'; s.pending = selection; s.error = null })
-    const result = await this.selectModel(selection)
+    const result = await this.selectModel(options?.sessionOnly ? { ...selection, sessionOnly: true } : selection)
     if (this.disposed || generation !== this.generation) {
       return result.ok ? { ok: true, value: undefined } : result
     }
@@ -121,7 +155,7 @@ export class ModelDirectory {
       })
       return result
     }
-    if (previous !== null) {
+    if (!options?.sessionOnly && previous !== null) {
       const from = `${previous.provider}/${previous.model}`
       const to = `${selection.provider}/${selection.model}`
       if (from !== to) this.track?.('model_switch', { ...this.isBlank() ? {} : { session_id: this.sessionId }, switch_from: from, switch_to: to })
@@ -153,6 +187,11 @@ export class ModelDirectory {
     this.disposed = true
     this.unsubscribeSelection()
     this.unsubscribeCatalog()
+    this.unsubscribePreset?.()
+  }
+
+  private currentFilter(): ModelFilter | undefined {
+    return this.options?.filter(this.options.preset.getSnapshot())
   }
 
   private assertAvailable(): void {
@@ -168,17 +207,23 @@ export class ModelDirectory {
     const defaultSelection = this.address() === undefined
       ? catalog.value?.default
       : undefined
-    const intended = projected?.next ?? defaultSelection
+    const filter = this.currentFilter()
+    const all = catalog.value?.groups ?? []
+    const groups = filter ? all.flatMap((group) => {
+      const models = group.models.filter(model => filter(group.id, model.id))
+      return models.length ? [{ ...group, models }] : []
+    }) : all
+    const intended = presetSelection(groups, filter, projected?.next, defaultSelection)
     const reasoning = intended === undefined ? undefined : this.catalog.reasoningFor(intended)
     const effort = intended?.reasoningEffort ?? reasoning?.defaultEffort
     const retainedEffort = effort === undefined ? undefined
       : reasoning?.efforts.find(level => level.id === effort)?.name ?? effort
     if (catalog.status !== 'ready' || catalog.value === null || projected === undefined) {
       this.store.set({
-        current: catalog.value === null ? null : this.store.getSnapshot().current,
+        current: catalog.value === null ? null : filter ? intended ?? null : this.store.getSnapshot().current,
         ...retainedEffort === undefined ? {} : { retainedEffort },
         routable: null,
-        groups: catalog.value?.groups ?? [],
+        groups,
         failures: catalog.value?.failures ?? [],
         status: catalog.status === 'error' ? 'error' : 'loading',
         pending: this.store.getSnapshot().pending,
@@ -186,14 +231,12 @@ export class ModelDirectory {
       })
       return
     }
-    const selection = projected.next ?? defaultSelection
-    const routable = selection !== undefined && catalog.value.groups.some(group => group.id === selection.provider
-      && group.models.some(model => model.id === selection.model))
+    const routable = intended !== undefined && includesModel(groups, intended)
     this.store.set({
-      current: selection ?? null,
+      current: intended ?? null,
       ...retainedEffort === undefined ? {} : { retainedEffort },
       routable,
-      groups: catalog.value.groups,
+      groups,
       failures: catalog.value.failures,
       status: this.store.getSnapshot().status === 'selecting'
         ? 'selecting'

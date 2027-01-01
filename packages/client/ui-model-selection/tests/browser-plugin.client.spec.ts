@@ -679,21 +679,53 @@ describe('ui-model-selection dual entry', () => {
     } finally { await scope.fiber.dispose(); await b.ctx.fiber.dispose() }
   })
 
-  it('withdraws /model and rejects stale choices while a dedicated picker controls this session', async () => {
+  it('shares compatible providers between /model and the composer while a send check is registered', async () => {
     const b = await bench()
-    b.mint('managed')
+    const { projection: presets } = b.mint('managed')
     b.mint('ordinary')
     try {
-      const options = await b.popup().options(projection('managed'), new AbortController().signal)
-      const release = b.ctx.on('conversation/model-control', session =>
-        session.sessionId === sid('managed') ? () => Promise.resolve(undefined) : undefined)
-      expect(b.contribution().available(projection('managed'))).toBe(false)
-      expect(b.contribution().available(projection('ordinary'))).toBe(true)
-      await expect(b.popup().options(projection('managed'), new AbortController().signal)).rejects.toThrow(zh['error.unavailable'])
-      await expect(b.popup().onSelect(options[0]!, projection('managed'))).rejects.toThrow(zh['error.unavailable'])
+      const input = projection('managed')
+      const signal = new AbortController().signal
+      const face = b.seat().inject!(sid('managed'))
+      const options = await b.popup().options(input, signal)
+      b.ctx.on('conversation/model-control', () => () => Promise.resolve('Consent required'))
+      b.ctx.on('conversation/model-filter', preset => preset === 'external'
+        ? (provider, model) => provider === 'external' && model === 'deepseek-v4-flash'
+        : undefined)
+      presets.apply('agentPreset', 'external', SessionSeq(1))
+      expect(b.contribution().available(input)).toBe(true)
+      const filtered = await b.popup().options(input, signal)
+      expect(filtered.map(row => row.label)).toEqual(['External Flash'])
+      expect(filtered[0]?.active).toBe(true)
+      expect(face.directory.getSnapshot().current).toEqual({ provider: 'external', model: 'deepseek-v4-flash' })
+      expect(await b.popup().options(projection('ordinary'), signal)).toEqual(options)
+      await expect(b.popup().onSelect(options[0]!, input)).rejects.toThrow(zh['error.unavailable'])
+      await expect(face.select({ provider: 'deepseek-official', model: 'deepseek-v4-flash' })).rejects.toThrow(zh['error.unavailable'])
       expect(b.calls.select).toBe(0)
-      release()
-      expect(b.contribution().available(projection('managed'))).toBe(true)
+      await b.popup().onSelect(filtered[0]!, input)
+      expect(b.lastSelection()).toMatchObject({ provider: 'external', model: 'deepseek-v4-flash' })
+      presets.apply('agentPreset', 'standard', SessionSeq(2))
+      await vi.waitFor(() => { expect(face.directory.getSnapshot().groups).toHaveLength(2) })
+      expect(face.directory.getSnapshot().current?.provider).toBe('external')
+    } finally { await b.ctx.fiber.dispose() }
+  })
+
+  it('keeps a missing saved model visible and never selects a route outside the preset', async () => {
+    const b = await bench()
+    const { projection: presets } = b.mint('managed')
+    try {
+      b.ctx.on('conversation/model-filter', preset => preset === 'restricted' ? provider => provider === 'external' : undefined)
+      presets.apply('agentPreset', 'restricted', SessionSeq(1))
+      const directory = b.ctx.modelDirectories.directoryFor(sid('managed'))
+      b.setGroups([GROUPS[0]!])
+      await b.ctx.modelDirectories.refreshCatalog()
+      expect(await directory.load()).toMatchObject({ groups: [], current: null, routable: false })
+      const next = { provider: 'external', model: 'retired' }
+      b.setProjected(sid('managed'), { lastUsed: null, next })
+      b.setGroups(GROUPS)
+      await b.ctx.modelDirectories.refreshCatalog()
+      expect(directory.store.getSnapshot()).toMatchObject({ current: next, routable: false })
+      expect(b.calls.select).toBe(0)
     } finally { await b.ctx.fiber.dispose() }
   })
 

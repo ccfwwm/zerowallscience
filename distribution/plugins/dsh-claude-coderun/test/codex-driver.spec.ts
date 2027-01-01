@@ -56,6 +56,12 @@ it('resumes the approved thread with private environment credentials and only cu
   expect(f.terminate).toHaveBeenCalledOnce()
 })
 
+it.each([['off', 'none'], ['xhigh', 'xhigh'], [undefined, undefined]])('forwards DSH thinking level %s to the Responses provider', async (effort, wire) => {
+  const f = fixture()
+  await runCodex({ ...f.request, effort })
+  expect(f.messages.find(item => item.method === 'turn/start')?.params.effort).toBe(wire)
+})
+
 it('runs a child in an ephemeral thread and returns its final text only', async () => {
   const f = fixture()
   const result = await runCodex({ ...f.request, delegated: true })

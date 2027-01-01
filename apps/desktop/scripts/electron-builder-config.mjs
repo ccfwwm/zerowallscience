@@ -31,6 +31,7 @@ import { resolveDesktopBuildVersion } from './desktop-build-version.mjs'
 import { resolveDesktopPolicyEnvironment } from './desktop-policy-environment.mjs'
 import { desktopArtifactOutput, desktopTargetBuildPaths, desktopTargetPlatform, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
 import { installWindowsDirectoryInstaller } from './windows-directory-installer.mjs'
+import { createWindowsSelfSigner } from './zerowall-self-sign.mjs'
 import { preserveWindowsRuntimeSignature, signWindowsCode } from './windows-runtime-signature.mjs'
 import { prepareWindowsAsarUnpack, verifyWindowsAsarUnpack } from './windows-asar-unpack.mjs'
 import { pluginRuntimeAssets, verifyPluginRuntimeAssets } from './plugin-runtime-assets.mjs'
@@ -139,6 +140,11 @@ export function createElectronBuilderConfig(
   // the artifact names, the update feed, and the installed app.getVersion() the updater compares against.
   const productVersion = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version
   const buildVersion = resolveDesktopBuildVersion(env, productVersion)
+  if (env.ZEROWALL_WINDOWS_SELF_CERT !== undefined && (!packagesWindows || !officialUnsigned)) {
+    throw new Error('Windows self-signing requires the ZeroWall stable win-x64 target')
+  }
+  const selfSigner = env.ZEROWALL_WINDOWS_SELF_CERT === undefined ? undefined
+    : createWindowsSelfSigner(output.directory, buildVersion, env.ZEROWALL_WINDOWS_SELF_CERT)
   const packaged = resolveDesktopBuildCommit(env)
   return {
     appId,
@@ -302,9 +308,9 @@ export function createElectronBuilderConfig(
     },
     win: {
       icon: fileURLToPath(new URL('../resources/icon-windows.ico', import.meta.url)),
-      forceCodeSigning: !unsigned,
+      forceCodeSigning: !unsigned || selfSigner !== undefined,
       signtoolOptions: {
-        sign: windowsSigner,
+        sign: selfSigner ?? windowsSigner,
         publisherName: windowsSigner === undefined ? undefined : resolveWindowsUpdatePublisher(env.DSH_DESKTOP_WINDOWS_CER_FILE),
         signingHashAlgorithms: ['sha256'],
       },

@@ -77,6 +77,8 @@ Windows CI 使用隔离的本地 fixture 运行 `pwsh -NoProfile -File apps/desk
 
 ## 签名配置
 
+在 GitHub 托管 Windows runner 上，`pnpm --dir apps/desktop run package:zerowall:stable --target win-x64 --self-sign` 为每次构建生成独立、不可导出的 `CN=ZeroWall Science` 私钥。runner 使用 SHA-256 签署主程序、卸载程序和安装包，打包结束后删除私钥。构建产物包含 `.cer` 公钥证书和记录证书指纹、文件摘要的 `.signing.json`。收集产物时复验签名，并重新生成安装包差分文件进行比对。Windows 默认不信任自签名证书，SmartScreen 仍可能提示风险。应用更新继续使用 Ed25519 验签。
+
 Windows 打包要求 `PATH` 中提供 PowerShell 7（`pwsh`）。工具链检查在构建前验证 Authenticode 支持；运行时签名检查使用此引擎处理超过 260 个字符的路径。
 
 通过[机器 preset 配置](../packaging/README.zh.md#configuration-and-local-builds)选择公开设置与签名文件；不选择 preset 时使用目标 dotenv 文件。
