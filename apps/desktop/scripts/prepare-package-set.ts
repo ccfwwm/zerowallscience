@@ -4,11 +4,14 @@ import { createHash } from 'node:crypto'
 import {
   constants,
   copyFileSync,
+  cpSync,
   globSync,
+  lstatSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -174,6 +177,29 @@ export function prepareDesktopPackageSet(
   writeFileSync(join(output, DESKTOP_PACKAGE_SET_FILE), `${JSON.stringify(packageSet, undefined, 2)}\n`, { mode: 0o600 })
 }
 
+/**
+ * Stage the free search CLI with Unix interpreter lines for pnpm pack.
+ * @param source - Installed plugin, possibly a link into the pnpm store.
+ * @param temporary - Directory removed with the external archives.
+ * @returns Private plugin copy ready to pack.
+ */
+export function stageFreeSearch(source: string, temporary: string): string {
+  const staged = join(temporary, 'dsh-free-search')
+  cpSync(realpathSync(source), staged, {
+    recursive: true, filter: path => basename(path) !== 'node_modules',
+  })
+  const bin = join(staged, 'bin')
+  if (!lstatSync(bin).isDirectory()) throw new Error('Invalid dsh-free-search bin directory')
+  for (const entry of readdirSync(bin, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.js')) continue
+    const file = join(bin, entry.name)
+    const script = readFileSync(file, 'utf8')
+    const normalized = script.replace(/^(#![^\r\n]*)\r\n/u, '$1\n')
+    if (normalized !== script) writeFileSync(file, normalized)
+  }
+  return staged
+}
+
 function main(): void {
   const buildPaths = resolveDesktopTargetBuildPaths()
   const defaultInputs = [
@@ -203,12 +229,12 @@ function main(): void {
         const installed = JSON.parse(readFileSync(join(hostDir, 'node_modules', name, 'package.json'), 'utf8')) as { version: string }
         // Runtime patching needs the original archive, rather than an already patched installed copy.
         if (DESKTOP_RUNTIME_PATCHES[`${name}@${installed.version}`]?.scope === 'shared') continue
-        // pnpm rejects repacking this published CLI because its shebang uses CRLF.
-        if (name === 'dsh-free-search' && installed.version === '0.9.81') continue
+        const source = join(hostDir, 'node_modules', name)
         capture(command, [
           ...prefix, '--pm-on-fail=warn', '--config.ignore-scripts=true', 'pack', '--pack-destination', external,
         ], {
-          cwd: join(hostDir, 'node_modules', name), env: { ...process.env, npm_config_ignore_scripts: 'true' },
+          cwd: name === 'dsh-free-search' ? stageFreeSearch(source, external) : source,
+          env: { ...process.env, npm_config_ignore_scripts: 'true' },
         })
       }
       inputs.push(external)

@@ -289,6 +289,8 @@ ZeroWall packages the shell as a complete installer. Select DSH, the frontend, H
 
 Stable promotion verifies the package digests, updates the matching DSH major/minor and `latest` registry tags, then publishes the catalog under the Desktop market URL. The catalog and relative icons use the same directory. Older DSH series keep their catalogs.
 
+Desktop stages a private copy of `dsh-free-search` and converts CRLF on JavaScript interpreter lines to LF before packing. The installed plugin stays unchanged.
+
 Use `pnpm run zerowall:build` to rebuild changed plugins and dependent packages. The cache compares inputs, installed workspace declarations and emitted files. Use `pnpm run zerowall:build --force` for a clean compilation of every active plugin. CI always recompiles. Signing, package verification and installer checks run independently of this cache.
 
 For signed ZeroWall updates on Windows and Linux x64, a retry resumes an interrupted installer download when the server supports byte ranges. Desktop can continue from the GitHub mirror listed in the same signed index. It verifies the complete installer against both SHA-256 and SHA-512 before handing it to the platform updater.

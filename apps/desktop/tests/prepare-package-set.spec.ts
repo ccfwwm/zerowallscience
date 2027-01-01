@@ -8,6 +8,7 @@ import {
   assertDesktopHostPackageFiles,
   prepareDesktopPackageSet,
   selectDesktopPackageClosure,
+  stageFreeSearch,
   type PackedDesktopPackage,
 } from '../scripts/prepare-package-set.ts'
 
@@ -16,6 +17,23 @@ function packed(name: string, manifest: Record<string, unknown> = {}): PackedDes
 }
 
 describe('desktop package-set selection', () => {
+  it('packs free search with LF interpreter lines without editing installed files', () => {
+    const root = mkdtempSync(join(tmpdir(), 'search-cli-'))
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+    const source = join(root, 'installed')
+    const bin = join(source, 'bin')
+    mkdirSync(bin, { recursive: true })
+    mkdirSync(join(source, 'node_modules'))
+    const original = '#!/usr/bin/env node\r\nconsole.log(1)\r\n'
+    writeFileSync(join(bin, 'restore.js'), original)
+    writeFileSync(join(bin, 'mcp.js'), '#!/usr/bin/env node\n')
+    const staged = stageFreeSearch(source, root)
+    expect(readdirSync(staged)).toEqual(['bin'])
+    expect(readFileSync(join(staged, 'bin', 'restore.js'), 'utf8')).toBe('#!/usr/bin/env node\nconsole.log(1)\r\n')
+    expect(readFileSync(join(staged, 'bin', 'mcp.js'), 'utf8')).toBe('#!/usr/bin/env node\n')
+    expect(readFileSync(join(bin, 'restore.js'), 'utf8')).toBe(original)
+  })
+
   afterEach(() => {
     vi.unstubAllEnvs()
   })

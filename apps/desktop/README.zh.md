@@ -289,6 +289,8 @@ ZeroWall 通过完整安装包分发桌面壳。可以在 Host Runtime 中选择
 
 正式发布时先校验插件包摘要，再更新对应 DSH 主次版本标签和 `latest` 标签。插件目录和相对路径图标发布到桌面端读取的同一目录，保留旧版 DSH 目录。
 
+桌面端打包前会复制一份 `dsh-free-search`，只在副本中将 JavaScript 解释器首行的换行符从 CRLF 改为 LF，保留已安装的插件文件。
+
 运行 `pnpm run zerowall:build` 可重新编译发生变化的插件和依赖这些插件的软件包。缓存校验构建输入、工作区声明文件和产物。运行 `pnpm run zerowall:build --force` 可重新编译全部在用插件。CI 始终重新编译。签名、软件包校验和安装包测试独立执行。
 
 在 Windows 和 Linux x64 上更新 ZeroWall 时，如果服务器支持分段下载，重试会从上次中断处继续。桌面端也可以从同一签名索引指定的 GitHub 镜像续传。完整安装包通过 SHA-256 和 SHA-512 双重校验后才会交给系统更新器。
