@@ -89,6 +89,23 @@ test('a partial release resumes without republishing or advancing latest before 
   for (const item of [service, plugin]) assert.deepEqual((await client.lookup(item.name))['dist-tags'], { latest: version, [tag]: version })
 })
 
+test('npm scans can exceed fifteen minutes without duplicate uploads or early latest tags', async () => {
+  const client = registry()
+  let elapsed = 0
+  const wait = async ms => { elapsed += ms }
+  const lookup = async name => {
+    const current = await client.lookup(name)
+    return name === service.name && elapsed < 16 * 60_000 ? { ...current, versions: {} } : current
+  }
+  const run = args => {
+    if (args[0] === 'dist-tag') assert.ok(elapsed >= 16 * 60_000)
+    else assert.equal(elapsed, 0)
+    client.run(args)
+  }
+  await publishRegistry([service, plugin], tag, { lookup, run, wait })
+  assert.deepEqual(client.writes.map(row => row[0]), ['publish', 'publish', 'dist-tag', 'dist-tag'])
+})
+
 test('unconfirmed publishes are never repeated or tagged within one run', async () => {
   const client = registry()
   await assert.rejects(publishRegistry([service], tag, { ...client, run: args => client.writes.push(args) }), /not confirmed/)
@@ -127,6 +144,12 @@ test('only explicit main requests allow the protected job to publish, reinstall 
   assert.match(job.if, /github.ref == 'refs\/heads\/main'/)
   assert.match(job.if, /needs.inputs.outputs.plugins == 'true'/)
   assert.match(job.if, /needs.plugins.result == 'success'/)
+  assert.match(job.if, /needs.inputs.outputs.archives != ''/)
+  assert.match(selection, /\.head_branch == "main"/)
+  assert.match(selection, /\.name == "plugins" and .conclusion == "success"/)
+  assert.match(selection, /\.digest == \$digest/)
+  assert.match(selection, /git diff --name-only "\$packed_at" HEAD/)
+  assert.equal(job.steps.find(step => step.with?.name === 'science-plugins').with['run-id'], '${{ needs.inputs.outputs.archives || github.run_id }}')
   const [npm, install, catalog] = job.steps.slice(-3)
   assert.match(npm.run, /publish-plugins.mjs npm/)
   assert.match(install.run, /zerowall:isolated --registry/)

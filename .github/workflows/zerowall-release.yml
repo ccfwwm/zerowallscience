@@ -41,6 +41,7 @@ jobs:
       previous: ${{ steps.select.outputs.previous }}
       publisher: ${{ steps.select.outputs.publisher }}
       plugins: ${{ steps.select.outputs.plugins }}
+      archives: ${{ steps.select.outputs.archives }}
       source: ${{ steps.select.outputs.source }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -89,8 +90,29 @@ jobs:
               echo "Application changed since the verified build: $path"
               exit 1
             done < "$RUNNER_TEMP/plugin-changes"
-            gh api "$run/jobs?per_page=100" | jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build (windows-2025, win-x64)", "build (ubuntu-24.04, linux-x64)"])'
-            gh api "$run/artifacts" | jq -e '[.artifacts[] | select(.expired == false) | .name] | contains(["python-win-x64","python-linux-x64"])'
+            if jq -e 'has("archiveRun")' "$request" >/dev/null; then
+              archives=$(jq -er '.archiveRun | select(type == "number" and . > 0 and . == floor)' "$request")
+              digest=$(jq -er '.archiveDigest | select(test("^sha256:[a-f0-9]{64}$"))' "$request")
+              packed="repos/$GITHUB_REPOSITORY/actions/runs/$archives"
+              packed_at=$(gh api "$packed" | jq -er 'select(.head_branch == "main" and
+                .path == ".github/workflows/zerowall-release.yml" and (.event == "push" or .event == "workflow_dispatch")) |
+                .head_sha | select(test("^[a-f0-9]{40}$"))')
+              git merge-base --is-ancestor "$packed_at" HEAD
+              git show "$packed_at:$request" | jq -e --argjson previous "$previous" '.run == $previous'
+              git diff --name-only "$packed_at" HEAD > "$RUNNER_TEMP/after-pack"
+              if grep -Ev "$publisher_paths" "$RUNNER_TEMP/after-pack"; then
+                echo 'Cannot resume a publication after changing package inputs'
+                exit 1
+              fi
+              gh api "$packed/jobs?per_page=100" | jq -e 'any(.jobs[]; .name == "plugins" and .conclusion == "success")'
+              gh api "$packed/artifacts" | jq -e --arg digest "$digest" '
+                [.artifacts[] | select(.name == "science-plugins" and .expired == false)] |
+                length == 1 and .[0].digest == $digest'
+              echo "archives=$archives" >> "$GITHUB_OUTPUT"
+            else
+              gh api "$run/jobs?per_page=100" | jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build (windows-2025, win-x64)", "build (ubuntu-24.04, linux-x64)"])'
+              gh api "$run/artifacts" | jq -e '[.artifacts[] | select(.expired == false) | .name] | contains(["python-win-x64","python-linux-x64"])'
+            fi
             printf 'plugins=true\npublisher=true\nprevious=%s\nsource=%s\n' "$previous" "$source" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -217,7 +239,7 @@ jobs:
 
   import-macos:
     needs: inputs
-    if: github.ref == 'refs/heads/main' && (inputs.operation == 'candidate' || needs.inputs.outputs.plugins == 'true')
+    if: github.ref == 'refs/heads/main' && needs.inputs.outputs.archives == '' && (inputs.operation == 'candidate' || needs.inputs.outputs.plugins == 'true')
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -318,11 +340,12 @@ jobs:
     if: >-
       always() && !cancelled() && github.repository == 'ccfwwm/zerowallscience' &&
       github.ref == 'refs/heads/main' && needs.inputs.outputs.plugins == 'true' &&
-      needs.publisher-tests.result == 'success' && needs.plugins.result == 'success'
+      needs.publisher-tests.result == 'success' &&
+      (needs.plugins.result == 'success' || (needs.inputs.outputs.archives != '' && needs.plugins.result == 'skipped'))
     environment: zerowall-production
     concurrency: zerowall-production
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     permissions:
       actions: read
       contents: read
@@ -340,6 +363,8 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v8
         with:
+          run-id: ${{ needs.inputs.outputs.archives || github.run_id }}
+          github-token: ${{ github.token }}
           name: science-plugins
           path: .artifacts/zerowall-npm
       - run: node distribution/scripts/verify-formal-release.mjs

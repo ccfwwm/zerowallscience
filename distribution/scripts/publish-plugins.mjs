@@ -76,27 +76,31 @@ export async function publishRegistry(ordered, tag, { lookup = metadata, run = n
     }
     return { exists: Boolean(version), pending: pendingRegistryTags(tag, item.version, data['dist-tags']) }
   }
-  async function verify(item, tags) {
-    for (const ms of [0, 1000, 3000, 6000, 12000, 24000]) {
-      if (ms) await wait(ms)
-      const state = await inspect(item)
-      if (state.exists && (!tags || !state.pending.length)) return state
+  async function confirmAll(requireTags) {
+    let pending = ordered
+    for (let attempt = 0; attempt <= 60; attempt++) {
+      if (attempt) await wait(30_000)
+      const states = await Promise.all(pending.map(inspect))
+      pending = pending.filter((_, index) => !states[index].exists || (requireTags && states[index].pending.length))
+      if (!pending.length) return
+      if (attempt % 2 === 0) console.log('Waiting for npm ' + (requireTags ? 'tags' : 'scanning') + ': ' + pending.map(item => item.name).join(', '))
     }
-    throw new Error('npm has not confirmed ' + item.name + '@' + item.version + '. Retry with the same archives.')
+    throw new Error('npm has not confirmed ' + pending.map(item => item.name + '@' + item.version).join(', ') + '. Check the registry before retrying with the same archives.')
   }
   const initial = await Promise.all(ordered.map(inspect))
   for (const [index, item] of ordered.entries()) {
     if (initial[index].exists) continue
     console.log('Publishing ' + item.name + '@' + item.version)
     await run(['publish', item.archive, '--access', 'public', '--tag', tag])
-    await verify(item, false)
   }
+  await confirmAll(false)
   for (const item of ordered) {
-    const state = await verify(item, false)
+    const state = await inspect(item)
+    if (!state.exists) throw new Error('npm version unavailable before tagging ' + item.name)
     for (const pending of state.pending) await run(['dist-tag', 'add', item.name + '@' + item.version, pending])
-    if (state.pending.length) await verify(item, true)
-    console.log('Verified npm digest and tags for ' + item.name + '@' + item.version)
   }
+  await confirmAll(true)
+  console.log('Verified npm digests and tags for ' + ordered.length + ' packages')
 }
 
 /**

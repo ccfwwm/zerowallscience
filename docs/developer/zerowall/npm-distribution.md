@@ -57,6 +57,8 @@ Use the `plugins` operation in `zerowall-release.yml` on `main` to publish indep
 
 The `zerowall-production` environment needs npm permission to publish to `@zerowall` and manage distribution tags. Each package trusts `ccfwwm/zerowallscience` through `zerowall-release.yml` in this environment. Its `repository.url` must identify that GitHub repository and `repository.directory` must point to its own source directory. This permits signed publication without a stored npm token. The job validates all archive digests and installed versions, checks for collisions and publishes dependencies before consumers. It verifies each upload on the DSH series tag before updating `latest`. If interrupted, rerun the failed job with the original `science-plugins` artifact. Changed bytes require a new version.
 
+The publisher waits up to 30 minutes for npm scanning before changing `latest` and checks both tags again after publication. To resume after a publisher fix, keep the original build run, increment `revision` and specify the successful packing job’s run in `archiveRun` and its `science-plugins` SHA-256 digest in `archiveDigest`. The workflow accepts only unexpired archives from the same source on `main`. Omit these two fields for a new build.
+
 `pnpm run zerowall:isolated --registry` reinstalls the exact public packages, checks the lockfile digests against the archives and imports the Host entries. Only then does the workflow upload the series catalog and icons and check public access. It leaves desktop feeds and GitHub Releases unchanged.
 
 Run `node distribution/scripts/publish-plugins.mjs status` from the workspace to check public versions, both tags and the catalog without credentials or local archives.

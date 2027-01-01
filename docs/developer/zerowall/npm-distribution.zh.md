@@ -61,6 +61,8 @@ pnpm run zerowall:verify-formal
 
 `zerowall-production` 环境需要向 `@zerowall` 发布包和管理版本标签的权限。各包授权 `ccfwwm/zerowallscience` 仓库的 `zerowall-release.yml` 工作流在此环境下发布。包清单中的 `repository.url` 必须指向该 GitHub 仓库，`repository.directory` 必须指向各自的源码目录。签名发布无需保存 npm 令牌。任务校验全部归档摘要、安装版本和版本冲突，先发布依赖，再发布使用这些依赖的包。所有包在 DSH 系列标签上通过验证后才更新 `latest`。中断后使用原始 `science-plugins` 归档重跑失败的任务。已发布的内容如有改动，必须递增版本。
 
+发布任务最多等待 30 分钟让 npm 完成扫描，确认全部归档后才更新 `latest`，并再次检查两个标签。修复发布脚本后如要续发，保留原构建编号，递增 `revision`，将打包成功的运行编号和 `science-plugins` 的 SHA-256 摘要分别填入 `archiveRun` 和 `archiveDigest`。工作流只接受来自 `main`、源码一致且未过期的归档。新构建应省略这两个字段。
+
 `pnpm run zerowall:isolated --registry` 从公开 npm 回装精确版本，逐个核对锁文件与归档摘要并导入 Host 入口。通过后才上传对应系列的插件目录和图标，并验证匿名访问。桌面更新入口和 GitHub Releases 保持不变。
 
 在工作区运行 `node distribution/scripts/publish-plugins.mjs status` 即可检查公开版本、两个标签和插件目录，无需凭据或本地归档。
