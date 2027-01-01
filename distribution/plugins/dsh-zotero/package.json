@@ -334,7 +334,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Vncntvx/dsh-zotero.git"
+    "url": "git+https://github.com/ccfwwm/zerowallscience.git",
+    "directory": "distribution/plugins/dsh-zotero"
   },
   "bugs": {
     "url": "https://github.com/Vncntvx/dsh-zotero/issues"

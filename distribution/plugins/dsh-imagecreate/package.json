@@ -2,6 +2,11 @@
   "name": "@zerowall/dsh-imagecreate",
   "version": "0.3.0",
   "description": "ZeroWall Science images domain plugin.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ccfwwm/zerowallscience.git",
+    "directory": "distribution/plugins/dsh-imagecreate"
+  },
   "type": "module",
   "main": "./lib/index.js",
   "types": "./lib/types/host/index.d.ts",

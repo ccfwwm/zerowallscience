@@ -2,6 +2,11 @@
   "name": "@zerowall/dsh-plugin-python",
   "version": "0.3.0",
   "description": "ZeroWall Science python domain plugin.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ccfwwm/zerowallscience.git",
+    "directory": "distribution/plugins/dsh-plugin-python"
+  },
   "type": "module",
   "main": "./lib/index.js",
   "types": "./lib/types/host/index.d.ts",

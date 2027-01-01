@@ -57,9 +57,9 @@ pnpm run zerowall:verify-formal
 <a id="publish"></a>
 ## 发布
 
-在 `main` 上运行 `zerowall-release.yml` 的 `plugins` 操作，可以独立发布插件。`main` 的最新提交修改[插件发布请求](../../../distribution/npm-release.json)中的构建编号时也会触发该操作。填写已成功构建 Windows 和 Linux 的运行编号、桌面版本和 Science 版本。两份通过本地测试的 Mac 安装包必须来自 GitHub 为该次构建记录的提交。工作流检查构建记录，如果此后应用代码有变化则停止。
+在 `main` 上运行 `zerowall-release.yml` 的 `plugins` 操作，可以独立发布插件。`main` 的最新提交修改[插件发布请求](../../../distribution/npm-release.json)中的构建编号或归档修订号时也会触发该操作。填写已成功构建 Windows 和 Linux 的运行编号、桌面版本和 Science 版本。两份通过本地测试的 Mac 安装包必须来自 GitHub 为该次构建记录的提交。工作流检查构建记录，如果此后应用代码有变化则停止。修订归档时，包清单只能更正仓库字段。已经发布的版本不能重新打包。
 
-`zerowall-production` 环境需要向 `@zerowall` 发布包和管理版本标签的权限。可为此工作流配置 npm 可信发布，或使用环境中的 `NPM_TOKEN`。任务校验全部归档摘要、安装版本和版本冲突，先发布依赖，再发布使用这些依赖的包。所有包在 DSH 系列标签上通过验证后才更新 `latest`。中断后使用原始 `science-plugins` 归档重跑失败的任务。已发布的内容如有改动，必须递增版本。
+`zerowall-production` 环境需要向 `@zerowall` 发布包和管理版本标签的权限。各包授权 `ccfwwm/zerowallscience` 仓库的 `zerowall-release.yml` 工作流在此环境下发布。包清单中的 `repository.url` 必须指向该 GitHub 仓库，`repository.directory` 必须指向各自的源码目录。签名发布无需保存 npm 令牌。任务校验全部归档摘要、安装版本和版本冲突，先发布依赖，再发布使用这些依赖的包。所有包在 DSH 系列标签上通过验证后才更新 `latest`。中断后使用原始 `science-plugins` 归档重跑失败的任务。已发布的内容如有改动，必须递增版本。
 
 `pnpm run zerowall:isolated --registry` 从公开 npm 回装精确版本，逐个核对锁文件与归档摘要并导入 Host 入口。通过后才上传对应系列的插件目录和图标，并验证匿名访问。桌面更新入口和 GitHub Releases 保持不变。
 

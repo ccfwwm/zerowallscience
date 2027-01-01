@@ -2,6 +2,11 @@
   "name": "@zerowall/dsh-claude-coderun",
   "version": "0.3.0",
   "description": "Run an isolated Claude Code CLI from ZeroWall conversations.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ccfwwm/zerowallscience.git",
+    "directory": "distribution/plugins/dsh-claude-coderun"
+  },
   "type": "module",
   "main": "./lib/index.js",
   "types": "./lib/types/host/index.d.ts",

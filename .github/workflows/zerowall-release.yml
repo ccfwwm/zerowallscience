@@ -59,9 +59,9 @@ jobs:
             git diff --name-only HEAD^ HEAD | grep -Fx "$request"; then
             prior_run=
             if git cat-file -e "HEAD^:$request" 2>/dev/null; then
-              prior_run=$(git show "HEAD^:$request" | jq -er .run)
+              prior_run=$(git show "HEAD^:$request" | jq -cer '[.run, .revision // 1]')
             fi
-            requested_run=$(jq -er .run "$request")
+            requested_run=$(jq -cer '[.run, .revision // 1]' "$request")
             if [[ "$requested_run" != "$prior_run" ]]; then OPERATION=plugins; fi
           fi
           if [[ "$OPERATION" == plugins ]]; then
@@ -69,18 +69,26 @@ jobs:
             desktop=$(jq -er .version apps/desktop/package.json)
             science=$(jq -er .version distribution/science/package.json)
             previous=$(jq -er --arg desktop "$desktop" --arg science "$science" '
-              select(.desktop == $desktop and .science == $science) | .run | select(type == "number" and . > 0 and . == floor)' "$request")
+              select(.desktop == $desktop and .science == $science) |
+              select((.revision // 1) | type == "number" and . > 0 and . == floor) |
+              .run | select(type == "number" and . > 0 and . == floor)' "$request")
             run="repos/$GITHUB_REPOSITORY/actions/runs/$previous"
             source=$(gh api "$run" | jq -er --arg branch "build/zerowall-$desktop" --argjson id "$previous" '
               select(.id == $id and (.head_branch == "main" or .head_branch == $branch) and
               .path == ".github/workflows/zerowall-release.yml" and .conclusion == "success" and
               (.event == "push" or .event == "workflow_dispatch")) | .head_sha | select(test("^[a-f0-9]{40}$"))')
             git merge-base --is-ancestor "$source" HEAD
-            git diff --name-only "$source" HEAD > "$RUNNER_TEMP/plugin-changes"
-            if grep -Ev "$publisher_paths" "$RUNNER_TEMP/plugin-changes"; then
-              echo 'Application changed since the verified build'
+            git diff --no-renames --name-only "$source" HEAD > "$RUNNER_TEMP/plugin-changes"
+            while IFS= read -r path; do
+              if [[ "$path" =~ $publisher_paths ]]; then continue; fi
+              if [[ "$path" =~ ^distribution/(plugins/[a-z0-9-]+|science)/package[.]json$ ]]; then
+                before=$(git show "$source:$path" | jq -ceS 'del(.repository)')
+                after=$(git show "HEAD:$path" | jq -ceS 'del(.repository)')
+                if [[ "$before" == "$after" ]]; then continue; fi
+              fi
+              echo "Application changed since the verified build: $path"
               exit 1
-            fi
+            done < "$RUNNER_TEMP/plugin-changes"
             gh api "$run/jobs?per_page=100" | jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build (windows-2025, win-x64)", "build (ubuntu-24.04, linux-x64)"])'
             gh api "$run/artifacts" | jq -e '[.artifacts[] | select(.expired == false) | .name] | contains(["python-win-x64","python-linux-x64"])'
             printf 'plugins=true\npublisher=true\nprevious=%s\nsource=%s\n' "$previous" "$source" >> "$GITHUB_OUTPUT"
@@ -292,7 +300,7 @@ jobs:
       - run: pnpm run zerowall:pack
       - run: node --test distribution/scripts/office-versions.test.mjs distribution/scripts/desktop-inventory.test.mjs
       - run: pnpm run zerowall:isolated
-      - if: needs.inputs.outputs.plugins == 'true'
+      - if: needs.inputs.outputs.plugins == 'true' || needs.inputs.outputs.previous == ''
         run: node distribution/scripts/publish-plugins.mjs check
       - uses: actions/upload-artifact@v7.0.1
         with:

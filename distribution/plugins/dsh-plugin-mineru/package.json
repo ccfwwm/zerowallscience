@@ -2,6 +2,11 @@
   "name": "@zerowall/dsh-plugin-mineru",
   "version": "0.3.0",
   "description": "MinerU document parsing and recoverable tasks for ZeroWallScience.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ccfwwm/zerowallscience.git",
+    "directory": "distribution/plugins/dsh-plugin-mineru"
+  },
   "type": "module",
   "main": "./lib/index.js",
   "types": "./lib/types/host/index.d.ts",

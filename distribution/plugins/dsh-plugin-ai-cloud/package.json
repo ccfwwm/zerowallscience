@@ -12,7 +12,8 @@
   "author": "ZeroWall Science",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ccfwwm/zerowall-dsh-plugin-ai-cloud.git"
+    "url": "git+https://github.com/ccfwwm/zerowallscience.git",
+    "directory": "distribution/plugins/dsh-plugin-ai-cloud"
   },
   "homepage": "https://github.com/ccfwwm/zerowall-dsh-plugin-ai-cloud",
   "engines": {

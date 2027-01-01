@@ -100,6 +100,16 @@ export async function publishRegistry(ordered, tag, { lookup = metadata, run = n
 }
 
 /**
+ * Bind the npm source link to the repository that signs the release and the owning package directory.
+ * @param {object} manifest - Source or packed ZeroWall package manifest.
+ */
+export function verifyPluginRepository({ name, repository }) {
+  const directory = name === '@zerowall/dsh-bundle-science' ? 'distribution/science' : 'distribution/plugins/' + name.split('/')[1]
+  if (repository?.type !== 'git' || repository.url !== 'git+https://github.com/ccfwwm/zerowallscience.git' ||
+    repository.directory !== directory) throw new Error('Wrong GitHub source for npm trusted publishing: ' + name)
+}
+
+/**
  * Validate the exact archive and isolated installation inventories before publishing.
  * @param {string} directory - Directory containing the packed and installed manifests and tarballs.
  * @param {object} host - Desktop Host manifest with exact plugin pins.
@@ -121,6 +131,7 @@ export async function validatedArchives(directory, host) {
       throw new Error('Plugin archive digest mismatch for ' + name)
     }
     const manifest = packedManifest(archive)
+    verifyPluginRepository(manifest)
     if (manifest.name !== name || manifest.version !== version || manifest.publishConfig?.registry !== registry ||
       manifest.publishConfig.access !== 'public' || manifest.publishConfig.tag !== 'latest' || manifest.private) {
       throw new Error('Unexpected npm package identity or destination for ' + name)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { load } from 'js-yaml'
-import { publicationOrder, publishCatalog, publishRegistry, verifyRegistry } from './publish-plugins.mjs'
+import { publicationOrder, publishCatalog, publishRegistry, verifyPluginRepository, verifyRegistry } from './publish-plugins.mjs'
 import { pluginReleaseTrack } from './release-packages.mjs'
 
 const tag = 'dsh-0.4'
@@ -10,6 +10,22 @@ const version = '0.3.0'
 const service = { name: '@zerowall/service', version, integrity: 'one', archive: 'service.tgz' }
 const plugin = { name: '@zerowall/plugin', version, integrity: 'two', archive: 'plugin.tgz', dependencies: { [service.name]: version } }
 const science = { name: '@zerowall/dsh-bundle-science', version, peerDependencies: { [plugin.name]: '>=0.3.0' } }
+
+test('all plugin manifests identify the signing GitHub repository and their own source directory', async () => {
+  const host = JSON.parse(await readFile('apps/desktop-host/package.json', 'utf8'))
+  const names = Object.keys({ ...host.dependencies, ...host.optionalDependencies }).filter(name => name.startsWith('@zerowall/'))
+  assert.ok(names.length > 0)
+  for (const name of names) {
+    const path = name === science.name ? 'distribution/science' : 'distribution/plugins/' + name.split('/')[1]
+    const manifest = JSON.parse(await readFile(path + '/package.json', 'utf8'))
+    assert.equal(manifest.name, name)
+    verifyPluginRepository(manifest)
+    assert.throws(() => verifyPluginRepository({ name }), /Wrong GitHub source/)
+    for (const change of [{ url: 'https://github.com/example/other.git' }, { directory: 'distribution/other' }]) {
+      assert.throws(() => verifyPluginRepository({ name, repository: { ...manifest.repository, ...change } }), /Wrong GitHub source/)
+    }
+  }
+})
 
 test('runtime services precede plugins and peer consumers, even when input is reversed', () => {
   assert.deepEqual(publicationOrder([science, plugin, service]), [service, plugin, science])
