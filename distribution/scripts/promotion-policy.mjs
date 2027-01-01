@@ -66,7 +66,7 @@ export function verifyExpeditedRun(run, jobs, candidate) {
  * @returns {string[]} Installer names in the same order as the staging receipt.
  */
 export function reviewedInstallers({ version, tag, request, files }) {
-  if (version !== '9.3.2' || tag !== 'v9.3.2-rc.1' || request.desktop !== version
+  if (version !== '9.3.2' || tag !== 'v9.3.2' || request.desktop !== version
     || request.run !== 53016379206 || request.archiveRun !== 53109301774
     || request.archiveDigest !== 'sha256:37add39a1cff2ef1606b587bc1ccb67bda954f774f72ac78f22edc1567b6b01e') {
     throw new Error('Unapproved desktop build or plugin archive')

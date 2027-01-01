@@ -56,9 +56,9 @@ test('only the reviewed installers and exact plugin build qualify for staged pub
     'zerowall-science-9.3.2-win-x64.exe': 'c292827303b7b299eddec1586c6aa073ad5893ce810a19a4429000d31ab9c49b',
     'zerowall-science-9.3.2-linux-x64.AppImage': '752e9a417e122b93971ffdbbf5a2a87b3943786045e30e83b876f7942c1f064b',
   }
-  const input = { version: '9.3.2', tag: 'v9.3.2-rc.1', request, files }
+  const input = { version: '9.3.2', tag: 'v9.3.2', request, files }
   assert.deepEqual(reviewedInstallers(input), Object.keys(files))
-  for (const change of [{ version: '9.3.3' }, { tag: 'v9.3.2-rc.2' }]) {
+  for (const change of [{ version: '9.3.3' }, { tag: 'v9.3.2-rc.1' }]) {
     assert.throws(() => reviewedInstallers({ ...input, ...change }), /Unapproved/)
   }
   for (const field of Object.keys(request)) {

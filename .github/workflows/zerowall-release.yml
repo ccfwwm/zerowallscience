@@ -11,11 +11,11 @@ on:
         options: [build, plugins, candidate, promote, release-9.3.2, qiniu-9.3.1]
         default: build
       candidate:
-        description: 'candidate 操作创建的候选标签，promote 操作使用同一个标签。'
+        description: 'release-9.3.2 留空，直接生成正式标签。candidate 和 promote 使用同一个候选标签。'
         type: string
         required: false
       acceptance:
-        description: 'promote 操作所需的已批准 acceptance.json SHA-256，仅 v9.3.1-rc.4 免填。'
+        description: '仅 promote 操作填写获批的 acceptance.json SHA-256，v9.3.1-rc.4 免填。'
         type: string
 
 permissions:
@@ -114,7 +114,7 @@ jobs:
               gh api "$run/artifacts" | jq -e '[.artifacts[] | select(.expired == false) | .name] | contains(["python-win-x64","python-linux-x64"])'
             fi
             if [[ "$OPERATION" == release-9.3.2 ]]; then
-              [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RC_TAG" == v9.3.2-rc.1 ]]
+              [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -z "$RC_TAG" ]]
               [[ "$previous" == 53016379206 && "$archives" == 53109301774 ]]
               gh api "$run/jobs?per_page=100" | jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build (windows-2025, win-x64)", "build (ubuntu-24.04, linux-x64)"])'
               gh api "$run/artifacts" | jq -e '[.artifacts[] | select(.expired == false) | .name] | contains(["science-win-x64","science-linux-x64"])'
@@ -401,7 +401,7 @@ jobs:
     needs: [inputs, publisher-tests]
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'ccfwwm/zerowallscience' &&
-      github.ref == 'refs/heads/main' && inputs.operation == 'release-9.3.2' && inputs.candidate == 'v9.3.2-rc.1' &&
+      github.ref == 'refs/heads/main' && inputs.operation == 'release-9.3.2' && inputs.candidate == '' &&
       needs.inputs.outputs.previous == '53016379206' && needs.inputs.outputs.archives == '53109301774'
     environment: zerowall-production
     runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]

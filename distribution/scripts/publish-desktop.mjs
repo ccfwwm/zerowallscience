@@ -1,10 +1,11 @@
 /** Publish verified CI assets. Promotion consumes the signed candidate without invoking a build. */
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash, sign, verify } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile, realpath, stat, utimes, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import { load } from 'js-yaml'
 import { stagePlatformFeeds, verifyMacFeed, verifyPluginInventory } from './desktop-inventory.mjs'
 import { releaseSigningKey } from './release-signing.mjs'
@@ -18,7 +19,6 @@ import { verifyDesktopUpdateIndex } from '../../apps/desktop/src/signed-update-i
 
 const env = process.env
 const repo = 'ccfwwm/zerowallscience'
-const tag = env.RC_TAG
 const mode = env.OPERATION
 const direct = mode === 'qiniu-9.3.1'
 const staged = mode === 'release-9.3.2'
@@ -30,11 +30,13 @@ const { version: dsh } = await read('package.json')
 const releaseNotes = (await readFile('distribution/release-notes/' + version + '.txt', 'utf8')).trim()
 if (!releaseNotes) throw new Error('Missing Desktop release notes for ' + version)
 const stable = 'v' + version
+const tag = staged ? stable : env.RC_TAG
+const validTag = staged ? !env.RC_TAG : tag?.startsWith(stable + '-rc.') && /^v9\.\d+\.\d+-rc\.[1-9]\d*$/.test(tag)
 const trust = await read('apps/desktop/config/zerowall-resource-public-key.json')
 const targets = ['win-x64', 'linux-x64', 'mac-arm64', 'mac-x64']
 if (env.GITHUB_REPOSITORY !== repo || env.GITHUB_REF !== 'refs/heads/main' || env.GITHUB_EVENT_NAME !== 'workflow_dispatch'
-  || !(local || ['candidate', 'promote'].includes(mode)) || !tag?.startsWith(stable + '-rc.') || !/^v9\.\d+\.\d+-rc\.[1-9]\d*$/.test(tag)) {
-  throw new Error('Expected the main-branch release workflow and a matching release candidate')
+  || !(local || ['candidate', 'promote'].includes(mode)) || !validTag) {
+  throw new Error('Expected the main-branch release workflow and a matching release tag')
 }
 const verifiedSources = new Map()
 const settings = staged ? await loadZeroWallQiniuEnvironment({
@@ -84,7 +86,7 @@ async function githubRelease(id, names, preview, draftOnly = false) {
     if (!pending.length) break
     console.log('Uploading ' + pending.length + ' GitHub release assets for ' + id)
     try {
-      gh('upload', id, ...pending.map(file))
+      await promisify(execFile)('gh', ['release', 'upload', id, ...pending.map(file), '--repo', repo])
     } catch (error) {
       if (attempt === 4) throw error
       await delay(5000 * attempt)
@@ -182,6 +184,35 @@ function stagePlatformDirectories(files) {
   })
 }
 
+async function stageDesktop(files) {
+  const prefix = 'stable/releases/' + version + '/'
+  const record = await stageStableRelease(file(installer('win-x64')), version, store, resolve('.artifacts/records'),
+    { privateKey, keyId: trust.keyId }, undefined, releaseNotes)
+  await upload(installer('linux-x64'), prefix + installer('linux-x64'))
+  if (local) {
+    await upload(manifest, prefix + manifest)
+    for (const name of [installer('win-x64'), installer('win-x64') + '.blockmap', installer('linux-x64')]) {
+      verifiedSources.set(file(name), prefix + name)
+    }
+  }
+  const pointers = []
+  for (const target of ['win-x64', 'linux-x64']) {
+    const name = installer(target)
+    const info = await read(file(target + '.json'))
+    const envelope = signed({ ...info, schema: 2, platform: target, channel: 'stable', releaseDate,
+      releaseNotes, installer: { url: store.base + '/' + prefix + name,
+        mirror: 'https://github.com/' + repo + '/releases/download/' + stable + '/' + name,
+        bytes: (await stat(file(name))).size, sha256: await digest(name), sha512: await digest(name, 'sha512', 'base64') } })
+    verifyDesktopUpdateIndex(envelope, trust, target)
+    const filename = 'update-' + target + '.json'
+    await writeFile(file(filename), JSON.stringify(envelope) + '\n')
+    await upload(filename, prefix + filename)
+    pointers.push([filename, 'stable/updates/v2/' + target + '.json'])
+  }
+  pointers.push(...await stagePlatformDirectories(files))
+  return { record, pointers }
+}
+
 async function stageDownloadsOnly() {
   const files = {}
   for (const name of names) files[name] = await digest(name)
@@ -253,36 +284,14 @@ if (mode === 'candidate') {
     await store.verify({ path: file(name), key: candidatePrefix + name })
     verifiedSources.set(file(name), candidatePrefix + name)
   }
-  if (staged) {
-    await checkStableVersion()
-    await githubRelease(stable, [...names, manifest], false, true)
-    console.log('Verified all signed draft assets for ' + stable)
-  }
-  const prefix = 'stable/releases/' + version + '/'
-  const record = await stageStableRelease(file(installer('win-x64')), version, store, resolve('.artifacts/records'),
-    { privateKey, keyId: trust.keyId }, undefined, releaseNotes)
-  await upload(installer('linux-x64'), prefix + installer('linux-x64'))
-  if (local) {
-    await upload(manifest, prefix + manifest)
-    for (const name of [installer('win-x64'), installer('win-x64') + '.blockmap', installer('linux-x64')]) {
-      verifiedSources.set(file(name), prefix + name)
-    }
-  }
-  const pointers = []
-  for (const target of ['win-x64', 'linux-x64']) {
-    const name = installer(target)
-    const info = await read(file(target + '.json'))
-    const envelope = signed({ ...info, schema: 2, platform: target, channel: 'stable', releaseDate,
-      releaseNotes, installer: { url: store.base + '/' + prefix + name,
-        mirror: 'https://github.com/' + repo + '/releases/download/' + stable + '/' + name,
-        bytes: (await stat(file(name))).size, sha256: await digest(name), sha512: await digest(name, 'sha512', 'base64') } })
-    verifyDesktopUpdateIndex(envelope, trust, target)
-    const filename = 'update-' + target + '.json'
-    await writeFile(file(filename), JSON.stringify(envelope) + '\n')
-    await upload(filename, prefix + filename)
-    pointers.push([filename, 'stable/updates/v2/' + target + '.json'])
-  }
-  pointers.push(...await stagePlatformDirectories(index.payload.files))
+  if (staged) await checkStableVersion()
+  const [storage, draft] = await Promise.allSettled([
+    stageDesktop(index.payload.files),
+    staged ? githubRelease(stable, [...names, manifest], false, true) : undefined,
+  ])
+  if (storage.status === 'rejected') throw storage.reason
+  if (draft.status === 'rejected') throw draft.reason
+  const { record, pointers } = storage.value
   const publishDesktop = () => githubRelease(stable, [...new Set([...names, manifest, ...pointers.map(([name]) => name)])], false)
   async function checkStableVersion() {
     if (expedited || staged) {
