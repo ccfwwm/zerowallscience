@@ -8,7 +8,8 @@ import { load } from 'js-yaml'
 import { stagePlatformFeeds, verifyMacFeed, verifyPluginInventory } from './desktop-inventory.mjs'
 import { releaseSigningKey } from './release-signing.mjs'
 import { candidateSource, promotionPolicy, verifyExpeditedRun } from './promotion-policy.mjs'
-import { catalogIcons, pendingRegistryTags, pluginReleaseTrack, verifyPublishedPlugins } from './release-packages.mjs'
+import { publishCatalog, publishRegistry, validatedArchives } from './publish-plugins.mjs'
+import { pluginReleaseTrack, verifyPublishedPlugins } from './release-packages.mjs'
 import { openQiniuStore } from '../../apps/desktop/scripts/zerowall-qiniu-store.mjs'
 import { stageStableRelease, promoteStableRelease } from '../../apps/desktop/scripts/publish-zerowall-stable.ts'
 import { verifyDesktopUpdateIndex } from '../../apps/desktop/src/signed-update-index.ts'
@@ -246,33 +247,11 @@ if (mode === 'candidate') {
     console.log('Verified all ten stable and newui feeds for ' + version)
   }
   const track = pluginReleaseTrack(dsh)
-  if (!direct) await publishWithCatalog()
+  if (!direct) {
+    await publishRegistry(await validatedArchives(dir, host), track.tag)
+    await publishCatalog(track, store)
+  }
   await verifyPublishedPlugins(store.base + '/' + track.prefix + 'plugins.json', host, archives)
   if (!direct) await publishDesktop()
   await switchDesktopFeeds()
-  async function publishWithCatalog() {
-    const catalog = await readFile(track.index)
-    const icons = await catalogIcons(process.cwd(), JSON.parse(catalog.toString('utf8')).plugins)
-    const npm = args => execFileSync('npm', args, { encoding: 'utf8', env: { ...env, NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org' } })
-    for (const item of archives) {
-      const response = await fetch('https://registry.npmjs.org/' + encodeURIComponent(item.name) + '/' + item.version)
-      if (response.status === 404) npm(['publish', file(item.file), '--access', 'public', '--tag', track.tag, '--ignore-scripts'])
-      else if (!response.ok || (await response.json()).dist?.integrity !== item.integrity) throw new Error('npm version collision ' + item.name)
-      if (npm(['view', item.name + '@' + item.version, 'dist.integrity']).trim() !== item.integrity) throw new Error('npm digest mismatch')
-    }
-    for (const item of archives) {
-      const readTags = () => JSON.parse(npm(['view', item.name, 'dist-tags', '--json', '--prefer-online']))
-      for (const tag of pendingRegistryTags(track.tag, item.version, readTags())) {
-        npm(['dist-tag', 'add', item.name + '@' + item.version, tag])
-      }
-      if (pendingRegistryTags(track.tag, item.version, readTags()).length) throw new Error('Registry tag mismatch ' + item.name)
-    }
-    for (const [icon, bytes] of icons) {
-      await mkdir(file('icons'), { recursive: true })
-      await writeFile(file(icon), bytes)
-      await upload(icon, track.prefix + icon)
-    }
-    await writeFile(file('plugins.json'), catalog)
-    await upload('plugins.json', track.prefix + 'plugins.json', true)
-  }
 }

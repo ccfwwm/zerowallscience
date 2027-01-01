@@ -53,7 +53,11 @@ Install these archives and the matching DSH release into a separate directory, t
 <a id="publish"></a>
 ## Release
 
-Publication requires an npm account with write access to `@zerowall`. A denied scope check does not permit a scope change. Publish validated dependency archives to `latest` before consumers, and Science last. The 9.1 package metadata exposes no `preview` profile or `next` publication tag. Reinstall the exact manifest versions from npm in an isolated profile and repeat startup, configuration and workflow checks before updating Desktop or promoting the 9.1 stable feed. Increment versions; never replace released archives.
+Use the `plugins` operation in `zerowall-release.yml` on `main` to publish independently of the desktop release. Updating [the plugin release request](../../../distribution/npm-release.json) in the tip commit on `main` also starts the operation. Set the successful Windows and Linux build run ID, its commit, the desktop version and the Science version. Both locally tested Mac packages must belong to that commit. The workflow checks the build records and rejects application changes since that commit.
+
+The `zerowall-production` environment needs npm permission to publish to `@zerowall` and manage distribution tags. Use a trusted publisher for this workflow or the environment’s `NPM_TOKEN`. The job validates all archive digests and installed versions, checks for collisions and publishes dependencies before consumers. It verifies each upload on the DSH series tag before updating `latest`. If interrupted, rerun the failed job with the original `science-plugins` artifact. Changed bytes require a new version.
+
+`pnpm run zerowall:isolated --registry` reinstalls the exact public packages, checks the lockfile digests against the archives and imports the Host entries. Only then does the workflow upload the series catalog and icons and check public access. It leaves desktop feeds and GitHub Releases unchanged.
 
 Local archive checks do not establish registry publication, authenticated workflows or Windows installation readiness. Follow the [Windows delivery guide](windows-delivery.md) for native client acceptance.
 

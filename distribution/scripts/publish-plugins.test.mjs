@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import { load } from 'js-yaml'
+import { publicationOrder, publishCatalog, publishRegistry } from './publish-plugins.mjs'
+import { pluginReleaseTrack } from './release-packages.mjs'
+
+const tag = 'dsh-0.4'
+const version = '0.3.0'
+const service = { name: '@zerowall/service', version, integrity: 'one', archive: 'service.tgz' }
+const plugin = { name: '@zerowall/plugin', version, integrity: 'two', archive: 'plugin.tgz', dependencies: { [service.name]: version } }
+const science = { name: '@zerowall/dsh-bundle-science', version, peerDependencies: { [plugin.name]: '>=0.3.0' } }
+
+test('runtime services precede plugins and peer consumers, even when input is reversed', () => {
+  assert.deepEqual(publicationOrder([science, plugin, service]), [service, plugin, science])
+  assert.throws(() => publicationOrder([science]), /Missing dependency/)
+  assert.throws(() => publicationOrder([service, { ...plugin, dependencies: { [service.name]: '0.2.1' } }]), /Missing dependency/)
+  assert.throws(() => publicationOrder([plugin, { ...service, dependencies: { [plugin.name]: version } }]), /Circular/)
+})
+
+function registry() {
+  const data = new Map([service, plugin].map(item => [item.name, { versions: {}, 'dist-tags': { latest: '0.2.0' } }]))
+  const writes = []
+  const lookup = async name => data.get(name)
+  function run([command, id, action, value, , series]) {
+    writes.push([command, id, action])
+    if (command === 'publish') {
+      const item = [service, plugin].find(row => row.archive === id)
+      const state = data.get(item.name)
+      state.versions[version] = { name: item.name, version, dist: { integrity: item.integrity } }
+      state['dist-tags'][series] = version
+    } else {
+      assert.equal(command, 'dist-tag')
+      data.get(action.slice(0, action.lastIndexOf('@')))['dist-tags'][value] = version
+    }
+  }
+  return { lookup, run, writes, wait: async () => {} }
+}
+
+test('a collision or newer release on the last package prevents every write', async () => {
+  for (const conflict of ['version', 'tag']) {
+    const client = registry()
+    const last = await client.lookup(plugin.name)
+    if (conflict === 'version') last.versions[version] = { ...plugin, dist: { integrity: 'different' } }
+    else last['dist-tags'].latest = '0.4.0'
+    await assert.rejects(publishRegistry([service, plugin], tag, client), /collision|newer version/)
+    assert.deepEqual(client.writes, [])
+  }
+})
+
+test('a partial release resumes without republishing or advancing latest before all packages exist', async () => {
+  const client = registry()
+  const run = args => {
+    if (args[1] === plugin.archive) throw new Error('Interrupted')
+    client.run(args)
+  }
+  await assert.rejects(publishRegistry([service, plugin], tag, { ...client, run }), /Interrupted/)
+  assert.equal((await client.lookup(service.name))['dist-tags'].latest, '0.2.0')
+  await publishRegistry([service, plugin], tag, client)
+  await publishRegistry([service, plugin], tag, client)
+  assert.deepEqual(client.writes.map(row => row[0]), ['publish', 'publish', 'dist-tag', 'dist-tag'])
+  for (const item of [service, plugin]) assert.deepEqual((await client.lookup(item.name))['dist-tags'], { latest: version, [tag]: version })
+})
+
+test('unconfirmed publishes are never repeated or tagged within one run', async () => {
+  const client = registry()
+  await assert.rejects(publishRegistry([service], tag, { ...client, run: args => client.writes.push(args) }), /not confirmed/)
+  assert.equal(client.writes.length, 1)
+})
+
+test('the plugin job can only update its own catalog and waits for all icon checks', async () => {
+  const track = pluginReleaseTrack('0.4.1-alpha.1')
+  const writes = []
+  const store = {
+    base: 'https://zerowall.chengxunkeji.cn',
+    upload: ({ key }, mutable) => writes.push({ key, mutable }),
+    refresh: keys => assert.deepEqual(keys, [track.prefix + 'plugins.json']),
+    verify: () => {},
+  }
+  await assert.rejects(publishCatalog(track, { ...store, verify: () => { throw new Error('Bad icon') } }), /Bad icon/)
+  assert.ok(writes.every(item => !item.mutable))
+  await publishCatalog(track, store)
+  assert.deepEqual(writes.pop(), { key: track.prefix + 'plugins.json', mutable: true })
+  assert.ok(writes.every(item => item.key.startsWith(track.prefix + 'icons/') && !item.mutable))
+})
+
+test('only explicit main requests allow the protected job to publish, reinstall and then upload the catalog', async () => {
+  const workflow = load(await readFile('.github/workflows/zerowall-release.yml', 'utf8'))
+  assert.equal(workflow.on.workflow_dispatch.inputs.operation.default, 'build')
+  const { jobs } = workflow
+  const selection = jobs.inputs.steps.find(step => step.id === 'select').run
+  assert.match(selection, /git diff --name-only HEAD\^ HEAD \| grep -Fx 'distribution\/npm-release.json'/)
+  assert.match(selection, /git merge-base --is-ancestor/)
+  const job = jobs['publish-plugins']
+  assert.equal(job.environment, 'zerowall-production')
+  assert.equal(job.permissions.contents, 'read')
+  assert.match(job.if, /github.ref == 'refs\/heads\/main'/)
+  assert.match(job.if, /needs.inputs.outputs.plugins == 'true'/)
+  assert.match(job.if, /needs.plugins.result == 'success'/)
+  const [npm, install, catalog] = job.steps.slice(-3)
+  assert.match(npm.run, /publish-plugins.mjs npm/)
+  assert.match(install.run, /zerowall:isolated --registry/)
+  assert.match(catalog.run, /publish-plugins.mjs catalog/)
+  assert.doesNotMatch(JSON.stringify(npm), /QINIU/)
+  assert.doesNotMatch(JSON.stringify([install, catalog]), /NPM_TOKEN/)
+  assert.doesNotMatch(JSON.stringify(job), /publish-desktop|UPDATE_PRIVATE_KEY|gh release/)
+})

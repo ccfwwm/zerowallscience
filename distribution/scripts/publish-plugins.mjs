@@ -1,0 +1,170 @@
+/** Publish one validated ZeroWall archive set independently of the desktop update feeds. */
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
+import { satisfies } from 'semver'
+import { packedManifest } from '../../scripts/release/tarball.ts'
+import { verifyPluginInventory } from './desktop-inventory.mjs'
+import { catalogIcons, pendingRegistryTags, pluginReleaseTrack, verifyPublishedPlugins } from './release-packages.mjs'
+import { openQiniuStore } from '../../apps/desktop/scripts/zerowall-qiniu-store.mjs'
+
+const registry = 'https://registry.npmjs.org/'
+const read = async file => JSON.parse(await readFile(file, 'utf8'))
+
+/**
+ * Order owned runtime dependencies and peers before their consumers.
+ * @param {object[]} packages - Validated package manifests and corresponding archive paths.
+ * @returns {object[]} One entry per package, with the Science bundle last.
+ */
+export function publicationOrder(packages) {
+  const remaining = new Map(packages.map(item => [item.name, item]))
+  const ordered = []
+  const visiting = new Set()
+  function visit(item) {
+    if (!remaining.has(item.name)) return
+    if (visiting.has(item.name)) throw new Error('Circular ZeroWall dependency at ' + item.name)
+    visiting.add(item.name)
+    for (const section of [item.dependencies, item.optionalDependencies, item.peerDependencies]) {
+      for (const [name, range] of Object.entries(section ?? {})) {
+        if (!name.startsWith('@zerowall/')) continue
+        const target = packages.find(pkg => pkg.name === name)
+        if (!target || !satisfies(target.version, range)) throw new Error('Missing dependency ' + name + '@' + range)
+        visit(target)
+      }
+    }
+    visiting.delete(item.name)
+    remaining.delete(item.name)
+    ordered.push(item)
+  }
+  for (const item of packages) visit(item)
+  return ordered
+}
+
+async function metadata(name) {
+  const response = await fetch(registry + encodeURIComponent(name), {
+    cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(30_000),
+  })
+  if (!response.ok) throw new Error('Cannot read npm package ' + name + ' (HTTP ' + response.status + ')')
+  const body = await response.json()
+  if (body.name !== name || !body.versions || !body['dist-tags']) throw new Error('Invalid registry metadata for ' + name)
+  return body
+}
+
+function npm(args) {
+  execFileSync('npm', [...args, '--registry=' + registry, '--ignore-scripts', '--loglevel=warn'], { stdio: 'inherit' })
+}
+
+/**
+ * Check every existing digest and tag before the first write. Retries reuse matching immutable versions.
+ * @param {object[]} ordered - Checked archives in dependency order.
+ * @param {string} tag - DSH series tag.
+ * @param {object} options - Anonymous metadata reader, npm CLI and wait function.
+ * @returns {Promise<void>} Resolves after the registry serves both release tags and every digest.
+ */
+export async function publishRegistry(ordered, tag, { lookup = metadata, run = npm, wait = delay } = {}) {
+  async function inspect(item) {
+    const data = await lookup(item.name)
+    const version = data.versions[item.version]
+    if (version && (version.name !== item.name || version.version !== item.version || version.dist?.integrity !== item.integrity)) {
+      throw new Error('npm version collision ' + item.name + '@' + item.version)
+    }
+    return { exists: Boolean(version), pending: pendingRegistryTags(tag, item.version, data['dist-tags']) }
+  }
+  async function verify(item, tags) {
+    for (const ms of [0, 1000, 3000, 6000, 12000, 24000]) {
+      if (ms) await wait(ms)
+      const state = await inspect(item)
+      if (state.exists && (!tags || !state.pending.length)) return state
+    }
+    throw new Error('npm has not confirmed ' + item.name + '@' + item.version + '. Retry with the same archives.')
+  }
+  const initial = await Promise.all(ordered.map(inspect))
+  for (const [index, item] of ordered.entries()) {
+    if (initial[index].exists) continue
+    console.log('Publishing ' + item.name + '@' + item.version)
+    await run(['publish', item.archive, '--access', 'public', '--tag', tag])
+    await verify(item, false)
+  }
+  for (const item of ordered) {
+    const state = await verify(item, false)
+    for (const pending of state.pending) await run(['dist-tag', 'add', item.name + '@' + item.version, pending])
+    if (state.pending.length) await verify(item, true)
+    console.log('Verified npm digest and tags for ' + item.name + '@' + item.version)
+  }
+}
+
+/**
+ * Validate the exact archive and isolated installation inventories before publishing.
+ * @param {string} directory - Directory containing the packed and installed manifests and tarballs.
+ * @param {object} host - Desktop Host manifest with exact plugin pins.
+ * @returns {Promise<object[]>} Validated registry records in dependency order.
+ */
+export async function validatedArchives(directory, host) {
+  const { packages } = await read(join(directory, 'manifest.json'))
+  const installed = await read(join(directory, 'installed-validation.json'))
+  verifyPluginInventory(packages, host)
+  verifyPluginInventory(installed.packages, host)
+  if (installed.dshVersions?.length !== 1 || installed.dshVersions[0] !== host.version) throw new Error('Isolated DSH version mismatch')
+  const manifests = []
+  for (const { name, version, file, integrity } of packages) {
+    if (!/^@zerowall\/[a-z0-9-]+$/.test(name) || file !== name.slice(1).replace('/', '-') + '-' + version + '.tgz') {
+      throw new Error('Invalid plugin archive path for ' + name)
+    }
+    const archive = join(directory, file)
+    if ('sha512-' + createHash('sha512').update(await readFile(archive)).digest('base64') !== integrity) {
+      throw new Error('Plugin archive digest mismatch for ' + name)
+    }
+    const manifest = packedManifest(archive)
+    if (manifest.name !== name || manifest.version !== version || manifest.publishConfig?.registry !== registry ||
+      manifest.publishConfig.access !== 'public' || manifest.publishConfig.tag !== 'latest' || manifest.private) {
+      throw new Error('Unexpected npm package identity or destination for ' + name)
+    }
+    manifests.push({ ...manifest, archive, integrity })
+  }
+  return publicationOrder(manifests)
+}
+
+/**
+ * Verify icon bytes and upload the DSH series catalog only after all icons are available.
+ * @param {object} track - Local catalog index and public series prefix.
+ * @param {object} store - Qiniu store for the production origin.
+ * @returns {Promise<void>} Resolves after public verification.
+ */
+export async function publishCatalog(track, store) {
+  if (store.base !== 'https://zerowall.chengxunkeji.cn') throw new Error('Unexpected plugin catalog origin')
+  const { plugins } = await read(track.index)
+  const icons = await catalogIcons(process.cwd(), plugins)
+  for (const [name, bytes] of icons) {
+    const asset = { path: join('market', name), key: track.prefix + name }
+    if (!(await readFile(asset.path)).equals(bytes)) throw new Error('Catalog icon changed: ' + name)
+    await store.upload(asset, false)
+    await store.verify(asset)
+  }
+  const asset = { path: track.index, key: track.prefix + 'plugins.json', cacheControl: 'public,max-age=60,must-revalidate' }
+  await store.upload(asset, true)
+  await store.refresh([asset.key])
+  await store.verify(asset)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const operation = process.argv[2]
+  const host = await read('apps/desktop-host/package.json')
+  const track = pluginReleaseTrack(host.version)
+  const archives = await validatedArchives(resolve('.artifacts/zerowall-npm'), host)
+  if (operation === 'check') {
+    console.log('Verified publication order:', archives.map(item => item.name).join(', '))
+  } else if (operation === 'npm') {
+    await publishRegistry(archives, track.tag)
+  } else if (operation === 'catalog') {
+    const report = await read('.artifacts/zerowall-npm/registry-validation.json')
+    verifyPluginInventory(report.packages, host)
+    const store = await openQiniuStore(process.env)
+    await publishCatalog(track, store)
+    await verifyPublishedPlugins(store.base + '/' + track.prefix + 'plugins.json', host, archives)
+  } else {
+    throw new Error('Expected check, npm or catalog')
+  }
+}

@@ -57,7 +57,11 @@ pnpm run zerowall:verify-formal
 <a id="publish"></a>
 ## 发布
 
-发布需要对 `@zerowall` 有写权限的 npm 账号。scope 检查被拒绝不能改用其他 scope。将验证后的依赖归档先发布到 `latest`，再发布消费者，最后发布 Science。9.1 包元数据不再暴露 `preview` profile 或 `next` 发布标签。在隔离配置中从 npm 回装清单指定的精确版本，重复启动、配置和工作流检查后再更新 Desktop 或提升 9.1 正式更新源。递增版本，不覆盖已发布归档。
+在 `main` 上运行 `zerowall-release.yml` 的 `plugins` 操作，可以独立发布插件。`main` 的最新提交修改[插件发布请求](../../../distribution/npm-release.json)时也会触发该操作。填写已成功构建 Windows 和 Linux 的运行编号、对应提交、桌面版本和 Science 版本。两份通过本地测试的 Mac 安装包必须来自同一提交。工作流检查构建记录，如果此后应用代码有变化则停止。
+
+`zerowall-production` 环境需要向 `@zerowall` 发布包和管理版本标签的权限。可为此工作流配置 npm 可信发布，或使用环境中的 `NPM_TOKEN`。任务校验全部归档摘要、安装版本和版本冲突，先发布依赖，再发布使用这些依赖的包。所有包在 DSH 系列标签上通过验证后才更新 `latest`。中断后使用原始 `science-plugins` 归档重跑失败的任务。已发布的内容如有改动，必须递增版本。
+
+`pnpm run zerowall:isolated --registry` 从公开 npm 回装精确版本，逐个核对锁文件与归档摘要并导入 Host 入口。通过后才上传对应系列的插件目录和图标，并验证匿名访问。桌面更新入口和 GitHub Releases 保持不变。
 
 本地归档检查不代表 registry 发布、需登录工作流或 Windows 安装验收通过。原生客户端验收遵循 [Windows 交付指南](windows-delivery.zh.md)。
 

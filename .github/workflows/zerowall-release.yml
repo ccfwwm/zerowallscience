@@ -5,10 +5,10 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'Mac 包由本机准备。build 只构建 Windows 和 Linux，candidate 汇总四端，promote 更新正式入口，qiniu-9.3.1 仅发布本次安装包及更新文件。'
+        description: 'Mac 包由本机准备。build 只构建 Windows 和 Linux，plugins 只发布已核验的 npm 插件和目录，candidate 汇总四端，promote 更新正式入口，qiniu-9.3.1 仅发布本次安装包及更新文件。'
         type: choice
         required: true
-        options: [build, candidate, promote, qiniu-9.3.1]
+        options: [build, plugins, candidate, promote, qiniu-9.3.1]
         default: build
       candidate:
         description: 'candidate 操作创建的候选标签，promote 操作使用同一个标签。'
@@ -40,18 +40,46 @@ jobs:
     outputs:
       previous: ${{ steps.select.outputs.previous }}
       publisher: ${{ steps.select.outputs.publisher }}
+      plugins: ${{ steps.select.outputs.plugins }}
       source: ${{ steps.select.outputs.source }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 24
       - id: select
         env:
           GH_TOKEN: ${{ github.token }}
+          OPERATION: ${{ inputs.operation }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RC_TAG" == v9.3.1-rc.4 && "${{ inputs.operation }}" == candidate ]]; then
+          publisher_paths='^(distribution/(npm-release\.json|scripts/((publish-desktop|desktop-assets|isolated-release|(publish-plugins|local-mac-release|promotion-policy|qiniu-store|release-signing|stage-installers)(\.test)?)\.mjs|build-local-macos\.sh))|apps/desktop/scripts/zerowall-qiniu-store\.(mjs|d\.mts)|docs/developer/zerowall/(desktop-updates|npm-distribution)(\.md|\.zh\.md|\.i18n\.yaml)|\.github/workflows/zerowall-(release|stage)\.yml)$'
+          if [[ "$GITHUB_REF" == refs/heads/main ]] && {
+            [[ "$OPERATION" == plugins ]] ||
+            { [[ "$GITHUB_EVENT_NAME" == push ]] && git diff --name-only HEAD^ HEAD | grep -Fx 'distribution/npm-release.json'; }
+          }; then
+            request=distribution/npm-release.json
+            previous=$(jq -er '.run | select(type == "number" and . > 0 and . == floor)' "$request")
+            desktop=$(jq -er .version apps/desktop/package.json)
+            science=$(jq -er .version distribution/science/package.json)
+            source=$(jq -er --arg desktop "$desktop" --arg science "$science" 'select(.desktop == $desktop and .science == $science) | .commit | select(test("^[a-f0-9]{40}$"))' "$request")
+            git merge-base --is-ancestor "$source" HEAD
+            git diff --name-only "$source" HEAD > "$RUNNER_TEMP/plugin-changes"
+            if grep -Ev "$publisher_paths" "$RUNNER_TEMP/plugin-changes"; then
+              echo 'Application changed since the verified build'
+              exit 1
+            fi
+            run="repos/$GITHUB_REPOSITORY/actions/runs/$previous"
+            gh api "$run" | jq -e --arg sha "$source" --arg branch "build/zerowall-$desktop" '
+              .head_sha == $sha and (.head_branch == "main" or .head_branch == $branch) and
+              .path == ".github/workflows/zerowall-release.yml" and .conclusion == "success" and
+              (.event == "push" or .event == "workflow_dispatch")'
+            gh api "$run/jobs?per_page=100" | jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build (windows-2025, win-x64)", "build (ubuntu-24.04, linux-x64)"])'
+            gh api "$run/artifacts" | jq -e '[.artifacts[] | select(.expired == false) | .name] | contains(["python-win-x64","python-linux-x64"])'
+            printf 'plugins=true\npublisher=true\nprevious=%s\nsource=%s\n' "$previous" "$source" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RC_TAG" == v9.3.1-rc.4 && "$OPERATION" == candidate ]]; then
             source=f33999eb6eeba05e1c08abec5890ccb91e6d8569
             previous=52796323176
             run="repos/$GITHUB_REPOSITORY/actions/runs/$previous"
@@ -65,7 +93,7 @@ jobs:
           echo "source=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then exit 0; fi
           changes=$(git diff --name-only HEAD^ HEAD)
-          if ! grep -Ev '^(distribution/scripts/((publish-desktop|desktop-assets|(local-mac-release|promotion-policy|qiniu-store|release-signing|stage-installers)(\.test)?)\.mjs|build-local-macos\.sh)|apps/desktop/scripts/zerowall-qiniu-store\.(mjs|d\.mts)|docs/developer/zerowall/desktop-updates(\.md|\.zh\.md|\.i18n\.yaml)|\.github/workflows/zerowall-(release|stage)\.yml)$' <<< "$changes"; then
+          if ! grep -Ev "$publisher_paths" <<< "$changes"; then
             echo "publisher=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -86,7 +114,7 @@ jobs:
       - run: bash -n distribution/scripts/build-local-macos.sh
       - run: >-
           node --test distribution/scripts/stage-installers.test.mjs distribution/scripts/promotion-policy.test.mjs distribution/scripts/desktop-inventory.test.mjs
-          distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs distribution/scripts/release-signing.test.mjs
+          distribution/scripts/release-packages.test.mjs distribution/scripts/publish-plugins.test.mjs distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs distribution/scripts/release-signing.test.mjs
       - run: pnpm exec vitest run apps/desktop/tests/zerowall-stable.spec.ts apps/desktop/tests/zerowall-release.spec.ts apps/desktop/tests/signed-update-index.spec.ts
 
   build:
@@ -174,7 +202,7 @@ jobs:
 
   import-macos:
     needs: inputs
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'candidate'
+    if: github.ref == 'refs/heads/main' && (inputs.operation == 'candidate' || needs.inputs.outputs.plugins == 'true')
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -202,6 +230,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@v7.0.1
+        if: inputs.operation == 'candidate'
         with:
           name: science-${{ matrix.target }}
           path: ${{ env.LOCAL_FILES }}/science/
@@ -212,7 +241,7 @@ jobs:
   plugins:
     needs: [inputs, build, import-macos]
     if: >-
-      always() && !cancelled() && inputs.operation == 'candidate' &&
+      always() && !cancelled() && (inputs.operation == 'candidate' || needs.inputs.outputs.plugins == 'true') &&
       needs.inputs.result == 'success' && needs.import-macos.result == 'success' &&
       (needs.build.result == 'success' || (needs.inputs.outputs.previous != '' && needs.build.result == 'skipped'))
     permissions:
@@ -224,7 +253,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.inputs.outputs.source }}
+          ref: ${{ needs.inputs.outputs.plugins == 'true' && github.sha || needs.inputs.outputs.source }}
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: 24.22.3
@@ -252,9 +281,12 @@ jobs:
           name: python-linux-x64
           path: .artifacts/python-inputs/python-linux-x64
       - run: node distribution/scripts/assemble-python-assets.mjs
+      - run: node distribution/scripts/verify-formal-release.mjs
       - run: pnpm run zerowall:pack
       - run: node --test distribution/scripts/office-versions.test.mjs distribution/scripts/desktop-inventory.test.mjs
       - run: pnpm run zerowall:isolated
+      - if: needs.inputs.outputs.plugins == 'true'
+        run: node distribution/scripts/publish-plugins.mjs check
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: science-plugins
@@ -265,6 +297,57 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 21
+
+  publish-plugins:
+    needs: [inputs, publisher-tests, plugins]
+    if: >-
+      always() && !cancelled() && github.repository == 'ccfwwm/zerowallscience' &&
+      github.ref == 'refs/heads/main' && needs.inputs.outputs.plugins == 'true' &&
+      needs.publisher-tests.result == 'success' && needs.plugins.result == 'success'
+    environment: zerowall-production
+    concurrency: zerowall-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+          registry-url: https://registry.npmjs.org
+      - uses: pnpm/action-setup@v5.0.0
+      - run: npm install -g npm@11.21.3 --ignore-scripts
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          name: science-plugins
+          path: .artifacts/zerowall-npm
+      - run: node distribution/scripts/verify-formal-release.mjs
+      - name: Publish immutable npm packages and verify tags
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [[ -n "$NODE_AUTH_TOKEN" ]]; then
+            npm whoami --registry=https://registry.npmjs.org >/dev/null || echo 'Token check failed. Check npm trusted publishing or renew NPM_TOKEN.'
+          else
+            echo 'Using npm trusted publishing without a token.'
+          fi
+          node distribution/scripts/publish-plugins.mjs npm
+      - name: Reinstall exact public versions and verify digests
+        run: pnpm run zerowall:isolated --registry
+      - name: Publish the matching plugin catalog and verify anonymous access
+        env:
+          QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}
+          QINIU_SECRET_KEY: ${{ secrets.QINIU_SECRET_KEY }}
+          QINIU_REGION: ${{ vars.QINIU_REGION }}
+          QINIU_DOMAIN: ${{ vars.QINIU_DOMAIN }}
+          QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
+        run: node distribution/scripts/publish-plugins.mjs catalog
 
   qiniu:
     if: >-
@@ -393,7 +476,7 @@ jobs:
           path: .artifacts/release
       - run: >-
           node --test distribution/scripts/promotion-policy.test.mjs distribution/scripts/desktop-inventory.test.mjs
-          distribution/scripts/release-packages.test.mjs distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs distribution/scripts/release-signing.test.mjs
+          distribution/scripts/release-packages.test.mjs distribution/scripts/publish-plugins.test.mjs distribution/scripts/qiniu-store.test.mjs distribution/scripts/local-mac-release.test.mjs distribution/scripts/release-signing.test.mjs
       - name: Verify and publish immutable files
         env:
           GH_TOKEN: ${{ github.token }}
