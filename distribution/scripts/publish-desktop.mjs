@@ -2,15 +2,17 @@
 import { execFileSync } from 'node:child_process'
 import { createHash, sign, verify } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, stat, utimes, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { load } from 'js-yaml'
 import { stagePlatformFeeds, verifyMacFeed, verifyPluginInventory } from './desktop-inventory.mjs'
 import { releaseSigningKey } from './release-signing.mjs'
-import { candidateSource, promotionPolicy, verifyExpeditedRun } from './promotion-policy.mjs'
-import { publishCatalog, publishRegistry, validatedArchives } from './publish-plugins.mjs'
+import { candidateSource, promotionPolicy, reviewedInstallers, verifyExpeditedRun } from './promotion-policy.mjs'
+import { publishCatalog, publishRegistry, validatedArchives, verifyRegistry } from './publish-plugins.mjs'
 import { pluginReleaseTrack, verifyPublishedPlugins } from './release-packages.mjs'
 import { openQiniuStore } from '../../apps/desktop/scripts/zerowall-qiniu-store.mjs'
+import { loadZeroWallQiniuEnvironment } from '../../apps/desktop/scripts/publish-zerowall.ts'
 import { stageStableRelease, promoteStableRelease } from '../../apps/desktop/scripts/publish-zerowall-stable.ts'
 import { verifyDesktopUpdateIndex } from '../../apps/desktop/src/signed-update-index.ts'
 
@@ -19,6 +21,8 @@ const repo = 'ccfwwm/zerowallscience'
 const tag = env.RC_TAG
 const mode = env.OPERATION
 const direct = mode === 'qiniu-9.3.1'
+const staged = mode === 'release-9.3.2'
+const local = direct || staged
 const dir = resolve('.artifacts/release')
 const read = async path => JSON.parse(await readFile(path, 'utf8'))
 const { version } = await read('apps/desktop/package.json')
@@ -29,14 +33,17 @@ const stable = 'v' + version
 const trust = await read('apps/desktop/config/zerowall-resource-public-key.json')
 const targets = ['win-x64', 'linux-x64', 'mac-arm64', 'mac-x64']
 if (env.GITHUB_REPOSITORY !== repo || env.GITHUB_REF !== 'refs/heads/main' || env.GITHUB_EVENT_NAME !== 'workflow_dispatch'
-  || !(direct || ['candidate', 'promote'].includes(mode)) || !tag?.startsWith(stable + '-rc.') || !/^v9\.\d+\.\d+-rc\.[1-9]\d*$/.test(tag)) {
+  || !(local || ['candidate', 'promote'].includes(mode)) || !tag?.startsWith(stable + '-rc.') || !/^v9\.\d+\.\d+-rc\.[1-9]\d*$/.test(tag)) {
   throw new Error('Expected the main-branch release workflow and a matching release candidate')
 }
 const verifiedSources = new Map()
-const store = await openQiniuStore(env, verifiedSources)
+const settings = staged ? await loadZeroWallQiniuEnvironment({
+  ZEROWALL_QINIU_ENV_FILE: await realpath(env.PUBLISH_SETTINGS), QINIU_REQUEST_TIMEOUT_MS: env.QINIU_REQUEST_TIMEOUT_MS,
+}) : env
+const store = await openQiniuStore(settings, verifiedSources)
 if (store.base !== 'https://zerowall.chengxunkeji.cn') throw new Error('Unexpected release origin')
 const gh = (...args) => execFileSync('gh', ['release', ...args, '--repo', repo], { encoding: 'utf8' })
-const api = path => JSON.parse(execFileSync('gh', ['api', 'repos/' + repo + '/' + path], { encoding: 'utf8' }))
+const api = path => JSON.parse(execFileSync('gh', ['api', 'repos/' + repo + '/' + path], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }))
 const signed = payload => ({ keyId: trust.keyId, payload, signature: sign(null, Buffer.from(JSON.stringify(payload)), key).toString('base64') })
 const file = name => join(dir, name)
 async function digest(name, algorithm = 'sha256', format = 'hex') {
@@ -51,36 +58,54 @@ async function upload(name, key, mutable = false) {
   if (mutable) await store.refresh([key])
   await store.verify(asset)
 }
-async function githubRelease(id, names, preview) {
+async function githubRelease(id, names, preview, draftOnly = false) {
   const notes = 'ZeroWall Science ' + version + (preview ? ' 候选版' : '') +
     '\n\n' + releaseNotes
-  const existing = expedited && JSON.parse(gh('list', '--limit', '100', '--json', 'tagName')).some(row => row.tagName === id)
-    ? JSON.parse(gh('view', id, '--json', 'assets,targetCommitish,isDraft,isPrerelease')) : undefined
+  const findRelease = () => api('releases?per_page=100').find(row => row.tag_name === id)
+  const existing = expedited || staged ? findRelease() : undefined
   if (existing) {
-    if (existing.targetCommitish !== sourceCommit || existing.isPrerelease !== preview
-      || (!existing.isDraft && api('commits/' + id).sha !== sourceCommit)) throw new Error('Conflicting GitHub release ' + id)
+    if (existing.target_commitish !== sourceCommit || existing.prerelease !== preview
+      || (!existing.draft && api('commits/' + id).sha !== sourceCommit)) throw new Error('Conflicting GitHub release ' + id)
   } else {
     gh('create', id, '--target', sourceCommit, '--draft', '--title', 'ZeroWall Science ' + id, '--notes', notes,
       ...(preview ? ['--prerelease'] : []))
   }
-  for (const name of names) {
-    const prior = existing?.assets.find(asset => asset.name === name)
-    if (prior && prior.digest !== 'sha256:' + await digest(name)) throw new Error('Conflicting release asset ' + name)
-    if (!prior && existing?.isDraft === false) throw new Error('Missing published asset ' + name)
-    if (!prior) gh('upload', id, file(name))
+  const hashes = new Map()
+  for (const name of names) hashes.set(name, 'sha256:' + await digest(name))
+  let assets = existing?.assets ?? []
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const pending = []
+    for (const [name, hash] of hashes) {
+      const prior = assets.find(asset => asset.name === name)
+      if (prior && prior.digest !== hash) throw new Error('Conflicting release asset ' + name)
+      if (!prior && existing?.draft === false) throw new Error('Missing published asset ' + name)
+      if (!prior) pending.push(name)
+    }
+    if (!pending.length) break
+    console.log('Uploading ' + pending.length + ' GitHub release assets for ' + id)
+    try {
+      gh('upload', id, ...pending.map(file))
+    } catch (error) {
+      if (attempt === 4) throw error
+      await delay(5000 * attempt)
+    }
+    assets = findRelease().assets
   }
-  const assets = JSON.parse(gh('view', id, '--json', 'assets')).assets
-  for (const name of names) {
-    if (assets.find(asset => asset.name === name)?.digest !== 'sha256:' + await digest(name)) throw new Error('GitHub digest mismatch ' + name)
+  for (const [name, hash] of hashes) {
+    if (assets.find(asset => asset.name === name)?.digest !== hash) throw new Error('GitHub digest mismatch ' + name)
   }
-  if (existing?.isDraft === false) return
-  gh('edit', id, '--draft=false', ...(preview ? ['--prerelease'] : ['--latest']))
+  if (draftOnly) return
+  if (staged && assets.some(asset => !hashes.has(asset.name))) throw new Error('Unexpected GitHub release assets')
+  if (existing?.draft !== false) gh('edit', id, '--draft=false', ...(preview ? ['--prerelease'] : ['--latest']))
+  if (api('commits/' + id).sha !== sourceCommit) throw new Error('Published tag does not match the verified build')
 }
 const candidatePrefix = 'candidates/' + tag + '/'
 const manifest = 'release-index.json'
 await mkdir(dir, { recursive: true })
 const release = mode === 'promote' ? JSON.parse(gh('view', tag, '--json', 'isDraft,isPrerelease,publishedAt')) : undefined
-const { commit: sourceCommit, runId } = release ? promotionPolicy(version, tag, env.GITHUB_SHA, release) : candidateSource(version, tag, env.GITHUB_SHA)
+const build = staged ? env.BUILD_COMMIT : env.GITHUB_SHA
+const { commit: sourceCommit, runId } = release ? promotionPolicy(version, tag, build, release) : candidateSource(version, tag, build)
+if (staged && (!/^[0-9a-f]{40}$/.test(build) || env.GITHUB_JOB !== 'release-staged')) throw new Error('Missing verified build')
 const expedited = runId !== undefined
 if (direct && !expedited) throw new Error('Direct publication is restricted to the approved 9.3.1 build')
 if (!release && sourceCommit !== env.BUILD_COMMIT) throw new Error('Unexpected source revision for the candidate')
@@ -109,7 +134,7 @@ if (release && !expedited) {
 }
 const installer = target => 'zerowall-science-' + version + '-' + target + (target === 'win-x64' ? '.exe' : '.AppImage')
 const archives = direct ? [] : (await read(file('manifest.json'))).packages
-if (direct) {
+if (local) {
   const dates = await Promise.all(['mac-arm64', 'mac-x64'].map(async target =>
     Date.parse(load(await readFile(file('stable-' + target + '.yml'), 'utf8')).releaseDate)))
   const built = new Date(Math.max(...dates))
@@ -129,7 +154,8 @@ for (const target of targets) {
   const info = await read(file(target + '.json'))
   if (info.target !== target || info.commit !== sourceCommit || info.version !== version || info.dsh !== dsh
     || !Number.isInteger(info.hostProtocol) || !/^\d+$/.test(info.abi) || !Object.keys(info.plugins).length) throw new Error('Invalid ' + target)
-  if (direct) verifyPluginInventory(Object.entries(info.plugins).filter(([name]) => name.startsWith('@zerowall/'))
+  if (staged && info.preview !== false) throw new Error('Preview installer cannot be promoted')
+  if (local) verifyPluginInventory(Object.entries(info.plugins).filter(([name]) => name.startsWith('@zerowall/'))
     .map(([name, version]) => ({ name, version })), host)
   inventory.set(target, info)
   if (target.startsWith('mac-')) {
@@ -169,6 +195,10 @@ async function stageDownloadsOnly() {
 }
 
 async function signingKey() {
+  if (staged) {
+    if (settings.ZEROWALL_RESOURCE_KEY_ID !== trust.keyId) throw new Error('Unexpected local signing identity')
+    return releaseSigningKey(await readFile(settings.ZEROWALL_RESOURCE_PRIVATE_KEY_FILE, 'utf8'), trust.publicKey)
+  }
   try { return releaseSigningKey(env.ZEROWALL_APP_UPDATE_PRIVATE_KEY, trust.publicKey) } catch (error) {
     if (direct) {
       console.log('Signing unavailable. Staging qualified immutable files only.')
@@ -180,10 +210,25 @@ async function signingKey() {
 
 const key = await signingKey()
 const privateKey = key.export({ type: 'pkcs8', format: 'pem' })
-if (mode === 'candidate' || direct) {
+if (mode === 'candidate' || local) {
   const files = {}
   for (const name of names) files[name] = await digest(name)
-  const workflow = direct ? { runId, commit: sourceCommit } : { runId: Number(env.GITHUB_RUN_ID), commit: env.GITHUB_SHA }
+  let workflow = { runId: Number(env.GITHUB_RUN_ID), commit: env.GITHUB_SHA }
+  if (direct) workflow = { runId, commit: sourceCommit }
+  if (staged) {
+    const request = await read('distribution/npm-release.json')
+    const reviewed = reviewedInstallers({ version, tag, request, files })
+    workflow = { runId: request.run, commit: sourceCommit, archiveRun: request.archiveRun, archiveDigest: request.archiveDigest }
+    const track = pluginReleaseTrack(dsh)
+    await verifyRegistry(await validatedArchives(dir, host), track.tag)
+    await verifyPublishedPlugins(store.base + '/' + track.prefix + 'plugins.json', host, archives)
+    console.log('Verified reviewed installers, npm archives and public catalog')
+    for (const name of names) {
+      if (reviewed.includes(name) || name.endsWith('.zip') || name.endsWith('.zip.blockmap')) {
+        verifiedSources.set(file(name), 'candidates/' + version + '/' + sourceCommit + '/' + name)
+      }
+    }
+  }
   await writeFile(file(manifest), JSON.stringify(signed({ tag, commit: sourceCommit, files, workflow })) + '\n')
 }
 if (mode === 'candidate') {
@@ -201,18 +246,23 @@ if (mode === 'candidate') {
     const path = 'actions/runs/' + workflow.runId
     verifyExpeditedRun(api(path), api(path + '/jobs?filter=all&per_page=100').jobs, workflow)
   }
-  if (!direct) await store.verify({ path: file(manifest), key: candidatePrefix + manifest })
+  if (!local) await store.verify({ path: file(manifest), key: candidatePrefix + manifest })
   for (const name of names) {
     if (await digest(name) !== index.payload.files[name]) throw new Error('Candidate asset changed ' + name)
-    if (direct) continue
+    if (local) continue
     await store.verify({ path: file(name), key: candidatePrefix + name })
     verifiedSources.set(file(name), candidatePrefix + name)
+  }
+  if (staged) {
+    await checkStableVersion()
+    await githubRelease(stable, [...names, manifest], false, true)
+    console.log('Verified all signed draft assets for ' + stable)
   }
   const prefix = 'stable/releases/' + version + '/'
   const record = await stageStableRelease(file(installer('win-x64')), version, store, resolve('.artifacts/records'),
     { privateKey, keyId: trust.keyId }, undefined, releaseNotes)
   await upload(installer('linux-x64'), prefix + installer('linux-x64'))
-  if (direct) {
+  if (local) {
     await upload(manifest, prefix + manifest)
     for (const name of [installer('win-x64'), installer('win-x64') + '.blockmap', installer('linux-x64')]) {
       verifiedSources.set(file(name), prefix + name)
@@ -234,24 +284,31 @@ if (mode === 'candidate') {
   }
   pointers.push(...await stagePlatformDirectories(index.payload.files))
   const publishDesktop = () => githubRelease(stable, [...new Set([...names, manifest, ...pointers.map(([name]) => name)])], false)
-  async function switchDesktopFeeds() {
-    if (expedited) {
+  async function checkStableVersion() {
+    if (expedited || staged) {
+      const previous = staged ? '9.3.1' : '9.3.0'
       const current = await fetch(store.base + '/stable/releases/latest.json?check=' + Date.now(),
         { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30_000) })
-      if (!current.ok || !['9.3.0', version].includes((await current.json()).version)) {
+      if (!current.ok || ![previous, version].includes((await current.json()).version)) {
         throw new Error('Unexpected stable version before expedited promotion')
       }
     }
+  }
+  async function switchDesktopFeeds() {
+    await checkStableVersion()
     for (const [name, path] of pointers) await upload(name, path, true)
     await promoteStableRelease(record, store)
     console.log('Verified all ten stable and newui feeds for ' + version)
   }
   const track = pluginReleaseTrack(dsh)
-  if (!direct) {
+  if (!local) {
     await publishRegistry(await validatedArchives(dir, host), track.tag)
     await publishCatalog(track, store)
   }
   await verifyPublishedPlugins(store.base + '/' + track.prefix + 'plugins.json', host, archives)
-  if (!direct) await publishDesktop()
+  if (!direct) {
+    await checkStableVersion()
+    await publishDesktop()
+  }
   await switchDesktopFeeds()
 }

@@ -5,10 +5,10 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'Mac 包由本机准备。build 只构建 Windows 和 Linux，plugins 只发布已核验的 npm 插件和目录，candidate 汇总四端，promote 更新正式入口，qiniu-9.3.1 仅发布本次安装包及更新文件。'
+        description: 'Mac 包由本机准备。build 只构建 Windows 和 Linux，plugins 只发布已核验的 npm 插件和目录，candidate 汇总四端，promote 更新正式入口，release-9.3.2 使用已验收的安装包发布 GitHub 和七牛，qiniu-9.3.1 仅发布七牛。'
         type: choice
         required: true
-        options: [build, plugins, candidate, promote, qiniu-9.3.1]
+        options: [build, plugins, candidate, promote, release-9.3.2, qiniu-9.3.1]
         default: build
       candidate:
         description: 'candidate 操作创建的候选标签，promote 操作使用同一个标签。'
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: zerowall-${{ (inputs.operation == 'promote' || inputs.operation == 'qiniu-9.3.1') && 'production' || (github.event_name == 'push' && 'installer-verification' || github.ref) }}
+  group: zerowall-${{ (inputs.operation == 'promote' || inputs.operation == 'release-9.3.2' || inputs.operation == 'qiniu-9.3.1') && 'production' || (github.event_name == 'push' && 'installer-verification' || github.ref) }}
   cancel-in-progress: false
 env:
   DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
@@ -65,7 +65,7 @@ jobs:
             requested_run=$(jq -cer '[.run, .revision // 1]' "$request")
             if [[ "$requested_run" != "$prior_run" ]]; then OPERATION=plugins; fi
           fi
-          if [[ "$OPERATION" == plugins ]]; then
+          if [[ "$OPERATION" == plugins || "$OPERATION" == release-9.3.2 ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]]
             desktop=$(jq -er .version apps/desktop/package.json)
             science=$(jq -er .version distribution/science/package.json)
@@ -113,7 +113,15 @@ jobs:
               gh api "$run/jobs?per_page=100" | jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build (windows-2025, win-x64)", "build (ubuntu-24.04, linux-x64)"])'
               gh api "$run/artifacts" | jq -e '[.artifacts[] | select(.expired == false) | .name] | contains(["python-win-x64","python-linux-x64"])'
             fi
-            printf 'plugins=true\npublisher=true\nprevious=%s\nsource=%s\n' "$previous" "$source" >> "$GITHUB_OUTPUT"
+            if [[ "$OPERATION" == release-9.3.2 ]]; then
+              [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RC_TAG" == v9.3.2-rc.1 ]]
+              [[ "$previous" == 53016379206 && "$archives" == 53109301774 ]]
+              gh api "$run/jobs?per_page=100" | jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build (windows-2025, win-x64)", "build (ubuntu-24.04, linux-x64)"])'
+              gh api "$run/artifacts" | jq -e '[.artifacts[] | select(.expired == false) | .name] | contains(["science-win-x64","science-linux-x64"])'
+            else
+              echo "plugins=true" >> "$GITHUB_OUTPUT"
+            fi
+            printf 'publisher=true\nprevious=%s\nsource=%s\n' "$previous" "$source" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RC_TAG" == v9.3.1-rc.4 && "$OPERATION" == candidate ]]; then
@@ -388,6 +396,71 @@ jobs:
           QINIU_DOMAIN: ${{ vars.QINIU_DOMAIN }}
           QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
         run: node distribution/scripts/publish-plugins.mjs catalog
+
+  release-staged:
+    needs: [inputs, publisher-tests]
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'ccfwwm/zerowallscience' &&
+      github.ref == 'refs/heads/main' && inputs.operation == 'release-9.3.2' && inputs.candidate == 'v9.3.2-rc.1' &&
+      needs.inputs.outputs.previous == '53016379206' && needs.inputs.outputs.archives == '53109301774'
+    environment: zerowall-production
+    runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]
+    timeout-minutes: 240
+    permissions:
+      actions: read
+      contents: write
+    env:
+      BUILD_COMMIT: ${{ needs.inputs.outputs.source }}
+      https_proxy: http://127.0.0.1:7897
+      http_proxy: http://127.0.0.1:7897
+      no_proxy: localhost,127.0.0.1,::1,zerowall.chengxunkeji.cn,.qiniu.com,.qiniup.com
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+      - uses: pnpm/action-setup@v5.0.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir "$HOME/Library/pnpm/store"
+      - name: Verify local Mac receipts and release tools
+        run: |
+          set -euo pipefail
+          local_dir="$HOME/dsh-ci/local-releases/$BUILD_COMMIT"
+          test -x "$local_dir/publisher/gh"
+          test -r "$local_dir/publisher/settings"
+          mkdir -p .artifacts/release
+          for target in mac-arm64 mac-x64; do
+            node distribution/scripts/local-mac-release.mjs verify "$target" "$BUILD_COMMIT"
+            cp -c "$local_dir/$target/files/science/"* .artifacts/release/
+          done
+          echo "$local_dir/publisher" >> "$GITHUB_PATH"
+          echo "PUBLISH_SETTINGS=$local_dir/publisher/settings" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ needs.inputs.outputs.previous }}
+          github-token: ${{ github.token }}
+          name: science-win-x64
+          path: .artifacts/release
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ needs.inputs.outputs.previous }}
+          github-token: ${{ github.token }}
+          name: science-linux-x64
+          path: .artifacts/release
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ needs.inputs.outputs.archives }}
+          github-token: ${{ github.token }}
+          name: science-plugins
+          path: .artifacts/release
+      - name: Sign locally and publish verified installers and update feeds
+        env:
+          OPERATION: ${{ inputs.operation }}
+          GH_TOKEN: ${{ github.token }}
+          NODE_USE_ENV_PROXY: '1'
+          QINIU_REQUEST_TIMEOUT_MS: '900000'
+        run: node --import tsx distribution/scripts/publish-desktop.mjs
 
   qiniu:
     if: >-

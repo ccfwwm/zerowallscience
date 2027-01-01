@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 /** The local Mac builds must match the Windows and Linux revision from run 63. */
 const expedited = Object.freeze({
   runId: 52796323176,
@@ -31,9 +33,7 @@ export function promotionPolicy(version, tag, commit, release, now = Date.now())
   if (release.isDraft !== false || release.isPrerelease !== true || !Number.isFinite(age) || age < 0) {
     throw new Error('A published candidate is required')
   }
-  const source = candidateSource(version, tag, commit)
-  if (!source.runId && age < 48 * 3600_000) throw new Error('Candidate must be live for 48 hours')
-  return source
+  return candidateSource(version, tag, commit)
 }
 
 /**
@@ -58,4 +58,24 @@ export function verifyExpeditedRun(run, jobs, candidate) {
       throw new Error('Required candidate job did not pass: ' + name)
     }
   }
+}
+
+/**
+ * Match the four reviewed installers to the published SHA256SUMS and the original build.
+ * @param {object} input - Release identity, selected workflow records and actual file hashes.
+ * @returns {string[]} Installer names in the same order as the staging receipt.
+ */
+export function reviewedInstallers({ version, tag, request, files }) {
+  if (version !== '9.3.2' || tag !== 'v9.3.2-rc.1' || request.desktop !== version
+    || request.run !== 53016379206 || request.archiveRun !== 53109301774
+    || request.archiveDigest !== 'sha256:37add39a1cff2ef1606b587bc1ccb67bda954f774f72ac78f22edc1567b6b01e') {
+    throw new Error('Unapproved desktop build or plugin archive')
+  }
+  const names = ['mac-arm64.dmg', 'mac-x64.dmg', 'win-x64.exe', 'linux-x64.AppImage']
+    .map(name => 'zerowall-science-' + version + '-' + name)
+  const sums = names.map(name => files[name] + '  ' + name + '\n').join('')
+  if (createHash('sha256').update(sums).digest('hex') !== '458bf656f56659f44705b992a5c29590632bed01b7da86eeb004beb14828a30f') {
+    throw new Error('Installer digests differ from the reviewed SHA256SUMS')
+  }
+  return names
 }

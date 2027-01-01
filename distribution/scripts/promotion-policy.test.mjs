@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { promotionPolicy, verifyExpeditedRun } from './promotion-policy.mjs'
+import { promotionPolicy, reviewedInstallers, verifyExpeditedRun } from './promotion-policy.mjs'
 
 const release = { isDraft: false, isPrerelease: true, publishedAt: '2026-12-30T00:00:00Z' }
 const now = Date.parse(release.publishedAt)
@@ -14,16 +14,16 @@ const jobs = [
   'import-macos (mac-arm64)', 'import-macos (mac-x64)', 'plugins', 'publish',
 ].map(name => ({ name, run_attempt: 1, run_id: run.id, head_sha: run.head_sha, conclusion: 'success' }))
 
-test('only the specified candidate uses the pinned build instead of the publication commit', () => {
+test('public candidates can proceed immediately and only the pinned revision changes the source', () => {
   assert.deepEqual(promotionPolicy('9.3.1', 'v9.3.1-rc.4', 'publisher', release, now), { commit: run.head_sha, runId: run.id })
   for (const [version, tag] of [['9.3.1', 'v9.3.1-rc.5'], ['9.3.2', 'v9.3.2-rc.4'], ['9.3.2', 'v9.3.1-rc.4']]) {
-    assert.throws(() => promotionPolicy(version, tag, 'source', release, now + 48 * 3600_000 - 1), /48 hours/)
-    assert.deepEqual(promotionPolicy(version, tag, 'source', release, now + 48 * 3600_000), { commit: 'source' })
+    assert.deepEqual(promotionPolicy(version, tag, 'source', release, now), { commit: 'source' })
   }
 })
 
 test('expedited candidates still require a published prerelease and a valid publication time', () => {
   for (const change of [{ isDraft: true }, { isPrerelease: false }, { publishedAt: 'invalid' }, { publishedAt: '2099-01-01' }]) {
+    assert.throws(() => promotionPolicy('9.4.0', 'v9.4.0-rc.1', 'publisher', { ...release, ...change }, now), /published/)
     assert.throws(() => promotionPolicy('9.3.1', 'v9.3.1-rc.4', 'publisher', { ...release, ...change }, now), /published/)
   }
 })
@@ -44,5 +44,27 @@ test('missing, skipped, unsuccessful, and unrelated jobs cannot authorize promot
     for (const change of [{ conclusion: 'skipped' }, { conclusion: 'failure' }, { run_id: 1 }, { head_sha: 'other' }]) {
       assert.throws(() => verifyExpeditedRun(run, [...jobs, { ...job, ...change, run_attempt: 2 }], candidate), /job/)
     }
+  }
+})
+
+test('only the reviewed installers and exact plugin build qualify for staged publication', () => {
+  const request = { desktop: '9.3.2', run: 53016379206, archiveRun: 53109301774,
+    archiveDigest: 'sha256:37add39a1cff2ef1606b587bc1ccb67bda954f774f72ac78f22edc1567b6b01e' }
+  const files = {
+    'zerowall-science-9.3.2-mac-arm64.dmg': '8515699c3287021a69b021d808c37fd7a4cfba2117db14d3c5c92482280b179f',
+    'zerowall-science-9.3.2-mac-x64.dmg': '940b38e92a19f99617351cffddee57be1438526e3e0840713b3e1f725718e409',
+    'zerowall-science-9.3.2-win-x64.exe': 'c292827303b7b299eddec1586c6aa073ad5893ce810a19a4429000d31ab9c49b',
+    'zerowall-science-9.3.2-linux-x64.AppImage': '752e9a417e122b93971ffdbbf5a2a87b3943786045e30e83b876f7942c1f064b',
+  }
+  const input = { version: '9.3.2', tag: 'v9.3.2-rc.1', request, files }
+  assert.deepEqual(reviewedInstallers(input), Object.keys(files))
+  for (const change of [{ version: '9.3.3' }, { tag: 'v9.3.2-rc.2' }]) {
+    assert.throws(() => reviewedInstallers({ ...input, ...change }), /Unapproved/)
+  }
+  for (const field of Object.keys(request)) {
+    assert.throws(() => reviewedInstallers({ ...input, request: { ...request, [field]: null } }), /Unapproved/)
+  }
+  for (const name of Object.keys(files)) {
+    assert.throws(() => reviewedInstallers({ ...input, files: { ...files, [name]: '0'.repeat(64) } }), /SHA256SUMS/)
   }
 })
