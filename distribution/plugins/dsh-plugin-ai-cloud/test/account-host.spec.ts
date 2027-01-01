@@ -531,6 +531,7 @@ describe('AI Cloud account client', () => {
     const restored = await client.discoverModels(true)
     expect(restored.modelSync?.status).toBe('succeeded')
     expect(restored.models.map(row => row.groupId)).toEqual(['2'])
+    expect(secrets.values.has('zerowall.ai-cloud.group.1')).toBe(false)
     expect(restored.models.some(row => row.stale)).toBe(false)
     fetcher.mockClear()
     await client.discoverModels(true)
@@ -1335,4 +1336,44 @@ describe('AI Cloud account client', () => {
       id: 3, outTradeNo: '', status: 'PENDING', amount: 20, paymentType: 'wxpay',
     })
   })
+})
+
+it('checks mixed catalogs on restart with existing credentials and ignores disabled and duplicate routes', async () => {
+  const secrets = new MemorySecrets()
+  const baseUrl = 'https://code.aicodeme.xyz'
+  secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({
+    baseUrl, email: 'test@example.com', accessToken: 'fixture', balance: 1, currency: 'CNY', groupIds: ['1', '4'], models: [],
+  }))
+  secrets.values.set('zerowall.ai-cloud.group.4', 'revoked')
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith('/groups/available')) return json({ data: [
+      { id: 1, name: 'Mixed', rate_multiplier: 0.3, effective_rate_multiplier: 0.001 },
+      { id: 2, name: 'New' }, { id: 3, name: 'Unavailable', enabled: false }, { id: 4, name: 'Revoked' },
+    ] })
+    if (url.includes('/keys?')) return json({ data: [
+      { group_id: 1, key: 'old', status: 'disabled' }, { group_id: 1, key: 'available' },
+      { group_id: 4, key: 'revoked', status: 'revoked' },
+    ] })
+    if (url.endsWith('/v1/models') && new Headers(init?.headers).get('authorization') === 'Bearer available') return json({ data: [
+      { id: 'codex-fixture' }, { id: 'codex-fixture' }, { id: 'openai/codex-fixture' }, { id: 'anthropic/claude-fixture' }, { id: 'other' },
+      { id: 'gone', enabled: false }, { id: 'hidden', visible: false }, { id: 'foreign', group_id: 2 },
+    ] })
+    throw new Error('Unexpected request')
+  })
+  const client = new AiCloudClient({ secrets, fetch: fetcher, deferSync: true })
+  const catalog = await client.discoverModels(false, true)
+  expect(catalog.groups?.[0]?.rateMultiplier).toBe(0.001)
+  expect(secrets.values.has('zerowall.ai-cloud.group.4')).toBe(false)
+  expect(catalog.models.map(row => [row.modelId, row.providerId])).toEqual([
+    ['codex-fixture', 'zerowall-ai-cloud-1-responses'], ['openai/codex-fixture', 'zerowall-ai-cloud-1-responses'],
+    ['anthropic/claude-fixture', 'zerowall-ai-cloud-1-messages'], ['other', 'zerowall-ai-cloud-1-completions'],
+  ])
+  expect(catalog.modelSync?.groups.map(row => [row.groupId, row.status, row.count])).toEqual([
+    ['1', 'succeeded', 4], ['2', 'failed', 0], ['4', 'failed', 0],
+  ])
+  const restarted = new AiCloudClient({ secrets, fetch: fetcher, deferSync: true })
+  expect((await restarted.groupCatalog()).routes.map(row => row.providerId)).toEqual(catalog.models.map(row => row.providerId))
+  expect(fetcher).toHaveBeenCalledTimes(3)
+  expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true)
 })

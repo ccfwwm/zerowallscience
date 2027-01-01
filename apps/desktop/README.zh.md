@@ -49,7 +49,7 @@ Desktop 绑定 `127.0.0.1`，即 Electron 为就绪 URL 与 WebSocket 凭据过�
 
 Desktop 的本地原生目录流程打开绑定应用窗口的 Electron 文件夹对话框，并先恢复、显示和聚焦该窗口。并发请求共用一个对话框；取消不返回路径，失败后可以重试。普通 Web 使用 Host 选择器。浏览模式列出 Host 目录。Linux 缺少 zenity 或 kdialog 时，自动选择使用浏览模式，不使用 Electron 对话框。
 
-Desktop 在 `resources/runtime/primary-runtime/dependencies` 中携带独立 Node.js 和 pnpm。内置 Host 与工具共用一份只读 Node 可执行文件。Host 更新可选择自己的解释器，安装版 `dsh` CLI、Creator 和 Web 插件管理器仍使用工具 Node 执行 `pnpm/bin/pnpm.mjs`。只有包操作将私有启动器加到 PATH 中。
+Desktop 在 `resources/runtime/primary-runtime/dependencies` 中携带独立 Node.js 和 pnpm。开发启动默认从同一运行时加载 pnpm。内置 Host 与工具共用一份只读 Node 可执行文件。Host 更新可选择自己的解释器，安装版 `dsh` CLI、Creator 和 Web 插件管理器仍使用工具 Node 执行 `pnpm/bin/pnpm.mjs`。只有包操作将私有启动器加到 PATH 中。
 
 Platform 内嵌文档使用持久化 WebContentsView 分区，分区名由 Platform 来源和稳定账号 ID 的哈希决定。localStorage 中的页面偏好（包括已关闭的通知）在关闭视图和重启应用后保留；不同账号和来源使用独立存储。账号 ID 来自 Host 最近一次成功的资料读取；尚无该 ID 时，文档在一次性分区中打开，该分区不跨次保留偏好。打开持久分区会先清理 Cookie、文件系统、IndexedDB、Cache Storage、HTTP 与着色器缓存、Service Worker 及 HTTP 认证状态；一次性分区则清理其全部存储。关闭视图会销毁文档、移除请求拦截器并安排相同的清理，因此异常退出遗留的认证会在下一个文档加载前被清除。下次打开和应用退出都会等待该清理完成，更新安装也会在安装器接管退出前等待。清理失败会使该次打开失败，并在后续清理成功前阻止同一账号打开；其他账号不受影响。退出登录会销毁文档，但保留账号偏好供下次登录使用。同一凭证下账号 ID 迟到时，已以一次性分区打开的文档保持挂载；下次打开使用账号分区。Host 通过私有 Node IPC 发送账号凭证；账号 RPC 和 Harness 渲染进程不接收 token。Platform preload 在页面脚本执行前通过一次同步 IPC 读取主进程中已准备的凭证。它暴露 displayMode、同步的 getAuthToken() 和 getLocale() getter，以及返回取消订阅函数的 onLocaleChange(listener)。两个 getter 都只读取 preload 内存，不再调用 IPC。bootstrap 包含 Desktop 已解析的语言（`zh_CN` 或 `en_US`）；Settings 语言变更会更新 preload 缓存并通知已打开的 Platform 文档，无需重载。Platform 在首屏渲染前应用该语言，且不将其持久化为浏览器偏好。主进程处理器仅校验调用来源并读取内存，不等待 Host、磁盘或网络。可信页面初始化失败时保留内嵌模式，由 getter 抛错，避免回退到浏览器凭证。只有受控 Platform 页面中、位于所配置签发来源的主 frame 能完成初始化。退登、凭证替换、Host 关闭及视图关闭都会销毁文档。跨来源文档导航被阻止。请求新窗口的 HTTPS 链接在系统浏览器中打开，不携带内嵌会话或 token；其他协议及带 URL 凭证的链接被拒绝。原生视图占据 Account 功能返回栏下方的视口。
 
@@ -188,6 +188,8 @@ macOS 上自定义菜单保留 Electron 的标准 Window 菜单及应用隐藏�
 5. 共享管理器负责安装错误、激活和重启要求。即使 Host 无法启动，原生恢复仍可禁用第三方 bundle。
 
 [Web 插件 UI](../../packages/client/ui-plugin-manager/README.zh.md)负责管理界面。Desktop profile 初始化和恢复保留已安装插件文件。
+
+ZeroWall 桌面版使用 Web 包提供的四种 DSH 预设。智能体模式（`ptc`）仍为默认模式，可用代码编排多个工具。聊天模式（`chat`）支持联网搜索和阅读链接。传统模式（`standard`）由模型直接调用工具。极简模式（`minimal`）提供持续运行的终端、图片读取和上下文压缩。桌面端先应用这些默认值，再加载用户配置，保留手动选择和已安装的自定义模式。切换方式及历史记录的处理见[会话模式](../../packages/client/ui-agent-preset/README.zh.md#use-this-package)。
 
 Desktop 的致命故障通过原生恢复对话框提供退出、重启、禁用第三方插件并备份 profile patch 后重启，以及获取诊断报告。凭据文档被拒绝导致的启动失败则提供重置并重启、显示凭据文件、获取诊断报告和退出，不提供重启和插件操作。触发范围、报告位置与内容、近期操作记录和退出限制见[故障恢复与诊断](docs/diagnostics/README.zh.md)。
 

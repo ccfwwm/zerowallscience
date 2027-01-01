@@ -206,6 +206,34 @@ describe('Claude Code settings section', () => {
     await screen.findByRole('alert')
     expect(screen.queryByText('globalSettingsLoading')).toBeNull()
   })
+  it('does not recreate obsolete controls from an old native settings response', async () => {
+    renderSettings({
+      status: vi.fn(async () => installed), install: vi.fn(async () => installed),
+      rollback: vi.fn(async () => installed), uninstall: vi.fn(async () => installed),
+      settings: vi.fn(async () => ({ contextWindow: 500000, maxProcesses: 6 })),
+    })
+    expect((await screen.findByRole('alert')).textContent).toContain('unavailable')
+    expect(screen.queryByText('setting_contextWindow')).toBeNull()
+    expect(screen.queryByText('setting_maxProcesses')).toBeNull()
+  })
+
+  it('reads effective settings again when the approved Claude model changes', async () => {
+    const api = apiWithSettings({ settings: [] })
+    const panel = {
+      desktop: true, connected: true, outdatedAccount: false, collaboration: true,
+      codexInstalled: false, codexTarget: 'test', rollbackAvailable: false,
+      choices: [{ engine: 'claude' as const, model: 'claude-one', group: 'Science', id: 'id', approved: false }],
+    }
+    const assistants = {
+      load: async () => panel, account: vi.fn(), runtime: vi.fn(), prepareCodex: vi.fn(), collaborate: vi.fn(),
+      authorize: vi.fn(async () => ({ ...panel, choices: panel.choices.map(row => ({ ...row, approved: true })) })),
+    }
+    render(<ClaudeCodeSettingsSection {...({ t: (key: string) => key, ...api, assistants } as never)} />)
+    fireEvent.click(await screen.findByText('assistantAuth'))
+    await screen.findByText('assistantOn')
+    expect(assistants.authorize).toHaveBeenCalledWith('claude', 'id')
+    expect(api.globalSettings).toHaveBeenCalledTimes(2)
+  })
 })
 
 function apiWithSettings(initial: ClaudeGlobalSettingsView): ClaudeCodeSettingsApi {

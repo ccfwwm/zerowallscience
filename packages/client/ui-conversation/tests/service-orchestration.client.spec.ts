@@ -170,6 +170,26 @@ describe('ConversationController', () => {
     await b.runtime.dispose()
   })
 
+  it('keeps a draft and its attachments when a managed model needs authorization before sending', async () => {
+    const b = await bench()
+    const created = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:approval')
+    try {
+      b.runtime.ctx.on('conversation/model-control', () => () => Promise.resolve('Choose a model'))
+      const [attachment] = b.root.createDrafts(b.runtime.sessions.binding('s1')!.session.sessionId, [
+        new File([Uint8Array.of(1)], 'draft.png', { type: 'image/png' }),
+      ], INLINE_IMAGES)
+      if (!attachment) throw new Error('draft attachment missing')
+      b.shell.setDraft('keep me')
+      b.shell.addAttachments([attachment.id])
+      b.shell.submit()
+      await b.runtime.flush()
+      expect(b.prompt).not.toHaveBeenCalled()
+      expect(b.shell.snapshot).toMatchObject({ phase: 'plain', draft: 'keep me', attachmentIds: [attachment.id] })
+      expect(b.shell.notices.getSnapshot()).toMatchObject({ text: 'Choose a model' })
+      expect(b.root.resolveDraftAttachments([attachment.id])).toEqual([attachment])
+    } finally { created.mockRestore(); await b.runtime.dispose() }
+  })
+
   it('releases an unsettled send preview during structural Session teardown', async () => {
     const b = await bench()
     const created = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:detached')

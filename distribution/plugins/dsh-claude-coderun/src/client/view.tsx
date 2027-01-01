@@ -14,7 +14,8 @@ import { applyClaudeMarkdownTheme } from './upstream/markdown-theme.js'
 import { CLAUDE_NS, en, zh } from './locales.js'
 import { ClaudePermissionSelect } from './ClaudePermissionSelect.js'
 import type { ClaudePermissionView } from '../shared/types.js'
-import { AssistantSettings } from './AssistantSettings.js'
+import { AssistantSettings, type AssistantSettingsActions } from './AssistantSettings.js'
+import { registerAssistantModels } from './AssistantModelSelect.js'
 import type { AssistantEngine, AssistantPanel } from '../shared/types.js'
 import { registerCollaborationTasks } from './CollaborationTasks.js'
 import { registerClaudeStats } from './ClaudeStats.js'
@@ -38,7 +39,6 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('conversation.input.permission', () => ctx.slots.register({
     name: 'conversation.input.permission', priority: -20, locale: CLAUDE_NS,
     inject: (sessionId: SessionId) => ({
-      openAssistants: () => { ctx.emit('settings/open-section', 'zerowall-assistants') },
       loadPermission: () => unwrap(remote.permissionView(sessionId)),
       selectPermission: (value: string) => unwrap(remote.permissionSet(sessionId, value)),
     }),
@@ -49,13 +49,26 @@ export function apply(ctx: ClientContext): void {
     inject: (sessionId: SessionId) => ({ readTranscript: (turn: number, step: number) => unwrap(remote.readTranscript(sessionId, turn, step)) }),
   }, ClaudeTranscriptNode))
   void unwrap(remote.settingsGet()).then(settings => applyClaudeMarkdownTheme(settings.prose ?? 'plain')).catch(() => undefined)
-  const settingsApi: ClaudeCodeSettingsApi = {
+  const load = () => unwrap(remote.assistantPanel())
+  const account = () => { ctx.emit('settings/open-section', 'zerowall-account') }
+  const runtime = (engine?: AssistantEngine) => {
+    ctx.emit('settings/open-section', engine === 'codex' ? 'zerowall-codex' : engine === 'claude' ? 'zerowall-claude-code' : 'zerowall-assistants')
+  }
+  const authorize = registerAssistantModels(ctx, {
+    load, account, settings: runtime,
+    authorize: (engine, choice) => unwrap(remote.assistantAuthorize(engine, choice)),
+  })
+  const assistants: AssistantSettingsActions = {
+    load, account, runtime, authorize,
+    collaborate: enabled => unwrap(remote.assistantCollaborate(enabled)),
+    prepareCodex: rollback => unwrap(remote.prepareCodex(rollback)),
+  }
+  const settingsApi: ClaudeCodeSettingsApi & { assistants: AssistantSettingsActions } = {
+    assistants,
     status: async () => unwrap(remote.settingsStatus()),
     install: async () => unwrap(remote.settingsInstall()),
     rollback: async () => unwrap(remote.settingsRollback()),
     uninstall: async () => unwrap(remote.settingsUninstall()),
-    settings: async () => unwrap(remote.settingsGet()),
-    updateSettings: async input => unwrap(remote.settingsUpdate(input)),
     globalSettings: async () => unwrap(remote.settingsGlobalGet()),
     updateGlobalSettings: async changes => {
       const next = await unwrap(remote.settingsGlobalUpdate(changes))
@@ -72,18 +85,16 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
     name: 'plugins.bundle.config', key: '@zerowall/dsh-claude-coderun',
   }, ({ view }: PluginConfigViewProps) => view === 'page'
-    ? createElement(ClaudeCodeSettingsSection, { ...settingsApi, t: ctx.locale.bind(CLAUDE_NS) }) : null))
+    ? createElement(AssistantSettings, { ...assistants, t: ctx.locale.bind(CLAUDE_NS) }) : null))
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section', id: 'zerowall-assistants', order: 34, locale: CLAUDE_NS,
     label: () => ctx.locale.bind(CLAUDE_NS)('assistants'),
-    inject: () => ({
-      load: () => unwrap(remote.assistantPanel()),
-      authorize: (engine: AssistantEngine, choice: string) => unwrap(remote.assistantAuthorize(engine, choice)),
-      collaborate: (enabled: boolean) => unwrap(remote.assistantCollaborate(enabled)),
-      prepareCodex: (rollback: boolean) => unwrap(remote.prepareCodex(rollback)),
-      account: () => { ctx.emit('settings/open-section', 'zerowall-account') },
-      runtime: () => { ctx.emit('settings/open-section', 'zerowall-claude-code') },
-    }),
+    inject: () => assistants,
+  }, AssistantSettings))
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section', id: 'zerowall-codex', order: 36, locale: CLAUDE_NS,
+    label: () => ctx.locale.bind(CLAUDE_NS)('assistantCodex'),
+    inject: () => ({ ...assistants, engine: 'codex' as const }),
   }, AssistantSettings))
   registerCollaborationTasks(ctx)
 }

@@ -49,14 +49,14 @@ export function ManagedProviderCard({ surface, sync, choose, t }: Props) {
       {signedIn && <span>{t('account.modelCount', { count: rows.length })}</span>}
     </div>
     {signedIn && <>
-      {selection && <div className={css.providerMeta}>{t('account.currentDefault')} <strong>{selection.model}</strong>{selected && <RateBadge group={metadata.get(selected.groupId)} />}</div>}
+      {selection && <div className={css.providerMeta}>{t('account.currentDefault')} <strong>{selection.model}</strong>{selected && <><span>{metadata.get(selected.groupId)?.groupName ?? selected.groupName}</span><RateBadge group={metadata.get(selected.groupId)} /></>}</div>}
       <div className={css.providerActions}>
         <input type="search" className={css.cloudSearch} value={query} onChange={event => setQuery(event.target.value)} placeholder={t('account.modelsSearch')} aria-label={t('account.modelsSearch')} />
         <button className={css.secondary} disabled={pending || syncing} type="button" onClick={() => { setFailure(''); void sync().catch(() => setFailure(t('account.syncFailed'))) }}><RefreshCw size={15} className={syncing ? css.spin : undefined} />{t(syncing ? 'account.modelsSyncing' : 'account.modelsSync')}</button>
       </div>
       {(failure || syncError || partial) && <div className={css.error} role="alert">{failure || syncError || t('account.modelsSyncPartial')}</div>}
       {partial && <button type="button" className={css.secondary} onClick={() => surface.open('sync')}>{t('account.reviewFailures')}</button>}
-      {!syncing && (selected?.stale || !rows.some(row => row.kind === 'chat' && !row.stale)) && <p role="status">{t('account.missingModel')}</p>}
+      {!syncing && (selected?.stale || (selection?.provider.startsWith('zerowall-ai-cloud-') && !selected) || !rows.some(row => row.kind === 'chat' && !row.stale)) && <p role="status">{t('account.missingModel')}</p>}
       <div className={css.modelGroups}>{groups.map(({group, items}) =>
         <details className={css.modelGroup} key={group.groupId} open={!!search || group.groupId === selected?.groupId}>
           <summary><span className={css.groupHeading}>{group.groupName}</span><RateBadge group={group} /><small>{items.length}</small></summary>

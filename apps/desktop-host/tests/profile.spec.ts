@@ -1,9 +1,10 @@
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
-import { createRuntimeResolution } from '@deepseek-ai/dsh-app-boot'
-import { desktopMarketDefaults, loadDesktopProfile } from '../src/profile.ts'
+import { bundlePatchPaths, composeEntries, createRuntimeResolution, loadOverlayPatches, readProfileManifest, type ProfileLayer } from '@deepseek-ai/dsh-app-boot'
+import { desktopMarketDefaults, desktopModeDefaults, loadDesktopProfile } from '../src/profile.ts'
 
 const directories: string[] = []
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }) })
@@ -91,4 +92,47 @@ it('ships one market using live catalogs and reuses existing skill receipts', ()
     skillIndexUrl: 'https://zerowall.chengxunkeji.cn/stable/catalog/skills.json',
     skillReceiptDir: join('C:/isolated-home', 'zerowall-online-catalog'),
   } }])
+})
+
+function modeLayer(relative: string): ProfileLayer {
+  const packageDir = fileURLToPath(new URL('../../../' + relative, import.meta.url))
+  const manifest = readProfileManifest('dsh', packageDir)
+  if (!manifest.name || !manifest.dsh?.bundle) throw new Error('Missing mode bundle in ' + relative)
+  const patchPaths = bundlePatchPaths(packageDir, manifest.dsh.bundle)
+  return { packageName: manifest.name, packageDir, patchPaths, patches: patchPaths.flatMap(path => loadOverlayPatches('dsh', path)) }
+}
+
+it('offers all four installed DSH modes alongside the managed engines while preserving plugin declarations and user choices', () => {
+  const layers = ['packages/bundle/base', 'packages/bundle/web-app', 'distribution/science',
+    'distribution/plugins/dsh-claude-coderun'].map(modeLayer)
+  const bundles = layers.map(layer => layer.patches)
+  const defaults = desktopModeDefaults(layers)
+  const source = composeEntries(bundles)
+  const desktop = composeEntries([...bundles, defaults])
+  const config = (entries: typeof source, id: string) => entries.find(entry => entry.id === id)?.config as Record<string, unknown>
+  expect(config(desktop, 'agent-preset-registry')).toMatchObject({ default: 'ptc', legacyEnabled: true })
+  expect(config(desktop, 'ui-agent-preset')).toMatchObject({ chatEnabled: true })
+  expect(config(source, 'preset-minimal')).toHaveProperty('availability', 'hidden')
+  expect(config(desktop, 'preset-minimal')).not.toHaveProperty('availability')
+  expect(config(desktop, 'preset-standard')).toHaveProperty('availability', 'legacy')
+  for (const [row, id, tool] of [
+    ['preset-ptc', 'ptc', 'tool-registry-ptc'],
+    ['preset-chat', 'chat', 'tool-registry-native'],
+    ['preset-standard', 'standard', 'tool-fs'],
+    ['preset-minimal', 'minimal', 'persistent-shell'],
+    ['preset-claude', 'claude', 'persona'],
+    ['preset-zerowall-codex', 'codex', 'persona'],
+  ] as const) {
+    const mode = config(desktop, row)
+    expect(mode.id).toBe(id)
+    expect(mode.plugins).toEqual(config(source, row).plugins)
+    expect(mode.plugins).toContainEqual(expect.objectContaining({ id: tool }))
+  }
+  const saved = composeEntries([...bundles, defaults, [
+    { id: 'agent-preset-registry', config: { default: 'ptc', selectedDefault: 'codex', legacyEnabled: false } },
+    { id: 'ui-agent-preset', config: { chatEnabled: false } },
+  ]])
+  expect(config(saved, 'agent-preset-registry')).toMatchObject({ selectedDefault: 'codex', legacyEnabled: false })
+  expect(config(saved, 'ui-agent-preset')).toHaveProperty('chatEnabled', false)
+  expect(desktopModeDefaults([])).toEqual([])
 })

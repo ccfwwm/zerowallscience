@@ -267,3 +267,46 @@ it('blocks model grants between an account switch and the next catalog publicati
   await controller.update(defaultSnapshot, false)
   await expect(resolver.resolve(route('1'), 'gpt-6.2-sol')).resolves.toBe('fixture-key')
 })
+
+it('resolves mixed native assistant protocols and keeps a migrated Codex default in its original group', async () => {
+  const { ctx, controller, save } = defaultsFixture({ provider: 'zerowall-ai-cloud-4-completions', model: 'codex-fixture' })
+  const baseUrl = 'https://code.aicodeme.xyz'
+  const common = { groupId: '4', groupName: 'Same group', baseUrl }
+  const models = [
+    { ...common, providerId: route('4'), modelId: 'codex-fixture' },
+    { ...common, providerId: route('4'), modelId: 'openai/gpt-6.3-astra' },
+    { ...common, providerId: 'zerowall-ai-cloud-4-messages', modelId: 'anthropic/claude-fixture' },
+    { ...common, providerId: 'zerowall-ai-cloud-4-completions', modelId: 'other-fixture' },
+  ]
+  await controller.update({ ...defaultSnapshot, models }, false)
+  expect(save).toHaveBeenCalledExactlyOnceWith({ provider: route('4'), model: 'codex-fixture' })
+  const resolver: { resolve(provider: string, model: string): Promise<object | undefined> } = Reflect.get(ctx, 'zerowallMcpRouteResolver')
+  await expect(resolver.resolve(route('4'), 'codex-fixture')).resolves.toMatchObject({
+    api: 'openai-responses', baseUrl: baseUrl + '/v1', apiKey: 'fixture-key',
+  })
+  await expect(resolver.resolve('zerowall-ai-cloud-4-messages', 'anthropic/claude-fixture')).resolves.toMatchObject({
+    api: 'anthropic-messages', baseUrl, apiKey: 'fixture-key',
+  })
+  await expect(resolver.resolve(route('4'), 'other-fixture')).resolves.toBeUndefined()
+  await expect(resolver.resolve('zerowall-ai-cloud-4-completions', 'other-fixture')).resolves.toMatchObject({ api: 'openai-completions' })
+})
+
+it('keeps an explicit low-rate selection across restart and avoids silently switching a missing Claude default to GPT', async () => {
+  const snapshot: AiCloudAccountSnapshot = {
+    ...defaultSnapshot, modelSync: { checkedAt: '2026-12-01T00:00:00Z', status: 'succeeded', groups: [] },
+    groups: defaultSnapshot.groups?.map(row => row.groupId === '2' ? { ...row, rateMultiplier: 0.001 } : row),
+    models: [...defaultSnapshot.models, { ...defaultSnapshot.models[0]!, groupId: '2', groupName: 'Economy', providerId: route('2'), modelId: 'gpt-6.3-astra' }],
+  }
+  const first = defaultsFixture(nativeDefault)
+  await first.controller.update(snapshot)
+  await first.controller.choose(snapshot, '2', route('2'), 'gpt-6.3-astra')
+  const selected = first.ctx.agentDefaultModel.currentSelection()
+  expect(selected.provider).toBe(route('2'))
+  const restarted = defaultsFixture(selected)
+  await restarted.controller.update(snapshot, false)
+  await restarted.controller.update(snapshot, true)
+  expect(restarted.save).not.toHaveBeenCalled()
+  const missing = defaultsFixture({ provider: 'zerowall-ai-cloud-7-messages', model: 'claude-fixture' })
+  await missing.controller.update(snapshot, true)
+  expect(missing.save).not.toHaveBeenCalled()
+})

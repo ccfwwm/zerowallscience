@@ -28,6 +28,7 @@ vi.mock('@zerowall/dsh-plugin-ai-cloud/secrets', () => ({
   SecretBrokerClient: class { get = broker.get },
 }))
 
+import { CLAUDE_CODE_VERSION } from '../src/host/runtime.js'
 import { ClaudeCodeService } from '../src/host/index.js'
 
 function deferred<T>() {
@@ -76,13 +77,13 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 })
 })
 
-async function fixture(options: { account?: { identityRevision(): number; cached(): Promise<object> }; missing?: boolean; autoInstall?: boolean; installing?: Promise<void> } = {}) {
+async function fixture(options: { previousVersion?: string; installedVersion?: string; account?: { identityRevision(): number; cached(): Promise<object> }; missing?: boolean; autoInstall?: boolean; installing?: Promise<void> } = {}) {
   const configDir = join(directory, 'private-runtime', 'config')
   const cli = join(directory, 'private-runtime', 'versions', 'current', 'claude.js')
   const runtime = {
     configDir,
-    inspect: vi.fn(async () => ({ installed: true, version: '2.1.309', executablePath: cli, previousVersion: '2.1.309' })),
-    status: vi.fn(async () => ({ installed: true, version: '2.1.309', executablePath: cli, previousVersion: '2.1.309' })),
+    inspect: vi.fn(async () => ({ installed: true, version: options.installedVersion ?? CLAUDE_CODE_VERSION, executablePath: cli, previousVersion: options.previousVersion ?? '2.1.309' })),
+    status: vi.fn(async () => ({ installed: true, version: CLAUDE_CODE_VERSION, executablePath: cli, previousVersion: '2.1.309' })),
     getExecutablePath: vi.fn(async (): Promise<string | undefined> => cli),
     installOrUpdate: vi.fn(async () => undefined),
     rollback: vi.fn(async () => undefined),
@@ -93,7 +94,7 @@ async function fixture(options: { account?: { identityRevision(): number; cached
   }
   if (options.missing) {
     let installed = false
-    runtime.inspect.mockImplementation(async () => ({ installed, version: '2.1.309', executablePath: cli, previousVersion: '2.1.309' }))
+    runtime.inspect.mockImplementation(async () => ({ installed, version: CLAUDE_CODE_VERSION, executablePath: cli, previousVersion: '2.1.309' }))
     runtime.installOrUpdate.mockImplementation(async () => { await options.installing; installed = true })
     runtime.uninstall.mockImplementation(async () => { installed = false })
   }
@@ -237,6 +238,14 @@ async function fileContents(root: string): Promise<string[]> {
 }
 
 describe('Claude Code Host session boundary', () => {
+  it('updates the previous CLI on startup and respects an explicit rollback from the target', async () => {
+    const older = await fixture({ installedVersion: '2.1.352' })
+    await vi.waitFor(() => expect(older.runtime.installOrUpdate).toHaveBeenCalledOnce())
+    const rollback = await fixture({ installedVersion: '2.1.352', previousVersion: CLAUDE_CODE_VERSION })
+    await rollback.host.settingsStatus()
+    expect(rollback.runtime.installOrUpdate).not.toHaveBeenCalled()
+  })
+
   it('automatically prepares a missing CLI without account login and shares manual requests with startup', async () => {
     const installing = deferred<void>()
     const f = await fixture({ missing: true, installing: installing.promise })
@@ -491,6 +500,7 @@ describe('Claude Code Host session boundary', () => {
     expect(f.launches[0]?.env).toMatchObject({ ANTHROPIC_MODEL: claude.model, ANTHROPIC_BASE_URL: view.gatewayBaseUrl })
     expect(f.managedCredential).toHaveBeenCalledWith(claude.provider, claude.model)
     await expect(provider.start!(args)).rejects.toMatchObject({ code: 'ASSISTANT_BUSY' })
+    await expect(f.host.assistantAuthorize('claude', initial.choices.find(item => item.engine === 'claude')!.id)).rejects.toMatchObject({ code: 'ASSISTANT_BUSY' })
     await f.host.assistantCollaborate(false)
     expect(f.launches[0]?.signal.aborted).toBe(false)
     f.processes[0]!.finish([{ type: 'result', result: 'Reviewed', is_error: false }])
@@ -555,9 +565,15 @@ describe('Claude Code Host session boundary', () => {
     }
     const first = await run(['first'])
     expect(first).toContainEqual(expect.objectContaining({ type: 'usage', usage: expect.objectContaining({ inputTokens: 2 }) }))
+    routes.model = 'gpt-next'
+    view.models.push({ ...view.models[0]!, modelId: routes.model })
+    const second = (await f.host.assistantPanel()).choices.find(choice => choice.model === routes.model)!
+    expect(second.routeId).toBe(panel.choices[0]!.routeId)
+    await f.host.assistantAuthorize('codex', second.id)
     expect((await run(['first', 'second'])).at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
     expect(calls.filter(name => name.startsWith('thread/'))).toEqual(['thread/start', 'thread/resume'])
     expect(sent[1]).toBe('second')
+    expect(f.launches[1]?.env.ZEROWALL_CODEX_KEY).toBe('host-only-key-for-gpt-next-1234567890')
     expect(f.launches[0]?.env.ZEROWALL_CODEX_KEY).toBe('host-only-key-for-gpt-test-1234567890')
     expect(JSON.stringify(agent.session.snapshotEvents())).not.toContain('host-only-key')
     view.email = 'another@example.test'
@@ -823,7 +839,7 @@ describe('Claude Code Host session boundary', () => {
 
   it('keeps status/read passive and only installs, rolls back or removes on explicit calls', async () => {
     const f = await fixture(), agent = await f.agent('install')
-    expect(await f.host.status(agent)).toEqual({ desktop: true, installed: true, version: '2.1.309', executablePath: f.cli, rollbackAvailable: true, running: false, readiness: 'ready' })
+    expect(await f.host.status(agent)).toEqual({ desktop: true, installed: true, version: CLAUDE_CODE_VERSION, executablePath: f.cli, rollbackAvailable: true, running: false, readiness: 'ready' })
     expect(f.host.read(agent)).toBeNull()
     expect(f.runtime.installOrUpdate).not.toHaveBeenCalled()
     expect(f.runtime.rollback).not.toHaveBeenCalled()
@@ -910,7 +926,7 @@ describe('Claude Code Host session boundary', () => {
     expect(f.launches[0]?.argv.join(' ')).toContain('--session-id=')
     expect(f.processes[0]?.input()).toContain('preserve my route')
     f.runtime.getExecutablePath.mockResolvedValue(join(directory, 'different-runtime', 'claude.exe'))
-    f.runtime.inspect.mockResolvedValue({ installed: true, version: '2.1.309', executablePath: 'changed-runtime', previousVersion: '2.1.309' })
+    f.runtime.inspect.mockResolvedValue({ installed: true, version: CLAUDE_CODE_VERSION, executablePath: 'changed-runtime', previousVersion: '2.1.309' })
     expect((await f.host.status(agent)).executablePath).toBe('changed-runtime')
     expect(f.host.read(agent)?.executablePath).toBe(native)
     expect(JSON.stringify(f.host.read(agent))).not.toContain('host-only-route-secret')

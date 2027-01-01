@@ -330,7 +330,9 @@ export class ClaudeCodeService extends TypertRemoteService {
 
   @Remote
   async assistantAuthorize(engine: AssistantEngine, choice: string): Promise<AssistantPanel> {
+    if (choice && (engine === 'codex' ? this.codexRuns.size > 0 : this.anyRunning())) throw new AssistantError('ASSISTANT_BUSY')
     await this.assistantRoutes.authorize(engine, choice)
+    if (choice) return this.assistantPanel()
     if (engine === 'codex') {
       for (const controller of this.codexRuns.values()) controller.abort()
     } else {
@@ -437,7 +439,9 @@ export class ClaudeCodeService extends TypertRemoteService {
     const validate = () => { signal.throwIfAborted(); this.assistantRoutes.check('codex', grant, false) }
     validate()
     if (this.codexInstall) await this.codexInstall
-    if (!(await manager.inspect()).installed) {
+    const status = await manager.inspect()
+    const target = this.config.codexVersion ?? CODEX_VERSION
+    if (!status.installed || (this.config.autoInstall !== false && status.version !== target && status.previousVersion !== target)) {
       if (this.config.autoInstall === false) throw new CodexError('startup')
       await (this.codexInstall ?? this.prepareCodexRuntime(false))
     }
@@ -596,7 +600,9 @@ export class ClaudeCodeService extends TypertRemoteService {
   async settingsGlobalGet(): Promise<ClaudeGlobalSettingsView> {
     const native = await this.settingsGet()
     const outputStyles = await this.outputStyleOptions()
-    const activeModel = [...this.sessions.values()].map(state => state.turn?.view.model).find(Boolean) ?? 'claude'
+    await this.assistantRoutes.refresh()
+    const activeModel = this.assistantRoutes.selection('claude')?.model
+      ?? [...this.sessions.values()].find(state => state.turn?.view.running)?.turn?.view.model ?? 'claude'
     const configuredOverrides: NodeJS.ProcessEnv = { ...process.env }
     const environment = this.ctx.get('zerowallEnvironment') as { listVariables(): Promise<Array<{ name: string }>>; readVariable(name: string): Promise<string | undefined> }
     const overrideNames = new Set(['CLAUDE_CODE_MAX_CONTEXT_TOKENS', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_CODE_DISABLE_1M_CONTEXT', 'CLAUDE_CODE_PROMPT_CACHE_TTL', 'CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL', 'ENABLE_PROMPT_CACHING_1H', 'FORCE_PROMPT_CACHING_5M'])
@@ -612,7 +618,7 @@ export class ClaudeCodeService extends TypertRemoteService {
     return { settings: [
       select('outputStyle', native.outputStyle ?? 'Default', outputStyles, 'new-session'),
       select('permissionSelector', native.permissionSelector ?? 'plugin', CLAUDE_PERMISSION_SELECTORS.map(value => ({ value, label: value, source: 'built-in' as const })), 'immediate'),
-      select('permissionMode', native.permissionMode ?? 'auto', CLAUDE_PERMISSION_MODES.map(value => ({ value, label: value, source: 'built-in' as const })), 'new-session'),
+      select('permissionMode', native.permissionMode ?? 'acceptEdits', CLAUDE_PERMISSION_MODES.map(value => ({ value, label: value, source: 'built-in' as const })), 'new-session'),
       select('renderer', native.renderer ?? 'plugin', CLAUDE_RENDERERS.map(value => ({ value, label: value, source: 'built-in' as const })), 'next-turn'),
       select('prose', native.prose ?? 'plain', CLAUDE_PROSE_MODES.map(value => ({ value, label: value, source: 'built-in' as const })), 'immediate'),
       text('maxProcesses', String(native.maxProcesses ?? 4), 2, 'immediate'),
@@ -835,7 +841,15 @@ export class ClaudeCodeService extends TypertRemoteService {
       this.runtimeDiagnostic = undefined
       const runtime = this.runtime()
       if (!force) {
-        try { if ((await runtime.inspect()).installed) { this.readiness = 'ready'; return } }
+        try {
+          const status = await runtime.inspect()
+          const target = this.config.version ?? CLAUDE_CODE_VERSION
+          // Preserve an explicit rollback until the application selects a newer target.
+          if (status.installed && (status.version === target || status.previousVersion === target || this.config.autoInstall === false || this.autoSuppressed)) {
+            this.readiness = 'ready'
+            return
+          }
+        }
         catch (error) { if (this.installAbort.signal.aborted) throw error }
         if (this.config.autoInstall === false || this.autoSuppressed) throw new Error('Claude Code is not ready. Install it from plugin settings.')
       }
@@ -1045,8 +1059,9 @@ export class ClaudeCodeService extends TypertRemoteService {
         turn.view.permission = await this.permissionView(agent)
         const store = new ClaudeSessionBindings(runtime.configDir)
         const { binding, recovery } = await store.load(agent.id, cwd)
-        if (binding.grant && binding.grant !== grant?.grant) throw new AssistantError('ASSISTANT_HISTORY')
-        if (grant) binding.grant = grant.grant
+        if (binding.grant && binding.grant !== grant?.routeId && !grant?.legacyGrants.has(binding.grant)) throw new AssistantError('ASSISTANT_HISTORY')
+        if (grant && !binding.grant && binding.initialized) throw new AssistantError('ASSISTANT_HISTORY')
+        if (grant) binding.grant = grant.routeId
         turn.binding = binding; turn.bindingStore = store
         turn.view.nativeSessionId = binding.nativeId; turn.view.resumed = binding.initialized
         if (recovery) turn.view.message = recovery
@@ -1609,6 +1624,7 @@ export class ClaudeCodeService extends TypertRemoteService {
       if (output) output.append(`${output.snapshot() ? '\n\n' : ''}${message}`)
       return this.cliStateFor(agent)
     }
+    if (normalized === '/model') return appendNotice('请在输入框的模型菜单中选择 Claude Code 模型。')
     if (normalized === '/help') {
       const commands = turn?.commands ?? FALLBACK_COMMANDS
       return appendNotice(commands.map(command => `${command.name}${command.argumentHint ? ` ${command.argumentHint}` : ''}${command.description ? `  ${command.description}` : ''}`).join('\n'))
@@ -1676,6 +1692,7 @@ export class ClaudeCodeService extends TypertRemoteService {
   async cliSetModel(agent: Agent, model: string): Promise<ClaudeCliState> {
     if (typeof model !== 'string' || !/^[\w.:[\]-]{1,160}$/u.test(model)) throw new Error('Claude 模型标识无效。')
     const query = this.owner(agent).turn?.query
+    if (this.owner(agent).turn?.view.provider.startsWith('zerowall-ai-cloud-')) throw new AssistantError('ASSISTANT_AUTH')
     if (!query) throw new Error('当前没有可更新模型的 Claude 会话。')
     await query.setModel(model)
     return this.cliStateFor(agent)

@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-plugin-python",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "ZeroWall Science python domain plugin.",
   "repository": {
     "type": "git",
@@ -164,8 +164,8 @@
     "resources/runtime/skill-capabilities.json"
   ],
   "dependencies": {
-    "@zerowall/integrity-runtime": "0.3.0",
-    "@zerowall/research-store": "0.3.0",
+    "@zerowall/integrity-runtime": "0.3.1",
+    "@zerowall/research-store": "0.3.1",
     "yauzl": "3.4.0",
     "pend": "1.2.0",
     "react-dom": ">=19.3.1",
@@ -217,7 +217,7 @@
     "@deepseek-ai/dsh-client-ui-renderer": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-credentials": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-native-command": ">=0.4.1-alpha.1",
-    "@zerowall/dsh-plugin-environment": ">=0.3.0"
+    "@zerowall/dsh-plugin-environment": ">=0.3.1"
   },
   "devDependencies": {
     "typescript": "6.0.3",
@@ -270,7 +270,7 @@
     "@deepseek-ai/dsh-typert-generator": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-native-command": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-tool-registry-native": "0.4.1-alpha.1",
-    "@zerowall/dsh-plugin-environment": "0.3.0"
+    "@zerowall/dsh-plugin-environment": "0.3.1"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",

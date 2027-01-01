@@ -4,13 +4,13 @@
 
 ## 摘要
 
-插件内置 Anthropic Claude Agent SDK `0.3.352`。CLI 版本由独立配置管理。
+插件内置 Anthropic Claude Agent SDK `0.3.358`。CLI 版本由独立配置管理。
 
 登录 ZeroWall 后分别授权两个助手的分组，支持连续对话和单层协作。
 
 ## 使用
 
-在「设置 → 助手与协作」分别确认分组、模型和倍率，然后在会话模式中选择助手。优先显示已知倍率和助手专用分组，同类分组按倍率从低到高排列。可手选试用和免费分组。组内参考模型名称推荐。请求失败时不会自动切到其他分组。应用只在本机保存授权标识。切换账号、节点、分组、模型或倍率后需匹配对应授权。退出登录会清除授权。
+选择 Claude Code 或 Codex 后，在输入框旁确认分组、倍率和模型。两个助手在设置中各有独立页面。账号、节点、协议和倍率一致时，同组切换模型可继续对话。跨组请新建会话。优先显示已知倍率和助手专用分组，同类分组按倍率从低到高排列。可手选试用和免费分组。组内参考模型名称推荐。请求失败时不会自动切到其他分组。应用只在本机保存授权标识。切换账号、节点、分组、模型或倍率后需匹配对应授权。退出登录会清除授权。
 
 详细工作流及历史平台要求见[保留的迁移参考](migration-reference.md)。当前依赖版本以包清单为准。
 
@@ -20,7 +20,7 @@ Codex 默认使用独立目录中的 0.180.0，配置项为 `codexVersion` 和 `
 
 新建 Claude Code 会话时，主对话和 Claude 子代理的 Prompt Cache 默认保留 `5m`。两项设置均可选择 `5m`、`1h` 或 `auto`。保存后对新会话生效，外部 TTL 覆盖仍优先。
 
-运行准备使用 Desktop 提供的独立 Node 与 pnpm 路径，不使用个人 Claude 安装。安装脚本的 PATH 优先使用内置 Node 目录；隔离依赖采用扁平目录，缩短 Windows 安装脚本所在的路径。插件 Config 默认 `version: 2.1.352`、`registry: https://registry.npmmirror.com` 和 `autoInstall: true`。数据目录默认为 `DSH_HOME/zerowall/claude-code/runtime`，可通过 `runtimeRoot` 或 `ZEROWALL_CLAUDE_RUNTIME_ROOT` 覆盖。状态刷新只执行限时版本探测，不安装或移动激活指针。自动准备、手动安装和会话启动共享任务；候选失败保留有效版本。退出时取消并等待安装进程树结束；明确卸载会持久化禁止自动安装的状态，手动安装可恢复。
+自动准备时会更新旧版运行器。用户主动回退后，应用在目标版本变化前保留回退选择。运行准备使用 Desktop 提供的独立 Node 与 pnpm 路径，不使用个人 Claude 安装。安装脚本的 PATH 优先使用内置 Node 目录；隔离依赖采用扁平目录，缩短 Windows 安装脚本所在的路径。插件 Config 默认 `version: 2.1.358`、`registry: https://registry.npmmirror.com` 和 `autoInstall: true`。数据目录默认为 `DSH_HOME/zerowall/claude-code/runtime`，可通过 `runtimeRoot` 或 `ZEROWALL_CLAUDE_RUNTIME_ROOT` 覆盖。状态刷新只执行限时版本探测，不安装或移动激活指针。自动准备、手动安装和会话启动共享任务；候选失败保留有效版本。退出时取消并等待安装进程树结束；明确卸载会持久化禁止自动安装的状态，手动安装可恢复。
 
 ## 开发
 

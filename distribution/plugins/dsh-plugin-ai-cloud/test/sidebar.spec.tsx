@@ -68,7 +68,7 @@ describe('AI Cloud navigation', () => {
     await vi.waitFor(() => expect(snapshot().account).toEqual({ ...latestFunds, modelSync: latestDirectory.modelSync }))
     expect(remote.current).toHaveBeenCalledOnce()
     expect(remote.discoverModels).toHaveBeenCalledOnce()
-    expect(remote.discoverModels).toHaveBeenCalledWith()
+    expect(remote.discoverModels).toHaveBeenCalledWith(false, false)
     // Older Hosts have no failed-only parameter and would run a full discovery.
     await expect(actions.discoverModels(true)).rejects.toThrow('GROUP_RETRY_UNAVAILABLE')
     expect(remote.discoverModels).toHaveBeenCalledOnce()
@@ -83,4 +83,59 @@ describe('AI Cloud navigation', () => {
     expect(ctx.use).toHaveBeenCalledOnce()
     expect(ctx.use).toHaveBeenCalledWith(expect.objectContaining({ apply: applyAccount }))
   })
+})
+
+it('rechecks a restored empty directory after balance verification and follows the shared default across group changes', async () => {
+  const account: AiCloudAccountSnapshot = {
+    status: 'signedIn', email: 'user@example.test', gatewayBaseUrl: 'https://code.aicodeme.xyz',
+    supportsGroupCheck: true, models: [], lowBalance: false, balanceFreshness: 'stale',
+  }
+  let finish!: () => void
+  const checked = new Promise<void>(resolve => { finish = resolve })
+  const remote = {
+    cached: async () => ({ ok: true, value: account }),
+    current: vi.fn(async () => { await checked; return { ok: true, value: { ...account, balanceFreshness: 'current', balance: 10 } } }),
+    discoverModels: vi.fn(async () => ({ ok: true, value: { ...account, models: [{
+      providerId: 'zerowall-ai-cloud-1-responses', modelId: 'gpt-fixture', groupId: '1', groupName: 'Group 1', baseUrl: 'https://code.aicodeme.xyz',
+    }] } })),
+    hasSavedDefault: async () => ({ ok: true, value: false }),
+  }
+  let selected = { provider: 'zerowall-ai-cloud-1-responses', model: 'gpt-fixture', reasoningEffort: 'medium' }
+  let receive!: () => void
+  const models = {
+    catalogState: {
+      subscribe: (callback: () => void) => { receive = callback; return () => {} },
+      getSnapshot: () => ({ status: 'ready', value: { default: selected } }),
+    },
+    refreshCatalog: async () => { receive() },
+  }
+  let actions!: Actions
+  const ctx = {
+    effect: (factory: () => unknown) => factory(),
+    locale: { register: () => () => {}, bind: () => (key: string) => key },
+    slots: {
+      inject: (_name: string, factory: () => unknown) => factory(),
+      register: (entry: { name: string; id: string; inject(): Actions }) => {
+        if (entry.name === 'sidebar.footer.action' && entry.id === 'zerowall-ai-cloud') actions = entry.inject()
+        return () => {}
+      },
+    },
+    provide: vi.fn(), get: (name: string) => name === 'remote:zerowallAccount' ? remote : undefined, on: vi.fn(),
+    inject: (names: string[], action: (scope: object) => void) => {
+      if (names.length === 1 && names[0] === 'modelDirectories') action({ modelDirectories: models, effect: (factory: () => unknown) => factory() })
+    },
+  }
+  applyAccount(ctx as never)
+  await actions.getAccount()
+  expect(remote.discoverModels).not.toHaveBeenCalled()
+  finish()
+  await vi.waitFor(() => expect(actions.surface!.getSnapshot().account?.models).toHaveLength(1))
+  expect(remote.discoverModels).toHaveBeenCalledExactlyOnceWith(false, true)
+  const snapshot = () => actions.surface!.getSnapshot()
+  expect(snapshot().selection).toMatchObject(selected)
+  expect(snapshot().account?.balance).toBe(10)
+  selected = { ...selected, provider: 'zerowall-ai-cloud-2-responses', reasoningEffort: 'low' }
+  receive()
+  expect(snapshot().selection).toMatchObject(selected)
+  expect(remote.discoverModels).toHaveBeenCalledOnce()
 })

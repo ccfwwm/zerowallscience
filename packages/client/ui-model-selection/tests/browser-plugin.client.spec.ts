@@ -679,6 +679,24 @@ describe('ui-model-selection dual entry', () => {
     } finally { await scope.fiber.dispose(); await b.ctx.fiber.dispose() }
   })
 
+  it('withdraws /model and rejects stale choices while a dedicated picker controls this session', async () => {
+    const b = await bench()
+    b.mint('managed')
+    b.mint('ordinary')
+    try {
+      const options = await b.popup().options(projection('managed'), new AbortController().signal)
+      const release = b.ctx.on('conversation/model-control', session =>
+        session.sessionId === sid('managed') ? () => Promise.resolve(undefined) : undefined)
+      expect(b.contribution().available(projection('managed'))).toBe(false)
+      expect(b.contribution().available(projection('ordinary'))).toBe(true)
+      await expect(b.popup().options(projection('managed'), new AbortController().signal)).rejects.toThrow(zh['error.unavailable'])
+      await expect(b.popup().onSelect(options[0]!, projection('managed'))).rejects.toThrow(zh['error.unavailable'])
+      expect(b.calls.select).toBe(0)
+      release()
+      expect(b.contribution().available(projection('managed'))).toBe(true)
+    } finally { await b.ctx.fiber.dispose() }
+  })
+
   it.each(['one-shot', 'unknown'] as const)('withholds model entries from %s children', async (mode) => {
     const b = await bench()
     b.mint('child')
@@ -688,7 +706,7 @@ describe('ui-model-selection dual entry', () => {
     await expect(b.popup().options(
       projection('child'),
       new AbortController().signal,
-    )).rejects.toThrow(/unavailable for addressed subagent/)
+    )).rejects.toThrow(zh['error.unavailable'])
 
     const face = b.seat().inject!(sid('child'))
     expect(face.available).toBe(false)

@@ -1,23 +1,38 @@
+/** Shared model authorization cards and settings for the managed Codex runtime. */
 import { useEffect, useRef, useState } from 'react'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AssistantActions, AssistantEngine, AssistantPanel } from '../shared/types.js'
 import type { CLAUDE_NS } from './locales.js'
 import css from './AssistantSettings.module.css'
 
-export type AssistantSettingsProps = PropsLocale<typeof CLAUDE_NS> & InjectFace<AssistantActions & {
+/** Settings actions shared by the collaboration page and both assistant pages. */
+export type AssistantSettingsActions = AssistantActions & {
   account(): void
-  runtime(): void
+  runtime(engine?: AssistantEngine): void
+}
+
+export type AssistantSettingsProps = PropsLocale<typeof CLAUDE_NS> & InjectFace<AssistantSettingsActions & {
+  engine?: AssistantEngine
 }>
 
-/** The suggested route stays a draft until its exact group and rate have been approved. */
-export function AssistantSettings({ t, load, authorize, collaborate, prepareCodex, account, runtime }: AssistantSettingsProps) {
+/**
+ * Show the recommended model as a draft until its group and rate are confirmed.
+ * @param props - Current engine, translations, and Host operations.
+ * @returns The selected engine settings or the combined authorization page.
+ */
+export function AssistantSettings({ t, load, authorize, collaborate, prepareCodex, account, runtime, engine }: AssistantSettingsProps) {
   const [panel, setPanel] = useState<AssistantPanel>()
   const [draft, setDraft] = useState<Partial<Record<AssistantEngine, string>>>({})
+  const [pending, setPending] = useState<'assistantLoad' | 'assistantSaving' | 'assistantInstalling'>('assistantLoad')
   const [busy, setBusy] = useState(true)
   const [failed, setFailed] = useState(false)
   const revision = useRef(0)
-  const update = async (action: () => Promise<AssistantPanel>) => {
+  const mutation = useRef(false)
+  const update = async (action: () => Promise<AssistantPanel>, message: typeof pending = 'assistantSaving') => {
+    if (mutation.current) return
+    mutation.current = true
     const version = ++revision.current
+    setPending(message)
     setFailed(false)
     setBusy(true)
     try {
@@ -25,46 +40,56 @@ export function AssistantSettings({ t, load, authorize, collaborate, prepareCode
       if (version !== revision.current) return
       setPanel(next)
       setDraft({})
-    } catch (error) {
+    } catch {
       if (version === revision.current) { setPanel(undefined); setFailed(true) }
-    } finally { if (version === revision.current) setBusy(false) }
+    } finally {
+      if (version === revision.current) { mutation.current = false; setBusy(false) }
+    }
   }
   useEffect(() => {
-    void update(load)
-    return () => { ++revision.current }
+    void update(load, 'assistantLoad')
+    return () => { ++revision.current; mutation.current = false }
   }, [load])
-  return <section className={css.root} aria-busy={busy}>
+  const embedded = engine === 'claude'
+  const activeEngines: AssistantEngine[] = engine ? [engine] : ['claude', 'codex']
+  return <section className={embedded ? css.embedded : css.root} aria-busy={busy}>
     <header>
-      <div><h2>{t('assistants')}</h2><p>{t('assistantIntro')}</p></div>
-      <button disabled={busy} onClick={() => void update(load)}>{t('assistantRefresh')}</button>
+      <div>{embedded ? <h3>{t('assistantGroupModel')}</h3> : <>
+        <h2>{t(engine ? 'assistantCodex' : 'assistants')}</h2>
+        <p>{t(engine ? 'assistantCodexIntro' : 'assistantIntro')}</p>
+      </>}</div>
+      <button type="button" disabled={busy} onClick={() => void update(load, 'assistantLoad')}>{t('assistantRefresh')}</button>
     </header>
     {failed && <p role="alert">{t('assistantError')}</p>}
-    {busy && <p role="status">{t('assistantLoad')}</p>}
+    {busy && <p role="status">{t(pending)}</p>}
     {panel && <>
-      <label className={css.row}>
+      {!engine && <label className={css.row}>
         <span><strong>{t('assistantAuto')}</strong><span className={css.note}>{t('assistantAutoHint')}</span></span>
         <input type="checkbox" role="switch" checked={panel.collaboration} disabled={busy}
           onChange={event => { const value = event.currentTarget.checked; void update(() => collaborate(value)) }} />
-      </label>
+      </label>}
       {!panel.connected && <p>{t(panel.outdatedAccount ? 'assistantOld' : 'assistantConnect')}</p>}
       {panel.connected && <div className={css.list}>
-        {(['claude', 'codex'] as const).map(engine => {
-          const choices = panel.choices.filter(item => item.engine === engine)
-          const saved = choices.find(item => item.approved)
-          const current = choices.find(item => item.id === draft[engine]) ?? saved ?? choices[0]
-          const name = t(engine === 'claude' ? 'assistantClaude' : 'assistantCodex')
-          return <div key={engine} className={css.group}>
-            <div className={css.row}><h3>{name}</h3><span className={saved ? css.active : css.note}>{t(saved ? 'assistantOn' : 'assistantOff')}</span></div>
+        {activeEngines.map(item => {
+          const choices = panel.choices.filter(row => row.engine === item)
+          const saved = choices.find(row => row.approved)
+          const current = choices.find(row => row.id === draft[item]) ?? saved ?? choices[0]
+          const name = t(item === 'claude' ? 'assistantClaude' : 'assistantCodex')
+          return <div key={item} className={engine ? css.single : css.group}>
+            <div className={css.row}>
+              <h3>{!engine ? name : engine === 'codex' ? t('assistantGroupModel') : name}</h3>
+              <span className={current?.approved ? css.active : css.note}>{t(current?.approved ? 'assistantOn' : 'assistantOff')}</span>
+            </div>
             {!current ? <p>{t('assistantMissing')}</p> : <>
-              <select value={current.id} disabled={busy} aria-label={name} onChange={event => setDraft({ ...draft, [engine]: event.currentTarget.value })}>
+              <select value={current.id} disabled={busy} aria-label={name} onChange={event => setDraft({ ...draft, [item]: event.currentTarget.value })}>
                 {choices.map(choice => <option key={choice.id} value={choice.id}>
                   {choice.group} · {choice.model} · {choice.multiplier === undefined ? t('assistantUnknown') : choice.multiplier + '×'}{choice.approved ? ' ✓' : ''}
                 </option>)}
               </select>
               <div className={css.actions}>
-                {!current.approved && <button className={css.primary} disabled={busy} onClick={() => void update(() => authorize(engine, current.id))}>
+                {!current.approved && <button type="button" className={css.primary} disabled={busy} onClick={() => void update(() => authorize(item, current.id))}>
                   {t(saved ? 'assistantSwitched' : 'assistantAuth')}</button>}
-                {saved && <button disabled={busy} onClick={() => void update(() => authorize(engine, ''))}>{t('assistantRevoke')}</button>}
+                {saved && <button type="button" disabled={busy} onClick={() => void update(() => authorize(item, ''))}>{t('assistantRevoke')}</button>}
               </div>
             </>}
           </div>
@@ -72,19 +97,32 @@ export function AssistantSettings({ t, load, authorize, collaborate, prepareCode
       </div>}
       {panel.connected && <p>{t('assistantHint')}</p>}
       <div className={css.actions}>
-        <button onClick={account}>{t('assistantAccount')}</button>
-        <button onClick={runtime}>{t('assistantClaudeSettings')}</button>
+        <button type="button" onClick={account}>{t('assistantAccount')}</button>
+        {engine ? <button type="button" onClick={() => runtime()}>{t('assistantManage')}</button> : <>
+          <button type="button" onClick={() => runtime('claude')}>{t('assistantClaudeSettings')}</button>
+          <button type="button" onClick={() => runtime('codex')}>{t('assistantCodexSettings')}</button>
+        </>}
       </div>
-      <div className={css.runtime}>
-        <h3>{t('assistantRuntime')}</h3>
-        {panel.codexFault && <p role="alert">{t('assistantError')}</p>}
-        <p>{!panel.desktop ? t('assistantDesktop') : panel.codexInstalled ? t('assistantInstalled') + ' ' + panel.codexVersion : t('assistantRuntimeHint')}</p>
-        <div className={css.actions}>
-          {panel.desktop && panel.codexVersion !== panel.codexTarget && <button disabled={busy} onClick={() => void update(() => prepareCodex(false))}>
-            {t(panel.codexInstalled ? 'assistantUpdate' : 'assistantInstall')} {panel.codexTarget}</button>}
-          {panel.rollbackAvailable && <button disabled={busy} onClick={() => void update(() => prepareCodex(true))}>{t('assistantRestore')}</button>}
-        </div>
-      </div>
+      {engine === 'codex' && <>
+        <article className={css.runtime}>
+          <h3>{t('assistantCodexAccess')}</h3>
+          <p>{t('assistantCodexAccessHint')}</p>
+        </article>
+        <article className={css.runtime}>
+          <h3>{t('assistantRuntime')}</h3>
+          {!panel.desktop ? <p>{t('assistantDesktop')}</p> : <>
+            {panel.codexFault ? <p role="alert">{t('assistantUnavailable')}</p> :
+              <p>{panel.codexInstalled ? t('assistantInstalled') + ' ' + (panel.codexVersion ?? t('unknown')) : t('assistantRuntimeHint')}</p>}
+            <p>{t('assistantTarget')} {panel.codexTarget}</p>
+            <div className={css.actions}>
+              {(panel.codexFault || !panel.codexInstalled || panel.codexVersion !== panel.codexTarget) &&
+                <button type="button" disabled={busy} onClick={() => void update(() => prepareCodex(false), 'assistantInstalling')}>
+                  {t(panel.codexFault ? 'repair' : panel.codexInstalled ? 'assistantUpdate' : 'assistantInstall')} {panel.codexTarget}</button>}
+              {panel.rollbackAvailable && <button type="button" disabled={busy} onClick={() => void update(() => prepareCodex(true), 'assistantInstalling')}>{t('assistantRestore')}</button>}
+            </div>
+          </>}
+        </article>
+      </>}
     </>}
   </section>
 }

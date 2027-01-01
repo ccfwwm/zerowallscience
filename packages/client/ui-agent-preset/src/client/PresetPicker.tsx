@@ -44,6 +44,8 @@ export interface PresetPickerProps extends PropsLocale<'settings.agentPreset'> {
   readonly dismissRefusal: (error: AgentPresetSeatState['error']) => void
   /** Trigger title while no refusal is pending. */
   readonly hint: string
+  /** Context for a separate Session, visible even when a narrow composer hides the trigger label. */
+  readonly menuHeading?: string | undefined
   /** Accessible name of the trigger; omit when its visible label always names it. */
   readonly triggerLabel?: string
   /** Side of the trigger the menu opens on. */
@@ -74,7 +76,7 @@ export function isCurrentPresetOnlyChoice({ current, options }: AgentPresetSeatS
  * @returns The trigger unless the current preset is the only choice, and any pending refusal Toast.
  */
 export function PresetPicker({
-  state, chooseMode, select, dismissRefusal, hint, triggerLabel, side, classes, label, notice, t,
+  state, chooseMode, select, dismissRefusal, hint, menuHeading, triggerLabel, side, classes, label, notice, t,
 }: PresetPickerProps) {
   const [open, setOpen] = useState(false)
   // The seq keys the banner, so picking the same broken preset twice replays
@@ -110,20 +112,23 @@ export function PresetPicker({
       {ready && !isCurrentPresetOnlyChoice(state) && <Menu
         open={menuOpen}
         onClose={closeMenu}
-        items={options.map((option) => {
-          const text = presetDisplayText(option, t)
-          return {
-            id: option.id,
-            // Name and description together: the id alone never says what a
-            // preset does, which is why the roster carries display copy.
-            label: (
-              <span className={css.item}>
-                <span className={css.itemName}>{text.name}</span>
-                <span className={css.itemDesc}>{text.description ?? t('noDescription')}</span>
-              </span>
-            ),
-          }
-        })}
+        items={[
+          ...menuHeading === undefined ? [] : [{ type: 'label' as const, id: 'new-session-heading', text: menuHeading }],
+          ...options.map((option) => {
+            const text = presetDisplayText(option, t)
+            return {
+              id: option.id,
+              // Name and description together: the id alone never says what a
+              // preset does, which is why the roster carries display copy.
+              label: (
+                <span className={css.item}>
+                  <span className={css.itemName}>{text.name}</span>
+                  <span className={css.itemDesc}>{text.description ?? t('noDescription')}</span>
+                </span>
+              ),
+            }
+          }),
+        ]}
         selectedId={state.current}
         onSelect={selectPreset}
         align="start"

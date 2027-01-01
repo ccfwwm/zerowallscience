@@ -235,6 +235,8 @@ export type AssistantEngine = 'claude' | 'codex'
 
 export interface AssistantChoice {
   id: string
+  /** Same account, gateway, group, protocol and rate across models. */
+  routeId?: string
   group: string
   model: string
   multiplier?: number

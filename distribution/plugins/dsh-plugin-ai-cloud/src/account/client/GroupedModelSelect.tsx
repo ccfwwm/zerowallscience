@@ -43,8 +43,8 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
   const currentGroup = groups.find(group => group.models.some(row => row.providerId === state.current?.provider && row.model.id === state.current.model))
   const current = currentGroup?.models.find(row => row.providerId === state.current?.provider && row.model.id === state.current.model)
   const reasoning = current?.stale ? undefined : current?.model.reasoning
-  const highEffort = reasoning?.efforts.find(level => level.id === 'xhigh') ?? reasoning?.efforts.find(level => level.id === 'high')
-  const effectiveEffort = state.current?.reasoningEffort ?? highEffort?.id ?? reasoning?.defaultEffort
+  const missing = state.current?.provider.startsWith('zerowall-ai-cloud-') && !current && state.status === 'ready'
+  const effectiveEffort = state.current?.reasoningEffort ?? reasoning?.defaultEffort
   const effortLabel = reasoning?.efforts.find(effort => effort.id === effectiveEffort)?.name ?? state.retainedEffort ?? effectiveEffort
   const [gateways, setGateways] = useState<AiCloudGateway[]>([])
   const [probes, setProbes] = useState<AiCloudGatewayProbe[]>([])
@@ -101,7 +101,8 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
   }, [pane, reasoning, effectiveEffort])
 
   const submit = async (selection: ModelSelection) => {
-    if (metadata.routes.some(route => route.providerId === selection.provider && route.modelId === selection.model && route.stale)) {
+    const route = catalog.getSnapshot().routes.find(row => row.providerId === selection.provider && row.modelId === selection.model)
+    if (route?.stale || (!route && selection.provider.startsWith('zerowall-ai-cloud-'))) {
       setError(t('stale'))
       setRetrySelection(undefined)
       return
@@ -119,7 +120,7 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
     // Preserve an explicitly selected level whenever the target route supports it.
     const effort = row.model.reasoning?.efforts.some(level => level.id === state.current?.reasoningEffort)
       ? state.current?.reasoningEffort
-      : row.model.reasoning?.defaultEffort ?? row.model.reasoning?.efforts.find(level => level.id === 'xhigh')?.id ?? row.model.reasoning?.efforts.find(level => level.id === 'high')?.id
+      : row.model.reasoning?.defaultEffort
     void submit({ provider: row.providerId, model: row.model.id, ...(effort === undefined ? {} : { reasoningEffort: effort }) })
   }
   const keyDown = (event: KeyboardEvent) => {
@@ -175,7 +176,7 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
   if (!available) return null
   const modelLabel = current?.model.name ?? state.current?.model ?? t('select')
   const rate = currentGroup?.cloud ? groupRate(currentGroup.metadata) ?? t('unknownRate') : undefined
-  const label = [modelLabel, current?.stale && t('stale'), rate, effortLabel].filter(Boolean).join(' · ')
+  const label = [modelLabel, currentGroup?.cloud && currentGroup.name, missing ? t('unavailable') : current?.stale && t('stale'), rate, effortLabel].filter(Boolean).join(' · ')
   const isCurrent = (row: GroupModel) => row.providerId === state.current?.provider && row.model.id === state.current.model
   return <div className={css.root}>
     <button ref={trigger} className={css.trigger} type="button" disabled={locked} aria-disabled={busy} title={label} aria-label={`${t('select')}：${label}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
@@ -185,13 +186,13 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
         setBrowseKey(currentGroup?.key); setPane('root'); setQuery(''); setError(undefined); setRetrySelection(undefined); setClosing(false); setOpen(true)
       }}>
       <Cpu size={16} className={css.triggerIcon} aria-hidden="true" /><span className={css.triggerName}>{modelLabel}</span>
-      {current?.stale && <span className={css.triggerMeta}>{t('stale')}</span>}
+      {(missing || current?.stale) && <span className={css.triggerMeta}>{t(missing ? 'unavailable' : 'stale')}</span>}
       {rate && <span className={css.triggerMeta}>· {rate}</span>}{effortLabel && <span className={css.triggerMeta}>· {effortLabel}</span>}
       {busy ? <LoaderCircle size={14} className={css.spin} /> : <ChevronDown size={13} aria-hidden="true" />}
     </button>
     {(open || closing) && createPortal(<div ref={menu} id={id} className={css.menu} data-closing={closing || undefined} inert={!open} style={position} role="dialog" aria-label={t('menu')} onKeyDown={keyDown}>
       {pane === 'root' ? <>
-        {openSync && metadata.routes.some(item => item.stale) && <button data-choice type="button" className={css.row} disabled={busy} onClick={() => { close(); openSync() }}>{t('repair')}<ChevronRight size={14} /></button>}
+        {openSync && (missing || metadata.routes.some(item => item.stale)) && <button data-choice type="button" className={css.row} disabled={busy} onClick={() => { close(); openSync() }}>{t('repair')}<ChevronRight size={14} /></button>}
         {nodes && metadata.gatewayBaseUrl && <button data-choice type="button" className={css.row} disabled={busy} onClick={() => drill('gateway')}>
           <span>{t('gateway')}</span><span className={css.value}>{gateways.find(row => row.baseUrl === active)?.label ?? active}</span><ChevronRight size={14} />
         </button>}
@@ -226,7 +227,7 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
           {(pane === 'model' && models.length === 0 || pane === 'group' && filteredGroups.length === 0) && <p className={css.help}>{t('empty')}</p>}
         </div>
       </>}
-      {state.routable === false && <p className={css.help}>{t('unavailable')}</p>}
+      {(state.routable === false || missing) && <p className={css.help}>{t('unavailable')}</p>}
       {state.failures.map((failure: { id: string; name: string; message: string }) => <p key={failure.id} className={css.help}>{failure.name}: {failure.message}</p>)}
       {(error || state.error) && <div className={css.error} role="alert">{error ?? state.error}<button type="button" onClick={() => retrySelection ? void submit(retrySelection) : load()} disabled={busy}>{t('retry')}</button></div>}
       {(state.status === 'loading' || busy) && <div role="status" className={css.loading}><LoaderCircle size={15} className={css.spin} />{t('syncing')}</div>}

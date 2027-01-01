@@ -8,6 +8,7 @@ import {
   type PiAiProviderProfile,
   type ResolvedPiAiProviderProfile,
 } from '@deepseek-ai/dsh-llm-pi-ai'
+import { managedChatProtocol } from '../../account/shared/types.js'
 import { resolveManagedProfiles } from './profile-resolver.js'
 import type { AccountSecretStore, AiCloudAccountSnapshot, AiCloudManagedModel } from '../../account/host/index.js'
 import { DshSecretStore } from '../../secrets/host/index.js'
@@ -266,12 +267,24 @@ export class AiCloudLlmController {
       }
       return
     }
+    // Older catalogs assigned Codex IDs to the compatibility provider. Keep the
+    // approved group and exact model when the current catalog corrects the route.
+    if (!current && selected.provider.startsWith(ROUTE_PREFIX)) {
+      const previous = /^zerowall-ai-cloud-([1-9]\d*)(?:-completions)?$/u.exec(selected.provider)
+      const migrated = previous && chatModels.find(row => !row.stale && row.modelId === selected.model && row.groupId === previous[1]
+        && (selected.provider === ROUTE_PREFIX + row.groupId || row.providerId.endsWith('-responses') && /^(?:openai\/)?codex/iu.test(row.modelId)))
+      if (migrated && (await this.secrets.get(KEY_PREFIX + migrated.groupId))?.trim()) {
+        await this.persist(migrated, selected, next, true)
+        return
+      }
+    }
     if (!discovered) return
     const factory = (selected.provider === 'deepseek-official' && selected.model === 'deepseek-flash')
       || (selected.provider === 'deepseek' && selected.model === 'deepseek-chat')
     if (factory && this.hasSavedDefault()) return
-    const missing = selected.provider.startsWith(ROUTE_PREFIX) && !current && snapshot.modelSync?.status === 'succeeded'
-    if (!factory && !missing && selected.provider && selected.model) return
+    const missingAstra = selected.provider.startsWith(ROUTE_PREFIX) && !current && isAstra(selected.model)
+      && snapshot.modelSync?.status === 'succeeded'
+    if (!factory && !missingAstra && selected.provider && selected.model) return
     const rates = new Map(snapshot.groups?.map(group => [group.groupId, group.rateMultiplier]))
     const target = preferredDefaultModel(chatModels, rates)
     if (target && (await this.secrets.get(KEY_PREFIX + target.groupId))?.trim()) await this.persist(target, selected, next)
@@ -296,12 +309,13 @@ export class AiCloudLlmController {
     await this.persist(target, selected, profiles)
   }
 
-  private async persist(target: AiCloudManagedModel, selected: ModelSelection, profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile>): Promise<void> {
+  private async persist(target: AiCloudManagedModel, selected: ModelSelection, profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile>, keepEffort = false): Promise<void> {
     const defaults = this.ctx.get('agentDefaultModel')
     if (!defaults) throw new Error('CLOUD_DEFAULT_UNAVAILABLE')
     const { providerId: provider, modelId: model } = target
     const { reasoning } = await this.ctx.llm.resolveModelInfo(provider, model)
-    const reasoningEffort = reasoning?.defaultEffort
+    const reasoningEffort = keepEffort && reasoning?.efforts.some(row => row.id === selected.reasoningEffort)
+      ? selected.reasoningEffort : reasoning?.defaultEffort
     const selection = { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) }
     if (sameSelection(defaults.currentSelection(), selection)) return
     if (this.profiles !== profiles || !sameSelection(defaults.currentSelection(), selected)
@@ -316,13 +330,17 @@ function sameSelection(a: ModelSelection, b: ModelSelection): boolean {
   return a.provider === b.provider && a.model === b.model && a.reasoningEffort === b.reasoningEffort
 }
 
+function isAstra(model: string): boolean {
+  return model.toLowerCase().replace(/^openai\//u, '') === PREFERRED_MODEL
+}
+
 function preferredDefaultModel(
   models: readonly AiCloudManagedModel[],
   rates: ReadonlyMap<string, number | undefined>,
 ): AiCloudManagedModel | undefined {
   const candidates = models.flatMap(model => {
     const rate = rates.get(model.groupId)
-    return !model.stale && model.modelId === PREFERRED_MODEL && rate !== undefined
+    return !model.stale && isAstra(model.modelId) && !model.providerId.endsWith('-gemini') && rate !== undefined
       && Number.isFinite(rate) && rate >= 0 ? [{ model, rate }] : []
   })
   candidates.sort((a, b) => Number(b.rate === PREFERRED_GROUP_RATE) - Number(a.rate === PREFERRED_GROUP_RATE)
@@ -452,8 +470,9 @@ function managedCompat(api: ReturnType<typeof managedApi>): NonNullable<PiAiProv
 /** Select the wire family exposed by common managed model gateways. */
 function managedApi(provider: string, modelId: string): ManagedWireApi {
   if (provider.endsWith('-gemini')) return 'google-generative-ai'
-  if (/^(?:gpt|o[1-9]|chatgpt|codex|openai)/iu.test(modelId)) return 'openai-responses'
-  if (/^(?:claude|anthropic)/iu.test(modelId)) return 'anthropic-messages'
+  const protocol = managedChatProtocol(modelId)
+  if (protocol === 'responses') return 'openai-responses'
+  if (protocol === 'messages') return 'anthropic-messages'
   return 'openai-completions'
 }
 

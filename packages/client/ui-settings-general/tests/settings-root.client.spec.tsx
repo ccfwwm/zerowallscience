@@ -458,6 +458,23 @@ describe('SettingsPanel navigation', () => {
     expect(screen.getByTestId('section-general')).toBeTruthy()
   })
 
+  it('lists both assistant pages together and opens Codex directly from search', () => {
+    mount({ rows: [
+      { id: 'general', order: 0, label: 'General' },
+      { id: 'zerowall-claude-code', order: 35, label: 'Claude Code' },
+      { id: 'tool', order: 35, label: 'Tool' },
+      { id: 'zerowall-codex', order: 36, label: 'Codex' },
+    ] })
+    openPanel()
+    const claude = screen.getByRole('button', { name: 'Claude Code' })
+    expect(claude.previousElementSibling?.textContent).toBe('Models and assistants')
+    expect(claude.nextElementSibling).toBe(screen.getByRole('button', { name: 'Codex' }))
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'codex' } })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(screen.getByTestId('section-zerowall-codex')).toBeTruthy()
+  })
+
   it('groups sync and data with updates and reuses its refresh icon', () => {
     mount({ rows: [
       { id: 'general', order: 0, label: 'General' },

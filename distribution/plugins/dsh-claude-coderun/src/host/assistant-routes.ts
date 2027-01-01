@@ -33,6 +33,9 @@ export interface AuthorizedRoute extends ClaudeSelection {
   gateway: string
   groupId: string
   grant: string
+  routeId: string
+  /** Previous releases bound history to the approved model, including the route. */
+  legacyGrants: ReadonlySet<string>
   revision: number
 }
 
@@ -54,9 +57,9 @@ function modelRank(row: AssistantChoice): number {
 }
 
 /** Only model families with a compatible managed adapter enter the approval list. */
-export function assistantChoices(account: AccountView): Array<AssistantChoice & { provider: string; groupId: string }> {
+export function assistantChoices(account: AccountView): Array<AssistantChoice & { provider: string; groupId: string; routeId: string }> {
   if (account.credentialState === 'missing' || account.credentialState === 'invalid' || account.status !== 'signedIn' || !account.email || !account.gatewayBaseUrl) return []
-  const rows: Array<AssistantChoice & { provider: string; groupId: string }> = []
+  const rows: Array<AssistantChoice & { provider: string; groupId: string; routeId: string }> = []
   for (const model of account.models) {
     if (model.providerId.endsWith('-gemini') || model.stale || (model.capability && model.capability !== 'chat') || !model.providerId.startsWith('zerowall-ai-cloud-')) continue
     const group = account.groups?.find(item => item.groupId === model.groupId)
@@ -66,11 +69,12 @@ export function assistantChoices(account: AccountView): Array<AssistantChoice & 
     if (/^claude/iu.test(family)) engine = 'claude'
     else if (/^(?:gpt|o[1-9]|chatgpt|codex)/iu.test(family) && !/^(?:gpt-image|codex-auto-review)/iu.test(family)) engine = 'codex'
     else continue
-    if (engine === 'claude' ? /-(?:responses|completions)$/u.test(model.providerId) : model.providerId.endsWith('-messages')) continue
+    if (engine === 'claude' ? /-(?:responses|completions)$/u.test(model.providerId) : /-(?:messages|completions)$/u.test(model.providerId)) continue
     const multiplier = group.rateMultiplier
     if (multiplier !== undefined && (!Number.isFinite(multiplier) || multiplier < 0)) continue
     const id = fingerprint([ownerOf(account), engine, model.groupId, model.providerId, model.modelId, multiplier])
-    rows.push({ id, engine, provider: model.providerId, groupId: model.groupId, group: model.groupName,
+    const routeId = fingerprint([ownerOf(account), engine, model.groupId, model.providerId, multiplier])
+    rows.push({ id, routeId, engine, provider: model.providerId, groupId: model.groupId, group: model.groupName,
       model: model.modelId, multiplier, approved: false })
   }
   return rows.sort((a, b) => Number(a.multiplier === undefined) - Number(b.multiplier === undefined)
@@ -86,7 +90,7 @@ function ownerOf(account: AccountView): string {
 export class AssistantError extends HarnessError {
   constructor(code: 'ASSISTANT_AUTH' | 'ASSISTANT_DISABLED' | 'ASSISTANT_CHANGED' | 'ASSISTANT_PREFERENCES' | 'ASSISTANT_BALANCE' | 'ASSISTANT_BUSY' | 'ASSISTANT_HISTORY', cause?: unknown) {
     super({
-      ASSISTANT_AUTH: '请在「设置 → 助手与协作」确认此助手的 AI 云平台分组和模型。若列表为空，请先登录并同步模型。',
+      ASSISTANT_AUTH: '请在输入框的模型菜单中确认助手分组和模型。若列表为空，请先登录并同步模型。',
       ASSISTANT_DISABLED: '智能协作已关闭。可以直接选择此助手开启主会话。',
       ASSISTANT_CHANGED: '账号、节点、分组、模型或倍率已变化，请刷新后重新确认。任务没有自动切换分组。',
       ASSISTANT_PREFERENCES: '无法读取或保存本机助手授权，请检查应用数据目录权限。',
@@ -220,9 +224,11 @@ export class AssistantRoutes {
     const snapshot = this.account
     if (!source || !snapshot?.gatewayBaseUrl || !this.prefs[engine]) throw new AssistantError('ASSISTANT_AUTH')
     if (snapshot.balanceFreshness === 'current' && snapshot.balance !== undefined && snapshot.balance <= 0) throw new AssistantError('ASSISTANT_BALANCE')
-    const row = assistantChoices(snapshot).find(item => item.id === this.prefs[engine] && item.engine === engine)
+    const choices = assistantChoices(snapshot)
+    const row = choices.find(item => item.id === this.prefs[engine] && item.engine === engine)
     if (!row || requested && (requested.provider !== row.provider || requested.model !== row.model)) throw new AssistantError('ASSISTANT_CHANGED')
     return { owner: ownerOf(snapshot), gateway: snapshot.gatewayBaseUrl, groupId: row.groupId, grant: row.id,
+      routeId: row.routeId, legacyGrants: new Set(choices.filter(choice => choice.routeId === row.routeId).map(choice => choice.id)),
       provider: row.provider, model: row.model, revision: source.identityRevision() }
   }
 

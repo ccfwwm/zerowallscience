@@ -177,6 +177,12 @@ export function apply(ctx: ClientContext): void {
       return {
         ...seat,
         hooks: { ...seat.hooks, composerNoticeDismissed, composerNoticeYielded },
+        startWithMode: 'dshDesktop' in globalThis ? (agentPreset) => {
+          const current = ctx.sessions.list.getSnapshot().byId[sessionId]
+          if (current?.projectionValues?.agentPresetSelectable !== false
+            || (ctx.sessions.retainInfo(sessionId).getSnapshot().retainedBy.mainView ?? 0) === 0) return
+          scope.uiWorkspace.startSession(undefined, { agentPreset })
+        } : undefined,
         dismissComposerNotice: () => { composerNoticeDismissed.set(true) },
         yieldComposerNotice: () => {
           const yielded = composerNoticeYielded.getSnapshot()

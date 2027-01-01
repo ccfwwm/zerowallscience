@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-plugin-environment",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "ZeroWall Science environment domain plugin.",
   "repository": {
     "type": "git",
@@ -183,7 +183,7 @@
     "@deepseek-ai/dsh-credentials": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-session-projection": ">=0.4.1-alpha.1",
     "react-dom": ">=19.3.1",
-    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.0"
+    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-agent-loop-testkit": "0.4.1-alpha.1",
@@ -237,7 +237,7 @@
     "@deepseek-ai/dsh-client-ui-renderer": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-session-projection": "0.4.1-alpha.1",
     "react-dom": "^19.3.1",
-    "@zerowall/dsh-plugin-ai-cloud": "0.3.0"
+    "@zerowall/dsh-plugin-ai-cloud": "0.3.1"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",

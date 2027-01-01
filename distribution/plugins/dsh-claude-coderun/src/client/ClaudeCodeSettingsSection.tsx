@@ -1,13 +1,12 @@
 import React from 'react'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { ClaudeCodeSettingsApi, ClaudeCodeStatus, ClaudeEffectiveSetting, ClaudeGlobalSetting, ClaudeGlobalSettingOption, ClaudeGlobalSettingsView, ClaudeNativeSettings } from '../shared/types.js'
-import { CLAUDE_COMPACT_PRESETS, CLAUDE_CONTEXT_PRESETS, DEFAULT_CLAUDE_PROMPT_CACHE_TTL } from '../shared/types.js'
+import type { ClaudeCodeSettingsApi, ClaudeCodeStatus, ClaudeEffectiveSetting, ClaudeGlobalSetting, ClaudeGlobalSettingOption, ClaudeGlobalSettingsView } from '../shared/types.js'
 import { CLAUDE_NS, zh, type ClaudeLocaleKey } from './locales.js'
 import css from './ClaudeCodeSettingsSection.module.css'
 import { GlobalSettingNumber, GlobalSettingSelect, GlobalSettingText } from './upstream/GlobalSettingControls.js'
-import * as upstreamStyles from './upstream/settings-styles.js'
+import { AssistantSettings, type AssistantSettingsActions } from './AssistantSettings.js'
 
-export type ClaudeCodeSettingsSectionProps = PropsLocale<typeof CLAUDE_NS> & InjectFace<ClaudeCodeSettingsApi>
+export type ClaudeCodeSettingsSectionProps = PropsLocale<typeof CLAUDE_NS> & InjectFace<ClaudeCodeSettingsApi & { assistants?: AssistantSettingsActions }>
 
 const GLOBAL_SETTING_KEYS = ['outputStyle', 'permissionSelector', 'permissionMode', 'renderer', 'prose', 'maxProcesses', 'contextWindow', 'autoCompactWindow', 'promptCacheTtl', 'subagentPromptCacheTtl'] as const
 const EFFECTS = ['immediate', 'new-session', 'next-turn', 'next-worktree', 'restart'] as const
@@ -50,33 +49,11 @@ function statusLabel(status: ClaudeCodeStatus | undefined, t: ClaudeCodeSettings
   return status.installed ? t('ready') : t('notInstalled')
 }
 
-function legacySettings(settings: ClaudeNativeSettings): ClaudeGlobalSettingsView {
-  const select = (key: string, value: string, values: readonly string[], effect: ClaudeGlobalSetting['effect']): ClaudeGlobalSetting => ({
-    key, kind: 'select', value, effect, options: values.map(option => ({ value: option, label: option, source: 'built-in' })),
-  })
-  const text = (key: string, value: string, maxLength: number, effect: ClaudeGlobalSetting['effect']): ClaudeGlobalSetting => ({ key, kind: 'text', value, maxLength, effect })
-  const number = (key: string, value: string, min: number, max: number, effect: ClaudeGlobalSetting['effect']): Extract<ClaudeGlobalSetting, { kind: 'number' }> => ({ key, kind: 'number', value, min, max, step: 1, effect })
-  return { settings: [
-    select('outputStyle', settings.outputStyle ?? 'Default', ['Default', 'Proactive', 'Concise', 'Explanatory', 'Learning'], 'new-session'),
-    select('permissionSelector', settings.permissionSelector ?? 'plugin', ['plugin', 'native'], 'immediate'),
-    select('permissionMode', settings.permissionMode ?? 'acceptEdits', ['plan', 'default', 'acceptEdits', 'dontAsk', 'auto', 'bypassPermissions'], 'new-session'),
-    select('renderer', settings.renderer ?? 'plugin', ['plugin', 'native'], 'next-turn'),
-    select('prose', settings.prose ?? 'plain', ['plain', 'enhanced'], 'immediate'),
-    text('maxProcesses', String(settings.maxProcesses ?? 4), 2, 'immediate'),
-    { ...number('contextWindow', String(settings.contextWindow ?? 'auto'), 1, 10_000_000, 'new-session'), presets: CLAUDE_CONTEXT_PRESETS },
-    { ...number('autoCompactWindow', String(settings.autoCompactWindow ?? 'auto'), 100_000, 1_000_000, 'new-session'), presets: CLAUDE_COMPACT_PRESETS },
-    select('promptCacheTtl', settings.promptCacheTtl ?? DEFAULT_CLAUDE_PROMPT_CACHE_TTL, ['auto', '5m', '1h'], 'new-session'),
-    select('subagentPromptCacheTtl', settings.subagentPromptCacheTtl ?? DEFAULT_CLAUDE_PROMPT_CACHE_TTL, ['auto', '5m', '1h'], 'new-session'),
-  ] }
-}
-
-function settingPatch(key: string, value: string): Partial<ClaudeNativeSettings> {
-  if (key === 'maxProcesses' || key === 'contextWindow' || key === 'autoCompactWindow') {
-    return { [key]: value === 'auto' || value === '200k' || value === '1m' ? value : Number(value) }
-  }
-  return { [key]: value } as Partial<ClaudeNativeSettings>
-}
-
+/**
+ * Render the group, runtime and the current Host's supported settings.
+ * @param props - Host operations and localized copy.
+ * @returns The Claude Code settings page.
+ */
 export function ClaudeCodeSettingsSection(props: ClaudeCodeSettingsSectionProps) {
   const { t } = props
   const translateSetting = (key: string): string => Object.hasOwn(zh, key) ? t(key as ClaudeLocaleKey) : key
@@ -87,24 +64,46 @@ export function ClaudeCodeSettingsSection(props: ClaudeCodeSettingsSectionProps)
   const [settings, setSettings] = React.useState<ClaudeGlobalSettingsView>()
   const mutation = React.useRef(false)
 
+  const revision = React.useRef(0)
+  const statusRevision = React.useRef(0)
+  const { globalSettings, status: getStatus } = props
+
   const readSettings = React.useCallback(async () => {
-    if (typeof props.globalSettings === 'function') {
-      const next = await props.globalSettings()
-      if (!isGlobalSettingsView(next)) throw new Error('Invalid Claude Code settings response.')
-      return next
-    } else if (typeof props.settings === 'function') {
-      return legacySettings(await props.settings())
+    const version = ++revision.current
+    try {
+      const next = await globalSettings?.()
+      if (version !== revision.current) return
+      if (!isGlobalSettingsView(next)) { setSettings(undefined); setSettingsError(t('unavailable')); return }
+      setSettings(next)
+      setSettingsError('')
+    } catch {
+      if (version === revision.current) { setSettings(undefined); setSettingsError(t('unavailable')) }
     }
-    throw new Error('Claude Code settings service is unavailable.')
-  }, [props.globalSettings, props.settings])
+  }, [globalSettings, t])
 
   React.useEffect(() => {
-    let active = true
-    void props.status().then(next => { if (active) setStatus(next) }).catch(() => { if (active) setError(t('unavailable')) })
-    void readSettings().then(next => { if (active) setSettings(next) }).catch(() => { if (active) setSettingsError(t('unavailable')) })
-    const timer = setInterval(() => { void props.status().then(next => { if (active) setStatus(next) }).catch(() => { if (active) setError(t('unavailable')) }) }, 3000)
-    return () => { active = false; clearInterval(timer) }
-  }, [t, readSettings, props.status])
+    const refresh = async () => {
+      if (mutation.current) return
+      const version = ++statusRevision.current
+      try {
+        const next = await getStatus()
+        if (version === statusRevision.current) setStatus(next)
+      } catch {
+        if (version === statusRevision.current) setStatus(undefined)
+      }
+    }
+    void refresh()
+    void readSettings()
+    const timer = setInterval(() => void refresh(), 3000)
+    return () => { ++statusRevision.current; ++revision.current; clearInterval(timer) }
+  }, [getStatus, readSettings])
+
+  const assistants = props.assistants
+  const authorize: AssistantSettingsActions['authorize'] = async (engine, id) => {
+    const panel = await assistants!.authorize(engine, id)
+    await readSettings()
+    return panel
+  }
 
   const run = async (operation: () => Promise<ClaudeCodeStatus>, confirm = false) => {
     if (mutation.current) return
@@ -112,10 +111,11 @@ export function ClaudeCodeSettingsSection(props: ClaudeCodeSettingsSectionProps)
     mutation.current = true
     setBusy(true)
     setError('')
-    try { setStatus(await operation()) } catch { setError(t('operationFailed')) } finally { mutation.current = false; setBusy(false) }
+    ++statusRevision.current
+    try { setStatus(await operation()); await readSettings() } catch { setError(t('operationFailed')) } finally { mutation.current = false; setBusy(false) }
   }
 
-  const installed = status?.installed === true
+  const installed = status?.installed === true && status.readiness !== 'failed'
   const saveSetting = async (key: string, value: string) => {
     // Renderer changes apply next turn and prose/max-process changes may be
     // made while a task is running. Runtime installation retains its own gate.
@@ -123,15 +123,12 @@ export function ClaudeCodeSettingsSection(props: ClaudeCodeSettingsSectionProps)
     mutation.current = true
     setBusy(true)
     setSettingsError('')
+    const version = ++revision.current
     try {
-      if (typeof props.updateGlobalSettings === 'function') {
-        const next = await props.updateGlobalSettings({ [key]: value })
-        if (!isGlobalSettingsView(next)) throw new Error('Invalid Claude Code settings response.')
-        setSettings(next)
-      } else if (typeof props.updateSettings === 'function') {
-        await props.updateSettings(settingPatch(key, value))
-        setSettings(await readSettings())
-      } else throw new Error('Claude Code settings service is unavailable.')
+      const next = await props.updateGlobalSettings?.({ [key]: value })
+      if (version !== revision.current) return
+      if (isGlobalSettingsView(next)) setSettings(next)
+      else setSettingsError(t('settingsSaveFailed'))
     } catch { setSettingsError(t('settingsSaveFailed')) } finally { mutation.current = false; setBusy(false) }
   }
 
@@ -143,27 +140,28 @@ export function ClaudeCodeSettingsSection(props: ClaudeCodeSettingsSectionProps)
 
   const visibleSettings = settings?.settings.filter(setting => (setting.key !== 'prose' || settings.settings.find(item => item.key === 'renderer')?.value !== 'native')
     && (setting.key !== 'permissionMode' || settings.settings.find(item => item.key === 'permissionSelector')?.value !== 'native'))
-  return <section className={css.root} style={upstreamStyles.settingsPage} aria-label={t('title')} aria-busy={busy}>
-    <header style={upstreamStyles.settingsHero}><div style={upstreamStyles.settingsMark} aria-hidden="true">C</div><div><h2 style={upstreamStyles.settingsHeading}>{t('title')}</h2><p style={upstreamStyles.settingsBody}>{t('description')}</p></div></header>
-    <article style={upstreamStyles.settingsCard}>
+  return <section className={css.root} aria-label={t('title')} aria-busy={busy}>
+    <header><h2>{t('title')}</h2><p className={css.intro}>{t('description')}</p></header>
+    {assistants && <AssistantSettings {...assistants} engine="claude" t={t} authorize={authorize} />}
+    <article className={css.card}>
       <header className={css.cardHeader}>
         <div><h3>{t('runtimeTitle')}</h3><p>{t('runtimeDescription')}</p></div>
         <span className={`${css.status} ${installed ? css.statusReady : css.statusWarning}`} role="status">{statusLabel(status, t)}</span>
       </header>
-      <div className={css.diagnostics}>
+      {status?.desktop && <div className={css.diagnostics}>
         <span>{t('runtimeVersion')}</span><code>{status?.version ?? t('unknown')}</code>
         <span>{t('path')}</span><code>{status?.executablePath ?? t('pathUnavailable')}</code>
-      </div>
+      </div>}
       {status?.diagnostic && <p className={css.error} role="alert">{status.diagnostic}</p>}
       <div className={css.actions}>
         <button type="button" disabled={busy} onClick={() => void run(() => props.status())}>{t('refreshDiagnostics')}</button>
-        <button className={installed ? '' : css.primary} type="button" disabled={busy || status === undefined || status.desktop === false || status.running || status.readiness === 'installing' || status.readiness === 'verifying'} onClick={() => void run(() => props.install())}>{status?.readiness === 'failed' ? t('repair') : installed ? t('update') : t('install')}</button>
+        {status?.desktop && <button className={installed ? '' : css.primary} type="button" disabled={busy || status.running || status.readiness === 'installing' || status.readiness === 'verifying'} onClick={() => void run(() => props.install())}>{status?.readiness === 'failed' ? t('repair') : installed ? t('update') : t('install')}</button>}
         {status?.rollbackAvailable && <button type="button" disabled={busy || status.running} onClick={() => void run(() => props.rollback())}>{t('rollback')}</button>}
         {installed && <button type="button" disabled={busy || status.running} onClick={() => void run(() => props.uninstall(), true)}>{t('uninstall')}</button>}
       </div>
-      <p className={css.note}>{t('note')}</p>
+      {status?.desktop && <p className={css.note}>{t('note')}</p>}
     </article>
-    <article style={upstreamStyles.settingsCard}>
+    <article className={css.card}>
       <header className={css.cardHeader}><div><h3>{t('globalSettings')}</h3><p>{t('globalSettingsDescription')}</p></div></header>
       {settings === undefined && !settingsError ? <p className={css.note}>{t('globalSettingsLoading')}</p> : visibleSettings?.map(setting => {
         const key = `setting_${setting.key}`

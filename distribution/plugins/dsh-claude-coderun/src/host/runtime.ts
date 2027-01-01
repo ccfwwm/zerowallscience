@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 export const CLAUDE_CODE_PACKAGE = '@anthropic-ai/claude-code'
-export const CLAUDE_CODE_VERSION = '2.1.352'
+export const CLAUDE_CODE_VERSION = '2.1.358'
 export const CODEX_VERSION = '0.180.0'
 export const CODEX_PACKAGE = '@openai/codex'
 export const CLAUDE_CODE_REGISTRY = 'https://registry.npmmirror.com'

@@ -35,11 +35,11 @@ interface Binding {
 
 function restore(raw: Record<string, unknown>, grant: AuthorizedRoute, cwd: string): Binding | undefined {
   if (!Object.keys(raw).length) return
-  if (raw.schema !== 1 || raw.owner !== grant.owner || raw.grant !== grant.grant || raw.cwd !== cwd ||
+  if (raw.schema !== 1 || raw.owner !== grant.owner || (raw.grant !== grant.routeId && (typeof raw.grant !== 'string' || !grant.legacyGrants.has(raw.grant))) || raw.cwd !== cwd ||
     typeof raw.threadId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/u.test(raw.threadId) ||
     !Array.isArray(raw.submitted) || !raw.submitted.every(key => typeof key === 'string')) throw new AssistantError('ASSISTANT_HISTORY')
   if (raw.pending !== false) throw new CodexError('unconfirmed')
-  return { schema: 1, owner: grant.owner, grant: grant.grant, threadId: raw.threadId, cwd, submitted: raw.submitted, pending: false }
+  return { schema: 1, owner: grant.owner, grant: grant.routeId, threadId: raw.threadId, cwd, submitted: raw.submitted, pending: false }
 }
 
 export interface CodexTurn extends Pick<CodexRequest, 'executable' | 'node' | 'env' | 'cwd' | 'subprocess' | 'signal' | 'apiKey' | 'baseUrl' | 'startupMs' | 'onText'> {
@@ -98,7 +98,7 @@ export async function codexConversation(spec: CodexTurn): Promise<string> {
     async onThread(threadId) {
       spec.validate()
       if (child) return
-      binding = { schema: 1, owner: grant.owner, grant: grant.grant, cwd, threadId, submitted: keys, pending: true }
+      binding = { schema: 1, owner: grant.owner, grant: grant.routeId, cwd, threadId, submitted: keys, pending: true }
       await spec.save({ ...binding })
       spec.validate()
     },

@@ -4,13 +4,13 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The plugin bundles Anthropic Claude Agent SDK `0.3.352`. The CLI version is configured independently.
+The plugin bundles Anthropic Claude Agent SDK `0.3.358`. The CLI version is configured independently.
 
 Choose an AI Cloud group for each assistant, resume chats and delegate independent tasks.
 
 ## Use
 
-In Settings → Assistants and collaboration, confirm the group, model and rate for each assistant, then select a chat mode. Suggestions prioritize known rates, dedicated assistant groups and lower rates within each tier. Trial and free groups remain selectable. Model names guide the choice within a group. A failed request never switches to a different group. Approval identifiers stay on this device and must match the account, endpoint, group, model and rate. Signing out clears approvals.
+Select Claude Code or Codex and confirm the group, rate and model beside the message field. Each assistant also has a Settings page. Switching models in the same group retains the conversation when the account, gateway, protocol and rate still match. Start a new conversation to change groups. Suggestions prioritize known rates, dedicated assistant groups and lower rates within each tier. Trial and free groups remain selectable. Model names guide the choice within a group. A failed request never switches to a different group. Approval identifiers stay on this device and must match the account, endpoint, group, model and rate. Signing out clears approvals.
 
 See the [retained migration reference](migration-reference.md) for detailed workflows and historical platform requirements. The package manifest owns current dependency versions.
 
@@ -20,7 +20,7 @@ Codex defaults to 0.180.0 in a private directory. Set `codexVersion` and `codexS
 
 New Claude Code sessions default to `5m` prompt-cache retention for both the main conversation and Claude subagents. Each setting accepts `5m`, `1h` or `auto`. A saved value applies to new sessions, and external TTL overrides retain precedence.
 
-Runtime preparation uses the Desktop carrier's standalone Node and pnpm paths, never a personal Claude installation. Installer scripts receive the bundled Node directory first in PATH; a flat private dependency layout keeps Windows lifecycle-script directories short. Defaults are CLI `2.1.352`, HTTPS registry `https://registry.npmmirror.com` and `autoInstall: true`; these are plugin Config fields. Storage defaults to `DSH_HOME/zerowall/claude-code/runtime`, with `runtimeRoot` or `ZEROWALL_CLAUDE_RUNTIME_ROOT` overrides. Status refresh runs a bounded version probe without installing or moving the activation pointer. Install, automatic startup and session startup share preparation. Failed candidates preserve the active generation. Exit cancels the installer tree and awaits termination; explicit uninstall persists automatic-install suppression, and manual installation restores it.
+Runtime preparation uses the Desktop carrier's standalone Node and pnpm paths, never a personal Claude installation. Installer scripts receive the bundled Node directory first in PATH; a flat private dependency layout keeps Windows lifecycle-script directories short. Defaults are CLI `2.1.358`, HTTPS registry `https://registry.npmmirror.com` and `autoInstall: true`; these are plugin Config fields. Storage defaults to `DSH_HOME/zerowall/claude-code/runtime`, with `runtimeRoot` or `ZEROWALL_CLAUDE_RUNTIME_ROOT` overrides. Status refresh runs a bounded version probe without installing or moving the activation pointer. Install, automatic startup and session startup share preparation. Automatic preparation updates an older runtime to the configured version. An explicit rollback stays active until the target changes. A failed install preserves the active generation. Exit cancels the installer tree and awaits termination; explicit uninstall persists automatic-install suppression, and manual installation restores it.
 
 ## Development
 

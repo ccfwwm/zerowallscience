@@ -32,19 +32,24 @@ The [Science manifest](../../../distribution/science/package.json) owns default 
 
 Third-party packages keep upstream implementations and native configuration. File Review, Dream Skin, Open File Viewer and Office Tools are excluded. Office previews still use the official conversion service and its LibreOffice kit.
 
-Desktop ships `dsh-free-search` 1.7.9 with its original MITNC-1.0 license. Keep the package LICENSE file and its redistribution terms with every copy.
+Desktop ships `dsh-free-search` 1.8.8 with its original MITNC-1.0 license. Keep the package LICENSE file and its redistribution terms with every copy.
 
 Desktop applies the [Better Sidebar patch](../../../patches/dsh-better-sidebar@0.37.0.patch) for composer file references and Host route compatibility. Sidebar HTTP and WebSocket routes require the owner identity authenticated by WebServer.
 
 ## Build and inspect archives
 
-Run from the repository root:
+Run these checks from the repository root after the frozen workspace install and before packaging.
 
 ```sh
+node distribution/scripts/verify-upstream-plugins.mjs
 pnpm run zerowall:build
 pnpm run zerowall:pack
 pnpm run zerowall:verify-formal
 ```
+
+The first command reads the public npm `latest` tag anonymously for each direct dependency in [Desktop Host](../../../apps/desktop-host/package.json) `profileOverrides` outside `@zerowall`. It compares the Host pin, Science peer minimum, installed Host package, locked version and archive integrity. Both the local and npm manifests must pass the same DSH compatibility checks as application startup.
+
+Each request times out after 10 seconds and retries once on transient failures. A failed lookup or mismatch stops packaging. Retry after restoring network access. If upstream has changed, review the release notes, license and patches before updating the manifests and lockfile together. The check installs nothing and writes no files.
 
 The pack command inspects exports, patches, README files and licenses, rejects local dependency protocols, and writes versions and SHA-512 integrity values to `.artifacts/zerowall-npm/manifest.json`. It uses the existing build without rebuilding. Use `--output <directory>` and `--packages <comma-separated-names>` for a separate release set. Retain these exact archives for release.
 

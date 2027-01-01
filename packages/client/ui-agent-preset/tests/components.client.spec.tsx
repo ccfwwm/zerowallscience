@@ -112,6 +112,7 @@ function renderComposerSeat(
   mainView = 1,
   noticeDismissed = false,
   around: ComposerAround = 'none',
+  newSessionPicker = false,
 ) {
   const store = createSnapshotStore<AgentPresetSeatState>({ ...SEAT_READY, ...state })
   const sessions = createSnapshotStore<{ byId: Record<string, SummaryView> }>({
@@ -121,6 +122,7 @@ function renderComposerSeat(
   const yielded = createSnapshotStore<readonly SessionId[]>([])
   const actions = {
     load: vi.fn(() => Promise.resolve()), select: vi.fn(() => Promise.resolve(undefined)), introduced: vi.fn(), dismissRefusal: vi.fn(),
+    startWithMode: vi.fn(),
     dismissComposerNotice: vi.fn(() => { dismissed.set(true) }),
   }
   const retainInfo: SessionRetainInfo = { referenceCount: mainView, retainedBy: mainView === 0 ? {} : { mainView } }
@@ -130,6 +132,7 @@ function renderComposerSeat(
         ...actions,
         yieldComposerNotice: () => { yielded.set([...yielded.getSnapshot(), brandString<SessionId>(sessionId)]) },
         useComposerNoticeYielded: bindSnapshotSelector(yielded),
+        startWithMode: newSessionPicker ? actions.startWithMode : undefined,
         sessionId: brandString<SessionId>(sessionId),
         useSessions: bindSnapshotSelector(sessions),
         useAgentPresetSeat: bindSnapshotSelector(store),
@@ -503,6 +506,31 @@ describe('the chip introduce cue', () => {
 })
 
 describe('the composer chip', () => {
+  it('offers a separate session by mode while keeping a fixed conversation unchanged', () => {
+    const fixed = { blank: false, projectionValues: { agentPreset: 'claude', agentPresetSelectable: false, sessionListMetadata: STARTED } }
+    const actions = renderComposerSeat(fixed, {
+      current: 'claude',
+      options: [{ id: 'ptc' }, { id: 'chat' }, { id: 'standard' }, { id: 'minimal' }, { id: 'claude', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }],
+    }, 1, false, 'card-and-editor', true)
+    const trigger = screen.getByRole('button', { name: en.newSessionLabel })
+    expect(trigger.title).toBe(en.newSessionHint)
+    expect(screen.queryByRole('note')).toBeNull()
+    fireEvent.click(trigger)
+    expect(screen.getByText(en.newSessionHint)).toBeTruthy()
+    expect({ action: trigger.textContent, hint: trigger.title, choices: screen.getAllByRole('menuitem').length }).toMatchInlineSnapshot(`
+      {
+        "action": "New session by mode",
+        "choices": 6,
+        "hint": "Start a new session without copying this conversation",
+      }
+    `)
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Minimal mode/ }))
+    expect(actions.startWithMode).toHaveBeenCalledWith('minimal')
+    expect(actions.select).not.toHaveBeenCalled()
+    expect(actions.sessions.getSnapshot().byId.s1).toEqual(fixed)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
   it('names the preset a started Session continues under and selects the picked one', async () => {
     const actions = renderComposerSeat(IMPORTED)
 

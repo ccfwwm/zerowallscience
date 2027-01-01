@@ -1,6 +1,20 @@
 /** Composer submission vocabulary shared by the input and settings domains. */
 
 import type { BusyEnterBehavior } from '../../submission-settings.ts'
+import type { SessionFace } from '@deepseek-ai/dsh-api-session-controller/client'
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * A dedicated model picker can replace the default model command and check readiness before ordinary sends.
+     * The check receives no draft data. A localized reason keeps the draft and its attachments in the editor.
+     * @mode bail
+     * @param session - Session addressed by the composer or model command.
+     * @returns The first owner's check, or undefined to use standard model selection.
+     */
+    'conversation/model-control'(session: SessionFace): ((signal: AbortSignal) => Promise<string | undefined>) | undefined
+  }
+}
 
 export type { BusyEnterBehavior } from '../../submission-settings.ts'
 

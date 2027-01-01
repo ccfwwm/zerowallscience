@@ -1,4 +1,4 @@
-.root {
+:is(.root, .embedded) {
   box-sizing: border-box;
   display: grid;
   gap: 18px;
@@ -9,15 +9,15 @@
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
 }
-.root header, .row, .actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.root header { align-items: flex-start; }
-.root h2, .root h3, .root p { margin: 0; }
-.root h2 { font-size: 20px; margin-bottom: 8px; }
-.root h3 { font-size: 15px; }
-.root p, .note { display: block; font-size: 13px; line-height: 1.6; color: var(--dsw-alias-label-secondary); }
-.root strong { display: block; margin-bottom: 4px; }
-.root [role=alert] { color: var(--dsw-alias-red-500); }
-.root input[role=switch] {
+:is(.root, .embedded) header, .row, .actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+:is(.root, .embedded) header { align-items: flex-start; }
+:is(.root, .embedded) h2, :is(.root, .embedded) h3, :is(.root, .embedded) p { margin: 0; }
+:is(.root, .embedded) h2 { font-size: 20px; margin-bottom: 8px; }
+:is(.root, .embedded) h3 { font-size: 15px; }
+:is(.root, .embedded) p, .note { display: block; font-size: 13px; line-height: 1.6; color: var(--dsw-alias-label-secondary); }
+:is(.root, .embedded) strong { display: block; margin-bottom: 4px; }
+:is(.root, .embedded) [role=alert] { color: var(--dsw-alias-red-500); }
+:is(.root, .embedded) input[role=switch] {
   appearance: none;
   flex: none;
   box-sizing: border-box;
@@ -29,7 +29,7 @@
   border-radius: 12px;
   background: var(--dsw-alias-label-tertiary, #89939e);
 }
-.root input[role=switch]::before {
+:is(.root, .embedded) input[role=switch]::before {
   display: block;
   content: "";
   width: 15px;
@@ -37,16 +37,16 @@
   border-radius: 50%;
   background: white;
 }
-.root input[role=switch]:checked { background: var(--dsw-alias-interactive-bg-primary, #087e75); }
-.root input[role=switch]:checked::before { transform: translateX(15px); }
-@media (forced-colors: active) { .root input[role=switch] { appearance: auto; } }
+:is(.root, .embedded) input[role=switch]:checked { background: var(--dsw-alias-interactive-bg-primary, #087e75); }
+:is(.root, .embedded) input[role=switch]:checked::before { transform: translateX(15px); }
+@media (forced-colors: active) { :is(.root, .embedded) input[role=switch] { appearance: auto; } }
 .list { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 266px), 1fr)); }
-.group, .runtime { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.group, .single, .runtime { display: grid; align-content: start; gap: 12px; min-width: 0; }
 .group { padding: 16px; border-radius: 12px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-3); }
 .runtime { padding-top: 18px; border-top: 1px solid var(--dsw-alias-border-l2); }
 .active { font-size: 12px; color: var(--dsw-alias-green-500); }
 .actions { flex-wrap: wrap; gap: 8px; justify-content: start; }
-.root button, .root select {
+:is(.root, .embedded) button, :is(.root, .embedded) select {
   min-height: 34px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 8px;
@@ -56,9 +56,20 @@
   cursor: pointer;
   padding: 6px 10px;
 }
-.root select { width: 100%; min-width: 0; text-overflow: ellipsis; }
-.root button { flex: none; max-width: 100%; }
-.root button:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.root button.primary { background: var(--dsw-alias-interactive-bg-primary); color: var(--dsw-alias-label-on-primary); border-color: transparent; }
-.root button.primary:hover { filter: brightness(.93); }
-.root :disabled { cursor: default; opacity: .55; }
+:is(.root, .embedded) select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+:is(.root, .embedded) button { flex: none; max-width: 100%; }
+:is(.root, .embedded) button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+:is(.root, .embedded) button.primary { background: var(--dsw-alias-interactive-bg-primary); color: var(--dsw-alias-label-on-primary); border-color: transparent; }
+:is(.root, .embedded) button.primary:hover { filter: brightness(.93); }
+:is(.root, .embedded) :disabled { cursor: default; opacity: .55; }
+
+.embedded { padding: 0; gap: 12px; }
+.embedded header { align-items: center; }
+.single { gap: 9px; }
+:where(.root, .embedded) button:focus-visible,
+:where(.root, .embedded) select:focus-visible,
+:where(.root, .embedded) input:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+:where(.root, .embedded) select { box-sizing: border-box; }

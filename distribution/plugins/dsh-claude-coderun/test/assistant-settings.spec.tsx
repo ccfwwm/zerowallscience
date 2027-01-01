@@ -12,7 +12,7 @@ const panel: AssistantPanel = {
   choices: [{ id: 'a', group: 'Study', model: 'claude-test', engine: 'claude', approved: true, multiplier: 2 },
     { id: 'b', group: 'Lab', model: 'gpt-test', engine: 'codex', approved: false, multiplier: 0.5 }],
 }
-function setup(initial: AssistantPanel) {
+function setup(initial: AssistantPanel, engine?: AssistantEngine) {
   const service = {
     load: vi.fn(async () => initial),
     authorize: vi.fn(async (engine: AssistantEngine, choice: string) => ({
@@ -22,7 +22,7 @@ function setup(initial: AssistantPanel) {
     prepareCodex: vi.fn(async () => ({ ...initial, codexInstalled: true, codexVersion: initial.codexTarget })),
     account: vi.fn(), runtime: vi.fn(),
   }
-  render(<AssistantSettings {...{ ...service, t: (key: keyof typeof zh) => zh[key] } as AssistantSettingsProps} />)
+  render(<AssistantSettings {...{ ...service, engine, t: (key: keyof typeof zh) => zh[key] } as AssistantSettingsProps} />)
   return service
 }
 it('keeps a recommended group unapproved until confirmation and revokes the selected assistant only', async () => {
@@ -43,7 +43,15 @@ it('turns collaboration off and prepares the runner only after an explicit actio
   fireEvent.click(control)
   expect(service.collaborate).toHaveBeenCalledWith(false)
   await screen.findByRole('switch', { checked: false })
+  fireEvent.click(screen.getByText(zh.assistantCodexSettings))
+  expect(service.runtime).toHaveBeenCalledWith('codex')
   expect(service.prepareCodex).not.toHaveBeenCalled()
+})
+it('shows only Codex choices and the managed installer on the Codex page', async () => {
+  const service = setup(panel, 'codex')
+  await screen.findByText(zh.assistantCodexAccessHint)
+  expect(screen.queryByRole('combobox', { name: 'Claude Code' })).toBeNull()
+  expect(screen.getByRole('combobox', { name: 'Codex' })).toBeTruthy()
   fireEvent.click(screen.getByText(zh.assistantInstall + ' 0.180.0'))
   await screen.findByText(zh.assistantInstalled + ' 0.180.0')
 })

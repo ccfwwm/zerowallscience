@@ -1,5 +1,6 @@
 /**
- * Offers a preset until a turn runs under the recorded choice. Closing the notice or selecting a preset
+ * Offers a preset until a turn runs under the recorded choice. Profiles may offer a separate new Session after that.
+ * Closing the notice or selecting a preset
  * dismisses it browser-wide. Typing through it hides it only for that Session until reload.
  * @see [Use this package](../../README.md#use-this-package)
  */
@@ -25,6 +26,8 @@ export interface AgentPresetComposerSeatInjected extends AgentPresetSeatInjected
     /** Sessions whose notice stepped aside for the editor; bound by the renderer as useComposerNoticeYielded. */
     composerNoticeYielded: ObservableSnapshot<readonly SessionId[]>
   }
+  /** Start a separate conversation in the current workspace, keeping the original Session intact. */
+  startWithMode: ((id: string) => void) | undefined
   /** Remember the dismissal: the notice's close button, or a pick from this chip's menu. */
   dismissComposerNotice: () => void
   /** Hide the notice in this Session without dismissing it: the user turned to the editor it covers. */
@@ -41,24 +44,26 @@ export type AgentPresetComposerSeatProps =
  * Render the composer agent-preset chip.
  * @param props - composed slot props.
  * @returns the chip, its notice until dismissed, and any pending selection refusal, or null for a Session whose log
- * has no started turn, a Session whose preset is fixed, or a view other than the main one.
+ * has no started turn, a fixed Session without the new-session option, or a view other than the main one.
  */
 export function AgentPresetComposerSeat({
   sessionId, useSessions, useSessionRetainInfo, load, select, dismissRefusal, dismissComposerNotice, yieldComposerNotice,
-  useAgentPresetSeat, useComposerNoticeDismissed, useComposerNoticeYielded, t,
+  useAgentPresetSeat, useComposerNoticeDismissed, useComposerNoticeYielded, startWithMode, t,
 }: AgentPresetComposerSeatProps) {
   const noticeDismissed = useComposerNoticeDismissed(value => value)
   const noticeYielded = useComposerNoticeYielded(sessions => sessions.includes(sessionId))
   const state = useAgentPresetSeat(snapshot => snapshot)
   // The chip controller follows the main view's Session, as the new-session chip does.
   const main = useSessionRetainInfo(info => (info?.retainedBy.mainView ?? 0) > 0)
-  const offered = useSessions((sessions) => {
+  const selectable = useSessions((sessions) => {
     const values = sessions.byId[sessionId]?.projectionValues
     // `sessionListMetadata.blank`, not the summary's `blank`: it changes with `agentPresetSelectable`, in the frame
     // of the Session's first `turn/start`. The summary's `blank` clears earlier, when this page's first prompt is
     // accepted, and a new Session would show the chip until that frame arrives.
-    return values?.sessionListMetadata?.blank === false && values.agentPresetSelectable === true
-  }) && main
+    return values?.sessionListMetadata?.blank === false ? values.agentPresetSelectable : undefined
+  })
+  const startNew = selectable === false && startWithMode !== undefined
+  const offered = main && (selectable === true || startNew)
 
   useEffect(() => {
     if (offered) void load()
@@ -66,9 +71,13 @@ export function AgentPresetComposerSeat({
 
   // A pick shows that the user found the menu, so the notice has done its work.
   const pick = useCallback((id: string): Promise<string | undefined> => {
+    if (startNew) {
+      startWithMode(id)
+      return Promise.resolve(undefined)
+    }
     dismissComposerNotice()
     return select(id)
-  }, [dismissComposerNotice, select])
+  }, [dismissComposerNotice, select, startNew, startWithMode])
 
   if (!offered) return null
 
@@ -78,15 +87,18 @@ export function AgentPresetComposerSeat({
     && state.options.some(option => option.id === 'chat' && isBuiltInPreset(option))
   return (
     <PresetPicker
-      state={state}
+      key={startNew ? 'new' : 'current'}
+      state={startNew ? { ...state, current: '' } : state}
+      chooseMode={startNew}
       select={pick}
       dismissRefusal={dismissRefusal}
-      hint={t('composerSeatHint')}
-      triggerLabel={t('composerSeatLabel', { name })}
+      hint={startNew ? t('newSessionHint') : t('composerSeatHint')}
+      menuHeading={startNew ? t('newSessionHint') : undefined}
+      triggerLabel={startNew ? t('newSessionLabel') : t('composerSeatLabel', { name })}
       side="top"
       classes={{ trigger: css.seat, icon: css.seatIcon, label: css.seatLabel, chevron: css.chevron }}
-      label={name}
-      notice={noticeDismissed || !namesOfferedPresets || noticeYielded
+      label={startNew ? t('newSessionLabel') : name}
+      notice={startNew || noticeDismissed || !namesOfferedPresets || noticeYielded
         ? undefined
         : {
           title: t('composerNoticeTitle'),

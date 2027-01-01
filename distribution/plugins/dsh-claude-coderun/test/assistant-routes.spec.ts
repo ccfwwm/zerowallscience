@@ -68,6 +68,26 @@ describe('assistant approvals on this device', () => {
     await restored.clear()
     expect((await create().panel()).choices.every(item => !item.approved)).toBe(true)
   })
+  it('only shares a native history binding across models of one authorized route', async () => {
+    const { routes, state, codex } = await fixture()
+    const current = state.current.models[1]!
+    state.current.models.push(
+      { ...current, modelId: 'gpt-new' },
+      { ...current, modelId: 'gpt-other', groupId: 'g1' },
+      { ...current, modelId: 'gpt-invalid', providerId: 'zerowall-ai-cloud-g2-completions' },
+    )
+    const rows = (await routes.panel()).choices
+    expect(rows.some(row => row.model === 'gpt-invalid')).toBe(false)
+    const next = rows.find(row => row.model === 'gpt-new')!
+    expect(next.routeId).toBe(codex.routeId)
+    expect(next.id).not.toBe(codex.id)
+    await routes.authorize('codex', next.id)
+    const grant = await routes.require('codex', false)
+    expect(grant.legacyGrants.has(codex.id)).toBe(true)
+    expect(grant.legacyGrants.has(rows.find(row => row.model === 'gpt-other')!.id)).toBe(false)
+    await expect(routes.require('codex', false, { provider: current.providerId, model: codex.model }))
+      .rejects.toMatchObject({ code: 'ASSISTANT_CHANGED' })
+  })
   it.each(['email', 'gateway', 'rate', 'stale', 'group', 'model'])('stops on a changed %s without substituting another group', async field => {
     const { routes, codex, state } = await fixture()
     await routes.authorize('codex', codex.id)

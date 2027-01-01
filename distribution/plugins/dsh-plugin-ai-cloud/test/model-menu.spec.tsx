@@ -118,3 +118,36 @@ describe('Grouped model menu motion and focus', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('true')
   })
 })
+
+it('uses the active route effort and multiplier and hides a previous account route during provider refresh', async () => {
+  const catalog = new GroupCatalogStore()
+  const route = { groupId: '7', groupName: 'Team', modelId: 'gpt-fixture', providerId: 'zerowall-ai-cloud-7-responses', baseUrl: 'https://example.org' }
+  const previous = { ...route, groupId: '8', groupName: 'Removed', providerId: 'zerowall-ai-cloud-8-responses' }
+  catalog.update({
+    status: 'signedIn', models: [route], groups: [{ groupId: '7', groupName: 'Team', rateMultiplier: 0.001 }],
+    balanceFreshness: 'current', lowBalance: false,
+  })
+  const state: ReturnType<Props['directory']['getSnapshot']> = {
+    current: { provider: route.providerId, model: route.modelId }, routable: true,
+    groups: [previous, route].map(row => ({ id: row.providerId, name: row.groupName, models: [{
+      id: row.modelId, name: row.modelId, reasoning: { defaultEffort: 'medium', efforts: [
+        { id: 'medium', name: 'Medium' }, { id: 'xhigh', name: 'Xhigh' },
+      ] },
+    }] })),
+    failures: [], status: 'ready', pending: null, error: null,
+  }
+  const directory: Props['directory'] = { subscribe: () => () => {}, getSnapshot: () => state, update: () => {}, set: () => {} }
+  const select = vi.fn<Props['select']>()
+  await act(async () => root!.render(<GroupedModelSelect available directory={directory} catalog={catalog}
+    load={() => {}} resolveText={() => ''} select={select} t={key => key} />))
+  const trigger = container.querySelector('button')!
+  expect(trigger.title).toBe('gpt-fixture · Team · 0.001× · Medium')
+  await act(async () => trigger.click())
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="group Team"]')!.click())
+  expect(document.querySelector('button[title="Removed"]')).toBeNull()
+  expect(document.querySelector('button[title="Team"]')).not.toBeNull()
+  await act(async () => catalog.clear())
+  expect(trigger.textContent).toContain('unavailable')
+  expect(trigger.textContent).not.toContain('0.001×')
+  expect(select).not.toHaveBeenCalled()
+})

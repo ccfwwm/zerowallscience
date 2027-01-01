@@ -50,6 +50,7 @@ export function displayGroups(providers: ModelDirectoryState['groups'], catalog:
   for (const provider of [...providers].sort((a, b) => rank(a.id) - rank(b.id))) {
     for (const model of provider.models) {
       const route = routes.get(JSON.stringify([provider.id, model.id]))
+      if (!route && provider.id.startsWith('zerowall-ai-cloud-')) continue
       const groupId = route?.groupId
       const group = groupId === undefined ? undefined : metadata.get(groupId)
       const key = groupId === undefined ? JSON.stringify(['provider', provider.id]) : JSON.stringify(['cloud', catalog.gatewayBaseUrl, groupId])

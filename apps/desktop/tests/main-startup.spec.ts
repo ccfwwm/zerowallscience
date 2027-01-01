@@ -560,6 +560,14 @@ describe('desktop main startup', () => {
     })
   })
 
+  it('keeps the default development pnpm inside the same runtime as the assistant launcher', async () => {
+    harness.app.isPackaged = false
+    vi.stubEnv('DSH_DESKTOP_PNPM_ENTRY', undefined)
+    await readyForUpdate()
+    expect(harness.hosts[0]!.options.packageManager?.pnpm)
+      .toBe(join('test-primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))
+  })
+
   it.each([true, false])('selects the package manager before Host startup (packaged=%s)', async (packaged) => {
     harness.app.isPackaged = packaged
     await readyForUpdate()

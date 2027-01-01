@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-plugin-mcp",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "applicationVersion": "9.2.0",
   "restartRequired": true,
   "desktop": {

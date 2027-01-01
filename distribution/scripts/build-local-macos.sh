@@ -40,6 +40,7 @@ prepare_mac_checkout() (
     node distribution/scripts/restore-mcp-assets.mjs
     node distribution/scripts/sync-update-policy.mjs --check
     pnpm run zerowall:verify-formal
+    node distribution/scripts/verify-upstream-plugins.mjs
     pnpm --filter @zerowall/dsh-plugin-ai-cloud exec vitest run test/project-tabs.spec.tsx test/account-host.spec.ts
     node distribution/plugins/dsh-plugin-skills/scripts/sync-registry.mjs --check
     pnpm --filter @zerowall/dsh-plugin-skills exec vitest run test/catalog-sources.spec.ts test/management.spec.ts

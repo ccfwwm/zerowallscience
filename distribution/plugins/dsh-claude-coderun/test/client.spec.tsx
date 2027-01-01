@@ -117,18 +117,19 @@ describe('Claude Code client entry points', () => {
     }
     const ctx = {
       locale: { register: vi.fn(), bind: vi.fn(() => (key: string) => key) },
-      effect: vi.fn(effect => effect()), slots, inject: vi.fn(),
+      effect: vi.fn(effect => effect()), slots, inject: vi.fn(), on: vi.fn(),
       get: vi.fn((key: string) => key === 'uiConversation' ? uiConversation : remote),
     }
     expect(inject).toContain('locale')
     expect(inject).toContain('uiConversation')
     apply(ctx as never)
-    expect(calls.map(call => call.name)).toEqual(['conversation.input.permission', 'conversation.chat.node', 'settings.section', 'plugins.bundle.config', 'settings.section'])
-    expect(calls[4]?.options).toMatchObject({ id: 'zerowall-assistants', order: 34 })
+    expect(calls.map(call => call.name)).toEqual(['conversation.input.permission', 'conversation.chat.node', 'conversation.input.right', 'settings.section', 'plugins.bundle.config', 'settings.section', 'settings.section'])
+    expect(calls[5]?.options).toMatchObject({ id: 'zerowall-assistants', order: 34 })
+    expect(calls[6]?.options).toMatchObject({ id: 'zerowall-codex', order: 36 })
     expect(ctx.inject).toHaveBeenCalledWith(['sidebarRightTabs', 'sidebarRight'], expect.any(Function))
     expect(uiConversation.events.register).toHaveBeenCalledWith(expect.objectContaining({ kind: 'zerowall-claude-transcript' }))
-    expect(calls[2]?.options).toMatchObject({ id: 'zerowall-claude-code', order: 35, locale: 'zerowall.claude-code' })
-    expect(calls[2]?.component).toBe(ClaudeCodeSettingsSection)
+    expect(calls[3]?.options).toMatchObject({ id: 'zerowall-claude-code', order: 35, locale: 'zerowall.claude-code' })
+    expect(calls[3]?.component).toBe(ClaudeCodeSettingsSection)
     expect(calls[0]?.options.locale).toBe('zerowall.claude-code')
     expect(remote.settingsStatus).not.toHaveBeenCalled()
     expect(sidebar.registerTab).not.toHaveBeenCalled()

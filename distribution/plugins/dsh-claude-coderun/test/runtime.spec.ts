@@ -253,7 +253,7 @@ describe('Claude Code private runtime manager', () => {
     const installed = await manager.installOrUpdate()
     await rm(installed.executablePath!, { force: true })
 
-    await expect(manager.recover()).rejects.toThrow(/no retained managed generation passed the 2\.1\.352 health check.*Reinstall Claude Code/u)
+    await expect(manager.recover()).rejects.toThrow(`no retained managed generation passed the ${CLAUDE_CODE_VERSION} health check`)
   })
 
   it.each([

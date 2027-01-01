@@ -6,7 +6,7 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -948,6 +948,30 @@ describe('ui-agent-preset apply', () => {
     await expect(chip.select('chat')).resolves.toBeUndefined()
     expect(calls).toContain('select:chat')
     expect(chip.hooks.agentPresetSeat.getSnapshot().current).toBe('chat')
+  })
+
+  it('starts a separate workspace session with the requested mode only from the current fixed conversation', async () => {
+    vi.stubGlobal('dshDesktop', {})
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const { ctx, slots, calls } = await bench()
+    declareRoot(slots)
+    declareConversation(slots)
+    ctx.provide('conversation', {} as never)
+    const state = {
+      current: 'fixed',
+      byId: { fixed: { id: 'fixed', blank: false, projectionValues: { agentPreset: 'codex', agentPresetSelectable: false } } },
+    }
+    ctx.provide('sessions', sessionsDouble(ctx, state) as never)
+    const workspace = uiWorkspaceDouble()
+    ctx.provide('uiWorkspace', workspace as never)
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    const chip = slots.entries('conversation.input.left')[0]!.inject?.(brandString<SessionId>('fixed') as never)
+    if (chip === undefined || !isComposerSeatFace(chip) || chip.startWithMode === undefined) throw new Error('Missing composer chip')
+    chip.startWithMode('ptc')
+    state.current = 'other'
+    chip.startWithMode('chat')
+    expect(workspace.starts).toEqual([{ workspaceId: undefined, options: { agentPreset: 'ptc' } }])
+    expect(calls.some(call => call.startsWith('select:'))).toBe(false)
   })
 
   it('shares one notice dismissal between the composer chips of every Session, and keeps stepping aside per Session', async () => {

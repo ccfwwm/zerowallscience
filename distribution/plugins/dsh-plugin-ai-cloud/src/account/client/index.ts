@@ -141,10 +141,39 @@ export function apply(ctx: ClientContext): void {
     surface.update('account', result)
     return result
   }
+  let catalogRequest = 0
+  let sharedModels: ClientContext['modelDirectories'] | undefined
+  const setSelection = (selection: { provider: string; model: string; reasoningEffort?: string }) => {
+    const prior = surface.getSnapshot().selection
+    if (prior?.provider !== selection.provider || prior.model !== selection.model || prior.reasoningEffort !== selection.reasoningEffort) {
+      surface.update('selection', selection)
+    }
+  }
+  // The session controller saves the default asynchronously. Follow the catalog
+  // committed by settings, /model and the composer, regardless of which initiated it.
+  ctx.inject(['modelDirectories'], scope => {
+    const models = scope.modelDirectories
+    const receive = () => {
+      const state = models.catalogState.getSnapshot()
+      if (state.status === 'ready' && state.value && active?.status === 'signedIn') setSelection(state.value.default)
+    }
+    scope.effect(() => {
+      sharedModels = models
+      ++catalogRequest
+      const off = models.catalogState.subscribe(receive)
+      receive()
+      return () => { off(); if (sharedModels === models) sharedModels = undefined }
+    })
+  })
   const refreshModelCatalog = async (revision = surface.identityRevision) => {
+    const request = ++catalogRequest
+    if (sharedModels) {
+      await sharedModels.refreshCatalog()
+      return
+    }
     if (!modelsRemote) return
-    const { default: selection } = unwrapRemoteResult<{ default: { provider: string; model: string } }>('models.catalog', await modelsRemote.catalog())
-    if (revision === surface.identityRevision) surface.update('selection', selection)
+    const { default: selection } = unwrapRemoteResult<{ default: { provider: string; model: string; reasoningEffort?: string } }>('models.catalog', await modelsRemote.catalog())
+    if (revision === surface.identityRevision && request === catalogRequest) setSelection(selection)
   }
   const accountResult = async (operation: () => Promise<RemoteResult<AiCloudAccountSnapshot>>, changesIdentity = false) => {
     if (changesIdentity) reset()
@@ -163,7 +192,7 @@ export function apply(ctx: ClientContext): void {
     ...directory, balance: funds.balance, currency: funds.currency, balanceUpdatedAt: funds.balanceUpdatedAt,
     balanceFreshness: funds.balanceFreshness, lowBalance: funds.lowBalance,
   })
-  const sync = (failedOnly = false) => {
+  const sync = (failedOnly = false, existingOnly = false) => {
     if (discovery) return discovery
     if (failedOnly && !active?.supportsGroupRetry) {
       surface.update('syncError', t('account.retryUnavailable'))
@@ -172,10 +201,12 @@ export function apply(ctx: ClientContext): void {
     const revision = surface.identityRevision
     surface.update('syncing', true)
     surface.update('syncError', undefined)
-    discovery = (async () => {
+    discovery = Promise.resolve().then(async () => {
       try {
-        const remote = requireAccountRemote()
-        const result = unwrapRemoteResult('zerowall.account.discoverModels', await (failedOnly ? remote.discoverModels(true) : remote.discoverModels()))
+        if (revision !== surface.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+        // The generated RPC client checks the full argument count before sending.
+        const request = requireAccountRemote().discoverModels(failedOnly, existingOnly)
+        const result = unwrapRemoteResult('zerowall.account.discoverModels', await request)
         if (revision !== surface.identityRevision || !active || active.email !== result.email || active?.gatewayBaseUrl !== result.gatewayBaseUrl) throw new Error('ACCOUNT_STATE_CHANGED')
         publish(withBalance(result, active))
         await refreshModelCatalog(revision)
@@ -187,14 +218,19 @@ export function apply(ctx: ClientContext): void {
       } finally {
         if (revision === surface.identityRevision) { discovery = undefined; surface.update('syncing', false) }
       }
-    })()
+    })
     return discovery
   }
-  const refreshBalance = () => {
+  const refreshBalance = (checkGroups = false) => {
     if (surface.getSnapshot().refreshingBalance) return
     const revision = surface.identityRevision
     surface.update('refreshingBalance', true)
-    void accountResult(() => requireAccountRemote().current()).catch(() => {
+    void accountResult(() => requireAccountRemote().current()).then(result => {
+      if (checkGroups && result.status === 'signedIn' && result.supportsGroupCheck && result.balanceFreshness === 'current'
+        && revision === surface.identityRevision && !discovery) {
+        void sync(false, true).catch(() => { /* Sync failures are shown by the account surface. */ })
+      }
+    }).catch(() => {
       if (revision === surface.identityRevision && active?.status === 'signedIn') publish({ ...active, balanceFreshness: 'stale', lowBalance: false })
     }).finally(() => {
       if (revision === surface.identityRevision) surface.update('refreshingBalance', false)
@@ -212,12 +248,8 @@ export function apply(ctx: ClientContext): void {
     })
     if (result.status === 'signedIn' && !started) {
       start(result, true)
-      if (cached) refreshBalance()
-      // A restored login with no directory still needs its first discovery.
-      if (!cached && !result.modelSync && !result.models.length) {
-        if (result.balanceFreshness === 'stale') refreshBalance()
-        void sync().catch(() => { /* The shared sync status reports the error. */ })
-      }
+      if (cached || result.balanceFreshness === 'stale') refreshBalance(true)
+      else if (result.supportsGroupCheck) void sync(false, true).catch(() => { /* Reported by the account surface. */ })
     }
     return result
   }
@@ -308,9 +340,11 @@ export function apply(ctx: ClientContext): void {
               const projected = projection.getSnapshot()
               const factory = !selection || (selection.provider === 'deepseek-official' && selection.model === 'deepseek-flash')
                 || (selection.provider === 'deepseek' && selection.model === 'deepseek-chat')
-              const stale = selection && state.account?.models.some(row =>
-                row.providerId === selection.provider && row.modelId === selection.model && row.stale)
-              if (state.account?.status !== 'signedIn' || (!stale && (!factory || !binding.session.getSnapshot().blank || state.explicit ||
+              const route = selection && state.account?.models.find(row =>
+                row.providerId === selection.provider && row.modelId === selection.model)
+              const missing = selection?.provider.startsWith('zerowall-ai-cloud-') && !route
+              const stale = route?.stale
+              if (state.account?.status !== 'signedIn' || (!missing && !stale && (!factory || !binding.session.getSnapshot().blank || state.explicit ||
                 (projected && typeof projected === 'object' && 'next' in projected && projected.next)))) { clear(); return }
               if (blockStore.getSnapshot() !== own) return
               const reason = state.syncing ? t('account.waitModel') : state.syncError ?? t(stale ? 'account.staleSelection' : 'account.missingModel')

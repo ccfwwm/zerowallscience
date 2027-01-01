@@ -33,20 +33,25 @@ ZeroWall Desktop 默认提供上游 npm 插件和 ZeroWall 业务插件。自有
 
 第三方包保留上游实现和原生配置。排除 File Review、Dream Skin、Open File Viewer 和 Office Tools。Office 预览仍使用官方转换服务和 LibreOffice kit。
 
-桌面版内置 `dsh-free-search` 1.7.9，随包附带原始 MITNC-1.0 许可。再分发时须保留软件包中的 LICENSE 文件和对应条款。
+桌面版内置 `dsh-free-search` 1.8.8，随包附带原始 MITNC-1.0 许可。再分发时须保留软件包中的 LICENSE 文件和对应条款。
 
 Desktop 应用 [Better Sidebar 补丁](../../../patches/dsh-better-sidebar@0.37.0.patch)，支持拖入文件引用并适配 Host 路由。侧边栏的 HTTP 和 WebSocket 路由要求使用经 WebServer 验证的 owner 身份。
 
 <a id="build-and-inspect-archives"></a>
 ## 构建与检查压缩包
 
-在仓库根目录运行：
+在仓库根目录完成锁定依赖安装后，打包前先运行以下检查。
 
 ```sh
+node distribution/scripts/verify-upstream-plugins.mjs
 pnpm run zerowall:build
 pnpm run zerowall:pack
 pnpm run zerowall:verify-formal
 ```
+
+首条命令匿名查询 npm 官方仓库的 `latest`，逐项核对 [Desktop Host](../../../apps/desktop-host/package.json) 的 `profileOverrides` 中除 `@zerowall` 外的直接依赖。检查对比 Host 固定版本、Science 最低版本、Host 本地安装、锁文件中的版本及归档完整性摘要，并按应用启动规则验证本地和 npm 清单与 DSH 的兼容性。
+
+每次查询限时 10 秒，临时故障最多重试一次。查询失败或信息不一致时停止打包。网络恢复后重新检查。若上游已更新，先审核版本说明、许可证与补丁，再同步调整清单和锁文件。检查命令不会安装插件或改写文件。
 
 打包命令检查导出、补丁、README 和许可证，拒绝本地依赖协议，并将版本和 SHA-512 完整性值写入 `.artifacts/zerowall-npm/manifest.json`。它使用现有产物，不重复构建。通过 `--output <directory>` 和 `--packages <comma-separated-names>` 选择独立的发布集合。保留这些准确归档用于发布。
 

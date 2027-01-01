@@ -26,15 +26,19 @@ function navIcon(id: string) {
   if (id === 'updates' || id === 'zerowall-sync') return <IconRefreshOutlineMedium size={16} />
   if (id === 'account' || id === 'zerowall-account') return <IconUserOutlineMedium size={16} />
   if (id === 'models') return <IconDataOutlineMedium size={16} />
-  if (id === 'agent-presets' || id === 'zerowall-claude-code' || id === 'zerowall-assistants') return <IconAgentPresetOutlineMedium size={16} />
+  if (assistantSection(id)) return <IconAgentPresetOutlineMedium size={16} />
   if (id === 'archived-sessions') return <IconArchiveOutlineMedium size={16} />
   if (id === 'remote-connection') return <IconRemoteConnectionOutlineMedium size={16} />
   return <IconSettingsOutlineMedium size={16} />
 }
 
+function assistantSection(id: string | undefined): boolean {
+  return id === 'agent-presets' || id === 'zerowall-claude-code' || id === 'zerowall-codex' || id === 'zerowall-assistants'
+}
+
 function sectionGroup(id: string | undefined) {
   if (id === 'account' || id === 'general' || id === 'zerowall-account') return 'nav.preferences'
-  if (id === 'models' || id === 'agent-presets' || id === 'zerowall-claude-code' || id === 'zerowall-assistants') return 'nav.assistants'
+  if (id === 'models' || assistantSection(id)) return 'nav.assistants'
   if (id === 'updates' || id === 'zerowall-sync') return 'nav.system'
   return 'nav.tools'
 }

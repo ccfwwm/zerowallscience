@@ -1,7 +1,7 @@
 name: ZeroWall Science desktop
 on:
   push:
-    branches: [main, 'build/zerowall-9.3.2']
+    branches: [main, 'build/zerowall-9.3.3']
   workflow_dispatch:
     inputs:
       operation:
@@ -191,6 +191,7 @@ jobs:
       - run: node distribution/scripts/restore-mcp-assets.mjs
       - run: node distribution/scripts/sync-update-policy.mjs --check
       - run: pnpm run zerowall:verify-formal
+      - run: node distribution/scripts/verify-upstream-plugins.mjs
       - name: Verify the Ciyuan project cards and login renewal
         run: pnpm --filter @zerowall/dsh-plugin-ai-cloud exec vitest run test/project-tabs.spec.tsx test/account-host.spec.ts
       - name: Verify the Skills registry and the shipped instruction files

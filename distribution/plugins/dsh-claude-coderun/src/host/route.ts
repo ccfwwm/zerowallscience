@@ -60,8 +60,7 @@ function endpoint(raw: unknown): URL {
 
 /**
  * Resolve the SDK's Messages endpoint using the selected route's credential.
- * AI Cloud profiles advertise the standard adapter's transport. The SDK sends
- * Messages to the same gateway with the selected group key and exact model ID.
+ * Managed and manual providers must both support Anthropic Messages.
  * @param selection - Current conversation or delegated model selection.
  * @param services - Host-only route metadata and credential readers.
  * @returns The SDK base URL and credential for this turn.
@@ -76,8 +75,9 @@ export async function resolveClaudeRoute(selection: ClaudeSelection, services: C
   if (selection.provider.startsWith('zerowall-ai-cloud-')) {
     const route = await services.managedRoute?.(selection.provider, selection.model)
     if (!route) throw new ClaudeRouteError('NO_MANAGED_ROUTE')
+    if (route.api !== 'anthropic-messages') throw new ClaudeRouteError('UNSUPPORTED_PROTOCOL')
     const gateway = endpoint(route.baseUrl)
-    // The SDK appends /v1/messages. AI Cloud's adapter may supply an OpenAI or Gemini version suffix.
+    // The SDK appends /v1/messages.
     baseUrl = gateway.origin + gateway.pathname.replace(/\/+$/u, '').replace(/\/v1(?:beta)?$/u, '')
     apiKey = route.apiKey?.trim() ? route.apiKey : undefined
     if (!apiKey && services.managedCredential) {

@@ -10,7 +10,7 @@ import type {
   AiCloudSavedLogin, AiCloudMediaModel, AiCloudGroup, AiCloudGroupCatalog, ImageProtocol, ImageProtocolSource,
 } from '../shared/types.js'
 import type {} from 'zod'
-import { accountGroupCatalog, imageQualityChoices, normalizeImageProtocol, uniqueMediaModels } from '../shared/types.js'
+import { accountGroupCatalog, imageQualityChoices, managedChatProtocol, normalizeImageProtocol, uniqueMediaModels } from '../shared/types.js'
 import { ModelMetadata } from './model-metadata.js'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 export { uniqueMediaModels } from '../shared/types.js'
@@ -97,7 +97,8 @@ interface StoredLogin {
 }
 
 interface AvailableGroup { id: number; name: string; protocol: ImageProtocol; protocolSource: ImageProtocolSource; imageCapability?: boolean; platform?: string; description?: string; rateMultiplier?: number }
-interface ExistingKey { groupId?: number; key: string }
+interface ExistingKey { groupId: number; key?: string; disabled: boolean }
+type DiscoveryMode = 'sync' | 'check' | 'retry'
 
 export interface AccountSecretStore {
   get(key: string): Promise<string | undefined>
@@ -122,7 +123,7 @@ export class AiCloudClient {
   private renewal: { revision: number; operation: Promise<StoredSession> } | undefined
   private secretWrites: Promise<unknown> = Promise.resolve()
   private readonly discoveredGroups = new Set<string>()
-  private modelDiscovery: { key: string; operation: Promise<AiCloudAccountSnapshot> } | undefined
+  private modelDiscovery: { key: string; mode: DiscoveryMode; operation: Promise<AiCloudAccountSnapshot> } | undefined
   private currentOperation: { revision: number; operation: Promise<AiCloudAccountSnapshot> } | undefined
   private identityAction: { revision: number; settled: Promise<void> } | undefined
   private readonly secrets: AccountSecretStore
@@ -281,7 +282,7 @@ export class AiCloudClient {
     const account = await this.finishAuthentication(authenticated.baseUrl, email, password, authenticated.accessToken, undefined, input.rememberPassword !== false, revision, authenticated.userId, authenticated.lifetime, savedRevision)
     if (this.deferSync) return account
     try {
-      return { ...await this.startDiscovery(revision, false, true), balanceFreshness: account.balanceFreshness }
+      return { ...await this.startDiscovery(revision, 'sync', true), balanceFreshness: account.balanceFreshness }
     } catch {
       return this.catalogFailure(account, revision)
     }
@@ -319,7 +320,7 @@ export class AiCloudClient {
     const account = await this.finishAuthentication(registered.base, email, password, token, config, input.rememberPassword !== false, revision, platformUserId(loginBody), lifetimeOf(loginBody), savedRevision)
     if (this.deferSync) return account
     try {
-      return { ...await this.startDiscovery(revision, false, true), balanceFreshness: account.balanceFreshness }
+      return { ...await this.startDiscovery(revision, 'sync', true), balanceFreshness: account.balanceFreshness }
     } catch {
       return this.catalogFailure(account, revision)
     }
@@ -450,22 +451,30 @@ export class AiCloudClient {
     return state ?? signedOut()
   }
 
-  async discoverModels(failedOnly = false): Promise<AiCloudAccountSnapshot> {
-    return this.startDiscovery(this.identityRevision, failedOnly, false)
+  /** Reconcile group catalogs. Only a full sync may provision missing keys. */
+  async discoverModels(failedOnly = false, existingOnly = false): Promise<AiCloudAccountSnapshot> {
+    return this.startDiscovery(this.identityRevision, failedOnly ? 'retry' : existingOnly ? 'check' : 'sync', false)
   }
 
-  private async startDiscovery(revision: number, failedOnly: boolean, duringSignIn: boolean): Promise<AiCloudAccountSnapshot> {
+  private async startDiscovery(revision: number, mode: DiscoveryMode, duringSignIn: boolean): Promise<AiCloudAccountSnapshot> {
     const session = await this.requireSession(duringSignIn)
     if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
     const key = `${revision}:${session.baseUrl}:${session.email}`
-    if (this.modelDiscovery?.key === key) return this.modelDiscovery.operation
-    const operation = this.discoverSessionModels(session, revision, failedOnly)
-    this.modelDiscovery = { key, operation }
+    if (this.modelDiscovery?.key === key) {
+      const pending = this.modelDiscovery
+      if (mode !== 'sync' || pending.mode === 'sync') return pending.operation
+      await pending.operation
+      if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
+      return this.startDiscovery(revision, mode, duringSignIn)
+    }
+    const operation = this.discoverSessionModels(session, revision, mode)
+    this.modelDiscovery = { key, mode, operation }
     try { return await operation }
     finally { if (this.modelDiscovery?.operation === operation) this.modelDiscovery = undefined }
   }
 
-  private async discoverSessionModels(session: StoredSession, revision: number, failedOnly: boolean): Promise<AiCloudAccountSnapshot> {
+  private async discoverSessionModels(session: StoredSession, revision: number, mode: DiscoveryMode): Promise<AiCloudAccountSnapshot> {
+    const failedOnly = mode === 'retry'
     const assertCurrent = () => { if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED') }
     assertCurrent()
     const previous = [...(session.modelSync?.groups ?? []), ...(session.mediaSync?.groups ?? [])]
@@ -503,9 +512,11 @@ export class AiCloudClient {
     for (const group of groups) {
       assertCurrent()
       const groupId = String(group.id)
-      groupIds.push(groupId)
       const prior = previous.find(row => row.groupId === groupId)
-      if (failedOnly && prior?.status === 'succeeded') {
+      const bindings = keys.filter(candidate => candidate.groupId === group.id)
+      const revoked = bindings.length > 0 && bindings.every(candidate => candidate.disabled)
+      if (!revoked && failedOnly && prior?.status === 'succeeded') {
+        groupIds.push(groupId)
         if (group.platform === 'imagevideo') {
           mediaModels.push(...(session.mediaModels ?? []).filter(row => row.groupId === groupId))
           mediaResults.push(prior)
@@ -519,12 +530,12 @@ export class AiCloudClient {
         // Prefer the server's explicit group binding. A local key is only a
         // fallback for a group already recorded in this account's session. This
         // prevents stale credentials from being reused after an account switch.
-        let apiKey = keys.find((candidate) => candidate.groupId === group.id)?.key
-        if (apiKey === undefined && session.groupIds.includes(groupId)) {
-          apiKey = await this.secrets.get(`${KEY_PREFIX}${groupId}`)
-        }
+        if (revoked) throw new Error('GROUP_KEY_REQUIRED')
+        const localKey = session.groupIds.includes(groupId) ? await this.secrets.get(KEY_PREFIX + groupId) : undefined
+        assertCurrent()
+        let apiKey = bindings.find(candidate => !candidate.disabled && candidate.key)?.key ?? localKey
         if (apiKey === undefined) {
-          if (failedOnly) throw new Error('GROUP_KEY_REQUIRED')
+          if (mode !== 'sync' || bindings.length) throw new Error('GROUP_KEY_REQUIRED')
           assertCurrent()
           const created = await this.request(session.baseUrl, '/keys', {
             method: 'POST', token: session.accessToken, body: { name: 'ZeroWall Science', group_id: group.id },
@@ -535,7 +546,8 @@ export class AiCloudClient {
         // timeout must not make the next sync create another key for the same group.
         assertCurrent()
         this.discoveredGroups.add(groupId)
-        await this.mutateSecrets(revision, () => this.secrets.set(`${KEY_PREFIX}${groupId}`, apiKey!))
+        if (localKey !== apiKey) await this.mutateSecrets(revision, () => this.secrets.set(KEY_PREFIX + groupId, apiKey!))
+        groupIds.push(groupId)
         if (group.platform === 'imagevideo') {
           const reply = await this.request(session.baseUrl, `/media/capabilities?group_id=${groupId}`, { token: session.accessToken })
           assertCurrent()
@@ -546,7 +558,7 @@ export class AiCloudClient {
         }
         const modelReply = await this.rawRequest(`${session.baseUrl}/v1/models`, { token: apiKey })
         assertCurrent()
-        for (const modelId of modelIds(modelReply)) {
+        for (const modelId of modelIds(modelReply, group.id)) {
           const image = modelImageCapability(modelReply, modelId, group.imageCapability === true)
           models.push({
             // pi-ai owns one streaming implementation per provider route. A
@@ -873,7 +885,7 @@ export class AiCloudClient {
       )
       if (this.deferSync) return account
       try {
-        return { ...await this.startDiscovery(revision, false, true), balanceFreshness: account.balanceFreshness }
+        return { ...await this.startDiscovery(revision, 'sync', true), balanceFreshness: account.balanceFreshness }
       } catch {
         if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
         return this.catalogFailure(account, revision)
@@ -981,6 +993,11 @@ export class AiCloudClient {
       const live = await this.loadSession()
       if (live?.accessToken !== session.accessToken || live.baseUrl !== session.baseUrl || live.email !== session.email) throw new Error('ACCOUNT_STATE_CHANGED')
       updated = { ...live, ...patch }
+      if (patch.groupIds) {
+        for (const id of live.groupIds) {
+          if (!patch.groupIds.includes(id)) await this.secrets.delete(KEY_PREFIX + id)
+        }
+      }
       if (patch.accessToken && patch.accessToken !== live.accessToken) {
         if (!patch.expiresAt) delete updated.expiresAt
         if (!patch.refreshToken) delete updated.refreshToken
@@ -1173,8 +1190,8 @@ export class ZeroWallAccountService extends TypertRemoteService {
   @Remote('savedLogin') savedLogin(): Promise<AiCloudSavedLogin | undefined> { return this.client.savedLogin() }
   @Remote('relogin') async relogin(): Promise<AiCloudAccountSnapshot> { return this.publish(await this.client.relogin()) }
   @Remote('logout') async logout(): Promise<void> { await this.client.logout(); this.publish(signedOut()) }
-  @Remote('discoverModels') async discoverModels(failedOnly?: boolean): Promise<AiCloudAccountSnapshot> {
-    const snapshot = await this.client.discoverModels(failedOnly)
+  @Remote('discoverModels') async discoverModels(failedOnly?: boolean, existingOnly?: boolean): Promise<AiCloudAccountSnapshot> {
+    const snapshot = await this.client.discoverModels(failedOnly, existingOnly)
     await this.runtimeCtx.parallel('zerowall/account-updated', snapshot, true)
     return snapshot
   }
@@ -1205,19 +1222,13 @@ function parseSendCodeResult(body: string): number {
   const data = envelope(body)
   return Math.max(1, Math.floor(numberField(data, ['countdown', 'count_down', 'cooldown']) ?? 60))
 }
-function managedProviderId(groupId: string, modelId: string, protocol?: 'gemini'): string { return `zerowall-ai-cloud-${groupId}-${protocol ?? managedProtocol(modelId)}` }
-function managedProtocol(modelId: string): 'responses' | 'messages' | 'completions' {
-  modelId = modelId.replace(/^(?:anthropic|openai)\//iu, '')
-  if (/^(?:gpt|o[1-9]|o3|o4|chatgpt)/iu.test(modelId)) return 'responses'
-  if (/^(?:claude|anthropic)/iu.test(modelId)) return 'messages'
-  return 'completions'
-}
+function managedProviderId(groupId: string, modelId: string, protocol?: 'gemini'): string { return `zerowall-ai-cloud-${groupId}-${protocol ?? managedChatProtocol(modelId)}` }
 function geminiChatGroup(group: Pick<AvailableGroup, 'name' | 'protocol' | 'protocolSource' | 'imageCapability'> | Pick<AiCloudGroup, 'groupName' | 'protocol' | 'protocolSource' | 'imageCapability'> | undefined): boolean {
   const name = group === undefined ? '' : 'name' in group ? group.name : group.groupName
   return group?.protocol === 'gemini' && group.protocolSource === 'group-type' && group.imageCapability !== true && !isImageGenerationGroup(name)
 }
 function modelBaseUrl(baseUrl: string, modelId: string): string {
-  return managedProtocol(modelId) === 'messages' ? baseUrl : `${baseUrl}/v1`
+  return managedChatProtocol(modelId) === 'messages' ? baseUrl : `${baseUrl}/v1`
 }
 function envelope(body: string): Record<string, unknown> { const root = JSON.parse(body) as Record<string, unknown>; return isRecord(root.data) ? root.data : root }
 function isRecord(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === 'object' && !Array.isArray(value) }
@@ -1256,9 +1267,7 @@ function availableGroups(body: string): AvailableGroup[] {
     const protocol = normalizeImageProtocol(rawProtocol)
     const protocolSource: ImageProtocolSource = typeof rawProtocol === 'string' && ['openai', 'openai-compatible', 'openai_images', 'gemini', 'gemini-native', 'google-gemini'].includes(rawProtocol.trim().toLowerCase()) ? 'group-type' : 'openai-default'
     const imageCapability = item.image_capability === true || item.imageCapability === true || item.capability === 'image-generation' || item.capability === 'image_generation' || item.media_type === 'image' || item.platform === 'image' || item.platform === 'imagevideo' || isImageGenerationGroup(name)
-    const disabled = [item.visible, item.available, item.enabled, item.is_visible, item.is_available].includes(false)
-      || ['disabled', 'inactive', 'unavailable', 'closed'].includes(String(item.status ?? '').toLowerCase())
-    if (!Number.isInteger(id) || id <= 0 || !name || disabled) return []
+    if (!Number.isSafeInteger(id) || id <= 0 || !name || unavailable(item)) return []
     const rawRate = item.effective_rate_multiplier ?? item.rate_multiplier
     const rate = typeof rawRate === 'number' ? rawRate : typeof rawRate === 'string' && rawRate.trim() ? Number(rawRate) : undefined
     return [{ id, name, protocol, protocolSource, ...(imageCapability ? { imageCapability: true } : {}),
@@ -1273,9 +1282,31 @@ function isImageGenerationGroup(name: string): boolean { return /生图|图片|i
 function isKnownImageModel(id: string): boolean {
   return /^(?:gpt-image-|dall-e(?:-|$))|^gemini-.*(?:-image(?:-|$)|-nano-banana(?:-|$))/iu.test(id)
 }
-function existingKeys(body: string): ExistingKey[] { return list(body).flatMap((item) => { if (!isRecord(item) || item.enabled === false) return []; const key = stringField(item, ['key', 'token', 'api_key']); const groupId = Number(item.group_id ?? (isRecord(item.group) ? item.group.id : undefined)); return key === undefined ? [] : [{ key, ...(Number.isInteger(groupId) ? { groupId } : {}) }] }) }
+function unavailable(item: Record<string, unknown>): boolean {
+  return [item.visible, item.available, item.enabled, item.is_visible, item.is_available, item.is_enabled].includes(false)
+    || ['disabled', 'inactive', 'unavailable', 'closed', 'revoked', 'expired', 'deleted'].includes(String(item.status ?? '').trim().toLowerCase())
+}
+
+function existingKeys(body: string): ExistingKey[] {
+  return list(body).flatMap(item => {
+    if (!isRecord(item)) throw new Error('INVALID_KEY_CATALOG')
+    const groupId = Number(item.group_id ?? (isRecord(item.group) ? item.group.id : undefined))
+    if (!Number.isSafeInteger(groupId) || groupId <= 0) return []
+    const key = stringField(item, ['key', 'token', 'api_key'])
+    return [{ groupId, disabled: unavailable(item), ...(key && !key.includes('***') ? { key } : {}) }]
+  })
+}
 function createdKey(body: string): string { const key = stringField(envelope(body), ['key', 'token', 'api_key']); if (!key) throw new Error('AI Cloud created a key but returned no credential.'); return key }
-function modelIds(body: string): string[] { const root = JSON.parse(body) as Record<string, unknown>; const values = Array.isArray(root.data) ? root.data : Array.isArray(root) ? root : []; const ids = values.flatMap((item) => isRecord(item) && typeof item.id === 'string' && item.id ? [item.id] : []); if (ids.length === 0) throw new Error('AI Cloud listed no models for a managed group.'); return ids }
+function modelIds(body: string, groupId: number): string[] {
+  const rows = list(body)
+  const ids = new Set<string>()
+  for (const item of rows) {
+    if (!isRecord(item) || typeof item.id !== 'string' || !item.id.trim()) throw new Error('INVALID_MODEL_CATALOG')
+    if (unavailable(item) || (item.group_id != null && Number(item.group_id) !== groupId)) continue
+    ids.add(item.id.trim())
+  }
+  return [...ids]
+}
 function signedOut(gatewayBaseUrl?: string): AiCloudAccountSnapshot { return { status: 'signedOut', balanceFreshness: 'current', lowBalance: false, ...(gatewayBaseUrl === undefined ? {} : { gatewayBaseUrl }), models: [] } }
 function modelCapacity(body: string, id: string, metadata: ModelMetadata): Partial<AiCloudManagedModel> {
   const data = JSON.parse(body).data
@@ -1335,7 +1366,7 @@ function modelImageCapability(body: string, id: string, imageGroup = false): { r
     responseFormats,
   }
 }
-function snapshot(session: StoredSession, freshness: 'current' | 'stale'): AiCloudAccountSnapshot { return { status: 'signedIn', supportsGroupRetry: true, email: session.email, balance: session.balance, currency: session.currency, ...(session.balanceUpdatedAt ? { balanceUpdatedAt: session.balanceUpdatedAt } : {}), balanceFreshness: freshness, gatewayBaseUrl: session.baseUrl, ...(session.catalogSource === undefined ? { catalogSource: 'cache' as const } : { catalogSource: session.catalogSource }), ...(session.credentialState === undefined ? {} : { credentialState: session.credentialState }), ...(session.lastCatalogSyncAt === undefined ? {} : { lastCatalogSyncAt: session.lastCatalogSyncAt }), ...(session.syncErrorCode === undefined ? {} : { syncErrorCode: session.syncErrorCode }), ...(session.groups ? { groups: session.groups } : {}), ...(session.rechargeUrl === undefined ? {} : { rechargeUrl: session.rechargeUrl }), lowBalance: freshness === 'current' && session.lowBalanceThreshold !== undefined && session.balance <= session.lowBalanceThreshold, models: session.models, mediaModels: session.mediaModels ?? [], ...(session.mediaSync ? { mediaSync: session.mediaSync } : {}), ...(session.modelSync ? { modelSync: session.modelSync } : {}) } }
+function snapshot(session: StoredSession, freshness: 'current' | 'stale'): AiCloudAccountSnapshot { return { status: 'signedIn', supportsGroupRetry: true, supportsGroupCheck: true, email: session.email, balance: session.balance, currency: session.currency, ...(session.balanceUpdatedAt ? { balanceUpdatedAt: session.balanceUpdatedAt } : {}), balanceFreshness: freshness, gatewayBaseUrl: session.baseUrl, ...(session.catalogSource === undefined ? { catalogSource: 'cache' as const } : { catalogSource: session.catalogSource }), ...(session.credentialState === undefined ? {} : { credentialState: session.credentialState }), ...(session.lastCatalogSyncAt === undefined ? {} : { lastCatalogSyncAt: session.lastCatalogSyncAt }), ...(session.syncErrorCode === undefined ? {} : { syncErrorCode: session.syncErrorCode }), ...(session.groups ? { groups: session.groups } : {}), ...(session.rechargeUrl === undefined ? {} : { rechargeUrl: session.rechargeUrl }), lowBalance: freshness === 'current' && session.lowBalanceThreshold !== undefined && session.balance <= session.lowBalanceThreshold, models: session.models, mediaModels: session.mediaModels ?? [], ...(session.mediaSync ? { mediaSync: session.mediaSync } : {}), ...(session.modelSync ? { modelSync: session.modelSync } : {}) } }
 function gatewayLabel(baseUrl: string): string { return baseUrl === DEFAULT_BASES[0] ? 'XYZ' : baseUrl.includes('hkcode.') ? 'HK' : 'CN' }
 function normalizePaymentType(value: string): string { const normalized = value.trim().toLowerCase(); if (normalized === 'wechat' || normalized === 'wechat_pay') return 'wxpay'; if (['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct'].includes(normalized)) return normalized; throw new Error('Unsupported payment type.') }
 function paymentOrderPayload(value: unknown): Record<string, unknown> {

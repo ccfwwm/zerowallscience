@@ -600,6 +600,8 @@ export function AiCloudAccountButton(props: Props) {
   const metadataGroups = groupCatalog?.groups ?? account?.groups ?? []
   const groupMetadata = (groupId?: string) => metadataGroups.find(group => group.groupId === groupId)
   const filteredModels = account?.models.filter(model => `${model.groupName} ${groupMetadata(model.groupId)?.description ?? ''} ${model.modelId} ${model.providerId} ${model.capability ?? 'chat'}`.toLowerCase().includes(modelQuery.trim().toLowerCase())) ?? []
+  const selectedModel = account?.models.find(row => row.providerId === surface?.selection?.provider && row.modelId === surface.selection.model)
+  const defaultMissing = surface?.selection?.provider.startsWith('zerowall-ai-cloud-') && !selectedModel
   const modelGroups = groupModels(filteredModels)
   const mediaModelGroups = groupModels(account?.mediaModels?.filter(model => `${model.groupName} ${groupMetadata(model.groupId)?.description ?? ''} ${model.modelId} ${model.mediaType}`.toLowerCase().includes(modelQuery.trim().toLowerCase())) ?? [])
   const connection = accountConnection(account, account === undefined && error !== undefined)
@@ -737,7 +739,12 @@ export function AiCloudAccountButton(props: Props) {
             {syncButton}
           </section>
           {props.openAssistants && <div className={css.record}>
-            <div><strong>{props.t('account.standardDefault')}</strong><small>{surface?.selection?.model ?? '—'}</small></div>
+            <div><strong>{props.t('account.standardDefault')}</strong><small>
+              {surface?.selection?.model ?? '—'}
+              {selectedModel && <> · {groupMetadata(selectedModel.groupId)?.groupName ?? selectedModel.groupName} <RateBadge group={groupMetadata(selectedModel.groupId)} t={tModels} /></>}
+              {selectedModel?.stale && <> · {tModels('stale')}</>}
+              {defaultMissing && <> · {tModels('unavailable')}</>}
+            </small></div>
             <button className={css.secondary} type="button" onClick={props.openAssistants}>{props.t('account.assistantSettings')}</button>
           </div>}
           <label className={css.modelSearch}><Search size={16} aria-hidden="true" /><input aria-label={props.t('account.modelsSearch')} placeholder={props.t('account.modelsSearch')} value={modelQuery} onChange={event => setModelQuery(event.target.value)} /></label>

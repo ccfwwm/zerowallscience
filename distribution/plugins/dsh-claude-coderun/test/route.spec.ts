@@ -80,19 +80,19 @@ describe('Claude Code current conversation routing', () => {
   it('uses the current route credential without a second lookup', async () => {
     const services = manualServices()
     services.managedRoute = vi.fn(async () => ({
-      api: 'openai-responses', baseUrl: 'https://cloud.example/v1', apiKey: 'current-route-key',
+      api: 'anthropic-messages', baseUrl: 'https://cloud.example/v1', apiKey: 'current-route-key',
     }))
     services.managedCredential = vi.fn(async () => { throw new Error('stale credential broker') })
-    expect((await resolveClaudeRoute({ provider: 'zerowall-ai-cloud-group', model: 'gpt-6.2-sol' }, services)).apiKey)
+    expect((await resolveClaudeRoute({ provider: 'zerowall-ai-cloud-group', model: 'claude-test' }, services)).apiKey)
       .toBe('current-route-key')
     expect(services.managedCredential).not.toHaveBeenCalled()
   })
 
   it('maps a failed fallback credential lookup to the actionable route error', async () => {
     const services = manualServices()
-    services.managedRoute = vi.fn(async () => ({ api: 'openai-responses', baseUrl: 'https://cloud.example/v1' }))
+    services.managedRoute = vi.fn(async () => ({ api: 'anthropic-messages', baseUrl: 'https://cloud.example/v1' }))
     services.managedCredential = vi.fn(async () => { throw new Error('private broker failure') })
-    await expect(resolveClaudeRoute({ provider: 'zerowall-ai-cloud-group', model: 'gpt-6.2-sol' }, services))
+    await expect(resolveClaudeRoute({ provider: 'zerowall-ai-cloud-group', model: 'claude-test' }, services))
       .rejects.toMatchObject({ code: 'CLAUDE_ROUTE_MISSING_CREDENTIAL', message: expect.stringContaining('没有可用凭据') })
   })
 
@@ -108,13 +108,11 @@ describe('Claude Code current conversation routing', () => {
     ['openai-responses', 'gpt-5', 'https://cloud.example/v1'],
     ['google-generative-ai', 'gemini-3-pro', 'https://cloud.example/v1beta'],
     [undefined, 'gateway-model', 'https://cloud.example'],
-  ])('uses the AI Cloud gateway root for a managed %s route', async (api, model, baseUrl) => {
+  ])('rejects a managed %s route without Messages support', async (api, model, baseUrl) => {
     const services = manualServices()
     services.managedRoute = vi.fn(async () => ({ api, baseUrl, apiKey: 'managed-key' }))
     const selected = { provider: 'zerowall-ai-cloud-group', model }
-    await expect(resolveClaudeRoute(selected, services)).resolves.toEqual({
-      ...selected, baseUrl: 'https://cloud.example', apiKey: 'managed-key',
-    })
+    await expect(resolveClaudeRoute(selected, services)).rejects.toMatchObject({ code: 'CLAUDE_ROUTE_UNSUPPORTED_PROTOCOL' })
   })
 
   it('reports a missing managed route before resolving the group credential', async () => {
@@ -128,7 +126,7 @@ describe('Claude Code current conversation routing', () => {
 
   it('rejects a managed endpoint with embedded credentials before resolving the group key', async () => {
     const services = manualServices()
-    services.managedRoute = vi.fn(async () => ({ baseUrl: 'https://user:password@cloud.example/v1' }))
+    services.managedRoute = vi.fn(async () => ({ api: 'anthropic-messages', baseUrl: 'https://user:password@cloud.example/v1' }))
     services.managedCredential = vi.fn(async () => 'managed-key')
     await expect(resolveClaudeRoute({ provider: 'zerowall-ai-cloud-group', model: 'deepseek-flash' }, services))
       .rejects.toMatchObject({ code: 'CLAUDE_ROUTE_INVALID_ENDPOINT' })

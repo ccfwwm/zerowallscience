@@ -38,6 +38,18 @@ export function accountGroupCatalog(account: Pick<AiCloudAccountSnapshot, 'statu
   }
 }
 
+/**
+ * Use the same wire family for provider IDs, credential lookup and request transport.
+ * @param modelId - Gateway model name with an optional vendor prefix.
+ * @returns The protocol suffix for a non-Gemini managed route.
+ */
+export function managedChatProtocol(modelId: string): 'responses' | 'messages' | 'completions' {
+  const family = modelId.replace(/^(?:anthropic|openai)\//iu, '')
+  if (/^(?:gpt|o[1-9]|chatgpt|codex)/iu.test(family)) return 'responses'
+  if (/^(?:claude|anthropic)/iu.test(family)) return 'messages'
+  return 'completions'
+}
+
 export function normalizeImageProtocol(value: unknown): ImageProtocol {
   return recognizedImageProtocol(value) ?? 'openai'
 }
@@ -149,6 +161,8 @@ export interface AiCloudAccountSnapshot {
   status: AiCloudAccountStatus
   /** The Host understands a read-only retry of failed model groups. */
   supportsGroupRetry?: boolean
+  /** A startup catalog check can use existing keys without provisioning new ones. */
+  supportsGroupCheck?: boolean
   /** A transient restore failure may be retried in the background; explicit logout and rejected credentials never opt in. */
   autoLoginRetryable?: boolean
   email?: string

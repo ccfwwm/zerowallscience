@@ -19,7 +19,7 @@ import { installDesktopUpdateTaskControl } from './update-tasks.ts'
 import { installDesktopQuitInspection } from './quit-inspection.ts'
 import { installPlatformSessionPublisher } from './platform-session.ts'
 import { installOperationDiagnostics } from './operation-diagnostics.ts'
-import { loadDesktopProfile, desktopMarketDefaults } from './profile.ts'
+import { loadDesktopProfile, desktopMarketDefaults, desktopModeDefaults } from './profile.ts'
 import { installMarketSkills } from './market-skills.ts'
 import { configurePythonRuntime } from './python.ts'
 import { configureDesktopRuntime } from './runtime-environment.ts'
@@ -67,7 +67,8 @@ async function main(): Promise<void> {
     environment: loadLayeredEnv('dsh'),
     profile: 'desktop',
     resolvedProfile: { profile, installAnchor },
-    defaultPatches: [...desktopMarketDefaults(resolveDshHome()), { id: 'session-persistence-jsonl', config: { root: history.root, compression: 'zstd' } }],
+    defaultPatches: [...desktopMarketDefaults(resolveDshHome()), ...desktopModeDefaults(profile.layers),
+      { id: 'session-persistence-jsonl', config: { root: history.root, compression: 'zstd' } }],
     patchFiles: [],
     args: ['--no-open', '--host', '127.0.0.1', '--port', '0'],
     ...(pnpm === undefined ? {} : {

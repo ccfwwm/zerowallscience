@@ -9,7 +9,7 @@ export interface AccountData {
   syncing?: boolean
   refreshingBalance?: boolean
   syncError?: string | undefined
-  selection?: { provider: string; model: string } | undefined
+  selection?: { provider: string; model: string; reasoningEffort?: string } | undefined
   explicit?: boolean
   authenticationOpen: boolean
   account: AiCloudAccountView | undefined

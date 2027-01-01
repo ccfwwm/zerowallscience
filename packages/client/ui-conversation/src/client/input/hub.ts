@@ -345,7 +345,7 @@ export class InputHub implements SessionInputResolver {
    * so there is exactly one path; a refused or failed prompt is an ordinary
    * prompt failure (banner via promptError, draft kept in the composer).
    */
-  private sink(
+  private async sink(
     session: SessionFace,
     text: string,
     attachmentIds: readonly DraftAttachmentId[],
@@ -353,6 +353,12 @@ export class InputHub implements SessionInputResolver {
     signal: AbortSignal,
     accept: () => void,
   ): Promise<SubmitOutcome> {
+    const check = this.rootCtx.bail('conversation/model-control', session)
+    if (check) {
+      const reason = await check(signal)
+      if (signal.aborted) return { kind: 'error' }
+      if (reason !== undefined) return { kind: 'error', text: reason }
+    }
     if (text === '' && attachmentIds.length === 0) {
       return session.prompt([], mode, signal).then(result => result.ok ? { kind: 'success' } : { kind: 'error' })
     }

@@ -138,9 +138,10 @@ minimumReleaseAgeExclude:
   - electron@44.11.5
   # Stagehand 4.4.0 carries the reviewed zod 4.6.6 pin; install it without the release-age wait.
   - '@browserbasehq/stagehand@4.4.0'
-  - '@michengai/dsh-archive-manager@1.12.4'
+  - '@michengai/dsh-archive-manager@1.12.5'
   - dsh-better-sidebar@0.37.0
-  - dsh-free-search@1.7.9
+  - dsh-free-search@1.8.8
+  - dsh-ssh-ops@0.4.21
 patchedDependencies:
   dsh-better-sidebar@0.37.0: patches/dsh-better-sidebar@0.37.0.patch
   '@botiverse/oar@0.67.0': patches/@botiverse__oar@0.67.0.patch
