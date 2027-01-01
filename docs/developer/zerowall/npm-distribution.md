@@ -53,11 +53,13 @@ Install these archives and the matching DSH release into a separate directory, t
 <a id="publish"></a>
 ## Release
 
-Use the `plugins` operation in `zerowall-release.yml` on `main` to publish independently of the desktop release. Updating [the plugin release request](../../../distribution/npm-release.json) in the tip commit on `main` also starts the operation. Set the successful Windows and Linux build run ID, its commit, the desktop version and the Science version. Both locally tested Mac packages must belong to that commit. The workflow checks the build records and rejects application changes since that commit.
+Use the `plugins` operation in `zerowall-release.yml` on `main` to publish independently of the desktop release. Changing the build run ID in [the plugin release request](../../../distribution/npm-release.json) in the tip commit on `main` also starts the operation. Specify a successful Windows and Linux build run, the desktop version and the Science version. Both locally tested Mac packages must belong to the commit recorded by GitHub for that run. The workflow checks the build records and rejects application changes since that commit.
 
 The `zerowall-production` environment needs npm permission to publish to `@zerowall` and manage distribution tags. Use a trusted publisher for this workflow or the environment’s `NPM_TOKEN`. The job validates all archive digests and installed versions, checks for collisions and publishes dependencies before consumers. It verifies each upload on the DSH series tag before updating `latest`. If interrupted, rerun the failed job with the original `science-plugins` artifact. Changed bytes require a new version.
 
 `pnpm run zerowall:isolated --registry` reinstalls the exact public packages, checks the lockfile digests against the archives and imports the Host entries. Only then does the workflow upload the series catalog and icons and check public access. It leaves desktop feeds and GitHub Releases unchanged.
+
+Run `node distribution/scripts/publish-plugins.mjs status` from the workspace to check public versions, both tags and the catalog without credentials or local archives.
 
 Local archive checks do not establish registry publication, authenticated workflows or Windows installation readiness. Follow the [Windows delivery guide](windows-delivery.md) for native client acceptance.
 

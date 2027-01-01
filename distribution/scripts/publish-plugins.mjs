@@ -12,6 +12,7 @@ import { catalogIcons, pendingRegistryTags, pluginReleaseTrack, verifyPublishedP
 import { openQiniuStore } from '../../apps/desktop/scripts/zerowall-qiniu-store.mjs'
 
 const registry = 'https://registry.npmjs.org/'
+const origin = 'https://zerowall.chengxunkeji.cn'
 const read = async file => JSON.parse(await readFile(file, 'utf8'))
 
 /**
@@ -54,7 +55,9 @@ async function metadata(name) {
 }
 
 function npm(args) {
-  execFileSync('npm', [...args, '--registry=' + registry, '--ignore-scripts', '--loglevel=warn'], { stdio: 'inherit' })
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !/^(?:QINIU_|ZEROWALL_APP_UPDATE_PRIVATE_KEY$|GH_TOKEN$|GITHUB_TOKEN$)/.test(key)))
+  execFileSync('npm', [...args, '--registry=' + registry, '--ignore-scripts', '--loglevel=warn'], { env, stdio: 'inherit' })
 }
 
 /**
@@ -134,14 +137,12 @@ export async function validatedArchives(directory, host) {
  * @returns {Promise<void>} Resolves after public verification.
  */
 export async function publishCatalog(track, store) {
-  if (store.base !== 'https://zerowall.chengxunkeji.cn') throw new Error('Unexpected plugin catalog origin')
+  if (store.base !== origin) throw new Error('Unexpected plugin catalog origin')
   const { plugins } = await read(track.index)
   const icons = await catalogIcons(process.cwd(), plugins)
-  for (const [name, bytes] of icons) {
+  for (const name of icons.keys()) {
     const asset = { path: join('market', name), key: track.prefix + name }
-    if (!(await readFile(asset.path)).equals(bytes)) throw new Error('Catalog icon changed: ' + name)
-    await store.upload(asset, false)
-    await store.verify(asset)
+    if (!(await store.upload(asset, false))?.sha256) await store.verify(asset)
   }
   const asset = { path: track.index, key: track.prefix + 'plugins.json', cacheControl: 'public,max-age=60,must-revalidate' }
   await store.upload(asset, true)
@@ -149,10 +150,38 @@ export async function publishCatalog(track, store) {
   await store.verify(asset)
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const operation = process.argv[2]
+/**
+ * Confirm public registry versions and tags without using local archives or npm credentials.
+ * @param {object[]} packages - Pinned names, versions and optional expected archive digests.
+ * @param {string} tag - DSH series tag.
+ * @param {Function} lookup - Anonymous registry reader.
+ * @returns {Promise<void>} Resolves only if both tags point to the expected public bytes.
+ */
+export async function verifyRegistry(packages, tag, lookup = metadata) {
+  const failed = []
+  await Promise.all(packages.map(async ({ name, version, integrity }) => {
+    const data = await lookup(name)
+    const item = data.versions[version]
+    if (item?.name !== name || item.version !== version || !item.dist?.integrity ||
+      (integrity && item.dist.integrity !== integrity) || pendingRegistryTags(tag, version, data['dist-tags']).length) {
+      failed.push(name + '@' + version)
+    }
+  }))
+  if (failed.length) throw new Error('Missing npm versions, digests or tags: ' + failed.sort().join(', '))
+}
+
+async function main(operation) {
   const host = await read('apps/desktop-host/package.json')
   const track = pluginReleaseTrack(host.version)
+  const catalog = origin + '/' + track.prefix + 'plugins.json'
+  if (operation === 'status') {
+    const packages = Object.entries({ ...host.dependencies, ...host.optionalDependencies })
+      .filter(([name]) => name.startsWith('@zerowall/')).map(([name, version]) => ({ name, version }))
+    await verifyRegistry(packages, track.tag)
+    await verifyPublishedPlugins(catalog, host, [])
+    console.log('Verified public catalog and npm releases for ' + packages.length + ' packages on ' + track.tag)
+    return
+  }
   const archives = await validatedArchives(resolve('.artifacts/zerowall-npm'), host)
   if (operation === 'check') {
     console.log('Verified publication order:', archives.map(item => item.name).join(', '))
@@ -161,10 +190,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } else if (operation === 'catalog') {
     const report = await read('.artifacts/zerowall-npm/registry-validation.json')
     verifyPluginInventory(report.packages, host)
+    await verifyRegistry(archives, track.tag)
     const store = await openQiniuStore(process.env)
     await publishCatalog(track, store)
-    await verifyPublishedPlugins(store.base + '/' + track.prefix + 'plugins.json', host, archives)
+    await verifyPublishedPlugins(catalog, host, archives)
   } else {
-    throw new Error('Expected check, npm or catalog')
+    throw new Error('Expected status, check, npm or catalog')
   }
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv[2])

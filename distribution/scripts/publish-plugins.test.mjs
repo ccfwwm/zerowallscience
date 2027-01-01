@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { load } from 'js-yaml'
-import { publicationOrder, publishCatalog, publishRegistry } from './publish-plugins.mjs'
+import { publicationOrder, publishCatalog, publishRegistry, verifyRegistry } from './publish-plugins.mjs'
 import { pluginReleaseTrack } from './release-packages.mjs'
 
 const tag = 'dsh-0.4'
@@ -36,6 +36,17 @@ function registry() {
   }
   return { lookup, run, writes, wait: async () => {} }
 }
+
+test('a read-only registry check reports missing packages, stale tags and changed digests', async () => {
+  const client = registry()
+  await assert.rejects(verifyRegistry([service, plugin], tag, client.lookup), /plugin@0.3.0.*service@0.3.0/)
+  assert.deepEqual(client.writes, [])
+  await publishRegistry([service, plugin], tag, client)
+  await verifyRegistry([service, plugin], tag, client.lookup)
+  await assert.rejects(verifyRegistry([{ ...service, integrity: 'different' }], tag, client.lookup), /service@0.3.0/)
+  delete (await client.lookup(plugin.name))['dist-tags'][tag]
+  await assert.rejects(verifyRegistry([plugin], tag, client.lookup), /plugin@0.3.0/)
+})
 
 test('a collision or newer release on the last package prevents every write', async () => {
   for (const conflict of ['version', 'tag']) {
@@ -89,7 +100,10 @@ test('only explicit main requests allow the protected job to publish, reinstall 
   assert.equal(workflow.on.workflow_dispatch.inputs.operation.default, 'build')
   const { jobs } = workflow
   const selection = jobs.inputs.steps.find(step => step.id === 'select').run
-  assert.match(selection, /git diff --name-only HEAD\^ HEAD \| grep -Fx 'distribution\/npm-release.json'/)
+  assert.match(selection, /request=distribution\/npm-release.json/)
+  assert.match(selection, /"\$requested_run" != "\$prior_run"/)
+  assert.match(selection, /\.id == \$id/)
+  assert.match(selection, /\.head_sha \| select/)
   assert.match(selection, /git merge-base --is-ancestor/)
   const job = jobs['publish-plugins']
   assert.equal(job.environment, 'zerowall-production')
