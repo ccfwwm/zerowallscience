@@ -48,17 +48,17 @@ test('missing, skipped, unsuccessful, and unrelated jobs cannot authorize promot
 })
 
 test('only the reviewed installers and exact plugin build qualify for staged publication', () => {
-  const request = { desktop: '9.3.2', run: 53016379206, archiveRun: 53109301774,
-    archiveDigest: 'sha256:37add39a1cff2ef1606b587bc1ccb67bda954f774f72ac78f22edc1567b6b01e' }
+  const request = { desktop: '9.3.3', run: 53141091148, archiveRun: 53145480680,
+    archiveDigest: 'sha256:826c9ad9f071ef660806e9d6abc6b4e3d4c3a20588fba5c313ecdb44d632fefb' }
   const files = {
-    'zerowall-science-9.3.2-mac-arm64.dmg': '8515699c3287021a69b021d808c37fd7a4cfba2117db14d3c5c92482280b179f',
-    'zerowall-science-9.3.2-mac-x64.dmg': '940b38e92a19f99617351cffddee57be1438526e3e0840713b3e1f725718e409',
-    'zerowall-science-9.3.2-win-x64.exe': 'c292827303b7b299eddec1586c6aa073ad5893ce810a19a4429000d31ab9c49b',
-    'zerowall-science-9.3.2-linux-x64.AppImage': '752e9a417e122b93971ffdbbf5a2a87b3943786045e30e83b876f7942c1f064b',
+    'zerowall-science-9.3.3-mac-arm64.dmg': 'be579e1be49bb1657c388c007da695a8cb1e66b478e559ea3e43ef85eb28c784',
+    'zerowall-science-9.3.3-mac-x64.dmg': '76b4e6f29290f3e2781fe3c48b09dfc32aec3bc8145fb1e0ffee9d71822d24dd',
+    'zerowall-science-9.3.3-win-x64.exe': 'ee56d4e6a0a405e7291f97484f6281131bdb4e9967481985823f6dbb1374fe0c',
+    'zerowall-science-9.3.3-linux-x64.AppImage': '4be67da2a2bdfb01bd9a0e2e7239001013b4d37294c76b03849805351bc1dfa8',
   }
-  const input = { version: '9.3.2', tag: 'v9.3.2', request, files }
+  const input = { version: '9.3.3', tag: 'v9.3.3', request, files }
   assert.deepEqual(reviewedInstallers(input), Object.keys(files))
-  for (const change of [{ version: '9.3.3' }, { tag: 'v9.3.2-rc.1' }]) {
+  for (const change of [{ version: '9.3.4' }, { tag: 'v9.3.3-rc.1' }]) {
     assert.throws(() => reviewedInstallers({ ...input, ...change }), /Unapproved/)
   }
   for (const field of Object.keys(request)) {

@@ -37,11 +37,17 @@ export async function openQiniuStore(env, sources = new Map()) {
   manager._httpClient.timeout = requestTimeoutMs
   const sleep = ms => new Promise(accept => setTimeout(accept, ms))
   async function exists(key) {
-    return new Promise((accept, reject) => manager.stat(env.QINIU_BUCKET, key, (_error, _body, info) => {
-      if (info?.statusCode === 200) accept(true)
-      else if (info?.statusCode === 612) accept(false)
-      else reject(new Error(`Qiniu stat ${key}: HTTP ${info?.statusCode ?? 'network error'}`))
+    const status = await retryRead(key, () => new Promise((accept, reject) => {
+      manager.stat(env.QINIU_BUCKET, key, (_error, _body, info) => {
+        const code = info?.statusCode
+        if (!Number.isInteger(code) || code <= 0 || code === 408 || code === 429 || (code >= 500 && code < 600)) {
+          reject(new Error(`Qiniu stat failed (${code ?? 'network error'})`))
+        } else accept(code)
+      })
     }))
+    if (status === 200) return true
+    if (status === 612) return false
+    throw new Error(`Qiniu stat ${key}: HTTP ${status}`)
   }
   async function listPrefix(prefix, timeoutMs) {
     manager._httpClient.timeout = timeoutMs

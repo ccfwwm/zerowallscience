@@ -12,6 +12,23 @@ const env = {
 }
 const asset = { key: 'stable/latest.yml', path: import.meta.filename, cacheControl: 'public,max-age=60,must-revalidate' }
 
+test('transient stat failures retry without treating an unknown immutable key as missing', async t => {
+  const sdk = createRequire(new URL('../../apps/desktop/package.json', import.meta.url))('qiniu')
+  const store = await openQiniuStore(env)
+  t.mock.method(globalThis, 'setTimeout', callback => callback())
+  const codes = [-1, undefined, 503, 200, 429, 408, 612, 403]
+  const stat = t.mock.method(sdk.rs.BucketManager.prototype, 'stat', (_bucket, _key, done) => {
+    const code = codes.shift()
+    done(null, {}, code === undefined ? undefined : { statusCode: code })
+  })
+  assert.equal(await store.exists(asset.key), true)
+  assert.equal(await store.exists(asset.key), false)
+  await assert.rejects(store.exists(asset.key), /HTTP 403/)
+  assert.equal(stat.mock.callCount(), 8)
+  await assert.rejects(store.upload(asset), /Qiniu stat failed/)
+  assert.equal(stat.mock.callCount(), 13)
+})
+
 test('cache policy accepts CDN formatting but rejects changes to the expiration or revalidation', async t => {
   const store = await openQiniuStore(env)
   const bytes = await readFile(asset.path)

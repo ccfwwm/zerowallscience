@@ -27,13 +27,13 @@ Windows 安装包使用七牛，业务插件使用 npm，Host Runtime 使用签�
 
 在安装了 Rosetta 和 Xcode 的 Apple 芯片 Mac 上运行 `bash distribution/scripts/build-local-macos.sh`。脚本使用 `ZEROWALL_NODE_ROOT` 下的 `arm64/bin/node` 和 `x64/bin/node`，要求版本为 24.22.3，默认目录是 `~/dsh-ci/packaging/_tool/node/24.22.3`。可以用 `arm64` 或 `x64` 参数只构建一个架构。两个架构使用独立的工作目录，共享同一提交的辅助程序和下载缓存。在本机签名、公证、启动和更新测试通过后，脚本将已验证文件写入 `~/dsh-ci/local-releases/<提交>/<平台>/`。重试时先检查已有文件的摘要、签名和架构。
 
-验收 9.3.2 安装包时，将通过测试的提交推送到 `build/zerowall-9.3.2`。等 Windows 和 Linux 启动检查及本机两套 Mac 构建通过后，在 `zerowall-stage.yml` 中将 `VERIFIED_RUN` 设为成功构建的运行编号。将该工作流变更推送到 `main` 后，受保护的候选任务会核验源码与构建记录，将四个安装包和 `SHA256SUMS` 写入七牛 `candidates/9.3.2/<commit>/` 并回读校验。正式更新入口、GitHub Releases 和 npm 保持原状。
+验收 9.3.3 安装包时，将通过测试的提交推送到 `build/zerowall-9.3.3`。等 Windows 和 Linux 启动检查及本机两套 Mac 构建通过后，在 `zerowall-stage.yml` 中将 `VERIFIED_RUN` 设为成功构建的运行编号。将该工作流变更推送到 `main` 后，受保护的候选任务会核验源码与构建记录，将四个安装包和 `SHA256SUMS` 写入七牛 `candidates/9.3.3/<commit>/` 并回读校验。正式更新入口、GitHub Releases 和 npm 保持原状。七牛对象查询遇到网络中断、请求超时、限流或服务器错误时，最多尝试五次。只有七牛明确返回 612，脚本才将对象视为不存在。
 
 唯一支持的正式发布入口是 `.github/workflows/zerowall-release.yml`。GitHub 的 `build` 仅构建 Windows 和 Linux。运行 `candidate` 前，在本机准备同一提交的两套 Mac 文件。Mac 上的传输任务只复核和上传本地成品。工作流校验四个平台及插件，创建带签名清单的候选版。运行 `promote` 时会复查候选版并切换稳定更新源。
 
 常规发布在候选版公开且 `acceptance.json` 获批后即可提升版本。工作流拒绝草稿、未来的发布时间、签名不匹配和验收记录不完整的候选版。
 
-`release-9.3.2` 将已审核的四端安装包直接发布为 `v9.3.2`，候选标签和验收摘要均留空。该次发布使用自动化检查和暂存摘要，免交常规验收文件。在签名 Mac 的 `~/dsh-ci/local-releases/<提交>/publisher/` 下准备 GitHub CLI 可执行文件 `gh` 和指向本机七牛配置的符号链接 `settings`。工作流检查原构建、两套 Mac 签名和公证、四个安装包的 SHA-256 及已发布 npm 原包。在本机签名后，工作流校验七牛版本目录，发布 GitHub 正式版，再切换并回读更新入口。完成后移除本次发布的配置链接。
+`release-9.3.3` 将已审核的四端安装包直接发布为 `v9.3.3`，候选标签和验收摘要均留空。该次发布使用自动化检查和暂存摘要，免交常规验收文件。在签名 Mac 的 `~/dsh-ci/local-releases/<提交>/publisher/` 下准备 GitHub CLI 可执行文件 `gh` 和指向本机七牛配置的符号链接 `settings`。工作流检查原构建、两套 Mac 签名和公证、四个安装包的 SHA-256 及已发布 npm 原包。在本机签名后，工作流校验七牛版本目录，发布 GitHub 正式版，再切换并回读更新入口。完成后移除本次发布的配置链接。
 
 `v9.3.1-rc.4` 也可在自动验收通过后发布。使用 `qiniu-9.3.1` 操作时，生产任务在签名 Mac 上复核本地两套安装包和测试记录，读取[第 63 次工作流](https://github.com/ccfwwm/zerowallscience/actions/runs/52796323176)中已通过测试的 Windows 和 Linux 文件。四端文件须匹配同一份源提交。重试会按 SHA-256 验证缓存的安装包。对于至少 16 MiB 的不可变文件，发布脚本按 8 MiB 分段回读公网文件，只重试中断的分段，并校验完整文件的 SHA-256。发布凭据支持 PKCS#8 PEM 和 Base64 编码，签名前必须匹配应用内置信任公钥。任务仅向七牛发布安装包和更新文件，签名清单位于 `stable/releases/9.3.1/release-index.json`。如果发布签名不可用，仅上传和校验版本目录，任务会报告失败，所有正式更新入口保持原样。该操作不创建 GitHub Release，不发布 npm 包，也不修改插件市场目录。
 
