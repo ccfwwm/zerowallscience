@@ -5,12 +5,12 @@ on:
     paths: ['.github/workflows/zerowall-stage.yml']
   workflow_dispatch:
 env:
-  VERIFIED_RUN: '53016379206'
+  VERIFIED_RUN: '53141091148'
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: zerowall-candidate-9.3.2
+  group: zerowall-candidate-9.3.3
   cancel-in-progress: false
 jobs:
   verify:
@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           api="repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN"
           commit=$(gh api "$api" | jq -er 'select(.path == ".github/workflows/zerowall-release.yml"
-            and .head_branch == "build/zerowall-9.3.2" and .event == "push" and .conclusion == "success") | .head_sha')
+            and .head_branch == "build/zerowall-9.3.3" and .event == "push" and .conclusion == "success") | .head_sha')
           git merge-base --is-ancestor "$commit" HEAD
           git diff --name-only "$commit" HEAD > "$RUNNER_TEMP/changed"
           if grep -Ev '^(\.github/workflows/zerowall-(stage|release)\.yml|distribution/scripts/stage-installers(\.test)?\.mjs|docs/developer/zerowall/desktop-updates(\.md|\.zh\.md|\.i18n\.yaml))$' "$RUNNER_TEMP/changed"; then
@@ -88,7 +88,7 @@ jobs:
         run: node distribution/scripts/stage-installers.mjs
       - uses: actions/upload-artifact@v7.0.1
         with:
-          name: science-9.3.2-installers
+          name: science-9.3.3-installers
           path: |
             .artifacts/release/*.dmg
             .artifacts/release/*.AppImage
