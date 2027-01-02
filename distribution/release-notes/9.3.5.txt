@@ -3,3 +3,4 @@ Codex 与 Claude Code 可在同一会话内切换已授权分组。生成中选�
 CellGemma 算力服务移入设置，原有配置保留。科研诚信和 DeepMind 科学研究合并到 Skills 管理。优化生图、环境、Python 和 MCP 设置。
 更新中心区分应用和插件更新，关于页面新增版本复制和 GitHub 项目入口。优化启动进度、故障恢复、Windows 安装动画和 macOS 拖放安装布局。
 Windows 安装包沿用 ZeroWall Science 自签名证书，系统可能提示发布者未知。
+内置免费搜索插件更新至 1.8.13，归档管理插件更新至 1.12.6。

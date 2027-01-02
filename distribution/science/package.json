@@ -152,16 +152,16 @@
       "@zerowall/dsh-plugin-skills"
     ]
   },
-  "devDependencies": { "dsh-free-search": "1.8.9" },
+  "devDependencies": { "dsh-free-search": "1.8.13" },
   "peerDependencies": {
     "@zerowall/dsh-claude-coderun": ">=0.3.3",
     "@zerowall/dsh-plugin-python": ">=0.3.3",
     "@zerowall/dsh-plugin-ai-cloud": ">=0.3.3",
     "@zerowall/dsh-plugin-brand-ui": ">=0.3.3",
-    "dsh-free-search": ">=1.8.9",
+    "dsh-free-search": ">=1.8.13",
     "dsh-better-sidebar": ">=0.37.0",
     "dsh-ssh-ops": ">=0.4.21",
-    "@michengai/dsh-archive-manager": ">=1.12.5",
+    "@michengai/dsh-archive-manager": ">=1.12.6",
     "@zerowall/dsh-imagecreate": ">=0.3.3",
     "@zerowall/dsh-plugin-environment": ">=0.3.3",
     "@zerowall/dsh-plugin-mcp": ">=0.3.3",
