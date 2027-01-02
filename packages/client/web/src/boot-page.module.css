@@ -6,6 +6,8 @@
   --dsh-boot-label-tertiary: #81858c;
   --dsh-boot-border: rgb(0 0 0 / 10%);
   --dsh-boot-brand: #076967;
+  --dsh-boot-panel: calc(20px * var(--dsw-corner-radius-scale, 1));
+  --dsh-boot-control: calc(9px * var(--dsw-corner-radius-scale, 1));
 
   height: 100%;
   position: relative;
@@ -44,17 +46,114 @@
 .logo { width: 42px; height: 42px; object-fit: contain; }
 .description { font-size: 14px; line-height: 24px; color: var(--dsw-alias-label-secondary, var(--dsh-boot-label-secondary)); }
 
-.boot[data-branded] .identity {
-  display: grid;
-  grid-template-columns: auto auto;
-  justify-content: center;
-  justify-items: center;
-  gap: 10px 12px;
+.boot[data-branded] {
+  padding: clamp(16px, 4vw, 44px);
+  grid-template-columns: minmax(0, 1fr);
+  background: radial-gradient(ellipse at 50% 8%, color-mix(in srgb, var(--dsh-boot-brand) 9%, transparent), transparent 62%),
+    var(--dsw-alias-bg-base, var(--dsh-boot-bg, Canvas));
 }
 
-.boot[data-branded] .description {
-  grid-column: 1 / -1;
-  letter-spacing: 0.03em;
+.boot[data-branded] .card {
+  box-sizing: border-box;
+  gap: 32px;
+  padding: 34px clamp(16px, 5vw, 48px) 28px;
+  color: var(--dsh-boot-label-primary);
+  border: 1px solid var(--dsh-boot-border);
+  border-radius: var(--dsw-radius-panel, var(--dsh-boot-panel));
+  background: color-mix(in srgb, var(--dsw-alias-bg-base, var(--dsh-boot-bg, Canvas)) 92%, transparent);
+  box-shadow: 0 20px 64px rgb(14 55 81 / 9%);
+  animation: appear 260ms ease-out;
+}
+
+.boot[data-branded] .identity { gap: 6px; }
+.boot[data-branded] .description { letter-spacing: 0.03em; }
+.boot[data-branded] .slow[hidden] { display: none; }
+.boot[data-branded] .progressFill { background: var(--dsh-boot-brand); }
+
+.mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 86px;
+  height: 86px;
+  margin-block-end: 10px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--dsh-boot-brand) 11%, transparent), transparent 70%);
+}
+
+.mark .logo { width: 54px; height: 54px; }
+
+.mark::before, .mark::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid color-mix(in srgb, var(--dsh-boot-brand) 18%, transparent);
+  border-radius: 50%;
+  corner-shape: round;
+  background: radial-gradient(circle at 50% 3px, var(--dsh-boot-brand) 3px, transparent 3.5px);
+  background-repeat: no-repeat;
+  animation: spin 6s linear infinite;
+}
+
+.mark::after {
+  inset: 7px;
+  background-position: center;
+  transform: rotate(150deg);
+  animation: spin 4s linear infinite reverse;
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsh-boot-label-secondary);
+}
+
+.steps li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+
+.steps li::before {
+  content: '';
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--dsh-boot-label-tertiary);
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.steps li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  inset-inline-start: calc(50% + 12px);
+  width: calc(100% - 24px);
+  height: 2px;
+  background: var(--dsh-boot-border);
+}
+
+.steps li[data-complete]::after, .steps li[data-complete]::before {
+  background: var(--dsh-boot-brand);
+  border-color: var(--dsh-boot-brand);
+}
+
+.steps li[aria-current] { color: var(--dsh-boot-brand); font-weight: 500; }
+.steps li[aria-current]::before {
+  border: 3px solid var(--dsh-boot-brand);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--dsh-boot-brand) 14%, transparent);
+}
+
+@keyframes appear {
+  from { opacity: 0; transform: translateY(5px); }
 }
 
 .boot[data-branded] .spinner, .boot[data-branded] .card > .hint {
@@ -94,7 +193,7 @@
 .stage { font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary, var(--dsh-boot-label-primary)); }
 .meta, .slow { font-size: 12px; line-height: 20px; color: var(--dsw-alias-label-secondary, var(--dsh-boot-label-secondary)); }
 .meta { font-variant-numeric: tabular-nums; }
-.slow { min-height: 40px; text-align: start; }
+.slow { min-height: 40px; text-align: start; overflow-wrap: anywhere; }
 .slow[hidden] { display: block; visibility: hidden; }
 
 .progressBar {
@@ -165,7 +264,7 @@
   margin: 6px 0;
   padding: 8px 16px;
   border: none;
-  border-radius: 9px;
+  border-radius: var(--dsw-radius-md, var(--dsh-boot-control));
   background: var(--dsw-alias-brand-primary, var(--dsh-boot-brand));
   color: var(--dsw-alias-bg-base, var(--dsh-boot-bg, Canvas));
   cursor: pointer;
@@ -180,7 +279,7 @@
 
 .failed summary {
   padding-block: 8px;
-  border-top: 1px solid var(--dsw-alias-border-l2, var(--dsh-boot-border));
+  border-top: 0.5px solid var(--dsw-alias-border-l2, var(--dsh-boot-border));
   font-size: 13px;
   cursor: pointer;
 }
@@ -212,7 +311,11 @@
   overflow-wrap: anywhere;
 }
 
+.boot[data-stopped] .mark::before, .boot[data-stopped] .mark::after,
+.boot[data-stopped] .spinner, .boot[data-stopped] .progressFill { animation-play-state: paused; }
+
 @media (prefers-reduced-motion: reduce) {
+  .boot[data-branded] .card, .mark::before, .mark::after,
   .spinner, .progressBar[data-indeterminate='true'] .progressFill { animation: none; }
   .progressFill { transition: none; }
 }

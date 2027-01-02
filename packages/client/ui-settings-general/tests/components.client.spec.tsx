@@ -442,7 +442,7 @@ it('dismisses a revision, prepares only Skills and offers a separate restart for
   const props = { ...kit, t: translated, useUpdateCenter: bindSnapshotSelector(updates), useDesktopUpdate: bindSnapshotSelector(desktop),
     prepareExtensions, restartExtensions, openUpdate, dismissUpdate, showUpdates: vi.fn() }
   const view = render(<DesktopUpdatePrompt {...props} />)
-  const invitation = screen.getByRole('dialog', { name: '1 updates available' })
+  const invitation = screen.getByRole('dialog', { name: 'Available updates (1)' })
   fireEvent.click(within(invitation).getByText('Remind me later'))
   expect(screen.queryByRole('dialog')).toBeNull()
   view.rerender(<DesktopUpdatePrompt {...props} />)

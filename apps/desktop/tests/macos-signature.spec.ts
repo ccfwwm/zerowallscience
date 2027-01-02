@@ -95,6 +95,14 @@ describe('desktop macOS release signature', () => {
         channel: 'stable',
       }],
     })
+    const backdrop = readFileSync(config.dmg.background)
+    const retina = readFileSync(config.dmg.background.replace('.png', '@2x.png'))
+    expect([backdrop.readUInt32BE(16), backdrop.readUInt32BE(20)]).toEqual([600, 360])
+    expect([retina.readUInt32BE(16), retina.readUInt32BE(20)]).toEqual([1200, 720])
+    expect(config.dmg.contents).toEqual([
+      { type: 'file', x: 140, y: 188 },
+      { type: 'link', path: '/Applications', x: 460, y: 188 },
+    ])
     expect(typeof config.artifactBuildCompleted).toBe('function')
   })
 

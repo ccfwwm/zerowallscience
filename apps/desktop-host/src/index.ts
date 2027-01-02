@@ -179,6 +179,15 @@ async function main(): Promise<void> {
   }, 'desktop-host: authentication channel')
   await auditBusinessStartup(ctx, profile)
   installMarketSkills(ctx)
+  ctx.provide('desktopAccountPages', {
+    issue: (grant: object) => send({ type: 'account-browser', grant }),
+    reset: () => {
+      void send({ type: 'account-browser', grant: null }).catch(() => {
+        // If the parent IPC is gone, stop the Host so no future grants are issued.
+        void stop()
+      })
+    },
+  })
   installOperationDiagnostics(ctx, record => send({ type: 'plugin-operation', record }), 32, runId)
   control.updateTasks = installDesktopUpdateTaskControl(ctx)
   control.quitInspection = installDesktopQuitInspection(ctx)

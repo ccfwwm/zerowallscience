@@ -1,6 +1,6 @@
 /** Plugin updates contributed to the settings-owned update page. */
 import { useCallback, useMemo, useEffect, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconRefreshOutlineRegular, IconDownloadOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UpdateCenterSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -37,10 +37,12 @@ export function PluginUpdates(props: Props) {
   const eligible = state.packages.filter(pkg => pkg.update === 'registry')
   const pending = status.pending || state.restartRequired || runtime?.ready === true
   const busy = restarting || center.operation !== 'idle' || runtime?.busy === true || skills?.busy === true || state.updatePreparing || state.update?.phase === 'running' || state.refreshStatus === 'refreshing'
-  const available = eligible.filter((pkg) => {
+  const rows = eligible.map((pkg) => {
     const check = state.versions[pkg.name]
-    return check?.phase === 'done' && updateCandidate(check.list) !== undefined
-  }).length + (runtime?.available ?? 0) + (skills?.available ?? 0)
+    const candidate = check?.phase === 'done' ? updateCandidate(check.list) : undefined
+    return { pkg, check, candidate }
+  }).sort((a, b) => Number(!!b.candidate) - Number(!!a.candidate))
+  const available = rows.filter(row => row.candidate).length + (runtime?.available ?? 0) + (skills?.available ?? 0)
   const run = useCallback((action: () => Promise<void>) => {
     setRestartFailed(false)
     setRestarting(true)
@@ -55,8 +57,8 @@ export function PluginUpdates(props: Props) {
   }])), [eligible, prepareUpdates, checkVersions])
   return <div className={css.root}>
     <div className={css.toolbar}>
-      <Button variant="outline" size="sm" disabled={busy} onClick={props.checkPluginUpdates}>{t('featuresRefreshAll')}</Button>
-      {available > 0 && !pending ? <Button variant="primary" size="sm" disabled={busy} onClick={updateAll}>
+      <Button variant="outline" icon={<IconRefreshOutlineRegular />} disabled={busy} onClick={props.checkPluginUpdates}>{t('featuresRefreshAll')}</Button>
+      {available > 0 && !pending ? <Button variant="primary" icon={<IconDownloadOutlineRegular />} disabled={busy} onClick={updateAll}>
         {t('featuresUpdateAll', { count: available })}
       </Button> : null}
       {pending && restartFeatures !== undefined ? <Button variant="primary" size="sm" disabled={busy} onClick={restart}>{t('featuresRestart')}</Button> : null}
@@ -69,14 +71,12 @@ export function PluginUpdates(props: Props) {
     {status.phase === 'restored' ? <p role="status">{t('featuresRestored')}</p> : null}
     {status.phase === 'restore-failed' ? <p role="alert">{t('featuresBroken')}</p> : null}
     {state.status === 'error' ? <p role="alert">{t('refreshError')}</p> : null}
-    <div className={css.list}>{props.renderSlot('settings.updates.plugin-row', {})}{eligible.map((pkg) => {
-      const check = state.versions[pkg.name]
-      const candidate = check?.phase === 'done' ? updateCandidate(check.list) : undefined
+    <div className={css.list}>{props.renderSlot('settings.updates.plugin-row', {})}{rows.map(({ pkg, check, candidate }) => {
       const checking = check?.phase === 'checking'
       const failed = check?.phase === 'done' && check.list.status === 'refused'
       return <article className={css.package} key={pkg.name}>
         <div className={css.packageInfo}><h4>{packageText(pkg,
-          props.resolveText).title}</h4><span>{pkg.version ?? '—'}{candidate && <> → {candidate.version}</>}</span>
+          props.resolveText).title}</h4><span>{pkg.version ?? '—'}{candidate && <strong> → {candidate.version}</strong>}</span>
         {candidate?.releaseNotes !== undefined && <small>{props.resolveText(candidate.releaseNotes)}</small>}
         {failed ? <small role="alert">{t('refreshError')}</small> : null}
         </div>

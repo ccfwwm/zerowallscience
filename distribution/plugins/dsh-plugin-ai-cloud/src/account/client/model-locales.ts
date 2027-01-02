@@ -2,6 +2,8 @@ import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 export const MODEL_NS = 'zerowallAccountModels'
 export const zh = {
+  claude: 'Claude Code', codex: 'Codex', manageGroups: '管理分组授权', currentTurn: '本轮', nextTurn: '下一轮', running: '本轮继续运行，也可手动停止后再发送。',
+  transfer: '切换助手或分组时会带入对话、工具结果和可用附件，可能增加输入费用。',
   stale: '待验证', unstable: '不稳定', repair: '查看同步异常',
   openCloud: '打开 AI 云平台', reload: '重新加载模型', reloadFailed: '加载失败，请在 AI 云平台检查登录和分组同步',
   gateway: '服务节点', latency: '测试全部节点', best: '测速并选择最优节点', noNode: '没有通过两次探测的节点，已保留原节点',
@@ -17,6 +19,8 @@ export const zh = {
   syncing: '正在同步…', noEffort: '当前模型未提供推理强度。',
 } as const
 export const en: Record<keyof typeof zh, string> = {
+  claude: 'Claude Code', codex: 'Codex', manageGroups: 'Manage group access', currentTurn: 'Now', nextTurn: 'Next turn', running: 'The current turn continues until it finishes or you stop it.',
+  transfer: 'Switching groups or assistants carries over conversation history, tool results and available attachments. This can increase input costs.',
   stale: 'Unverified', unstable: 'Unstable', repair: 'Review sync issues',
   openCloud: 'Open AI Cloud', reload: 'Reload models', reloadFailed: 'Could not load models. Check sign-in and group sync in AI Cloud.',
   gateway: 'Service node', latency: 'Test all nodes', best: 'Test and select fastest', noNode: 'No node passed twice. Kept the current node.',

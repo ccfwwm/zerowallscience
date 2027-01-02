@@ -13,7 +13,8 @@ export interface DesktopRenewal {
  */
 export class DesktopLaunches {
   private readonly pending = new Map<string, {
-    proof: string
+    proof: string | undefined
+    grant: string | undefined
     expires: number
     renewal: DesktopRenewal | undefined
     timer: ReturnType<typeof setTimeout>
@@ -36,10 +37,28 @@ export class DesktopLaunches {
     const url = new URL(address)
     if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search ||
         !/^[\w-]{43}\.[\w-]{43}$/u.test(proof)) throw new Error('Invalid desktop launch')
+    return this.queue(url, proof, renewal)
+  }
+
+  /**
+   * Keep a single-use guest reservation separate from network headers and tab state.
+   * @param address - HTTPS page for the guest.
+   * @param grant - Opaque id issued to the desktop main process.
+   * @returns A navigation address containing only a random fragment.
+   */
+  preparePrivate(address: string, grant: string): string {
+    const url = new URL(address)
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash || !/^[\w-]{43}$/u.test(grant)) {
+      throw new Error('Invalid private browser page')
+    }
+    return this.queue(url, undefined, undefined, grant)
+  }
+
+  private queue(url: URL, proof?: string, renewal?: DesktopRenewal, grant?: string): string {
     url.hash = randomUUID()
     const target = url.href
     const timer = setTimeout(() => { this.pending.delete(target) }, 30_000)
-    this.pending.set(target, { proof, renewal, expires: Date.now() + 30_000, timer })
+    this.pending.set(target, { proof, grant, renewal, expires: Date.now() + 30_000, timer })
     return target
   }
 
@@ -48,10 +67,15 @@ export class DesktopLaunches {
    * @param url - Navigation URL returned by prepare.
    * @returns The account's cookie partition and cancellation signal for a pending launch.
    */
-  scope(url: string): { partition: string; signal: AbortSignal; renewal: DesktopRenewal | undefined } | undefined {
+  scope(url: string): {
+    grant: string | undefined
+    partition: string
+    signal: AbortSignal
+    renewal: DesktopRenewal | undefined
+  } | undefined {
     const request = this.pending.get(url)
     if (!request) return undefined
-    return { partition: this.partition, signal: this.lifetime.signal, renewal: request.renewal }
+    return { grant: request.grant, partition: this.partition, signal: this.lifetime.signal, renewal: request.renewal }
   }
 
   /**

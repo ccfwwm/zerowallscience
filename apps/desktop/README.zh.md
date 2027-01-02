@@ -37,6 +37,8 @@ Electron 在 `userData/desktop/locale-cache` 缓存最近确认的界面语言�
 
 桌面埋点遵循[产品采集策略](../../packages/client/product-analytics/README.zh.md)及其动态应用配置，不包含 Web 使用情况。安装更新会等待该操作的本地埋点接收请求结束，再锁定 API 准入并停止 Host。接收请求的时限为一秒，失败不会阻止安装，也不等待收集端完成发送。
 
+在 macOS 上，打开 DMG，沿箭头将 ZeroWall Science 拖入“应用程序”。使用 ZIP 时先解压，再移动应用。在 Windows 上，选择安装位置和安装范围。安装器检查目标位置，在写入文件和配置时标出已完成的步骤。在完成页勾选“立即启动”即可打开工作区。
+
 桌面应用是完整 dsh Web 应用外的一层 Electron 壳。独立的 Node.js 子进程启动共享 profile runner，Electron 立即从 `dsh-app://app/` 加载打包内的 Web 入口。共享加载页等待 Host 启动注入，然后在同一文档中启动客户端。Electron 将应用 HTTP 请求转发给已认证的 Web Host，转发时丢弃描述 Node fetch 连接而非资源本身的响应头（`transfer-encoding`、`connection`、`keep-alive`），并把插件 bundle 响应标记为 `no-store`，因为其每次启动都变化的 revision 只会在 Chromium 磁盘缓存中累积；WebSocket 流连接到该 Host，仅为归属的应用窗口附加凭据。Node IPC 承载启动注入、就绪与关闭。Desktop 默认监听系统分配的端口，因此不会与 Web 的 `3080` 或系统保留端口冲突；可通过 `webserver.config.port` patch 覆盖。原生 Host 请求通过 `dsh-desktop-session` Cookie 头显式发送 Desktop 凭据，任何 Electron session 都不保存它；每次启动 Host 时都会移除早期版本遗留在默认 session 中的 `dsh-auth-*` Cookie，因为 Cookie 不区分端口，否则这些 Cookie 会随每个发往 `127.0.0.1` 的请求一并发送。
 
 同时指定 `DSH_HOME` 和绝对路径 `--user-data-dir` 时，打包后的桌面端分别使用这两个目录保存 Host 和 Electron 数据。安装测试以此隔离配置和加密凭据，保留 macOS 原有主目录和钥匙串设置。macOS 仅在处理已有或待保存的凭据时使用系统异步加密服务。读取或删除不存在的凭据不会创建保险库文件，加密失败会保留原文件。
@@ -45,7 +47,7 @@ Electron 为每个自行启动的 Host 进程生成新的随机凭据。收到�
 
 Desktop 绑定 `127.0.0.1`，即 Electron 为就绪 URL 与 WebSocket 凭据过滤器拨号的地址。WebSocket 流按 Host 监听器使用 `ws:` 或 `wss:`；附加凭据要求 authority 与 scheme 均匹配。
 
-应用菜单第一项“**关于 DeepSeek Harness**”在 Linux 和 Windows 上使用窗口内弹窗展示产品名称和当前版本。macOS 使用带应用图标的原生关于面板。菜单文案跟随桌面壳的语言。macOS 的隐藏、隐藏其他、显示全部和退出条目使用本地化文案，隐藏和退出条目包含 DeepSeek Harness 产品名称。这些条目保留原生动作和快捷键。macOS 从应用包读取图标，因此未打包的开发启动会显示 Electron 图标。
+在应用菜单中选择“关于 ZeroWall Science”，可复制已安装的版本号、检查更新，或打开官网、使用文档和 GitHub 项目。复制后弹窗保持打开，按 Esc 可关闭。菜单跟随桌面壳的语言。macOS 的隐藏、隐藏其他、显示全部和退出命令保留原生动作与快捷键。
 
 Desktop 的本地原生目录流程打开绑定应用窗口的 Electron 文件夹对话框，并先恢复、显示和聚焦该窗口。并发请求共用一个对话框；取消不返回路径，失败后可以重试。普通 Web 使用 Host 选择器。浏览模式列出 Host 目录。Linux 缺少 zenity 或 kdialog 时，自动选择使用浏览模式，不使用 Electron 对话框。
 
@@ -67,7 +69,7 @@ Desktop Host 的 Platform API 请求与更新策略请求用相同的 Platform �
 
 应用菜单中的**管理 dsh 命令…**位于**检查更新…**下方，显示当前命令，并提供安装、修复和移除操作。命令复用 Desktop 已安装的运行时和普通 [dsh CLI](../cli/README.zh.md)，Desktop 应用关闭后也可以使用。安装后打开新终端，运行 `dsh --version`。
 
-在 Linux 上以普通用户打开 AppImage。安装命令会创建 `~/.local/bin/dsh`，不会修改 shell 启动文件。如果新终端找不到命令，请将 `~/.local/bin` 加入 PATH。命令使用 Bash 和 util-linux（`setsid` 和 `setpriv --pdeathsig`）挂载私有软链 `launch` 指向的 AppImage。仅挂载进程通过 `env --default-signal=TERM` 恢复 SIGTERM 默认处理并清除 `APPIMAGE_EXTRACT_AND_RUN` 和 `TARGET_APPIMAGE`。软链缺失时，请重启应用。如果文件或目录占用了软链路径，请检查弹窗显示的位置。两种情况下仍可移除已安装的命令。移动或重命名文件后，请从新位置启动一次应用。原路径不存在时，运行中的同版本应用会自动更新路径。主动切换版本时，请完全退出后再启动另一版本。自定义桌面入口不影响命令安装。删除文件前，通过**管理 dsh 命令… → 移除**恢复之前的命令。
+在 Linux 上，先在下载的 AppImage 文件属性中允许执行，再以普通用户身份打开。安装命令会创建 `~/.local/bin/dsh`，不会修改 shell 启动文件。如果新终端找不到命令，请将 `~/.local/bin` 加入 PATH。命令使用 Bash 和 util-linux（`setsid` 和 `setpriv --pdeathsig`）挂载私有软链 `launch` 指向的 AppImage。仅挂载进程通过 `env --default-signal=TERM` 恢复 SIGTERM 默认处理并清除 `APPIMAGE_EXTRACT_AND_RUN` 和 `TARGET_APPIMAGE`。软链缺失时，请重启应用。如果文件或目录占用了软链路径，请检查弹窗显示的位置。两种情况下仍可移除已安装的命令。移动或重命名文件后，请从新位置启动一次应用。原路径不存在时，运行中的同版本应用会自动更新路径。主动切换版本时，请完全退出后再启动另一版本。自定义桌面入口不影响命令安装。删除文件前，通过**管理 dsh 命令… → 移除**恢复之前的命令。
 
 macOS 安装会创建 `/usr/local/bin/dsh`；目录权限需要时，系统会请求管理员认证，不会修改 shell 启动文件。Windows 管理对话框将命令注册到当前用户的 PATH。切换已有命令前会要求确认；修复当前已选中的 Desktop 命令不会重复要求切换确认。macOS 链接会保留并恢复被替换的启动器；Windows 会保留其他 PATH 条目，包括注册前就已存在的条目。若其他命令的 PATH 优先级更高，对话框会显示其位置。移动应用后，macOS 使用“修复”，Windows 从新位置使用“安装”。“移除”不会改动无关安装。
 
@@ -159,7 +161,9 @@ Electron 拥有 `$DSH_HOME/profiles/desktop`。其 `dependencies` 包含 pnpm �
 
 文件拖放桥接接受所属主应用主框架传入的任意文件字节或 Session 资源地址。Host 通过组合的文件系统授权读取、确认本地映射并返回私有内容摘要；主进程检查内容与统一解析的导出名后借用源文件。原生起拖核对准备时的设备、inode、大小、修改时间和变更时间，不再读取整份字节。借用文件不会被删除。改名、转换、远程或 Blob 内容使用私有临时副本。MIME 数据补全名称，不限制文件类型；`.jpeg` 等兼容后缀保持不变。临时准备、部分写入及保留的导出共享 64 MiB；指针移开释放未使用文件，已交给系统的副本在 60 秒后过期。空间耗尽时显示通用重试提示，容量回收后可重试。调用方取消及退出会中止 Host 读取和主进程验证、打断图标等待并释放未使用文件。退出等待写入和释放，重试失败的删除，但不等待图标服务。更新准备在停止 Host 前尝试清理；清理失败只记录日志，不阻断安装或退出。安装失败后恢复桥接。异步系统文件图标避免主进程解码原图。
 
-只有主应用窗口启用 `<webview>`。guest 挂载必须匹配主进程签发的租约和分区；guest 保持 sandbox、context isolation 和 Web security，不启用 Node integration 或 guest preload。Browser IPC 监听只为应用文档创建。[Sidebar Browser](../../packages/client/ui-sidebar-browser/README.zh.md) 说明存储分组和 guest 限制；Host 鉴权仍独立于 URL 过滤而必需。
+只有主应用窗口启用 `<webview>`。guest 挂载必须匹配主进程签发的租约和分区。guest 保持 sandbox、context isolation 和 Web security，不启用 Node integration。Desktop 管理 guest preload，仅向应用文档提供 Browser 桥接。[Sidebar Browser](../../packages/client/ui-sidebar-browser/README.zh.md) 说明存储分组和 guest 限制。Host 鉴权独立于 URL 过滤。
+
+打开云平台用量和价格页时，Desktop Host 通过私有 IPC 将一次性授权和账户令牌发送给主进程。授权在 30 秒后过期，每次授权都使用独立的内存分区。主进程只为对应 guest 中允许的同源只读请求附加凭据。网页、标签页历史和应用渲染进程均不会收到访问令牌。退出登录、切换账户或节点、Host 断开连接时，授权失效并关闭相关页面。
 
 `dsh-app://shell/` 无需联系 Host 即可提供打包的更新文档、脚本和样式。静态请求保留 GET/HEAD、路径范围和 MIME 处理；每个更新文档继续使用隔离 preload 和所属窗口的 IPC 校验。
 

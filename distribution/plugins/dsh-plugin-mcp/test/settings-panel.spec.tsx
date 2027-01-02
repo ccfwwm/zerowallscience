@@ -44,6 +44,8 @@ it('recovers from a failed handshake and stops reading after discovery without o
   await act(() => vi.advanceTimersByTimeAsync(3000))
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.getByRole('heading', { name: 'custom' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /custom/, pressed: true })).toBeTruthy()
+  expect(screen.getByText('mcp.status.starting')).toBeTruthy()
   fireEvent.change(screen.getByLabelText('common.name'), { target: { value: 'Edited' } })
   await act(() => vi.advanceTimersByTimeAsync(3000))
   await act(() => vi.advanceTimersByTimeAsync(3000))

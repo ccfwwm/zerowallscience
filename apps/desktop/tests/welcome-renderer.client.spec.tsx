@@ -24,7 +24,7 @@ describe('ZeroWall desktop entry', () => {
     expect(api.onAccountState).not.toHaveBeenCalled()
     await expect([
       document.title, screen.getByRole('img').getAttribute('alt'),
-      screen.getByRole('heading').textContent, api.messages.welcomeCloudHint, button.textContent,
+      screen.getByRole('heading').textContent, screen.getByText(api.messages.welcomeDescription).textContent, screen.getByText(api.messages.welcomeCloudHint).textContent, button.textContent,
     ].join('\n') + '\n').toMatchFileSnapshot(`./expected/welcome/${language}.expected.txt`)
   })
   it('coalesces entry clicks without starting official authentication', async () => {
@@ -32,6 +32,8 @@ describe('ZeroWall desktop entry', () => {
     const pending = Promise.withResolvers<undefined>()
     vi.mocked(api.skip).mockReturnValueOnce(pending.promise)
     fireEvent.click(button); fireEvent.click(button)
+    expect(button.hasAttribute('disabled')).toBe(true)
+    expect(button.closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true')
     expect(api.skip).toHaveBeenCalledOnce()
     expect(api.startSignIn).not.toHaveBeenCalled()
     expect(api.saveApiKey).not.toHaveBeenCalled()

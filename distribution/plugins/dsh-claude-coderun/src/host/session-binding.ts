@@ -8,6 +8,8 @@ import { createInterface } from 'node:readline'
 export interface ClaudeSessionBinding {
   schema: 1
   grant?: string
+  owner?: string
+  generation?: number
   nativeId: string
   cwd: string
   initialized: boolean
@@ -18,8 +20,8 @@ export interface ClaudeSessionBinding {
 
 export class ClaudeSessionBindings {
   constructor(private readonly configDir: string) {}
-  private file(id: string): string { return join(this.configDir, 'bindings', `${createHash('sha256').update(id).digest('hex')}.json`) }
-  async load(id: string, cwd: string): Promise<{ binding: ClaudeSessionBinding; recovery?: string }> {
+  file(id: string): string { return join(this.configDir, 'bindings', `${createHash('sha256').update(id).digest('hex')}.json`) }
+  async load(id: string, cwd: string, rebuild = false): Promise<{ binding: ClaudeSessionBinding; recovery?: string }> {
     let previous: ClaudeSessionBinding | undefined
     try {
       const file = this.file(id), info = await lstat(file)
@@ -32,6 +34,7 @@ export class ClaudeSessionBindings {
       || !previous.pending.keys.every(key => typeof key === 'string'))) throw new Error('Invalid Claude pending input.')
     // The CLI can persist its first input before our init/progress write survives
     // a crash. Inspect the transcript even for an uninitialized binding.
+    if (rebuild) previous = undefined
     const transcript = previous ? await this.transcript(previous.nativeId) : undefined
     if (previous?.cwd === cwd && (!previous.initialized || transcript)) {
       if (transcript && (previous.pending || !previous.initialized)) {
@@ -55,7 +58,7 @@ export class ClaudeSessionBindings {
       return { binding: previous }
     }
     const binding: ClaudeSessionBinding = { schema: 1, nativeId: randomUUID(), cwd, initialized: false, submitted: [], state: 'idle' }
-    await this.save(id, binding)
+    if (!rebuild) await this.save(id, binding)
     return { binding, ...(previous ? { recovery: 'Claude 原生记录缺失或工作目录改变；已从当前 ZeroWall 历史重建独立会话。' } : {}) }
   }
   async save(id: string, binding: ClaudeSessionBinding): Promise<void> {

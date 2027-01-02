@@ -16,7 +16,7 @@ import { ClaudePermissionSelect } from './ClaudePermissionSelect.js'
 import type { ClaudePermissionView } from '../shared/types.js'
 import { AssistantSettings, type AssistantSettingsActions } from './AssistantSettings.js'
 import { registerAssistantModels } from './assistant-models.js'
-import type { AssistantEngine, AssistantPanel } from '../shared/types.js'
+import type { AssistantEngine, AssistantPanel, AssistantTarget } from '../shared/types.js'
 import { registerCollaborationTasks } from './CollaborationTasks.js'
 import { registerClaudeStats } from './ClaudeStats.js'
 
@@ -28,8 +28,9 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(CLAUDE_NS, { zh, en }), 'claude-code: dictionaries')
   registerClaudeStats(ctx)
   const remote = ctx.get('remote:zerowallClaudeCode') as ClaudeCodeRemote & ClaudeCodeSettingsRemote & {
+    assistantSelect(sessionId: SessionId, target: AssistantTarget, choiceId: string): Promise<RemoteResult<AssistantTarget>>
     assistantPanel(): Promise<RemoteResult<AssistantPanel>>
-    assistantAuthorize(engine: AssistantEngine, choice: string): Promise<RemoteResult<AssistantPanel>>
+    assistantAuthorize(engine: AssistantEngine, choice: string, additional?: boolean): Promise<RemoteResult<AssistantPanel>>
     assistantCollaborate(enabled: boolean): Promise<RemoteResult<AssistantPanel>>
     prepareCodex(rollback: boolean): Promise<RemoteResult<AssistantPanel>>
     readTranscript(sessionId: SessionId, turn: number, step: number): Promise<RemoteResult<import('../shared/types.js').ClaudeTranscript | null>>
@@ -56,11 +57,17 @@ export function apply(ctx: ClientContext): void {
   }
   const assistants: AssistantSettingsActions = {
     load, account, runtime,
-    authorize: (engine, choice) => unwrap(remote.assistantAuthorize(engine, choice)),
+    authorize: (engine, choice, additional) => unwrap(remote.assistantAuthorize(engine, choice, additional)),
     collaborate: enabled => unwrap(remote.assistantCollaborate(enabled)),
     prepareCodex: rollback => unwrap(remote.prepareCodex(rollback)),
   }
-  registerAssistantModels(ctx, assistants)
+  registerAssistantModels(ctx, {
+    load,
+    select: async (session, selection, choice) => {
+      const result = await remote.assistantSelect(session.sessionId, selection, choice)
+      return result.ok ? { ok: true, value: undefined } : result
+    },
+  })
   const settingsApi: ClaudeCodeSettingsApi & { assistants: AssistantSettingsActions } = {
     assistants,
     status: async () => unwrap(remote.settingsStatus()),

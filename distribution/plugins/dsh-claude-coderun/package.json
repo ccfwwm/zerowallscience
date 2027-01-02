@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-claude-coderun",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Run an isolated Claude Code CLI from ZeroWall conversations.",
   "repository": {
     "type": "git",
@@ -199,7 +199,7 @@
     "@deepseek-ai/dsh-client-ui-plugin-manager": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-renderer": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-home-paths": ">=0.4.1-alpha.1",
-    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.2"
+    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.3"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-agent-loop-testkit": "0.4.1-alpha.1",
@@ -262,7 +262,7 @@
     "@deepseek-ai/dsh-client-ui-plugin-manager": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-renderer": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-home-paths": "0.4.1-alpha.1",
-    "@zerowall/dsh-plugin-ai-cloud": "0.3.2"
+    "@zerowall/dsh-plugin-ai-cloud": "0.3.3"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",

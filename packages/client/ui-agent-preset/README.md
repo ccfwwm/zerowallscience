@@ -37,7 +37,7 @@ Both pickers hide when the only usable mode is already selected. When there is a
 
 After the first turn under a recorded mode, Desktop offers **New session by mode** in the composer. Select an available mode to open a separate blank session in the current workspace. The original conversation keeps its mode and history. Its messages and engine state are not copied to the new session.
 
-The header label's tooltip gives the preset's name and description after 500ms of hover, and a click or tap pins it. In a title row of 540px or less, such as on a phone, the label shows its glyph without the preset name, so the tooltip is where the name is read; the name stays available to assistive technology.
+The header label's tooltip gives the preset's name and description after 500ms of hover, and a click or tap pins it. In a title row of 540px or less, such as on a phone, the label shows its glyph without the preset name, so the tooltip is where the name is read; the name stays available to assistive technology. A multi-engine preset can name the active engine through `conversation/preset-label`. This changes only the header and its tooltip.
 
 When the composer offers both built-in modes, Agent Mode and Chat mode, a notice explains their capabilities. Closing it or choosing a mode stores `dsh.agent-preset.composer-notice-dismissed` in the browser’s `localStorage` and dismisses it across sessions. Clicking the notice focuses the editor. That click or the first input hides the notice for that session until reload. It also hides while the menu is open. At a composer width of 460px or less the notice aligns to the start of the row.
 

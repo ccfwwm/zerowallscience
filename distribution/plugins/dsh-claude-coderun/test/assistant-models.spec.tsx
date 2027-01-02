@@ -9,7 +9,7 @@ afterEach(() => { vi.restoreAllMocks() })
 
 type Selection = { provider: string; model: string; reasoningEffort?: string }
 type BeforeSend = (signal: AbortSignal) => Promise<string | undefined>
-type Filter = (preset: string) => ((provider: string, model: string) => boolean) | undefined
+type Filter = (preset: string, session: object) => ((provider: string, model: string) => boolean) | undefined
 const claude = { provider: 'zerowall-ai-cloud-3-messages', model: 'anthropic/claude-opus' }
 const codex = { provider: 'zerowall-ai-cloud-1-responses', model: 'openai/gpt-test' }
 const manual = { provider: 'private-anthropic', model: 'alias' }
@@ -35,6 +35,10 @@ function fixture(preset: string, next: Selection | null = null, approved = false
     ],
   }
   const actions = {
+    select: vi.fn(async (_session: object, selection: Selection, _id: string) => {
+      state.next = selection
+      return { ok: true as const, value: undefined }
+    }),
     load: vi.fn(async () => panel),
     authorize: vi.fn(async (engine: AssistantEngine, id: string) => {
       panel.choices = panel.choices.map(row => row.engine === engine ? { ...row, approved: row.id === id } : row)
@@ -68,7 +72,7 @@ function fixture(preset: string, next: Selection | null = null, approved = false
   registerAssistantModels(ctx as never, actions)
   const directory = new ModelDirectory(select as never, session.sessionId as never, () => undefined, catalog as never,
     session.projections.faceOf('modelSelection'), () => state.blank, undefined, {
-      preset: session.projections.faceOf('agentPreset'), filter: value => filter(String(value)), unavailable: () => 'unavailable',
+      preset: session.projections.faceOf('agentPreset'), filter: value => filter(String(value), session), unavailable: () => 'unavailable',
     })
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   const send = (signal = new AbortController().signal) => check(session)?.(signal)
@@ -77,34 +81,40 @@ function fixture(preset: string, next: Selection | null = null, approved = false
 
 describe('assistant approvals with the native DSH model directory', () => {
   it.each([['codex', 'a', { ...codex, reasoningEffort: 'xhigh' }], ['claude', 'd', claude]] as const)(
-    'uses the visible %s default and asks once before saving the exact DSH selection', async (engine, id, selection) => {
-      const f = fixture(engine)
+    'uses the visible approved %s default with no dialog or grant changes', async (engine, id, selection) => {
+      const f = fixture(engine, null, true)
       expect(f.directory.store.getSnapshot().current).toEqual(selection)
       await expect(f.send()).resolves.toBeUndefined()
-      expect(f.actions.authorize).toHaveBeenCalledWith(engine, id)
-      expect(f.select).toHaveBeenCalledWith({ ...selection, sessionOnly: true })
+      expect(f.actions.select).toHaveBeenCalledWith(expect.anything(), selection, id)
       await expect(f.send()).resolves.toBeUndefined()
-      expect(f.confirm).toHaveBeenCalledOnce()
-      expect(f.select).toHaveBeenCalledOnce()
+      expect(f.confirm).not.toHaveBeenCalled()
+      expect(f.actions.authorize).not.toHaveBeenCalled()
+      expect(f.actions.select).toHaveBeenCalledOnce()
     })
 
-  it('distinguishes providers with identical model names, preserving the draft if the user declines', async () => {
-    const f = fixture('codex', other, true)
-    f.confirm.mockReturnValueOnce(false)
-    await expect(f.send()).resolves.toBe(zh.modelDeclined)
-    expect(f.confirm).toHaveBeenCalledWith(expect.stringContaining('Trial'))
+  it('keeps the original model and draft when the group with the same model name is unapproved', async () => {
+    const f = fixture('codex', codex, true)
+    f.state.blank = false
+    await expect(f.directory.select(other)).rejects.toThrow(zh.modelUnauthorized)
+    expect(f.directory.store.getSnapshot()).toMatchObject({ current: codex, pending: null, error: zh.modelUnauthorized })
+    f.state.next = other
+    await expect(f.send()).resolves.toBe(zh.modelUnauthorized)
+    expect(f.confirm).not.toHaveBeenCalled()
     expect(f.actions.authorize).not.toHaveBeenCalled()
-    await expect(f.send()).resolves.toBeUndefined()
-    expect(f.actions.authorize).toHaveBeenCalledWith('codex', 'c')
-    expect(f.select).not.toHaveBeenCalled()
+    expect(f.actions.select).not.toHaveBeenCalled()
   })
 
-  it('keeps an existing chat in its group and uses the selected model without changing the delegation default', async () => {
+  it('switches both ways and between approved groups without changing the preset or delegation default', async () => {
     const f = fixture('codex', { ...codex, model: 'gpt-next', reasoningEffort: 'high' }, true)
     f.state.blank = false
-    await expect(f.send()).resolves.toBeUndefined()
-    f.state.next = other
-    await expect(f.send()).resolves.toBe(zh.modelChange)
+    f.panel.choices[2]!.authorized = true
+    await f.directory.load()
+    for (const selection of [other, claude, codex]) {
+      await expect(f.directory.select(selection)).resolves.toMatchObject({ ok: true })
+      expect(f.directory.store.getSnapshot().current).toEqual(selection)
+      await expect(f.send()).resolves.toBeUndefined()
+      expect(f.state.preset).toBe('codex')
+    }
     expect(f.confirm).not.toHaveBeenCalled()
     expect(f.actions.authorize).not.toHaveBeenCalled()
     expect(f.select).not.toHaveBeenCalled()
@@ -139,9 +149,9 @@ describe('assistant approvals with the native DSH model directory', () => {
 
   it('does not send if authorization, DSH selection or projection changed while checking', async () => {
     const f = fixture('claude')
-    f.actions.authorize.mockResolvedValueOnce(f.panel)
-    await expect(f.send()).resolves.toBe(zh.assistantError)
-    f.select.mockRejectedValueOnce(new Error('model unavailable'))
+    await expect(f.send()).resolves.toBe(zh.modelUnauthorized)
+    f.panel.choices[3]!.approved = true
+    f.actions.select.mockRejectedValueOnce(new Error('model unavailable'))
     await expect(f.send()).resolves.toBe(zh.modelError)
     f.actions.load.mockImplementationOnce(async () => { f.state.next = manual; return f.panel })
     await expect(f.send()).resolves.toBe(zh.modelChanged)
@@ -152,12 +162,12 @@ describe('assistant approvals with the native DSH model directory', () => {
   })
 
   it('blocks pending selection and cancelled sends before reading or writing the grant', async () => {
-    const f = fixture('codex')
+    const f = fixture('codex', null, true)
     const pending = f.directory.select(codex)
     await expect(f.send()).resolves.toBe(zh.modelChanged)
     await pending
     await expect(f.send(AbortSignal.abort())).resolves.toBe(zh.modelChanged)
-    expect(f.actions.load).not.toHaveBeenCalled()
+    expect(f.actions.load).toHaveBeenCalledOnce()
     expect(f.actions.authorize).not.toHaveBeenCalled()
   })
 })

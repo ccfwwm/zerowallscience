@@ -39,7 +39,7 @@ Boot runs in two stages: the module stage adopts the parser-loaded bootstrap bat
 
 ### The boot page
 
-The branded boot page shows the current startup stage and elapsed time. Plugin activation displays the actual ready count. A delayed start shows a hint after 20 seconds. A browser startup failure offers a reload action and expandable technical details. Desktop uses its native recovery flow. Optional plugin failures produce a console warning and allow startup to continue.
+The branded boot page marks four stages as services start, resources load, plugins activate and the workspace opens. Only startup events advance the stage. The clock shows elapsed time and reduced motion disables the animations. Plugin activation displays the actual ready count. A delayed start shows a hint after 20 seconds. A browser startup failure offers a reload action and expandable technical details. Desktop uses its native recovery flow. Optional plugin failures produce a console warning and allow startup to continue.
 
 <a id="the-shared-module-table"></a>
 ### The shared module table

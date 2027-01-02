@@ -360,6 +360,7 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
   'connection/reset': 'client-face transport signal — packages/api/session-controller/README.md owns the API',
   'conversation/model-control': 'client-side model submission check — packages/client/ui-conversation/README.md owns the API',
   'conversation/model-filter': 'client-side preset model restrictions — packages/client/ui-model-selection/README.md owns the API',
+  'conversation/preset-label': 'client-side active engine label — packages/client/ui-conversation/README.md owns the API',
   'locale/change': 'client-face locale switch signal — packages/client/locale/README.md owns the API',
   'settings/open-section': 'client-face settings navigation — packages/client/ui-settings/README.md owns the API',
   'slash/input-begin-command': 'client-face slash-input protocol — packages/client/ui-input-trigger/README.md owns the API',

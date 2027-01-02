@@ -28,6 +28,7 @@ interface Preferences {
   collaboration: boolean
   claude?: string
   codex?: string
+  groups?: Partial<Record<AssistantEngine, string[]>>
 }
 
 export interface AuthorizedRoute extends ClaudeSelection {
@@ -38,6 +39,8 @@ export interface AuthorizedRoute extends ClaudeSelection {
   routeId: string
   /** Previous releases bound history to the approved model, including the route. */
   legacyGrants: ReadonlySet<string>
+  /** Old native bindings do not store an owner separately. */
+  ownerGrants: ReadonlySet<string>
   binding: number
   revision?: number
 }
@@ -95,14 +98,15 @@ function ownerOf(account: AccountView): string {
 }
 
 export class AssistantError extends HarnessError {
-  constructor(code: 'ASSISTANT_AUTH' | 'ASSISTANT_DISABLED' | 'ASSISTANT_CHANGED' | 'ASSISTANT_PREFERENCES' | 'ASSISTANT_BALANCE' | 'ASSISTANT_BUSY' | 'ASSISTANT_HISTORY', cause?: unknown) {
+  constructor(code: 'ASSISTANT_AUTH' | 'ASSISTANT_DISABLED' | 'ASSISTANT_CHANGED' | 'ASSISTANT_PREFERENCES' | 'ASSISTANT_BALANCE' | 'ASSISTANT_BUSY' | 'ASSISTANT_HISTORY' | 'ASSISTANT_PENDING', cause?: unknown) {
     super({
-      ASSISTANT_AUTH: '请在对话中选择可用的分组模型，或在「设置 → 助手与协作」中授权。若列表为空，请先登录并同步模型。',
+      ASSISTANT_AUTH: '请先在「设置 → 助手与协作」授权目标分组。若列表为空，请登录并同步模型。',
       ASSISTANT_DISABLED: '智能协作已关闭。可以直接选择此助手开启主会话。',
       ASSISTANT_CHANGED: '账号、节点、分组、模型或倍率已变化，请刷新后重新确认。任务没有自动切换分组。',
       ASSISTANT_PREFERENCES: '无法读取或保存本机助手授权，请检查应用数据目录权限。',
       ASSISTANT_BALANCE: 'AI 云平台余额不足，请检查余额后再试。',
       ASSISTANT_BUSY: '该助手已有任务正在运行，请等待完成或先停止当前任务。',
+      ASSISTANT_PENDING: '上次任务结果尚未确认。请先检查工作区和原会话记录，避免重复执行。',
       ASSISTANT_HISTORY: '此会话属于其他账号、节点或授权路由。请恢复原授权或新建会话。',
     }[code], code, { cause })
   }
@@ -129,11 +133,21 @@ export class AssistantRoutes {
   private async read(): Promise<void> {
     try {
       const stat = await lstat(this.path)
-      if (!stat.isFile() || stat.size > 2048) throw new AssistantError('ASSISTANT_PREFERENCES')
+      if (!stat.isFile() || stat.size > 256 * 1024) throw new AssistantError('ASSISTANT_PREFERENCES')
       const data = JSON.parse(await readFile(this.path, 'utf8'))
       if (data?.schema !== 1 || typeof data.collaboration !== 'boolean') throw new AssistantError('ASSISTANT_PREFERENCES')
       for (const id of [data.claude, data.codex]) if (id !== undefined && (typeof id !== 'string' || !/^[a-f0-9]{64}$/u.test(id))) throw new AssistantError('ASSISTANT_PREFERENCES')
-      this.prefs = { collaboration: data.collaboration, claude: data.claude, codex: data.codex }
+      const groups: Preferences['groups'] = {}
+      if (data.groups !== undefined) {
+        if (!data.groups || typeof data.groups !== 'object' || Array.isArray(data.groups)) throw new AssistantError('ASSISTANT_PREFERENCES')
+        for (const engine of ['claude', 'codex'] as const) {
+          const ids = data.groups[engine]
+          if (ids === undefined) continue
+          if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string' && /^[a-f0-9]{64}$/u.test(id))) throw new AssistantError('ASSISTANT_PREFERENCES')
+          groups[engine] = ids
+        }
+      }
+      this.prefs = { collaboration: data.collaboration, claude: data.claude, codex: data.codex, groups }
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
     }
@@ -146,7 +160,9 @@ export class AssistantRoutes {
       const tmp = this.path + '.' + randomUUID()
       try {
         await mkdir(this.root, { recursive: true, mode: 0o700 })
-        await writeFile(tmp, JSON.stringify({ schema: 1, ...next }), { flag: 'wx', mode: 0o600 })
+        const json = JSON.stringify({ schema: 1, ...next })
+        if (Buffer.byteLength(json) > 256 * 1024) throw new AssistantError('ASSISTANT_PREFERENCES')
+        await writeFile(tmp, json, { flag: 'wx', mode: 0o600 })
         await rename(tmp, this.path)
         this.prefs = next
       } catch (cause) {
@@ -169,8 +185,9 @@ export class AssistantRoutes {
   private match(choices: GroupChoice[], engine: AssistantEngine, requested?: ClaudeSelection) {
     const id = this.prefs[engine]
     const saved = choices.find(item => item.engine === engine && item.id === id)
-    if (!requested || !saved) return saved
-    return choices.find(row => row.routeId === saved.routeId && row.provider === requested.provider && row.model === requested.model)
+    if (!requested) return saved
+    return choices.find(row => row.engine === engine && row.provider === requested.provider && row.model === requested.model &&
+      (row.routeId === saved?.routeId || this.prefs.groups?.[engine]?.includes(row.routeId)))
   }
 
   selection(engine: AssistantEngine): ClaudeSelection | undefined {
@@ -201,7 +218,7 @@ export class AssistantRoutes {
 
   clear(): Promise<void> {
     this.disconnect()
-    return this.write(() => ({ claude: undefined, codex: undefined })).catch(cause => {
+    return this.write(() => ({ claude: undefined, codex: undefined, groups: {} })).catch(cause => {
       this.failure = new AssistantError('ASSISTANT_PREFERENCES', cause)
       throw this.failure
     })
@@ -225,18 +242,36 @@ export class AssistantRoutes {
   async panel(): Promise<{ choices: AssistantChoice[]; connected: boolean; collaboration: boolean }> {
     await this.refresh()
     const choices = this.account ? assistantChoices(this.account) : []
+    const allowed = new Set(choices.filter(row => row.id === this.prefs[row.engine]).map(row => row.routeId))
+    for (const groups of Object.values(this.prefs.groups ?? {})) {
+      for (const id of groups) allowed.add(id)
+    }
     return { connected: this.account?.status === 'signedIn', collaboration: this.enabled,
-      choices: choices.map(({ groupId, ...choice }) => ({ ...choice, approved: choice.id === this.prefs[choice.engine] })) }
+      choices: choices.map(({ groupId, ...choice }) => ({
+        ...choice, approved: choice.id === this.prefs[choice.engine],
+        authorized: allowed.has(choice.routeId),
+      })) }
   }
 
-  async authorize(engine: AssistantEngine, id: string): Promise<void> {
+  async authorize(engine: AssistantEngine, id: string, additional = false): Promise<void> {
     if ((engine !== 'claude' && engine !== 'codex') || typeof id !== 'string') throw new AssistantError('ASSISTANT_AUTH')
     await this.refresh()
     await this.write(() => {
-      if (id && (!this.account || !assistantChoices(this.account).some(row => row.id === id && row.engine === engine))) {
-        throw new AssistantError('ASSISTANT_CHANGED')
+      const groups = { ...this.prefs.groups }
+      if (!id) {
+        delete groups[engine]
+        return { [engine]: undefined, groups }
       }
-      return { [engine]: id || undefined }
+      const choices = this.account && assistantChoices(this.account)
+      const target = choices?.find(row => row.id === id && row.engine === engine)
+      if (!target) throw new AssistantError('ASSISTANT_CHANGED')
+      const saved = choices?.find(row => row.id === this.prefs[engine])
+      if (additional && !saved) throw new AssistantError('ASSISTANT_AUTH')
+      const grants = new Set(groups[engine])
+      if (saved) grants.add(saved.routeId)
+      grants.add(target.routeId)
+      groups[engine] = [...grants]
+      return { [engine]: additional ? this.prefs[engine] : id, groups }
     })
   }
 
@@ -257,7 +292,8 @@ export class AssistantRoutes {
     const row = this.match(choices, engine, requested)
     if (!row || delegated && row.id !== grant) throw new AssistantError('ASSISTANT_CHANGED')
     const legacyGrants = new Set(choices.filter(choice => choice.routeId === row.routeId).map(choice => choice.id))
-    return { owner: ownerOf(snapshot), gateway: snapshot.gatewayBaseUrl, groupId: row.groupId, grant,
+    const ownerGrants = new Set(choices.flatMap(choice => [choice.routeId, choice.id]))
+    return { owner: ownerOf(snapshot), ownerGrants, gateway: snapshot.gatewayBaseUrl, groupId: row.groupId, grant,
       routeId: row.routeId, legacyGrants, provider: row.provider, model: row.model,
       binding: this.binding, revision: source.identityRevision?.() }
   }

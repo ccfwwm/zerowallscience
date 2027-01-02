@@ -17,7 +17,14 @@ import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ModelCatalogDirectory } from './catalog.ts'
 
-type ModelFilter = (provider: string, model: string) => boolean
+/** A preset can own a deferred selection without changing the currently running request. */
+export interface ModelFilter {
+  (provider: string, model: string): boolean
+  /** Session projection of the user’s next selection while another request runs. */
+  preview?: ObservableSnapshot<unknown>
+  /** Return undefined for selections handled directly by the Session service. */
+  select?(selection: ModelSelection): Promise<RemoteResult<void>> | undefined
+}
 
 interface PresetOptions {
   preset: ObservableSnapshot<unknown>
@@ -78,6 +85,8 @@ export class ModelDirectory {
     current: null, routable: null, groups: [], failures: [], status: 'idle', pending: null, error: null,
   })
 
+  private preview: ObservableSnapshot<unknown> | undefined
+  private unsubscribePreview: (() => void) | undefined
   /** Latest selection operation wins; an older response never overwrites a newer one. */
   private generation = 0
   private disposed = false
@@ -143,7 +152,18 @@ export class ModelDirectory {
     const nextEffort = selection.reasoningEffort ?? this.catalog.reasoningFor(selection)?.defaultEffort
     const generation = ++this.generation
     this.store.update((s) => { s.status = 'selecting'; s.pending = selection; s.error = null })
-    const result = await this.selectModel(options?.sessionOnly ? { ...selection, sessionOnly: true } : selection)
+    let result: RemoteResult<SessionSelectModelValue | void>
+    try {
+      result = await (filter?.select?.(selection)
+        ?? this.selectModel(options?.sessionOnly ? { ...selection, sessionOnly: true } : selection))
+    } catch (error) {
+      if (!this.disposed && generation === this.generation) this.store.update((state) => {
+        state.status = 'error'
+        state.pending = null
+        state.error = error instanceof Error ? error.message : this.options?.unavailable() ?? String(error)
+      })
+      throw error
+    }
     if (this.disposed || generation !== this.generation) {
       return result.ok ? { ok: true, value: undefined } : result
     }
@@ -188,6 +208,7 @@ export class ModelDirectory {
     this.unsubscribeSelection()
     this.unsubscribeCatalog()
     this.unsubscribePreset?.()
+    this.unsubscribePreview?.()
   }
 
   private currentFilter(): ModelFilter | undefined {
@@ -208,12 +229,18 @@ export class ModelDirectory {
       ? catalog.value?.default
       : undefined
     const filter = this.currentFilter()
+    if (this.preview !== filter?.preview) {
+      this.unsubscribePreview?.()
+      this.preview = filter?.preview
+      this.unsubscribePreview = this.preview?.subscribe(() => { this.syncInputs() })
+    }
+    const preview = modelSelectionProjection(this.preview?.getSnapshot())?.next
     const all = catalog.value?.groups ?? []
     const groups = filter ? all.flatMap((group) => {
       const models = group.models.filter(model => filter(group.id, model.id))
       return models.length ? [{ ...group, models }] : []
     }) : all
-    const intended = presetSelection(groups, filter, projected?.next, defaultSelection)
+    const intended = presetSelection(groups, filter, preview ?? projected?.next, defaultSelection)
     const reasoning = intended === undefined ? undefined : this.catalog.reasoningFor(intended)
     const effort = intended?.reasoningEffort ?? reasoning?.defaultEffort
     const retainedEffort = effort === undefined ? undefined

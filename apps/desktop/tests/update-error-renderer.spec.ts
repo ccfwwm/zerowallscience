@@ -302,3 +302,33 @@ it('accepts another response after a keep-open action publishes its next revisio
   expect(respond.mock.calls).toEqual([[1, 1], [2, 1], [3, 2]])
   expect(p.document.body.classList.contains('visible')).toBe(false)
 })
+
+it('keeps the version copy action in About and isolates it from update confirmations', async () => {
+  const p = page('update-dialog')
+  const state: UpdateDialogView = { revision: 1, locale: 'en', title: 'About', message: 'ZeroWall Science', detail: 'Research workspace',
+    about: { version: 'Version 9.3.4', copied: 'Version copied', copyFailed: 'Could not copy version' },
+    buttons: ['Check for updates', 'Official website', 'Documentation', 'GitHub', 'Copy version'],
+    cancelId: -1, closeLabel: 'Close', technicalDetails: '', technicalDetailsLabel: '' }
+  let publish!: (next: UpdateDialogView) => void
+  const respond = vi.fn(async () => {})
+  const api: UpdateDialogApi = { status: async () => state, respond, website: async () => {},
+    subscribe: (listener) => { publish = listener; return () => {} } }
+  Object.defineProperty(p.dom.window, 'dshUpdateDialog', { value: api })
+  p.run()
+  await expect.poll(() => p.element('dialog').hidden).toBe(false)
+  expect(p.element('website').hidden).toBe(true)
+  expect(p.element('actions').children).toHaveLength(4)
+  p.element('version').querySelector('button')!.click()
+  expect(respond).toHaveBeenCalledWith(1, 4)
+  publish({ ...state, revision: 2, about: { ...state.about!, didCopy: true } })
+  expect(p.element('version').textContent).toContain('Version copied')
+  expect(p.document.activeElement?.getAttribute('aria-label')).toBe('Copy version')
+  p.document.dispatchEvent(new p.dom.window.KeyboardEvent('keydown', { key: 'Escape' }))
+  expect(respond).toHaveBeenLastCalledWith(2, -1)
+  const { about: _about, ...standard } = state
+  publish({ ...standard, revision: 3, buttons: ['Restart', 'Later'], cancelId: 1 })
+  expect(p.element('version').children).toHaveLength(0)
+  expect(p.element('website').hidden).toBe(false)
+  p.document.dispatchEvent(new p.dom.window.KeyboardEvent('keydown', { key: 'Escape' }))
+  expect(respond).toHaveBeenLastCalledWith(3, 1)
+})

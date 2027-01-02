@@ -48,7 +48,9 @@ int main() {
 
     // A stalled extractor does not creep toward completion merely because time passes.
     InstallProgress stalled(0);
+    assert(stalled.VisibleStep() == 0);
     stalled.Advance(1, 0.5, 0);
+    assert(stalled.VisibleStep() == 1);
     stalled.Advance(1, 0.5, 1000000);
     assert(stalled.value == 48);
     assert(!stalled.succeeded);
@@ -61,6 +63,8 @@ int main() {
         progress.Advance(2, 0, 53100);
         progress.Advance(3, 0, 53250);
         progress.Advance(4, 0, 53500);
+        progress.Advance(1, 0, 53500);
+        assert(progress.VisibleStep() == 2);
         const auto done = 53500 + cleanup;
         progress.Complete(done);
         double previous = progress.value;
@@ -69,9 +73,11 @@ int main() {
             if (elapsed == 320) progress.Complete(done + elapsed);
             progress.Advance(4, 1, done + elapsed);
             assert(progress.value >= previous && progress.value < 100);
+            assert(progress.VisibleStep() == 2);
             previous = progress.value;
         }
         progress.Tick(done + 600);
+        assert(progress.VisibleStep() == 3);
         assert(progress.value == 100);
         progress.Complete(done + 1000);
         assert(progress.value == 100);

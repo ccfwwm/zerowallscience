@@ -3,6 +3,7 @@ import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AiCloudAccountButton, type AiCloudAccountView } from '../src/account/client/AiCloudAccountButton.js'
+import { ComputeSettings } from '../src/account/client/ComputeSettings.js'
 import { SyncSettings } from '../src/account/client/CloudSync.js'
 import { AccountSurface } from '../src/account/client/account-surface.js'
 import { zh } from '../src/account/client/locales.js'
@@ -339,4 +340,75 @@ describe('AI Cloud startup and sidebar balance', () => {
     expect(document.body.textContent).not.toContain(zh['account.reloginSuccess'])
     expect(props.createOrder).not.toHaveBeenCalled()
   })
+})
+
+it('opens billing from the wallet, renders the offered payment brands and submits only the selected channel', async () => {
+  const props = actions(async () => signedIn(25))
+  props.checkoutInfo = async () => ({ enabled: true, minimumAmount: 100, paymentTypes: ['alipay', 'wxpay_direct'] })
+  props.createOrder = vi.fn(async () => ({ id: 2, outTradeNo: 'fixture', paymentType: 'wxpay_direct', status: 'EXPIRED', amount: 200, paymentUrl: 'https://example.test/payment' }))
+  await act(async () => root.render(<AiCloudAccountButton {...props} />))
+  await click(zh['account.recharge'])
+  expect(document.querySelector('[aria-current="page"]')?.textContent).toBe(zh['account.tab.billing'])
+  expect(buttons().find(button => button.textContent === '¥50')?.disabled).toBe(true)
+  const offered = [...document.querySelectorAll('[aria-pressed]')].filter(item => item.querySelector('img'))
+  expect(offered.map(item => item.textContent)).toEqual([zh['account.alipay'], zh['account.wechat']])
+  expect(offered[0]?.querySelector('img')?.src).not.toBe(offered[1]?.querySelector('img')?.src)
+  await click('¥200')
+  await click(zh['account.wechat'])
+  expect(offered[1]?.getAttribute('aria-pressed')).toBe('true')
+  expect(props.createOrder).not.toHaveBeenCalled()
+  await click(zh['account.createPayment'])
+  expect(props.createOrder).toHaveBeenCalledExactlyOnceWith(200, 'wxpay_direct')
+  expect(document.querySelector('a[href^="https://example.test/payment"]')).toBeNull()
+})
+
+it('returns to billing after sign-in and prevents orders when no channel is available', async () => {
+  const props = actions(async () => signedOut)
+  props.savedLogin = async () => ({ email: 'saved@example.com', baseUrl: 'https://code.aicodeme.xyz', rememberPassword: true })
+  props.checkoutInfo = async () => ({ enabled: true, minimumAmount: 10, paymentTypes: [] })
+  await act(async () => root.render(<AiCloudAccountButton {...props} wide={false} automaticPrompt={false} />))
+  await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="' + zh['account.rechargeTitle'] + '"]')!.click())
+  await click(zh['account.relogin'])
+  expect(document.querySelector('[aria-current="page"]')?.textContent).toBe(zh['account.tab.billing'])
+  expect(document.body.textContent).toContain(zh['account.noChannels'])
+  expect(buttons().find(node => node.textContent === zh['account.createPayment'])?.disabled).toBe(true)
+  expect(props.createOrder).not.toHaveBeenCalled()
+})
+
+it('opens pricing and both usage links through the sidebar action, keeping failures visible', async () => {
+  const props = actions(async () => signedIn(25))
+  props.openPage = vi.fn(async () => { throw new Error('NO_BROWSER') })
+  const external = vi.spyOn(window, 'open').mockReturnValue(null)
+  await act(async () => root.render(<AiCloudAccountButton {...props} />))
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-zerowall-footer-action]')!.click())
+  expect(document.body.textContent).not.toContain(zh['account.compute'])
+  await click(zh['account.usageDetails'])
+  expect(document.body.textContent).toContain(zh['account.noBrowser'])
+  await click(zh['account.modelPricing'])
+  await click(zh['account.tab.billing'])
+  await click(zh['account.usageDetails'])
+  expect(vi.mocked(props.openPage).mock.calls).toEqual([['usage'], ['pricing'], ['usage']])
+  expect(external).not.toHaveBeenCalled()
+})
+
+it('edits the signed-in account’s CellGemma preferences only inside the settings section', async () => {
+  const surface = new AccountSurface()
+  const defaults = { enabled: false, warn_limit: true, warn_low: true, show_summary: true, order_alert: 50, daily_alert: 200, outstanding: 3 }
+  const settings = vi.fn(async () => defaults)
+  const openSettings = vi.fn()
+  const render = () => root.render(<ComputeSettings t={actions(async () => signedOut).t} useSurface={select => select(surface.getSnapshot())}
+    settings={settings} openSettings={openSettings} />)
+  await act(async () => render())
+  await click(zh['account.login'])
+  expect(openSettings).toHaveBeenCalledOnce()
+  expect(settings).not.toHaveBeenCalled()
+  surface.update('account', signedIn(12))
+  await act(async () => render())
+  expect(container.textContent).toContain('3.00 CNY')
+  await act(async () => container.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
+  await click(zh['account.computeSave'])
+  expect(settings).toHaveBeenLastCalledWith({ ...defaults, enabled: true })
+  surface.update('account', signedOut)
+  await act(async () => render())
+  expect(container.textContent).not.toContain('3.00 CNY')
 })

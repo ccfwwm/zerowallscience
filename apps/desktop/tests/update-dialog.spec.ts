@@ -268,3 +268,21 @@ it('keeps the same dialog open after revealing a settings file', async () => {
   await f.invoke(UPDATE_DIALOG_IPC.respond, 2)
   expect(await pending).toMatchObject({ response: 2 })
 })
+
+it('shows clipboard failure in About and ignores late success after dismissal', async () => {
+  const f = setup()
+  const clipboard = Promise.withResolvers<undefined>()
+  const run = vi.fn(() => clipboard.promise).mockRejectedValueOnce(new Error('Clipboard unavailable'))
+  const pending = f.show(undefined, {
+    about: { version: '1.0', copied: 'Copied', copyFailed: 'Retry' },
+    buttons: ['Check', 'Copy'], cancelId: -1, keepOpenAction: { index: 1, run },
+  })
+  await f.invoke(UPDATE_DIALOG_IPC.respond, 1)
+  expect(f.invoke(UPDATE_DIALOG_IPC.status)).toMatchObject({ about: { didCopy: false } })
+  const copying = f.invoke(UPDATE_DIALOG_IPC.respond, 1)
+  dialogs!.cancel()
+  clipboard.resolve(undefined)
+  await copying
+  expect(await pending).toMatchObject({ response: -1 })
+  expect(dialogs!.isOpen).toBe(false)
+})

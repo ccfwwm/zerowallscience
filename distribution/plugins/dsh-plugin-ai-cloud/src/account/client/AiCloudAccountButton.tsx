@@ -2,10 +2,12 @@ import type { AiCloudGroup, AiCloudModelSync, AiCloudSavedLogin, AiCloudGatewayP
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import QRCode from 'qrcode/lib/browser.js'
-import { BookOpen, CreditCard, ExternalLink, Eye, EyeOff, LogOut, RefreshCw, Search, Send, ShieldCheck, X } from 'lucide-react'
+import { BookOpen, Check, CreditCard, FileChartColumn, Tags, Wallet, ExternalLink, Eye, EyeOff, LogOut, RefreshCw, Search, Send, ShieldCheck, X } from 'lucide-react'
 import type { SidebarFooterActionOwnerProps } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { NS } from '../../base-client-helpers.js'
+import alipay from './assets/alipay.svg'
+import wxpay from './assets/wxpay.svg'
 import brandIcon from './assets/zerowall-science-icon.png'
 import type { AccountSurface, AccountSurfaceSnapshot, AccountTab } from './account-surface.js'
 import type { AiCloudGroupCatalog } from '../shared/types.js'
@@ -26,10 +28,8 @@ export interface AiCloudPublicView { registrationEnabled: boolean; emailVerifyEn
 export interface AiCloudCheckoutView { enabled: boolean; minimumAmount: number; paymentTypes: string[]; rechargeUrl?: string }
 export interface AiCloudOrderView { id: number; outTradeNo: string; status: string; amount: number; paymentType: string; paymentUrl?: string; qrCode?: string; createdAt?: string }
 
-import type { ComputePreferences } from '../shared/compute.js'
-
 export interface Actions {
-  computeSettings?: (input?: ComputePreferences) => Promise<ComputePreferences>
+  openPage?: (page: 'usage' | 'pricing') => Promise<void>
   /** Standalone embeddings may prompt themselves; product first-run steps use the settings coordinator. */
   managed?: boolean
   automaticPrompt?: boolean
@@ -79,6 +79,9 @@ export function AiCloudAccountButton(props: Props) {
   const [connectionExpanded, setConnectionExpanded] = useState(false)
   const formRevision = useRef(0)
   const orderPending = useRef(false)
+  const billingAfterLogin = useRef(false)
+  const [openingPage, setOpeningPage] = useState(false)
+  const [pageError, setPageError] = useState<string>()
   const firstCheck = useRef(false)
   const startupPrompted = useRef(false)
   const [open, setOpen] = useState(false)
@@ -109,6 +112,7 @@ export function AiCloudAccountButton(props: Props) {
   useModalLayer(authPanel, open && !target, () => setOpen(false))
   useEffect(() => {
     if (open) return
+    if (account?.status !== 'signedIn') billingAfterLogin.current = false
     ++formRevision.current
     setPassword(''); setCode(''); setPasswordVisible(false)
     setOtherAccount(false)
@@ -128,6 +132,7 @@ export function AiCloudAccountButton(props: Props) {
   const refreshPending = useRef(false)
   const formEdited = useRef(false)
   const configRequest = useRef(0)
+  const billingRequest = useRef(0)
   const [codeNotice, setCodeNotice] = useState<string>()
   const [billingFailed, setBillingFailed] = useState(false)
   const [orders, setOrders] = useAccountData(props.surface, surface, 'orders', [])
@@ -142,6 +147,7 @@ export function AiCloudAccountButton(props: Props) {
   useEffect(() => {
     setModelQuery('')
     setBillingFailed(false)
+    setPageError(undefined)
     setError(undefined)
     setSuccess(undefined)
     setQrImage(undefined)
@@ -215,17 +221,19 @@ export function AiCloudAccountButton(props: Props) {
   const loadBilling = useCallback(async () => {
     const identity = identityRevision.current
     const revision = props.surface?.identityRevision
+    const request = ++billingRequest.current
+    setCheckout(undefined)
     const [checkoutResult, ordersResult] = await Promise.allSettled([props.checkoutInfo(), props.listOrders()])
-    if (identity !== identityRevision.current || revision !== props.surface?.identityRevision) return
+    if (request !== billingRequest.current || identity !== identityRevision.current || revision !== props.surface?.identityRevision) return
     if (checkoutResult.status === 'fulfilled') {
       setCheckout(checkoutResult.value)
       setAmount(current => Number(current) < checkoutResult.value.minimumAmount ? String(checkoutResult.value.minimumAmount) : current)
-      const supported = checkoutResult.value.paymentTypes.map(displayPaymentType)
-      if (supported.length > 0 && !supported.includes(paymentType)) setPaymentType(supported[0] ?? 'alipay')
+      const supported = checkoutResult.value.paymentTypes
+      setPaymentType(current => supported.find(type => displayPaymentType(type) === displayPaymentType(current)) ?? supported[0] ?? '')
     }
     if (ordersResult.status === 'fulfilled' && Array.isArray(ordersResult.value)) setOrders(ordersResult.value)
     setBillingFailed(checkoutResult.status === 'rejected' || ordersResult.status === 'rejected')
-  }, [paymentType, props.checkoutInfo, props.listOrders, props.surface])
+  }, [props.checkoutInfo, props.listOrders, props.surface])
 
   const refresh = useCallback(async (remote = false) => {
     if (authPending.current || refreshPending.current) return
@@ -278,8 +286,15 @@ export function AiCloudAccountButton(props: Props) {
   }, [account, busy, error, open, props.automaticPrompt, surface?.startupReady, props.managed])
 
   useEffect(() => {
-    if (props.managed && account?.status === 'signedIn') setOpen(false)
-  }, [account?.status, props.automaticPrompt])
+    if (account?.status !== 'signedIn') return
+    if (billingAfterLogin.current) {
+      billingAfterLogin.current = false
+      setTab('billing')
+      if (props.openSettings) props.openSettings()
+      else { setOpen(true); return }
+    }
+    if (props.managed) setOpen(false)
+  }, [account?.status, props.managed, props.openSettings])
 
   useEffect(() => {
     if (!account?.autoLoginRetryable && !(account?.status === 'signedIn' && account.balanceFreshness === 'stale')) return
@@ -543,7 +558,7 @@ export function AiCloudAccountButton(props: Props) {
   }
 
   const createOrder = async () => {
-    if (!checkout?.enabled || orderPending.current || !Number.isFinite(Number(amount)) || Number(amount) < minimumAmount) return
+    if (!checkout?.enabled || !checkout.paymentTypes.includes(paymentType) || orderPending.current || !Number.isFinite(Number(amount)) || Number(amount) < minimumAmount) return
     const identity = identityRevision.current
     const revision = props.surface?.identityRevision
     orderPending.current = true
@@ -576,7 +591,9 @@ export function AiCloudAccountButton(props: Props) {
   }
   const continueOrder = (order: AiCloudOrderView) => { setActiveOrder(order); setTab('billing') }
   const openAccount = (nextTab: AccountTab = 'overview') => {
+    billingAfterLogin.current = !signedIn && nextTab === 'billing'
     setTab(nextTab)
+    setPageError(undefined)
     if (signedIn && props.openSettings) props.openSettings()
     else setOpen(true)
     if (!account || signedIn || account.autoLoginRetryable) void refresh(!props.managed)
@@ -587,16 +604,33 @@ export function AiCloudAccountButton(props: Props) {
   const registrationAvailable = config?.registrationEnabled === true && config.emailVerifyEnabled && !config.captchaEnabled && !config.invitationCodeEnabled
   const resetAvailable = config?.passwordResetEnabled === true && !config.captchaEnabled
   const minimumAmount = checkout?.minimumAmount ?? 10
-  const paymentTypes = [...new Set((checkout?.paymentTypes ?? ['alipay', 'wxpay']).map(displayPaymentType))]
+  const paymentTypes = (checkout?.paymentTypes ?? []).filter((type, index, types) =>
+    types.findIndex(candidate => displayPaymentType(candidate) === displayPaymentType(type)) === index)
+  const canPay = checkout?.enabled && paymentTypes.includes(paymentType)
   const paymentUrl = activeOrder?.paymentUrl ?? checkout?.rechargeUrl ?? account?.rechargeUrl ?? config?.rechargeUrl
-  const orderComplete = activeOrder?.status.toUpperCase() === 'COMPLETED'
+  const orderComplete = activeOrder && TERMINAL.has(activeOrder.status.toUpperCase())
   const activePaymentLabel = useMemo(
     () => paymentLabel(displayPaymentType(activeOrder?.paymentType || paymentType), props.t),
     [activeOrder?.paymentType, paymentType, props.t],
   )
-  const usageUrl = signedIn ? usagePageUrl(account?.gatewayBaseUrl) : undefined
   const platformUrl = gatewayPlatformUrl(selectedGateway)
-  const modelPricingUrl = platformUrl === undefined ? undefined : `${platformUrl}/model-plaza?embedded=1`
+  const openPage = async (page: 'usage' | 'pricing') => {
+    if (!props.openPage || openingPage) return
+    const revision = props.surface?.identityRevision
+    setOpeningPage(true)
+    setPageError(undefined)
+    try {
+      await props.openPage(page)
+      if (revision === props.surface?.identityRevision) setOpen(false)
+    } catch (error) {
+      if (revision === props.surface?.identityRevision) {
+        const missing = error instanceof Error && error.message === 'NO_BROWSER'
+        setPageError(props.t(missing ? 'account.noBrowser' : 'account.pageFailed'))
+      }
+    } finally { setOpeningPage(false) }
+  }
+  const usageButton = platformUrl && props.openPage && <button className={css.externalButton} type="button" disabled={openingPage}
+    onClick={() => void openPage('usage')}><FileChartColumn size={16} />{props.t('account.usageDetails')}</button>
   const metadataGroups = groupCatalog?.groups ?? account?.groups ?? []
   const groupMetadata = (groupId?: string) => metadataGroups.find(group => group.groupId === groupId)
   const filteredModels = account?.models.filter(model => `${model.groupName} ${groupMetadata(model.groupId)?.description ?? ''} ${model.modelId} ${model.providerId} ${model.capability ?? 'chat'}`.toLowerCase().includes(modelQuery.trim().toLowerCase())) ?? []
@@ -632,9 +666,13 @@ export function AiCloudAccountButton(props: Props) {
       {surface?.projectFailed && <p role="alert">{props.t('account.projectFailed')}</p>}
       <button type="button" className={css.primary} onClick={() => setOpen(true)}>{props.t('account.login')}</button>
     </div>, accountTarget)}
+    <div className={css.footer} data-wide={props.wide}>
     <button className={css.trigger} data-zerowall-footer-action data-connection={connection} data-low-balance={lowBalance} data-signed-in={signedIn} type="button" onClick={() => openAccount()} title={triggerDescription} aria-label={triggerDescription}>
       <span className={css.triggerIcon} data-zerowall-footer-icon><img src={brandIcon} width={18} height={18} alt="" aria-hidden="true" /><i className={css.statusDot} data-zerowall-footer-status-dot aria-hidden="true" /></span>{props.wide && <span className={css.triggerText}><span>{props.t(signedIn ? 'account.centerTitle' : 'account.nav')}</span>{balanceLabel && <small>{balanceLabel}{lowBalance && <> · {props.t('account.recharge')}</>}</small>}</span>}
     </button>
+    <button type="button" className={css.quickCharge} aria-label={props.t('account.rechargeTitle')} title={props.t('account.rechargeTitle')}
+      onClick={() => openAccount('billing')}><Wallet size={17} aria-hidden="true" />{props.wide && props.t('account.recharge')}</button>
+    </div>
     {(open || target) && createPortal(<div className={target ? css.embedded : css.backdrop} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false) }}>
       <section ref={authPanel} tabIndex={-1} className={css.panel} data-auth={!signedIn} role={target ? undefined : "dialog"} aria-modal={target ? undefined : true} aria-labelledby="zerowall-account-title">
         <header className={css.header}>
@@ -645,6 +683,7 @@ export function AiCloudAccountButton(props: Props) {
             {!target && <button className={css.iconButton} type="button" onClick={() => setOpen(false)} title={props.t('common.close')} aria-label={props.t('common.close')}><X size={18} /></button>}
           </div>
         </header>
+        {pageError && <p role="alert" className={css.error}>{pageError}</p>}
         {surface?.projectFailed && <p role="alert" className={css.error}>{props.t('account.projectFailed')}</p>}
         {surface?.syncError && <p role="alert" className={css.error}>{surface.syncError}</p>}
         {error && <p className={css.error} role="alert">{accountError(error, props.t)}</p>}
@@ -702,23 +741,25 @@ export function AiCloudAccountButton(props: Props) {
             <button className={css.primary} type="submit" disabled={busy || !validEmail(email) || (forgotMode ? resetCooldown > 0 || !resetAvailable : password === '' || (registering && (!registrationAvailable || password.length < 6 || !/^[0-9]{6}$/.test(code.trim()))))}>{busy && !sendingCode ? <><RefreshCw size={16} className={css.spin} />{props.t(registering || forgotMode ? 'account.working' : 'account.signingIn')}</> : forgotMode ? (resetCooldown > 0 ? props.t('account.codeResend', { seconds: resetCooldown }) : props.t('account.sendReset')) : registering ? props.t('account.registerConfigure') : props.t('account.loginConfigure')}</button>
           </div>
           {forgotMode && <button className={css.textButton} type="button" disabled={busy} onClick={() => changeMode('login')}>{props.t('account.backToLogin')}</button>}
-        </form> : <><nav className={css.tabs} aria-label={props.t('account.centerTitle')}>{(['overview', 'models', 'billing', 'sync'] as const).map(id => <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => { setTab(id); setSuccess(undefined) }}>{props.t(`account.tab.${id}`)}</button>)}</nav><div className={css.content}>
+        </form> : <><nav className={css.tabs} aria-label={props.t('account.centerTitle')}>{(['overview', 'billing', 'models', 'sync'] as const).map(id => <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => { setTab(id); setPageError(undefined); setSuccess(undefined) }}>{props.t(`account.tab.${id}`)}</button>)}</nav><div className={css.content}>
           {tab !== 'billing' && syncNotice}
           {tab === 'overview' && <>
           <div className={css.accountCard}>
             <div className={css.identity}><span>{props.t('account.currentAccount')}</span><strong>{account.email}</strong><small><span className={css.connectionBadge} data-connection={connection}><i aria-hidden="true" />{accountStatusText}</span>{gateways.find(node => node.baseUrl === selectedGateway)?.label}</small></div>
-            <div className={css.balance}><span>{props.t(stale ? 'account.balanceFailed' : 'account.balance')}</span><strong>{unknownBalance ? '—' : formatBalance(account)}</strong>
-              {account.balanceUpdatedAt && <small>{props.t('account.lastSuccess')} {formatDate(account.balanceUpdatedAt)}</small>}
-            </div>
-            <button className={css.primary} type="button" onClick={() => setTab('billing')}><CreditCard size={16} />{props.t('account.recharge')}</button>
             <Menu open={accountMenuOpen} onClose={() => setAccountMenuOpen(false)} align="end" portal autoFocus
               anchor={<button type="button" className={css.secondary} aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen(value => !value)}>{props.t('account.actions')}</button>}>
               {savedLogin && <MenuItemButton disabled={busy} onSelect={() => { setAccountMenuOpen(false); void forget() }}>{props.t('account.forgetLogin')}</MenuItemButton>}
               <MenuItemButton disabled={busy} onSelect={() => { setAccountMenuOpen(false); void logout() }}><LogOut size={16} />{props.t('account.logout')}</MenuItemButton>
             </Menu>
+          <div className={css.accountFunds}>
+            <div className={css.balance}><span>{props.t(stale ? 'account.balanceFailed' : 'account.balance')}</span><strong>{unknownBalance ? '—' : formatBalance(account)}</strong>
+              {account.balanceUpdatedAt && <small>{props.t('account.lastSuccess')} {formatDate(account.balanceUpdatedAt)}</small>}
+            </div>
+            <button className={css.primary} type="button" onClick={() => setTab('billing')}><CreditCard size={16} />{props.t('account.recharge')}</button>
+          </div>
           <div className={css.externalActions}>
-            {usageUrl !== undefined && <button className={css.externalButton} type="button" onClick={() => openExternal(usageUrl)}><ExternalLink size={15} />{props.t('account.usageDetails')}</button>}
-            {modelPricingUrl !== undefined && <button className={css.externalButton} type="button" onClick={() => openExternal(modelPricingUrl)}><ExternalLink size={15} />{props.t('account.modelPricing')}</button>}
+            {usageButton}
+            {platformUrl && props.openPage && <button className={css.externalButton} type="button" disabled={openingPage} onClick={() => void openPage('pricing')}><Tags size={16} />{props.t('account.modelPricing')}</button>}
             <button className={css.externalButton} type="button" onClick={() => props.openDocs?.()}><BookOpen size={15} />{props.t('account.docsOpen')}</button>
           </div>
           </div>
@@ -732,7 +773,6 @@ export function AiCloudAccountButton(props: Props) {
               <button className={css.secondary} type="button" onClick={props.openAssistants}>{props.t('account.assistantSettings')}</button>
             </div>}
           </section>
-          {props.computeSettings && <ComputeSettings key={JSON.stringify([account.email, account.gatewayBaseUrl])} settings={props.computeSettings} t={props.t} />}
           {lowBalance && <p className={css.warning} role="status">{props.t('account.lowBalance')}</p>}</>}
           {tab === 'models' && <><section className={css.modelSync} aria-live="polite">
             <div><h3>{props.t('account.modelsTitle')}</h3><p>{props.t('account.modelsDescription')}</p>{(account.modelSync?.checkedAt || account.mediaSync?.checkedAt) && <p>{tModels('updated')}：{formatDate([account.modelSync?.checkedAt, account.mediaSync?.checkedAt].filter(Boolean).sort().at(-1))}</p>}</div>
@@ -777,34 +817,40 @@ export function AiCloudAccountButton(props: Props) {
           {tab === 'billing' && <>
           <section className={css.modelSync}>
             <div><h3>{balanceLabel}</h3>{account.balanceUpdatedAt && <p>{props.t('account.lastSuccess')} {formatDate(account.balanceUpdatedAt)}</p>}</div>
-            {usageUrl && <button className={css.secondary} type="button" onClick={() => openExternal(usageUrl)}><ExternalLink size={15} />{props.t('account.usageDetails')}</button>}
+            {usageButton}
           </section>
           {billingFailed && <p role="alert" className={css.warning}>{props.t('account.billingUnavailable')}</p>}
           {lowBalance && <p className={css.warning} role="alert">{account.balance !== undefined && account.balance <= 0 ? props.t('account.balanceEmpty') : props.t('account.lowBalance')}</p>}
           <div className={css.billingGrid} data-payment={activeOrder !== undefined}>
             <section className={css.rechargeCard}>
-              <div className={css.sectionHeading}><div><h3>{props.t('account.rechargeTitle')}</h3><p>{props.t('account.rechargeDescription')}</p></div><div className={css.providerActions}><button className={css.externalButton} type="button" onClick={() => props.openDocs?.()}><BookOpen size={15} />{props.t('account.docsOpen')}</button><CreditCard size={19} /></div></div>
-              <div className={css.amountChoices}>{[50, 100, 200, 500].map(value => <button key={value} type="button" data-active={Number(amount) === value} onClick={() => setAmount(String(value))}>{value}</button>)}</div>
+              <div className={css.sectionHeading}><div><h3>{props.t('account.rechargeTitle')}</h3><p>{props.t('account.rechargeDescription')}</p></div><button className={css.externalButton} type="button" onClick={() => props.openDocs?.()}><BookOpen size={15} />{props.t('account.docsOpen')}</button></div>
+              <div className={css.amountChoices} role="group" aria-label={props.t('account.amount')}>{[50, 100, 200, 500].map(value => <button key={value} type="button" disabled={value < minimumAmount} aria-pressed={Number(amount) === value} data-active={Number(amount) === value} onClick={() => setAmount(String(value))}>¥{value}</button>)}</div>
               <label>{props.t('account.customAmount')}<input type="number" min={minimumAmount} step="1" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /><small>{props.t('account.minimumAmount', { amount: minimumAmount })}</small></label>
+              <div className={css.paymentTitle}>{props.t('account.payment')}</div>
+              {checkout && (!checkout.enabled || !paymentTypes.length) && <p className={css.notice}>{props.t('account.noChannels')}</p>}
               <div className={css.paymentChoices} role="group" aria-label={props.t('account.payment')}>
-                {paymentTypes.map(type => <button key={type} type="button" data-active={paymentType === type} onClick={() => setPaymentType(type)}>{paymentLabel(type, props.t)}</button>)}
+                {paymentTypes.map(type => <button key={type} type="button" disabled={!checkout?.enabled}
+                  aria-pressed={paymentType === type} data-active={paymentType === type} onClick={() => setPaymentType(type)}>
+                  <PaymentMark type={type} />{paymentLabel(displayPaymentType(type), props.t)}
+                  <span className={css.selected}>{paymentType === type && <Check size={12} aria-hidden="true" />}</span>
+                </button>)}
               </div>
-              <button className={css.primary} type="button" onClick={() => void createOrder()} disabled={busy || !checkout?.enabled || !Number.isFinite(Number(amount)) || Number(amount) < minimumAmount}><CreditCard size={16} />{props.t('account.createPayment')}</button>
+              <button className={css.primary} type="button" onClick={() => void createOrder()} disabled={busy || !canPay || !Number.isFinite(Number(amount)) || Number(amount) < minimumAmount}><CreditCard size={16} />{props.t('account.createPayment')}</button>
               <p className={css.securityNote}><ShieldCheck size={14} />{props.t('account.paymentSecurity')}</p>
             </section>
             {activeOrder !== undefined && <section className={css.paymentCard}>
               <>
                 <div className={css.sectionHeading}><div><h3>{props.t('account.orderNumber', { id: activeOrder.outTradeNo || String(activeOrder.id) })}</h3><p>{props.t('account.paymentLive')}</p></div><span className={css.status} data-status={activeOrder.status.toLowerCase()}>{statusLabel(activeOrder.status, props.t)}</span></div>
-                <div className={css.orderAmount}>{activeOrder.amount.toFixed(2)} {account.currency ?? 'CNY'}<small>{activePaymentLabel}</small></div>
+                <div className={css.orderAmount}>{activeOrder.amount.toFixed(2)} {account.currency ?? 'CNY'}<small><PaymentMark type={activeOrder.paymentType} />{activePaymentLabel}</small></div>
                 {qrImage && !orderComplete && <div className={css.qrFrame}><img src={qrImage} alt={props.t('account.paymentQr')} /><span>{props.t('account.scanPayment')}</span></div>}
-                {paymentUrl && <a className={css.payLink} href={withSelection(paymentUrl, amount, paymentType)} target="_blank" rel="noreferrer"><ExternalLink size={16} />{props.t('account.openPayment')}</a>}
+                {paymentUrl && !orderComplete && <a className={css.payLink} href={withSelection(paymentUrl, String(activeOrder.amount), activeOrder.paymentType)} target="_blank" rel="noreferrer"><ExternalLink size={16} />{props.t('account.openPayment')}</a>}
                 <div className={css.polling}>{polling ? props.t('account.checkingPayment') : TERMINAL.has(activeOrder.status.toUpperCase()) ? statusLabel(activeOrder.status, props.t) : props.t('account.waitingPayment')}</div>
               </>
             </section>}
           </div>
           <div className={css.ordersHeader}><div><h3>{props.t('account.recentOrders')}</h3><p>{props.t('account.ordersDescription')}</p></div><button className={css.iconButton} type="button" onClick={() => void loadBilling()} disabled={busy} title={props.t('common.refresh')} aria-label={props.t('common.refresh')}><RefreshCw size={17} /></button></div>
           <div className={css.orders}>{orders.length === 0 ? <p className={css.emptyOrders}>{props.t('account.noOrders')}</p> : orders.map(order => <div className={css.orderRow} key={order.id}>
-            <div><strong>{order.outTradeNo || `#${order.id}`}</strong><small>{formatDate(order.createdAt)}</small></div>
+            <div><strong>{order.outTradeNo || `#${order.id}`}</strong><small><PaymentMark type={order.paymentType} />{paymentLabel(displayPaymentType(order.paymentType), props.t)} · {formatDate(order.createdAt)}</small></div>
             <span>{order.amount.toFixed(2)} {account.currency ?? 'CNY'}</span>
             <span className={css.status} data-status={order.status.toLowerCase()}>{statusLabel(order.status, props.t)}</span>
             {!TERMINAL.has(order.status.toUpperCase()) && <button type="button" onClick={() => continueOrder(order)}>{props.t('account.continuePayment')}</button>}
@@ -822,27 +868,11 @@ export function AiCloudAccountButton(props: Props) {
   </>
 }
 
-function ComputeSettings({ settings, t }: { settings: NonNullable<Actions['computeSettings']>; t: Props['t'] }) {
-  const [value, setValue] = useState<ComputePreferences>()
-  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
-  const load = async (input?: ComputePreferences) => {
-    setStatus('saving')
-    try { setValue(await settings(input)); setStatus(input ? 'saved' : 'idle') }
-    catch { setStatus('failed') }
-  }
-  return <details className={css.compute} onToggle={event => { if (event.currentTarget.open && !value) void load() }}>
-    <summary>{t('account.compute')}</summary>
-    <p>{t('account.computeHelp')}</p>
-    {value && <fieldset disabled={status === 'saving'}>
-      {(['enabled', 'warn_low', 'warn_limit', 'show_summary'] as const).map(k =>
-        <label key={k}><input type="checkbox" checked={value[k]} onChange={e => { setStatus('idle'); setValue({ ...value, [k]: e.target.checked }) }} />{t(k === 'enabled' ? 'account.computeEnable' : k === 'warn_low' ? 'account.computeLow' : k === 'warn_limit' ? 'account.computeWarn' : 'account.computeSummary')}</label>)}
-      {(['order_alert', 'daily_alert'] as const).map(k => <label key={k}>{t(k === 'order_alert' ? 'account.computeOrder' : 'account.computeDaily')}<input type="number" min="0" step="0.01" value={value[k]} onChange={e => { setStatus('idle'); setValue({ ...value, [k]: Number(e.target.value) }) }} /></label>)}
-      <p>{t('account.computeDebt')} {value.outstanding}</p>
-      <button className={css.secondary} type="button" onClick={() => void load(value)}>{t('account.computeSave')}</button>
-    </fieldset>}
-    {status !== 'idle' && <p role="status">{t(status === 'saving' ? 'account.computeWait' : status === 'failed' ? 'account.computeError' : 'account.computeSaved')}</p>}
-    {status === 'failed' && <button type="button" className={css.secondary} onClick={() => void load()}>{t('common.refresh')}</button>}
-  </details>
+function PaymentMark({ type }: { type: string }) {
+  const method = displayPaymentType(type)
+  if (!method) return <CreditCard size={16} aria-hidden="true" />
+  const icon = method === 'wechat' ? wxpay : alipay
+  return <img src={icon} alt="" width={22} height={22} aria-hidden="true" />
 }
 
 function gatewayLabel(gateway: AiCloudGatewayView, t: TranslateNS<typeof NS>): string {
@@ -870,7 +900,11 @@ function groupModels<T extends { groupId?: string; groupName: string }>(models: 
   return [...groups.values()]
 }
 
-function displayPaymentType(value: string): string { return ['wechat', 'wechat_pay', 'wxpay', 'wxpay_direct'].includes(value.toLowerCase()) ? 'wechat' : 'alipay' }
+function displayPaymentType(value: string): 'wechat' | 'alipay' | undefined {
+  if (['wechat', 'wechat_pay', 'wxpay', 'wxpay_direct'].includes(value.toLowerCase())) return 'wechat'
+  if (['alipay', 'alipay_direct'].includes(value.toLowerCase())) return 'alipay'
+  return undefined
+}
 export function mergePaymentOrder(previous: AiCloudOrderView, next: AiCloudOrderView): AiCloudOrderView {
   if (previous.id !== next.id) return next
   const paymentUrl = next.paymentUrl ?? previous.paymentUrl
@@ -886,7 +920,9 @@ export function mergePaymentOrder(previous: AiCloudOrderView, next: AiCloudOrder
     ...(createdAt === undefined ? {} : { createdAt }),
   }
 }
-function paymentLabel(value: string, t: TranslateNS<typeof NS>): string { return value === 'wechat' ? t('account.wechat') : t('account.alipay') }
+function paymentLabel(value: ReturnType<typeof displayPaymentType>, t: TranslateNS<typeof NS>): string {
+  return value ? t(`account.${value}`) : t('account.otherPayment')
+}
 function statusLabel(status: string, t: TranslateNS<typeof NS>): string {
   const key = ({ PENDING: 'pending', PAID: 'paid', RECHARGING: 'paid', COMPLETED: 'completed', FAILED: 'failed', CANCELLED: 'cancelled', EXPIRED: 'expired', REFUNDED: 'refunded' } as const)[status.toUpperCase() as 'PENDING'] ?? 'pending'
   return t(`account.status.${key}`)
@@ -896,10 +932,6 @@ function withSelection(raw: string, amount: string, paymentType: string): string
 }
 function formatBalance(account: AiCloudAccountView): string { return account.balance === undefined ? '--' : `${account.balance.toFixed(2)} ${account.currency ?? 'CNY'}` }
 function formatDate(value?: string): string { if (!value) return ''; const date = new Date(value); return Number.isNaN(date.valueOf()) ? value : date.toLocaleString() }
-function usagePageUrl(baseUrl?: string): string | undefined {
-  const platform = gatewayPlatformUrl(baseUrl)
-  return platform === undefined ? undefined : `${platform}/usage`
-}
 function openExternal(url: string): void { window.open(url, '_blank', 'noopener,noreferrer') }
 function message(reason: unknown): string {
   const raw = reason instanceof Error ? reason.message : String(reason)

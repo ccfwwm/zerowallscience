@@ -710,14 +710,17 @@ async function main(): Promise<void> {
   // chrome and its content never mix languages.
   const showAbout = async (): Promise<void> => {
     const copy = aboutCopy(locale.id)
-    const versions = formatDesktopMessage(copy.versions, { product: app.getVersion() })
-    const result = await ordinaryMessageBox({ type: 'info', presentation: 'about',
-      title: locale.messages.aboutMenu, message: locale.messages.aboutProduct,
-      detail: versions + '\n\n' + copy.description,
-      buttons: [locale.messages.checkUpdatesMenu, copy.website, copy.docs, locale.messages.updateClose], cancelId: 3 })
+    const version = app.getVersion()
+    const buttons = [locale.messages.checkUpdatesMenu, copy.website, copy.docs, copy.github, copy.copy]
+    const result = await ordinaryMessageBox({ type: 'info',
+      title: locale.messages.aboutMenu, message: locale.messages.aboutProduct, detail: copy.description,
+      about: { version: formatDesktopMessage(copy.versions, { product: version }), copied: copy.copied, copyFailed: copy.copyFailed },
+      buttons, cancelId: -1,
+      keepOpenAction: { index: buttons.length - 1, run: () => clipboard.writeText(version) } })
     if (result.response === 0) await openUpdatePrompt(true)
     else if (result.response === 1) await shell.openExternal(PRODUCT_LINKS.website)
     else if (result.response === 2) await shell.openExternal(PRODUCT_LINKS.docs)
+    else if (result.response === 3) await shell.openExternal(PRODUCT_LINKS.github)
   }
 
   ipcMain.handle(DESKTOP_IPC.about, async (event) => { assertProductSender(event); await showAbout() })
@@ -792,8 +795,9 @@ async function main(): Promise<void> {
       primaryRuntime,
       packageManager: { pnpm: resources.pnpm, nodeBin: resources.nodeBin },
       frameReceiverPath: resources.frameReceiverPath,
-      channels: [textures.channel],
+      channels: [textures.channel, browserGuests.accounts.channel],
       onFailure(error) {
+        browserGuests.accounts.reset()
         void textures.dispose().catch((closeError: unknown) => { console.error('Shared texture cleanup failed', closeError) })
         if (!starting) onFailure(error)
       },
@@ -1312,9 +1316,9 @@ async function main(): Promise<void> {
     if (!host) throw new Error('File drag Host unavailable')
     return browserGuests.dropFile(event.sender, lease, request, (address, signal) => host.resolveDragResource(address, signal))
   })
-  ipcMain.handle(DESKTOP_IPC.browserAcquire, (event, workspace: unknown) => {
+  ipcMain.handle(DESKTOP_IPC.browserAcquire, (event, workspace: unknown, grant?: unknown) => {
     assertProductSender(event)
-    return browserGuests.acquire(event.sender, workspace)
+    return browserGuests.acquire(event.sender, workspace, grant)
   })
   ipcMain.handle(DESKTOP_IPC.browserRelease, (event, lease: unknown) => {
     assertProductSender(event)

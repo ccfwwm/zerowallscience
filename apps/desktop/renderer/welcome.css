@@ -94,12 +94,42 @@ body {
 
 .brand {
   display: block;
-  width: 40px;
-  height: 40px;
-  /* The artwork places its mark 42px from the left. The live heading adapts to dark mode. */
-  object-fit: none;
-  object-position: -42px center;
+  object-fit: contain;
   -webkit-user-drag: none;
+  margin-block-end: 8px;
+  filter: drop-shadow(0 6px 16px color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, transparent));
+}
+
+.actions p {
+  margin: 14px 0 0;
+  font: 400 13px/20px var(--dsw-font-family);
+  color: var(--dsw-alias-label-secondary);
+  text-align: center;
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .welcome > * { animation: enter 320ms ease-out backwards; }
+  .welcome .tagline { animation-delay: 60ms; }
+  .welcome .actions { animation-delay: 120ms; }
+  .actions[aria-busy="true"] .primary::before {
+    content: '';
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    margin-inline-end: 8px;
+    border: 2px solid currentcolor;
+    border-inline-end-color: transparent;
+    animation: rotate 800ms linear infinite;
+  }
+}
+
+@keyframes enter {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@keyframes rotate {
+  to { transform: rotate(360deg); }
 }
 
 .tagline {
@@ -127,14 +157,14 @@ body {
   display: flex;
   flex-direction: column;
   margin-top: 12px;
-  width: min(100%, 240px);
+  width: min(100%, 300px);
 }
 
 .actions button {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 44px;
+  min-height: 44px;
   padding: 8px 16px;
   border: 1px solid transparent;
   border-radius: 10px;

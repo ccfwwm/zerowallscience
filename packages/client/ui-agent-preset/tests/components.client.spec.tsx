@@ -88,6 +88,7 @@ interface SummaryView {
   blank: boolean
   projectionValues?: {
     agentPreset?: string | null
+    modelSelection?: { next: { provider: string; model: string } }
     agentPresetSelectable?: boolean
     sessionListMetadata?: { blank: boolean; lastPromptAt: number | null }
   }
@@ -158,6 +159,7 @@ function renderLabel(
   summary: SummaryView | undefined,
   roster: Partial<AgentPresetSettingsState> = {},
   readLabel: (sessionId: string) => Promise<PresetDisplaySource | null> = async () => null,
+  displayPreset: AgentPresetLabelProps['displayPreset'] = () => undefined,
 ) {
   // The chip and the label read the same roster, metadata included.
   const store = createSnapshotStore<AgentPresetSettingsState>({
@@ -168,7 +170,7 @@ function renderLabel(
   })
   const load = vi.fn(() => Promise.resolve())
   const label = (id: string) => <AgentPresetLabel {...({
-    sessionId: brandString<SessionId>(id), readLabel, load,
+    sessionId: brandString<SessionId>(id), readLabel, load, displayPreset,
     useSessions: bindSnapshotSelector(sessions),
     useAgentPresets: bindSnapshotSelector(store),
     t: translate,
@@ -754,6 +756,17 @@ describe('the session-header label', () => {
     // A control here would promise a switch the host refuses outright.
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.getByText(en.presetStandardName)).toBeTruthy()
+  })
+
+  it('names the selected engine without changing the recorded preset or reading its old label', () => {
+    const read = vi.fn(async () => null)
+    const summary = { blank: false, projectionValues: {
+      agentPreset: 'standard', modelSelection: { next: { provider: 'external', model: 'test' } },
+    } }
+    renderLabel(summary, {}, read, (preset, target) => preset === 'standard' && target?.provider === 'external' ? 'mine' : undefined)
+    expect(screen.getByText('mine')).toBeTruthy()
+    expect(summary.projectionValues.agentPreset).toBe('standard')
+    expect(read).not.toHaveBeenCalled()
   })
 
   it('names the preset and what it is for in a bubble that a tap pins', () => {

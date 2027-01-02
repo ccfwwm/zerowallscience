@@ -31,14 +31,15 @@ export function Welcome({ api }: { api: WelcomeApi }) {
   return <>
     <div className="titlebar" aria-hidden="true" />
     <main className="welcome" aria-labelledby="welcome-heading">
-      <img className="brand" src="assets/welcome-brand.svg" alt={m.welcomeBrand} width="472" height="40" />
+      <img className="brand" src="zerowall-logo.png" alt={m.welcomeBrand} width="72" height="72" />
       <div className="tagline">
-        <h1 id="welcome-heading">ZeroWall Science</h1>
-        <p>{m.welcomeCloudHint}</p>
+        <h1 id="welcome-heading">{m.welcomeBrand}</h1>
+        <p>{m.welcomeDescription}</p>
         {error && <p id="entry-error" className="key-error" role="alert">{m.welcomeContinueFailed}</p>}
       </div>
       <div className="actions" aria-busy={busy}>
         <button id="zerowall-start" className="primary" type="button" disabled={busy} onClick={() => { void enter() }}>{m.welcomeCloudStart}</button>
+        <p>{m.welcomeCloudHint}</p>
       </div>
     </main>
   </>

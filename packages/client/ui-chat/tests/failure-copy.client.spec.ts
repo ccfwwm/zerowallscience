@@ -21,6 +21,13 @@ describe('failure copy', () => {
     expect(OUTSIDE_TURNS.filter(code => FAILURE_RULES.has(code))).toEqual([])
   })
 
+  it('offers a retry or model change after repeated output stops generation', () => {
+    expect(failureCopy('MODEL_REPETITION_LIMIT', 'Repeated output', inChinese)).toEqual({
+      cause: '模型反复输出相同内容，已停止生成',
+      message: '模型反复输出相同内容，已停止生成，请重新发送，或改选其他模型',
+    })
+  })
+
   it('states the cause and the next step', () => {
     expect(failureCopy('MISSING_CREDENTIAL', 'llm-deepseek: no API key', inChinese)).toEqual({
       cause: '尚未配置 API 密钥',

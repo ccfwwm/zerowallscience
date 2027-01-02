@@ -31,6 +31,7 @@ interface Binding {
   threadId: string
   submitted: string[]
   pending: boolean
+  generation?: number
 }
 
 function restore(raw: Record<string, unknown>, grant: AuthorizedRoute, cwd: string): Binding | undefined {
@@ -46,6 +47,7 @@ export interface CodexTurn extends Pick<CodexRequest, 'executable' | 'node' | 'e
   agent: Agent
   grant: AuthorizedRoute
   user: { kind: 'main'; options: GenerateOptions } | { kind: 'child'; prompt: string; id: string }
+  generation?: number
   saved: Record<string, unknown>
   save(record: Record<string, unknown>): Promise<void>
   validate(): void
@@ -98,7 +100,7 @@ export async function codexConversation(spec: CodexTurn): Promise<string> {
     async onThread(threadId) {
       spec.validate()
       if (child) return
-      binding = { schema: 1, owner: grant.owner, grant: grant.routeId, cwd, threadId, submitted: keys, pending: true }
+      binding = { schema: 1, owner: grant.owner, grant: grant.routeId, generation: spec.generation, cwd, threadId, submitted: keys, pending: true }
       await spec.save({ ...binding })
       spec.validate()
     },
@@ -123,6 +125,13 @@ export async function codexConversation(spec: CodexTurn): Promise<string> {
       const blocks = [...response.content, ...batch.additionalContexts.flatMap(message => message.content)]
       return { success: !response.isError, text: blocks.map(block => blockText({ ...block })).filter(Boolean).join('\n') }
     },
+  }).catch(async (error: unknown) => {
+    // The driver has drained tool calls and waited for process exit. Only an explicit
+    // stop permits rebuilding from the log when there is no native turn receipt.
+    if (binding && error instanceof CodexError && error.category === 'interrupted' && signal.aborted && signal.reason?.kind === 'user') {
+      await spec.save({ ...binding, pending: false, stopped: true })
+    }
+    throw error
   })
   if (binding) await spec.save({ ...binding, pending: false })
   if (result.usage) await appendPluginRecord(agent.session, 'plugin:zerowall-codex/usage', {

@@ -3,8 +3,8 @@
 exports[`AI Cloud startup and sidebar balance > records the localized login, registration, password reset and signed-in account controls without credentials > account tabs 1`] = `
 [
   "账户概览",
+  "充值与订单",
   "模型与分组",
-  "用量与订单",
   "节点与同步",
 ]
 `;

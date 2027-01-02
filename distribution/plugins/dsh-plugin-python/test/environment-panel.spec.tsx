@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PythonEnvironmentPanel } from '../src/client/PythonEnvironmentPanel.js'
+import type { ZeroWallDesktopApi } from '../src/client/desktop-api.js'
 import { en, zh } from '../src/client/locales.js'
 
 afterEach(cleanup)
@@ -121,4 +122,19 @@ it('searches partial package names, filters versions, and previews the selected 
   fireEvent.change(screen.getByLabelText('Choose a version'), { target: { value: '2.3.1' } })
   fireEvent.click(screen.getByRole('button', { name: 'Preview dependency plan' }))
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({ action: 'preview_sync', packageSpec: 'numpy==2.3.1' })))
+})
+
+it('shows OCR download progress separately from the active Python environment', async () => {
+  const request: ZeroWallDesktopApi['pythonEnvironment'] = async ({ action, requestId }) => {
+    if (action === 'status') return {
+      requestId,
+      status: { phase: 'ready' },
+      ocr: { phase: 'downloading', receivedBytes: 1048576, totalBytes: 4194304 },
+    }
+    return { requestId, inventory: { ready: true, packages: [], version: '3.12.14' } }
+  }
+  render(<PythonEnvironmentPanel t={t} api={{ pythonEnvironment: request }} />)
+  await screen.findByText('3.12.14')
+  expect(screen.getByText(en.ready)).toBeTruthy()
+  expect(screen.getByRole('progressbar', { name: en.ocr })).toHaveProperty('position', 0.25)
 })

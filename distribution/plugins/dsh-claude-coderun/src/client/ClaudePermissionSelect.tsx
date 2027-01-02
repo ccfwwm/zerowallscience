@@ -1,3 +1,4 @@
+import { conversationEngine } from '../shared/assistant-model.js'
 import { useEffect, useRef, useState } from 'react'
 import { IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -21,7 +22,7 @@ const nativeLabels = {
 
 /** One composer surface; ordinary sessions keep the canonical Host preset writer. */
 export function ClaudePermissionSelect(props: Props) {
-  const preset = props.useProjection('agentPreset')
+  const preset = conversationEngine(props.useProjection('agentPreset'), props.useProjection('modelSelection')?.next)
   return <PresetPermissions key={String(preset)} {...props} />
 }
 

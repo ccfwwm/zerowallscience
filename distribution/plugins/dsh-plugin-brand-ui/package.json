@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-plugin-brand-ui",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "ZeroWall Science sidebar branding and adaptive theme for DSH",
   "keywords": [
     "dsh-plugin",

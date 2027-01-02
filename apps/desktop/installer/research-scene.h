@@ -163,7 +163,7 @@ static void PaintResearchBase(Graphics &graphics, const ProgressPage &page) {
         graphics.DrawImage(page.art->logo.get(), Rect(30, 29, 34, 40));
     Font brand(L"Segoe UI", 19, FontStyleRegular, UnitPixel);
     SolidBrush ink(PageInk(page));
-    graphics.DrawString(L"ZeroWallScience", -1, &brand, PointF(75, 35), &ink);
+    graphics.DrawString(L"ZeroWall Science", -1, &brand, PointF(75, 35), &ink);
     research::Text(graphics, *page.art, page.tagline, 23, RectF(31, 445, 315, 48), PageInk(page));
     if (page.mode == 1) {
         research::Text(graphics, *page.art, page.intro, 31, RectF(404, 116, 392, 70), PageInk(page));
@@ -284,36 +284,64 @@ static void PaintProgress(Graphics &graphics, ProgressPage &page, HWND window, U
     const int stage = static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(root, L"HarnessInstaller.Stage")));
     const double fraction = reinterpret_cast<UINT_PTR>(GetPropW(root, L"HarnessInstaller.ExtractProgress")) / 100.0;
     page.progress.Advance(stage, fraction, now);
-    const int active = page.progress.succeeded ? 3 : stage == 0 ? 0 : stage <= 2 ? 1 : 2;
-    Pen connector(page.contrast ? PageInk(page) : Color(255, 230, 233, 244), 1);
-    graphics.DrawLine(&connector, 434, 267, 766, 267);
+    const int active = page.progress.VisibleStep();
+    const bool finished = active == 3;
+    const Color accent = page.contrast ? research::SystemColor(COLOR_HIGHLIGHT)
+                                      : page.dark ? Color(255, 124, 218, 207) : Color(255, 7, 105, 103);
+    const Color muted = page.contrast ? PageInk(page)
+                                     : page.dark ? Color(255, 83, 101, 124) : Color(255, 201, 213, 226);
+    const Color onAccent = page.contrast ? research::SystemColor(COLOR_HIGHLIGHTTEXT)
+                                        : page.dark ? Color(255, 23, 34, 57) : Color(255, 255, 255, 255);
+    Pen connector(muted, 2);
+    Pen completed(accent, 2);
+    Pen check(onAccent, 2);
+    SolidBrush dot(accent);
+    constexpr REAL spacing = 332.0f / 3;
     for (int index = 0; index < 4; ++index) {
-        const REAL x = 434 + index * 110.6f;
-        SolidBrush dot(page.contrast     ? research::SystemColor(COLOR_HIGHLIGHT)
-                       : index <= active ? Color(255, 118, 94, 230)
-                                         : Color(255, 225, 230, 242));
-        graphics.FillEllipse(&dot, x - 5, 262.0f, 10.0f, 10.0f);
-        research::Text(graphics, *page.art, page.steps[index], 13, RectF(x - 50, 285, 100, 30),
-                       index <= active && !page.contrast ? Color(255, 132, 111, 205) : PageInk(page),
-                       StringAlignmentCenter);
+        const REAL x = 434 + index * spacing;
+        if (index < 3)
+            graphics.DrawLine(index < active ? &completed : &connector, x + 16, 267.0f, x + spacing - 16, 267.0f);
+        if (index < active || finished) {
+            graphics.FillEllipse(&dot, x - 10, 257.0f, 20.0f, 20.0f);
+            graphics.DrawLine(&check, x - 5, 267.0f, x - 1, 271.0f);
+            graphics.DrawLine(&check, x - 1, 271.0f, x + 5, 263.0f);
+        } else if (index == active) {
+            if (!page.contrast) {
+                const REAL radius = page.animations ? 14.0f + 2.0f * static_cast<REAL>(std::sin((now - page.created) * .004)) : 14.0f;
+                SolidBrush halo(Color(42, accent.GetR(), accent.GetG(), accent.GetB()));
+                graphics.FillEllipse(&halo, x - radius, 267 - radius, radius * 2, radius * 2);
+            }
+            graphics.DrawEllipse(&completed, x - 8, 259.0f, 16.0f, 16.0f);
+            graphics.FillEllipse(&dot, x - 4, 263.0f, 8.0f, 8.0f);
+        } else {
+            graphics.DrawEllipse(&connector, x - 6, 261.0f, 12.0f, 12.0f);
+        }
+        research::Text(graphics, *page.art, page.steps[index], 13, RectF(x - 50, 287, 100, 30),
+                       index <= active && !page.contrast ? accent : PageInk(page), StringAlignmentCenter);
     }
     const int percent = static_cast<int>(page.progress.value);
     WCHAR number[32], caption[160];
     wsprintfW(number, L"%d", percent);
     wsprintfW(caption, page.captions[page.progress.CaptionStage()], percent);
-    if (page.progress.succeeded)
+    if (finished)
         wsprintfW(caption, L"%s \x00b7 %d%%", page.ready, percent);
     SetWindowTextW(window, caption);
+    // The accessible caption includes the percentage already shown by the large numeric readout.
+    std::wstring activity(page.captions[page.progress.CaptionStage()]);
+    const auto placeholder = activity.find(L"%d%%");
+    if (placeholder != std::wstring::npos)
+        activity.erase(placeholder, 4);
     Font numberFont(L"Segoe UI Light", 49, FontStyleRegular, UnitPixel);
     SolidBrush ink(PageInk(page));
     graphics.DrawString(number, -1, &numberFont, PointF(400, 350), &ink);
     Font percentFont(L"Segoe UI", 20, FontStyleRegular, UnitPixel);
     const REAL offset = percent < 10 ? 28.0f : percent < 100 ? 55.0f : 80.0f;
     graphics.DrawString(L"%", -1, &percentFont, PointF(404 + offset, 377), &ink);
-    research::Text(graphics, *page.art, caption, 13, RectF(510, 354, 286, 56), PageInk(page), StringAlignmentFar);
-    SolidBrush track(page.contrast ? research::SystemColor(COLOR_GRAYTEXT) : Color(255, 235, 234, 249));
+    research::Text(graphics, *page.art, finished ? page.ready : activity.c_str(), 14, RectF(510, 354, 286, 56),
+                   PageInk(page), StringAlignmentFar);
+    SolidBrush track(muted);
     graphics.FillRectangle(&track, 404, 427, 392, 7);
-    LinearGradientBrush fill(Point(404, 427), Point(796, 427), Color(255, 69, 198, 227), Color(255, 122, 93, 236));
+    LinearGradientBrush fill(Point(404, 427), Point(796, 427), accent, page.dark ? Color(255, 145, 180, 251) : Color(255, 72, 101, 194));
     SolidBrush accessibleFill(research::SystemColor(COLOR_HIGHLIGHT));
     graphics.FillRectangle(page.contrast ? static_cast<Brush *>(&accessibleFill) : static_cast<Brush *>(&fill), 404.0f,
                            427.0f, 392 * static_cast<REAL>(page.progress.value) / 100, 7.0f);

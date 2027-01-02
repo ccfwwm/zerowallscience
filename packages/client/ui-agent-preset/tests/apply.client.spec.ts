@@ -1066,6 +1066,11 @@ describe('ui-agent-preset apply', () => {
     const label = headerLabelInjected(slots)
 
     await label.load()
+    const target = { provider: 'external', model: 'test' }
+    expect(label.displayPreset('standard', target)).toBeUndefined()
+    ctx.on('conversation/preset-label', (preset, selected) => preset === 'standard' && selected === target ? 'ptc' : undefined)
+    expect(label.displayPreset('standard', target)).toBe('ptc')
+    expect(label.displayPreset('custom', target)).toBeUndefined()
 
     expect(label.hooks.agentPresets.getSnapshot().options).toEqual([{ id: 'standard' }])
     expect(await label.readLabel(brandString<SessionId>('s1'))).toEqual({ id: 'ptc', name: 'My workflow' })

@@ -4,15 +4,20 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply } from '../src/account/client/index.js'
 import { ProjectTab } from '../src/account/client/ProjectTab.js'
+import type { Actions } from '../src/account/client/AiCloudAccountButton.js'
 import { zh } from '../src/account/client/locales.js'
 
 type Props = ComponentProps<typeof ProjectTab>
 type Launch = { ok: true; value: { url: string; proof: string } }
 type Entry = { title(): string; description(): string; order: number }
 
-function desktop() {
+function desktop(privateGuest = true) {
   const registerRestore = vi.fn(() => () => {})
   const open = vi.fn()
+  const openPrivate = vi.fn()
+  const openTab = vi.fn()
+  const mounted = vi.fn<() => string | undefined>(() => 'session-a')
+  let footer!: Actions
   const reset = vi.fn()
   const projectLogin = vi.fn<(app: string) => Promise<Launch>>()
   const signedIn = { ok: true, value: { status: 'signedIn', email: 'user@example.test', models: [], groups: [] } }
@@ -29,7 +34,9 @@ function desktop() {
     provide: vi.fn(),
     locale: { register: () => () => {}, bind: () => t },
     get: (name: string) => {
-      if (name === 'desktopBrowserLogin') return { open, reset, registerRestore }
+      if (name === 'desktopBrowserLogin') return { open, reset, registerRestore, openPrivate: privateGuest ? openPrivate : undefined }
+      if (name === 'sidebarRightTabs') return { get: (kind: string) => kind === 'browser' }
+      if (name === 'sidebarRight') return { openTab, mounted: { getSnapshot: mounted } }
       if (name === 'remote:zerowallAccount') return remote
     },
     inject: (names: string[], mount: (scope: unknown) => void) => {
@@ -40,7 +47,8 @@ function desktop() {
     },
     slots: {
       inject: (_name: string, factory: () => void) => factory(),
-      register: (options: { name: string; key: string; inject: () => Props }, component: unknown) => {
+      register: (options: { name: string; key: string; id: string; inject: () => Props & Actions }, component: unknown) => {
+        if (options.name === 'sidebar.footer.action' && options.id === 'zerowall-ai-cloud') footer = options.inject()
         if (options.name === 'sidebar.right.pane.tab') {
           expect(component).toBe(ProjectTab)
           faces.set(options.key, options.inject())
@@ -50,10 +58,49 @@ function desktop() {
     },
   }
   apply(ctx as never)
-  return { cards, faces, open, reset, events, projectLogin, registerRestore, t }
+  return { cards, faces, open, reset, events, projectLogin, registerRestore, t, footer, openPrivate, openTab, mounted }
 }
 
 afterEach(() => { vi.unstubAllGlobals() })
+
+describe('Cloud account pages', () => {
+  const gatewayBaseUrl = 'https://code.aicodeme.xyz'
+  function account(privateGuest = true) {
+    const h = desktop(privateGuest)
+    h.footer.surface!.update('account', { status: 'signedIn', gatewayBaseUrl, models: [], balanceFreshness: 'current', lowBalance: false })
+    return h
+  }
+
+  it.each([['usage', '/usage'], ['pricing', '/model-plaza?embedded=1']] as const)('uses a private desktop guest for %s', async (page, path) => {
+    const h = account()
+    const url = gatewayBaseUrl + path
+    h.projectLogin.mockResolvedValue({ ok: true, value: { url, proof: 'reservation' } })
+    await h.footer.openPage!(page)
+    expect(h.projectLogin).toHaveBeenCalledExactlyOnceWith(page)
+    expect(h.openPrivate).toHaveBeenCalledExactlyOnceWith(url, 'reservation')
+    expect(h.openTab).not.toHaveBeenCalled()
+    expect(h.open).not.toHaveBeenCalled()
+  })
+
+  it('keeps a web page in the sidebar without requesting desktop credentials', async () => {
+    const h = account(false)
+    await h.footer.openPage!('usage')
+    expect(h.projectLogin).not.toHaveBeenCalled()
+    expect(h.openTab).toHaveBeenCalledExactlyOnceWith('browser', { params: { url: gatewayBaseUrl + '/usage' } })
+  })
+
+  it('refuses to deliver a grant to another conversation or request one without a mounted conversation', async () => {
+    const h = account()
+    h.projectLogin.mockResolvedValue({ ok: true, value: { url: gatewayBaseUrl + '/usage', proof: 'reservation' } })
+    const opening = h.footer.openPage!('usage')
+    h.mounted.mockReturnValue('session-b')
+    await expect(opening).rejects.toThrow('ACCOUNT_STATE_CHANGED')
+    h.mounted.mockReturnValue(undefined)
+    await expect(h.footer.openPage!('usage')).rejects.toThrow('NO_BROWSER')
+    expect(h.projectLogin).toHaveBeenCalledOnce()
+    expect(h.openPrivate).not.toHaveBeenCalled()
+  })
+})
 
 describe('Desktop project cards', () => {
   it('registers only project home pages for explicit restoration without requesting a login', () => {

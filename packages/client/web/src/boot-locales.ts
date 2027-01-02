@@ -1,6 +1,7 @@
 /** Localized copy available before the client locale plugin starts. */
 export const bootLocales = {
   en: {
+    steps: ['Services', 'Assets', 'Plugins', 'Workspace'],
     loading: 'Preparing your research workspace', genericLoading: 'Loading plugins…', failed: 'Unable to start the workspace',
     description: 'Your workspace for scientific research',
     details: 'Technical details', reload: 'Reload workspace',
@@ -10,9 +11,11 @@ export const bootLocales = {
     step: (step: number) => `Step ${String(step)} of 4`,
     entries: (active: number, total: number) => `${String(active)} / ${String(total)} plugins ready`,
     elapsed: (seconds: number) => `${String(seconds)}s elapsed`,
+    waiting: (name: string) => `Waiting for ${name}.`,
     slow: 'First launch or an update may take longer. Please keep this window open.',
   },
   zh: {
+    steps: ['服务', '资源', '插件', '工作区'],
     loading: '正在准备科研工作空间', genericLoading: '正在加载插件', failed: '工作空间启动失败',
     description: '科研工作空间',
     details: '技术详情', reload: '重新加载工作区',
@@ -22,6 +25,7 @@ export const bootLocales = {
     step: (step: number) => `第 ${String(step)} 步，共 4 步`,
     entries: (active: number, total: number) => `插件已就绪 ${String(active)} / ${String(total)}`,
     elapsed: (seconds: number) => `已等待 ${String(seconds)} 秒`,
+    waiting: (name: string) => `正在等待 ${name}。`,
     slow: '首次启动或更新后可能需要更长时间，请保持窗口打开',
   },
 } as const

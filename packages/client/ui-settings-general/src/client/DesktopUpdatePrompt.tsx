@@ -17,7 +17,8 @@ export interface DesktopUpdatePromptInjected {
   hooks: { desktopUpdate: DesktopUpdateSource['store']; updateCenter: UpdateCenter['store'] }
 }
 
-const labels = { plugins: 'updates.plugins', skills: 'updates.skills', runtime: 'updates.hostRuntime.title', desktop: 'updates.desktop' } as const
+/** Settings translation keys shared by update notices and the update center. */
+export const updateGroupLabels = { plugins: 'updates.plugins', skills: 'updates.skills', runtime: 'updates.hostRuntime.title', desktop: 'updates.desktop' } as const
 
 function Release({ item, t }: { item: UpdateItem } & PropsLocale<'settings'>) {
   return <li className={css.release}>
@@ -87,11 +88,11 @@ export function DesktopUpdatePrompt({ useDesktopUpdate, useUpdateCenter, openUpd
     </div>}>
     <div className={css.list} aria-label={t('updates.releaseNotes')}>
       {desktop ? <p>{state.releaseNotes?.trim() || t('updates.noNotes')}</p> : extensions.map(source => (
-        <section key={source.id} aria-label={t(labels[source.id])}>
-          <div className={css.line}><h3>{t(labels[source.id])}</h3>
+        <section key={source.id} aria-label={t(updateGroupLabels[source.id])}>
+          <div className={css.line}><h3>{t(updateGroupLabels[source.id])}</h3>
             {source.ready ? <span>{t('updates.hostRuntime.staged')}</span> : !source.failed && (ready || available.length > 1) ?
               <Button size="sm" variant="outline" disabled={busy} onClick={updateActions.get(source.id)}>
-                {t('updates.updateGroup', { group: t(labels[source.id]) })}</Button> : null}
+                {t('updates.updateGroup', { group: t(updateGroupLabels[source.id]) })}</Button> : null}
           </div>
           {source.id === 'runtime' && <p>{state?.hostRuntime?.activeVersion} → {state?.hostRuntime?.candidateVersion}</p>}
           <ul>{source.items?.map(item => <Release item={item} key={item.id} t={t} />)}</ul>

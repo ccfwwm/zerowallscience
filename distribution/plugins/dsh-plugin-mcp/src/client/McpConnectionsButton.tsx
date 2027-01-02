@@ -386,19 +386,19 @@ export function McpConnectionsButton(props: Props) {
           {servers.map(server => <option key={server.id} value={server.id}>{server.name}</option>)}
         </select></label>
         <aside className={css.sidebar}>
-          <button className={`${css.serverRow} ${selectedId === NEW_SERVER ? css.selected : ''}`} type="button" disabled={busy} onClick={chooseNew}>
+          <button className={css.serverRow} aria-pressed={selectedId === NEW_SERVER} type="button" disabled={busy} onClick={chooseNew}>
             <span className={css.serverIcon}><Plus size={16} /></span><span><strong>{props.t('mcp.new')}</strong><small>{props.t('mcp.transportHint')}</small></span>
           </button>
-          {servers.map(server => <button className={`${css.serverRow} ${selectedId === server.id ? css.selected : ''}`} type="button" key={server.id} disabled={busy} onClick={() => choose(server)}>
+          {servers.map(server => <button className={css.serverRow} aria-pressed={selectedId === server.id} type="button" key={server.id} disabled={busy} onClick={() => choose(server)}>
             <span className={css.serverIcon}><ServerCog size={16} /></span>
-            <span><strong>{server.name}</strong><small>{server.serverName}</small></span>
-            <span className={`${css.statusDot} ${css[server.runtimeState]}`} title={statusText(server.runtimeState, props.t)} aria-label={statusText(server.runtimeState, props.t)} />
+            <span><strong>{server.name}</strong>{server.name !== server.serverName && <small>{server.serverName}</small>}</span>
+            <span className={css.statusDot} data-state={server.runtimeState} title={statusText(server.runtimeState, props.t)} aria-label={statusText(server.runtimeState, props.t)} />
           </button>)}
           {servers.length === 0 && <div className={css.emptyState}><Cable size={22} /><strong>{props.t('mcp.emptyTitle')}</strong><span>{props.t('mcp.emptyDescription')}</span></div>}
         </aside>
         <main className={css.editor}>
           <div className={css.editorHeading}>
-            <div><h3>{selected === undefined ? props.t('mcp.newTitle') : selected.name}</h3>{selected !== undefined && <p>{statusText(selected.runtimeState, props.t)}</p>}</div>
+            <div><h3>{selected === undefined ? props.t('mcp.newTitle') : selected.name}</h3>{selected !== undefined && <p role="status" data-state={selected.runtimeState}>{statusText(selected.runtimeState, props.t)}</p>}</div>
             <div className={css.editorActions}>
               {selected !== undefined && <button className={css.iconButton} type="button" onClick={() => void reload()} disabled={busy || !selected.enabled} title={props.t('mcp.reload')} aria-label={props.t('mcp.reload')}><RotateCw size={17} /></button>}
               {selected !== undefined && !managedConnection && <button className={`${css.iconButton} ${css.dangerIcon}`} type="button" onClick={() => setDeleteTarget(selected)} disabled={busy} title={props.t('common.delete')} aria-label={props.t('mcp.deleteConnection')}><Trash2 size={17} /></button>}
@@ -594,7 +594,7 @@ function inputFromDraft(draft: Draft, t: TranslateNS<typeof NS>): McpServerInput
 }
 
 function statusText(status: McpRuntimeState, t: TranslateNS<typeof NS>): string {
-  return ({ idle: t('mcp.status.idle'), active: t('mcp.status.active'), starting: t('mcp.status.starting'), 'waiting-for-credentials': '等待凭据', 'discovering-tools': '发现工具中', 'active-with-zero-tools': '已连接但无工具', blocked: t('mcp.status.blocked'), error: t('mcp.status.error'), disabled: t('mcp.status.disabled') })[status]
+  return ({ idle: t('mcp.status.idle'), active: t('mcp.status.active'), starting: t('mcp.status.starting'), 'waiting-for-credentials': t('mcp.status.waiting'), 'discovering-tools': t('mcp.status.discovering'), 'active-with-zero-tools': t('mcp.status.noTools'), blocked: t('mcp.status.blocked'), error: t('mcp.status.error'), disabled: t('mcp.status.disabled') })[status]
 }
 
 function message(reason: unknown): string {

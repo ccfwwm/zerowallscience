@@ -23,6 +23,9 @@ function div(className: string | undefined, text?: string): HTMLDivElement {
   return el
 }
 
+const stages = ['services', 'modules', 'plugins', 'interface'] as const
+type Stage = typeof stages[number]
+
 /** Kernel-owned page mounted below the application's root element. */
 export class BootPage {
   private readonly root: HTMLDivElement
@@ -40,7 +43,8 @@ export class BootPage {
   private readonly slow: HTMLDivElement
   private readonly startedAt = performance.now()
   private timer: ReturnType<typeof setInterval> | undefined
-  private stage: 'services' | 'modules' | 'plugins' | 'interface' = 'services'
+  private readonly steps: HTMLLIElement[] = []
+  private stage: Stage = 'services'
   private readonly states = new Map<string, LoaderEntryState>()
   private readonly active = new Set<string>()
   private total = 0
@@ -73,8 +77,10 @@ export class BootPage {
       logo.className = css.logo ?? ''
       logo.src = options.logo
       logo.alt = ''
-      logo.addEventListener('error', () => { logo.hidden = true }, { once: true })
-      this.wordmark.append(logo)
+      logo.addEventListener('error', () => { logo.parentElement?.remove() }, { once: true })
+      const mark = div(css.mark)
+      mark.append(logo)
+      this.wordmark.append(mark)
     }
     this.wordmark.append(div(css.wordmark, options?.name ?? 'HARNESS'), div(css.description, this.labels.description))
     this.spinner = div(css.spinner)
@@ -96,6 +102,17 @@ export class BootPage {
     detail.append(this.entries, this.elapsed)
     this.slow = div(css.slow, this.labels.slow)
     this.slow.hidden = true
+    if (options) {
+      const steps = document.createElement('ol')
+      steps.className = css.steps ?? ''
+      for (const label of this.labels.steps) {
+        const step = document.createElement('li')
+        step.textContent = label
+        steps.append(step)
+        this.steps.push(step)
+      }
+      this.progress.append(steps)
+    }
     this.progress.append(heading, this.bar, detail, this.slow)
     this.card.append(this.wordmark, this.spinner, this.hint, this.progress)
     this.root.append(this.card)
@@ -109,9 +126,10 @@ export class BootPage {
    * Display the startup stage reached by the boot kernel; elapsed time does not advance it.
    * @param stage - Services, resource loading, plugin activation, or renderer handoff.
    */
-  setStage(stage: 'services' | 'modules' | 'plugins' | 'interface'): void {
+  setStage(stage: Stage): void {
     this.stage = stage
     this.updateProgress()
+    if (!this.slow.hidden) this.updateElapsed()
   }
 
   /**
@@ -149,6 +167,7 @@ export class BootPage {
   stop(): void {
     clearInterval(this.timer)
     this.timer = undefined
+    this.root.dataset.stopped = ''
   }
 
   /** Detach the page before or after the UI renderer takes the mount point. */
@@ -190,9 +209,17 @@ export class BootPage {
   private updateProgress(): void {
     const ratio = this.total === 0 ? 0 : Math.min(this.active.size / this.total, 1)
     this.spinner.style.setProperty('--dsh-boot-arc', `${String(Math.round(72 + ratio * 216))}deg`)
-    this.progress.dataset.dshBootStage = this.stage
+    const current = stages.indexOf(this.stage)
+    if (this.progress.dataset.dshBootStage !== this.stage) {
+      this.progress.dataset.dshBootStage = this.stage
+      this.steps.forEach((step, index) => {
+        step.toggleAttribute('data-complete', index < current)
+        if (index === current) step.setAttribute('aria-current', 'step')
+        else step.removeAttribute('aria-current')
+      })
+    }
     this.stageLabel.textContent = this.labels[this.stage]
-    this.stepLabel.textContent = this.labels.step(['services', 'modules', 'plugins', 'interface'].indexOf(this.stage) + 1)
+    this.stepLabel.textContent = this.labels.step(current + 1)
     this.bar.setAttribute('aria-label', this.labels[this.stage])
     const counted = this.total > 0 && (this.stage === 'plugins' || this.stage === 'interface')
     this.bar.dataset.indeterminate = String(!counted)
@@ -215,5 +242,15 @@ export class BootPage {
     const seconds = Math.max(0, Math.floor((performance.now() - this.startedAt) / 1000))
     this.elapsed.textContent = this.labels.elapsed(seconds)
     this.slow.hidden = seconds < 20
+    if (this.slow.hidden) return
+    let waiting: string | undefined
+    if (this.stage === 'plugins') {
+      for (const [name, state] of this.states) {
+        if (state === 'loading') { waiting = name; break }
+        if (state === 'pending') waiting ??= name
+      }
+    }
+    const hint = waiting === undefined ? this.labels.slow : this.labels.waiting(waiting) + ' ' + this.labels.slow
+    if (this.slow.textContent !== hint) this.slow.textContent = hint
   }
 }

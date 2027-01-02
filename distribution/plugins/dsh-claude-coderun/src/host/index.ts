@@ -3,8 +3,10 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import { readClaudePermission, readClaudeTranscript } from '../shared/records.js'
 import type { Context } from '@deepseek-ai/cordis'
+import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
+import type { ModelSelection } from '@deepseek-ai/dsh-agent/types'
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent'
-import { createToolResultMessage, HarnessError, isAgentLoopRequest, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { createToolResultMessage, HarnessError, isAgentLoopRequest, ReasoningEffortId, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { NO_START_CAPABILITIES, assertUsableCwd, settleRunResult, subprocessRunHandle, type ResolvedSubagentStartRequest, type SubagentProvider } from '@deepseek-ai/dsh-subagent'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
@@ -17,10 +19,13 @@ import { chmod, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'n
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { SecretBrokerClient } from '@zerowall/dsh-plugin-ai-cloud/secrets'
-import { AssistantRoutes, AssistantError, type AccountReader } from './assistant-routes.js'
+import { assistantSelection, queuedSelection } from './assistant-selection.js'
+import { conversationEngine, managedAssistant } from '../shared/assistant-model.js'
+import { conversationHistory } from './conversation-history.js'
+import { AssistantRoutes, AssistantError, type AuthorizedRoute, type AccountReader } from './assistant-routes.js'
 import { CodexError } from './codex-driver.js'
 import { codexConversation, codexStream, permittedTools, type CodexTurn } from './codex-conversation.js'
-import type { AssistantEngine, AssistantPanel } from '../shared/types.js'
+import type { AssistantEngine, AssistantPanel, AssistantTarget } from '../shared/types.js'
 import { CLAUDE_CODE_VERSION, CODEX_VERSION, ClaudeInstallError, ClaudeRuntimeManager, resolveBundledPnpmRuntime } from './runtime.js'
 import { runInstaller } from './installer.js'
 import { claudeEnvironmentOverlay } from './environment.js'
@@ -145,6 +150,11 @@ function validateNativeSettings(value: unknown): ClaudeNativeSettings {
   return result
 }
 
+function modelSelectionOf(target: AssistantTarget): ModelSelection {
+  const { provider, model, reasoningEffort } = target
+  return { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(reasoningEffort) }) }
+}
+
 /** One installed runtime, with credentials resolved afresh for every prompt. */
 export class ClaudeCodeService extends TypertRemoteService {
   private manager?: ClaudeRuntimeManager
@@ -172,7 +182,7 @@ export class ClaudeCodeService extends TypertRemoteService {
   private autoSuppressed = false
   private disposed = false
   private preparationRevision = 0
-  constructor(ctx: Context, private readonly config: ClaudeRuntimeConfig = {}) {
+  constructor(ctx: Context, private readonly config: ClaudeRuntimeConfig & { routing: Pick<ProjectionHandle<ReturnType<typeof assistantSelection.init>>, 'stateOf'> }) {
     super(ctx, 'zerowallClaudeCode')
     this.assistantRoutes = new AssistantRoutes(join(this.runtimeRoot(), 'approvals'), () => this.account)
     const refresh = async () => {
@@ -215,7 +225,7 @@ export class ClaudeCodeService extends TypertRemoteService {
     })
     mountClaudeSubagentTools(ctx, (engine, parent) => {
       const preset = (ctx.get('sessionProjections') as { stateOf(session: unknown, key: string): unknown }).stateOf(parent.session, 'agentPreset')
-      return preset !== engine && this.canDelegate(engine) && ctx.subagents.rootOf(parent) === parent
+      return conversationEngine(preset, parent.model?.current()) !== engine && this.canDelegate(engine) && ctx.subagents.rootOf(parent) === parent
     })
     ctx.inject(['zerowallMcpRouteResolver'], scope => {
       const resolver = scope.get('zerowallMcpRouteResolver') as { resolve: ManagedRoute }
@@ -227,10 +237,22 @@ export class ClaudeCodeService extends TypertRemoteService {
       this.managedCredential = (provider, model) => resolver.resolve(provider, model)
       scope.effect(() => () => { this.managedCredential = undefined })
     })
+    ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
+      const result = await next()
+      const preset = context.agent && this.assistantPreset(context.agent)
+      const engine = conversationEngine(preset, context.modelSelection)
+      if (engine && engine !== preset) {
+        const prefix = result.sections.find(section => section.name === 'deployment:persona-prefix')
+        if (prefix) prefix.text = engine === 'claude'
+          ? 'You are Claude Code, powered by the selected {{model}} model. Use your native tools, enabled Skills, and configured MCP servers to complete the request in the current workspace.'
+          : 'You are Codex. Use the available tools to complete the request in the current workspace.'
+      }
+      return result
+    })
     ctx.on('agent/request', async ({ agent }, next) => {
       const config = await next()
       const projections = ctx.get('sessionProjections') as { stateOf(session: unknown, key: string): string | null | undefined }
-      const engine = projections.stateOf(agent.session, 'agentPreset')
+      const engine = conversationEngine(projections.stateOf(agent.session, 'agentPreset'), config)
       this.codexChats.delete(agent.id)
       if (engine === 'codex') {
         this.chatAgents.set(agent.id, agent)
@@ -248,6 +270,26 @@ export class ClaudeCodeService extends TypertRemoteService {
         this.chatAgents.set(agent.id, agent)
       } else this.chatAgents.delete(agent.id)
       return config
+    })
+    ctx.on('agent/inbox/claimed', ({ agent, message }) => {
+      const target = queuedSelection(this.config.routing.stateOf(agent.session), message.id)
+      if (target && this.assistantPreset(agent) && managedAssistant(target.provider, target.model)) agent.model.select(modelSelectionOf(target))
+    })
+    ctx.on('agent/pre-step', async ({ agent, messages, modelSelection }, next) => {
+      if (this.assistantPreset(agent)) {
+        const state = this.config.routing.stateOf(agent.session)
+        const target = messages.map(message => queuedSelection(state, message.id)).find(Boolean)
+        if (target && managedAssistant(target.provider, target.model) && (target.provider !== modelSelection.provider || target.model !== modelSelection.model ||
+          target.reasoningEffort !== modelSelection.reasoningEffort)) throw new AssistantError('ASSISTANT_CHANGED')
+        const engine = managedAssistant(modelSelection.provider, modelSelection.model)
+        if (engine) {
+          const grant = await this.assistantRoutes.require(engine, false, modelSelection)
+          const cwd = this.ctx.workingDirectory.get(agent.session)
+          await this.history(agent, engine, grant, cwd)
+          this.assistantRoutes.check(engine, grant, false)
+        }
+      }
+      return next()
     })
     ctx.on('agent/status', ({ agent, status }) => {
       if (status === 'idle') { this.chatAgents.delete(agent.id); this.codexChats.delete(agent.id) }
@@ -309,6 +351,36 @@ export class ClaudeCodeService extends TypertRemoteService {
       run: runInstaller, signal: this.installAbort.signal })
   }
 
+  private assistantPreset(agent: Agent): AssistantEngine | undefined {
+    const value = this.ctx.sessionProjections.stateOf(agent.session, 'agentPreset')
+    if (value === 'codex' || value === 'claude') return value
+  }
+
+  /** Validate the selected group before changing this chat. Running tasks retain their original model.
+   * @param agent - Current conversation.
+   * @param target - Exact model and effort shown in the picker.
+   * @param choiceId - Catalog fingerprint including account, endpoint and rate.
+   * @returns The accepted selection, effective when the next prompt starts.
+   */
+  @Remote
+  async assistantSelect(agent: Agent, target: AssistantTarget, choiceId: string): Promise<AssistantTarget> {
+    const engine = managedAssistant(target.provider, target.model)
+    if (!this.assistantPreset(agent) || !engine) throw new AssistantError('ASSISTANT_AUTH')
+    const grant = await this.assistantRoutes.require(engine, false, target)
+    const choice = this.assistantRoutes.approved(engine, target)
+    if (choice?.id !== choiceId) throw new AssistantError('ASSISTANT_CHANGED')
+    await this.ctx.llm.resolveCallConfig(modelSelectionOf(target))
+    if (agent.status !== 'running') {
+      const history = await this.history(agent, engine, grant, this.ctx.workingDirectory.get(agent.session))
+      if (history.rebuild) claudePromptFromRequest({ messages: agent.session.deriveMessages() })
+    }
+    this.assistantRoutes.check(engine, grant, false)
+    if (!this.assistantPreset(agent)) throw new AssistantError('ASSISTANT_CHANGED')
+    appendPluginRecord(agent.session, 'plugin:zerowall-assistant/selection', target)
+    if (agent.status !== 'running' && !agent.inbox.nextTurn.length && !agent.inbox.nextStep.length) agent.model.select(modelSelectionOf(target))
+    return target
+  }
+
   @Remote
   async assistantPanel(): Promise<AssistantPanel> {
     const choices = await this.assistantRoutes.panel()
@@ -323,9 +395,9 @@ export class ClaudeCodeService extends TypertRemoteService {
   }
 
   @Remote
-  async assistantAuthorize(engine: AssistantEngine, choice: string): Promise<AssistantPanel> {
+  async assistantAuthorize(engine: AssistantEngine, choice: string, additional?: boolean): Promise<AssistantPanel> {
     if (choice && (engine === 'codex' ? this.codexRuns.size > 0 : this.anyRunning())) throw new AssistantError('ASSISTANT_BUSY')
-    await this.assistantRoutes.authorize(engine, choice)
+    await this.assistantRoutes.authorize(engine, choice, additional)
     if (choice) return this.assistantPanel()
     if (engine === 'codex') {
       for (const controller of this.codexRuns.values()) controller.abort()
@@ -448,13 +520,14 @@ export class ClaudeCodeService extends TypertRemoteService {
     if (!apiKey?.trim()) throw new CodexError('access')
     await this.assistantRoutes.verifyCredentials('codex', grant)
     signal.throwIfAborted()
+    const history = child ? undefined : await this.history(agent, 'codex', grant, cwd)
     const folder = join(manager.configDir, 'bindings')
     const file = join(folder, inputKey(agent.id) + '.json')
     await mkdir(folder, { recursive: true, mode: 0o700 })
     return codexConversation({
       executable, node: resolveBundledPnpmRuntime().executable, startupMs: this.config.codexStartupMs ?? 45000,
       env: manager.getCliEnvironment(), apiKey, baseUrl: route.baseUrl, agent, grant, user, cwd, signal, onText, validate, onUsage,
-      saved: child ? {} : await this.readSettingsDocument(file), save: value => this.writeSettingsDocument(file, value),
+      generation: history?.generation, saved: history?.saved ?? {}, save: value => this.writeSettingsDocument(file, value),
       subprocess: this.ctx.get('subprocess') as SubprocessRuntime, collaboration: () => this.canDelegate('claude'),
     })
   }
@@ -567,18 +640,12 @@ export class ClaudeCodeService extends TypertRemoteService {
       if (next[key] !== undefined) plugin[key] = next[key]
     }
     await Promise.all([this.writeSettingsDocument(nativePath, native), this.writeSettingsDocument(pluginPath, plugin)])
-    // Streaming SDK sessions can hot-apply the native controls that Claude
-    // exposes. File-backed context/cache settings intentionally take effect
-    // on the next session because the SDK does not permit changing them
-    // safely after initialization.
+    // Output style may change live. Defaults must never rewrite an active
+    // turn’s permission mode while a tool or an approval is in flight.
     const syncFailures: string[] = []
     for (const state of this.sessions.values()) {
       const query = state.turn?.query
       if (!state.turn?.view.running || !query) continue
-      if (next.permissionMode !== undefined) {
-        try { await query.setPermissionMode(next.permissionMode as Parameters<Query['setPermissionMode']>[0]) }
-        catch { syncFailures.push('权限模式') }
-      }
       if (next.outputStyle !== undefined) {
         try {
           await query.applyFlagSettings({ outputStyle: next.outputStyle === 'Default' ? null : next.outputStyle })
@@ -783,6 +850,14 @@ export class ClaudeCodeService extends TypertRemoteService {
     return { provider, model, ...(effort === undefined ? {} : { reasoningEffort: effort }) }
   }
 
+  private async history(agent: Agent, engine: AssistantEngine, grant: AuthorizedRoute | undefined, cwd: string) {
+    const claudeFile = new ClaudeSessionBindings(this.runtime().configDir).file(agent.id)
+    const codexFile = join(this.codexManager?.configDir ?? join(this.runtimeRoot(), 'codex', 'config'), 'bindings', inputKey(agent.id) + '.json')
+    const [claude, codex] = await Promise.all([this.readSettingsDocument(claudeFile), this.readSettingsDocument(codexFile)])
+    const history = conversationHistory(engine, grant, cwd, { claude, codex })
+    return { ...history, saved: history.rebuild ? {} : codex }
+  }
+
   private async readSettingsDocument(path: string): Promise<Record<string, unknown>> {
     try {
       const info = await lstat(path)
@@ -910,7 +985,10 @@ export class ClaudeCodeService extends TypertRemoteService {
   async permissionView(agent: Agent): Promise<ClaudePermissionView> {
     const settings = await this.settingsGet()
     const presets = this.ctx.get('permissionPresets') as PermissionPresetService | undefined
-    const source = settings.permissionSelector ?? 'plugin'
+    const preset = this.ctx.sessionProjections.stateOf(agent.session, 'agentPreset')
+    const engine = conversationEngine(preset, agent.model?.current())
+    const switched = this.config.routing.stateOf(agent.session).crossed
+    const source = engine === 'claude' && (preset === 'codex' || switched) ? 'native' : settings.permissionSelector ?? 'plugin'
     const events = agent.session.snapshotEvents()
     const chosen = events.map(readClaudePermission).findLast(value => value !== undefined)
     const hostPreset = presets?.current(agent.session) ?? 'custom'
@@ -919,11 +997,12 @@ export class ClaudeCodeService extends TypertRemoteService {
     const sandbox = permissions?.sandbox ?? spec?.sandbox ?? 'read-only'
     const approval = permissions?.approval ?? spec?.approval ?? 'ask'
     const selected = chosen?.mode ?? settings.permissionMode ?? 'acceptEdits'
-    const mode = source === 'plugin' ? selected : CLAUDE_MODE_BY_SANDBOX[sandbox as keyof typeof CLAUDE_MODE_BY_SANDBOX]
+    const nativeMode = sandbox === 'danger-full-access' && (approval !== 'never' || hostPreset === 'auto')
+      ? 'default' : CLAUDE_MODE_BY_SANDBOX[sandbox as keyof typeof CLAUDE_MODE_BY_SANDBOX]
+    const mode = source === 'plugin' ? selected : nativeMode
     if (!mode) throw new Error('当前 Host 权限无法映射到 Claude；请先选择明确的权限预设。')
-    const preset = (this.ctx.get('sessionProjections') as { stateOf(session: unknown, key: string): unknown }).stateOf(agent.session, 'agentPreset')
-    const route = preset === 'claude' || preset === 'codex' ? this.assistantRoutes.approved(preset, agent.model?.current()) : undefined
-    return { active: preset === 'claude', source, mode, ...(route ? { assistant: { engine: route.engine, group: route.group, model: route.model } } : {}), hostPreset, hostSandbox: sandbox, hostApproval: approval,
+    const route = engine && this.assistantRoutes.approved(engine, agent.model?.current())
+    return { active: engine === 'claude', source, mode, ...(route ? { assistant: { engine: route.engine, group: route.group, model: route.model } } : {}), hostPreset, hostSandbox: sandbox, hostApproval: approval,
       ...(this.owner(agent).turn?.view.running && this.owner(agent).turn?.view.permission ? { runningMode: this.owner(agent).turn!.view.permission!.mode } : {}),
       nativeOptions: presets ? presets.names.map(value => presets.optionOf(value)) : [],
     }
@@ -1053,7 +1132,12 @@ export class ClaudeCodeService extends TypertRemoteService {
         }
         turn.view.permission = await this.permissionView(agent)
         const store = new ClaudeSessionBindings(runtime.configDir)
-        const { binding, recovery } = await store.load(agent.id, cwd)
+        const history = execution.scope ? undefined : await this.history(agent, 'claude', grant, cwd)
+        const { binding, recovery } = await store.load(agent.id, cwd, history?.rebuild)
+        if (grant && history) {
+          binding.owner = grant.owner
+          binding.generation = history.generation
+        }
         if (binding.grant && binding.grant !== grant?.routeId && !grant?.legacyGrants.has(binding.grant)) throw new AssistantError('ASSISTANT_HISTORY')
         if (grant && !binding.grant && binding.initialized) throw new AssistantError('ASSISTANT_HISTORY')
         if (grant) binding.grant = grant.routeId
@@ -1699,6 +1783,7 @@ export class ClaudeCodeService extends TypertRemoteService {
     if (!CLAUDE_PERMISSION_MODES.includes(mode)) throw new Error('Claude 权限模式无效。')
     const query = this.owner(agent).turn?.query
     if (!query) throw new Error('当前没有可更新权限的 Claude 会话。')
+    if (this.owner(agent).turn?.view.provider.startsWith('zerowall-ai-cloud-')) throw new AssistantError('ASSISTANT_BUSY')
     await query.setPermissionMode(mode as Parameters<Query['setPermissionMode']>[0])
     return this.cliStateFor(agent)
   }
@@ -1723,7 +1808,7 @@ export class ClaudeCodeService extends TypertRemoteService {
   }
   @Remote
   async stop(agent: Agent): Promise<void> {
-    this.codexRuns.get(agent.id)?.abort()
+    this.codexRuns.get(agent.id)?.abort({ kind: 'user' })
     for (const engine of ['claude', 'codex'] as const) this.activeChildren.get(agent.id + ':' + engine)?.abort()
     const owner = this.owner(agent)
     owner.preparing?.abort()
@@ -1752,7 +1837,8 @@ class ManagedSubagentProvider implements SubagentProvider {
 
 export interface ClaudeRuntimeConfig { runtimeRoot?: string; version?: string; codexVersion?: string; codexStartupMs?: number; registry?: string; autoInstall?: boolean }
 export const Config = schema.object({ runtimeRoot: schema.string(), version: schema.string().default(CLAUDE_CODE_VERSION), codexVersion: schema.string().default(CODEX_VERSION), codexStartupMs: schema.number().min(1000).max(300000).default(45000), registry: schema.string().default('https://registry.npmmirror.com'), autoInstall: schema.boolean().default(true) })
-export function apply(ctx: Context, config: ClaudeRuntimeConfig = {}): void {
-  ctx.use(ClaudeCodeService, config)
+export async function apply(ctx: Context, config: ClaudeRuntimeConfig = {}): Promise<void> {
+  const routing = await ctx.sessionProjections.register(assistantSelection)
+  ctx.use(ClaudeCodeService, { ...config, routing })
 }
 export default { name, inject, Config, apply }

@@ -1,10 +1,20 @@
 /** Composer submission vocabulary shared by the input and settings domains. */
 
 import type { BusyEnterBehavior } from '../../submission-settings.ts'
+import type { ModelSelection } from '@deepseek-ai/dsh-agent/types'
 import type { SessionFace } from '@deepseek-ai/dsh-api-session-controller/client'
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
+    /**
+     * Resolve the read-only header label for a preset with more than one execution engine.
+     * @mode bail
+     * @param preset - Recorded Session preset.
+     * @param selection - Actual step selection, excluding deferred choices in the composer.
+     * @returns A roster id for display only, or undefined to keep the recorded name.
+     */
+    'conversation/preset-label'(preset: string, selection: ModelSelection | null | undefined): string | undefined
+
     /**
      * Check readiness before ordinary sends without replacing the Session's model controls.
      * The check receives no draft data. A localized reason keeps the draft and its attachments in the editor.

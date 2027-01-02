@@ -710,6 +710,40 @@ describe('ui-model-selection dual entry', () => {
     } finally { await b.ctx.fiber.dispose() }
   })
 
+  it('previews a queued model without replacing the active selection or writing a profile default', async () => {
+    const b = await bench()
+    const { projection: values } = b.mint('managed')
+    const current = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }
+    const queued = { provider: 'external', model: 'deepseek-v4-flash' }
+    try {
+      const select = vi.fn(async (next: ModelSelection) => {
+        values.apply('test-next-model', { next }, SessionSeq(2))
+        return { ok: true as const, value: undefined }
+      })
+      b.ctx.on('conversation/model-filter', (preset, session) => preset === 'managed'
+        ? Object.assign(() => true, { select, preview: session.projections.faceOf('test-next-model') })
+        : undefined)
+      values.apply('agentPreset', 'managed', SessionSeq(1))
+      values.apply('modelSelection', { next: current, lastUsed: current }, SessionSeq(1))
+      const directory = b.ctx.modelDirectories.directoryFor(sid('managed'))
+      await directory.load()
+      await directory.select(queued)
+      expect(directory.store.getSnapshot().current).toEqual(queued)
+      expect(values.get('modelSelection')).toEqual({ next: current, lastUsed: current })
+      expect(select).toHaveBeenCalledOnce()
+      expect(b.calls.select).toBe(0)
+      values.apply('test-next-model', { next: null }, SessionSeq(3))
+      await vi.waitFor(() => { expect(directory.store.getSnapshot().current).toEqual(current) })
+      values.apply('agentPreset', 'standard', SessionSeq(4))
+      await Promise.resolve()
+      const standard = directory.store.getSnapshot()
+      values.apply('test-next-model', { next: queued }, SessionSeq(5))
+      await Promise.resolve()
+      expect(directory.store.getSnapshot()).toBe(standard)
+      expect(standard.current).toEqual(current)
+    } finally { await b.ctx.fiber.dispose() }
+  })
+
   it('keeps a missing saved model visible and never selects a route outside the preset', async () => {
     const b = await bench()
     const { projection: presets } = b.mint('managed')

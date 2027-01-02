@@ -35,7 +35,7 @@
 .list h3, .list h4 { margin: 0; font-size: 14px; font-weight: 500; }
 .list h4 { font-size: 13px; }
 .list ul { list-style: none; padding: 0; margin: 0; }
-.release { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--dsw-alias-border-l2); }
+.release { margin-top: 10px; padding-top: 10px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
 .list p { margin: 4px 0; white-space: pre-wrap; }
 .list span, .list small { color: var(--dsw-alias-label-secondary); font-size: 13px; }
 .list progress { width: 100%; }

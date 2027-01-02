@@ -964,7 +964,7 @@ importers:
         specifier: ^8.18.1
         version: 8.18.1
       '@zerowall/dsh-bundle-science':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/science
       app-builder-lib:
         specifier: 26.17.0
@@ -1339,43 +1339,43 @@ importers:
         specifier: 1.12.5
         version: 1.12.5(5a0478f39a3789b87e6194484d577368)
       '@zerowall/dsh-bundle-science':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/science
       '@zerowall/dsh-claude-coderun':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/plugins/dsh-claude-coderun
       '@zerowall/dsh-imagecreate':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/plugins/dsh-imagecreate
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/plugins/dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-brand-ui':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/plugins/dsh-plugin-brand-ui
       '@zerowall/dsh-plugin-environment':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/plugins/dsh-plugin-environment
       '@zerowall/dsh-plugin-mcp':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/plugins/dsh-plugin-mcp
       '@zerowall/dsh-plugin-mineru':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/plugins/dsh-plugin-mineru
       '@zerowall/dsh-plugin-python':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/plugins/dsh-plugin-python
       '@zerowall/dsh-plugin-skills':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/plugins/dsh-plugin-skills
       '@zerowall/dsh-zotero':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/plugins/dsh-zotero
       '@zerowall/integrity-runtime':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/plugins/integrity-runtime
       '@zerowall/research-store':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../../distribution/plugins/research-store
       dsh-better-sidebar:
         specifier: 0.37.0
@@ -1976,7 +1976,7 @@ importers:
         specifier: 0.4.1-alpha.1
         version: link:../../../packages/workspace/workspace
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-ai-cloud
       esbuild:
         specifier: 0.27.7
@@ -2142,10 +2142,10 @@ importers:
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-environment
       esbuild:
         specifier: 0.27.7
@@ -2465,7 +2465,7 @@ importers:
         specifier: 0.4.1-alpha.1
         version: link:../../../packages/workspace/workspace
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-ai-cloud
       esbuild:
         specifier: 0.27.7
@@ -2492,7 +2492,7 @@ importers:
         specifier: 2.2.0
         version: 2.2.0
       '@zerowall/research-store':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../research-store
       lucide-react:
         specifier: ^0.468.0
@@ -2646,13 +2646,13 @@ importers:
         specifier: 0.4.1-alpha.1
         version: link:../../../packages/workspace/workspace
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-environment
       '@zerowall/dsh-plugin-python':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-python
       dsh-better-sidebar:
         specifier: 0.37.0
@@ -2722,10 +2722,10 @@ importers:
         specifier: 0.4.1-alpha.1
         version: link:../../../packages/typert/protocol
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-environment
       esbuild:
         specifier: 0.27.7
@@ -2746,10 +2746,10 @@ importers:
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
       '@zerowall/integrity-runtime':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../integrity-runtime
       '@zerowall/research-store':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../research-store
       pend:
         specifier: 1.2.0
@@ -2900,7 +2900,7 @@ importers:
         specifier: 0.4.1-alpha.1
         version: link:../../../packages/workspace/workspace
       '@zerowall/dsh-plugin-environment':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-environment
       esbuild:
         specifier: 0.27.7
@@ -3087,7 +3087,7 @@ importers:
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@zerowall/dsh-plugin-python':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-python
       esbuild:
         specifier: 0.27.7
@@ -3322,10 +3322,10 @@ importers:
         specifier: ^4.1.8
         version: 4.1.11(vitest@4.1.11)
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
-        specifier: 0.3.2
+        specifier: 0.3.3
         version: link:../dsh-plugin-environment
       anser:
         specifier: ^2.3.5
@@ -3736,40 +3736,40 @@ importers:
         specifier: '>=1.12.5'
         version: 1.12.5(5a0478f39a3789b87e6194484d577368)
       '@zerowall/dsh-claude-coderun':
-        specifier: '>=0.3.2'
+        specifier: '>=0.3.3'
         version: link:../plugins/dsh-claude-coderun
       '@zerowall/dsh-imagecreate':
-        specifier: '>=0.3.2'
+        specifier: '>=0.3.3'
         version: link:../plugins/dsh-imagecreate
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: '>=0.3.2'
+        specifier: '>=0.3.3'
         version: link:../plugins/dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-brand-ui':
-        specifier: '>=0.3.2'
+        specifier: '>=0.3.3'
         version: link:../plugins/dsh-plugin-brand-ui
       '@zerowall/dsh-plugin-environment':
-        specifier: '>=0.3.2'
+        specifier: '>=0.3.3'
         version: link:../plugins/dsh-plugin-environment
       '@zerowall/dsh-plugin-mcp':
-        specifier: '>=0.3.2'
+        specifier: '>=0.3.3'
         version: link:../plugins/dsh-plugin-mcp
       '@zerowall/dsh-plugin-mineru':
-        specifier: '>=0.3.2'
+        specifier: '>=0.3.3'
         version: link:../plugins/dsh-plugin-mineru
       '@zerowall/dsh-plugin-python':
-        specifier: '>=0.3.2'
+        specifier: '>=0.3.3'
         version: link:../plugins/dsh-plugin-python
       '@zerowall/dsh-plugin-skills':
-        specifier: '>=0.3.2'
+        specifier: '>=0.3.3'
         version: link:../plugins/dsh-plugin-skills
       '@zerowall/dsh-zotero':
-        specifier: '>=0.3.2'
+        specifier: '>=0.3.3'
         version: link:../plugins/dsh-zotero
       '@zerowall/integrity-runtime':
-        specifier: '>=0.3.2'
+        specifier: '>=0.3.3'
         version: link:../plugins/integrity-runtime
       '@zerowall/research-store':
-        specifier: '>=0.3.2'
+        specifier: '>=0.3.3'
         version: link:../plugins/research-store
       dsh-better-sidebar:
         specifier: '>=0.37.0'

@@ -1,3 +1,4 @@
+import { conversationEngine } from '../shared/assistant-model.js'
 import { createElement, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Context } from '@deepseek-ai/cordis'
@@ -118,7 +119,7 @@ export function registerClaudeStats(ctx: Context): void {
         installed.get(kind)?.dispose()
         const Native = base.component as ComponentType<StatsProps>
         const Wrapper = (props: StatsProps) => {
-          const preset = props.useProjection('agentPreset')
+          const preset = conversationEngine(props.useProjection('agentPreset'), props.useProjection('modelSelection')?.next)
           const metrics = props.useProjection('zerowallClaudeMetrics')
           const mode = props.usePerformanceUsage(value => value)
           const stats = (props.useProjection as (key: string) => { toolMs?: number } | undefined)('sessionStats')

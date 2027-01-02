@@ -4,7 +4,7 @@
 
 ## 摘要
 
-ZeroWallScience 复用 DSH 内置 CPython 3.12.14 和 uv 0.13.7。首次启动在后台准备哈希锁定的科学计算、MCP 和 OCR 依赖；扩展 wheel 与 OCR 模型使用下载方式，不内置于 Desktop。设置页显示 Python 与 OCR 状态、进度和重试入口；应用启动和普通 PPT 编辑不等待网络。
+ZeroWallScience 复用 DSH 内置 CPython 3.12.14 和 uv 0.13.7。首次启动在后台准备哈希锁定的科学计算、MCP 和 OCR 依赖；扩展 wheel 与 OCR 模型使用下载方式，不内置于 Desktop。设置页分别显示 Python 环境与 OCR 资源状态。已知总大小时会显示 OCR 下载进度，准备失败后可重试。应用启动和普通 PPT 编辑不等待网络。
 
 首次启动以及内置解释器或核心锁更新时，后台会准备新环境。核心依赖包含 `python-docx`、`python-pptx`、`openpyxl` 和 `XlsxWriter`。准备过程按新核心版本解析用户加装的软件包，验证成功后切换环境。解析或安装失败时保留原环境文件和当前指针。可选 Skill 主题和已发布的科研能力在选中时准备各自的环境。
 

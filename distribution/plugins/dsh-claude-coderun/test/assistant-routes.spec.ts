@@ -77,6 +77,23 @@ describe('assistant approvals on this device', () => {
     await restored.clear()
     expect((await create().panel()).choices.every(item => !item.approved)).toBe(true)
   })
+
+  it('persists multiple group approvals while keeping one explicit delegation default', async () => {
+    const { routes, create, claude, view, state } = await fixture()
+    const other = view.choices.find(row => row.engine === 'claude' && row.id !== claude.id)!
+    await routes.authorize('claude', claude.id)
+    await expect(routes.require('claude', false, other)).rejects.toMatchObject({ code: 'ASSISTANT_CHANGED' })
+    await routes.authorize('claude', other.id, true)
+    const restored = create()
+    expect((await restored.panel()).choices.filter(row => row.authorized).map(row => row.id)).toEqual([claude.id, other.id])
+    expect(await restored.require('claude', false, other)).toMatchObject({ routeId: other.routeId })
+    expect(await restored.require('claude', true)).toMatchObject({ routeId: claude.routeId })
+    await expect(restored.require('claude', true, other)).rejects.toMatchObject({ code: 'ASSISTANT_CHANGED' })
+    state.current.groups![0]!.rateMultiplier = 3
+    await expect(restored.require('claude', false, other)).rejects.toMatchObject({ code: 'ASSISTANT_CHANGED' })
+    await restored.authorize('claude', '')
+    expect((await create().panel()).choices.some(row => row.authorized)).toBe(false)
+  })
   it('only shares a native history binding across models of one authorized route', async () => {
     const { routes, state, codex } = await fixture()
     const current = state.current.models[1]!

@@ -752,7 +752,7 @@ describe('desktop main startup', () => {
     const modal = harness.windows[0]!
     const owned = { sender: modal.webContents, senderFrame: modal.webContents.mainFrame }
     harness.dialog.showMessageBox.mockImplementationOnce(async (options: import('../src/update-dialog.ts').UpdateDialogOptions) => {
-      options.keepOpenAction!.run()
+      await options.keepOpenAction!.run()
       return { response: 2 }
     })
     await harness.handlers.get(MANDATORY_IPC.action)!(owned, 'refresh')
@@ -793,7 +793,7 @@ describe('desktop main startup', () => {
     writeFileSync(path, '{broken')
     await readyForUpdate()
     harness.dialog.showMessageBox.mockImplementationOnce(async (options: import('../src/update-dialog.ts').UpdateDialogOptions) => {
-      options.keepOpenAction!.run()
+      await options.keepOpenAction!.run()
       return { response: 2 }
     })
     await invoke(DESKTOP_IPC.updatesOpen, 'app')
@@ -1009,11 +1009,14 @@ describe('desktop main startup', () => {
     const zh = locale === 'zh-CN'
     expect(harness.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({
       type: 'info', title: zh ? '关于 ZeroWall Science' : 'About ZeroWall Science', message: 'ZeroWall Science',
-      detail: zh ? '版本 1.0.0\n\n科研工作台：AI 对话、文献整理、科学工具和自动化工作流。'
-        : 'Version 1.0.0\n\nA research workspace for AI conversations, literature, scientific tools and automated workflows.',
+      detail: zh ? '科研工作台：AI 对话、文献整理、科学工具和自动化工作流。'
+        : 'A research workspace for AI conversations, literature, scientific tools and automated workflows.',
+      about: { version: zh ? '版本 1.0.0' : 'Version 1.0.0', copied: zh ? '已复制版本号' : 'Version copied',
+        copyFailed: zh ? '复制失败，请重试' : 'Could not copy. Try again.' },
       buttons: [zh ? '检查更新…' : 'Check for Updates…', zh ? '官方网站' : 'Official website',
-        zh ? '使用文档' : 'Documentation', zh ? '关闭' : 'Close'], cancelId: 3,
+        zh ? '使用文档' : 'Documentation', zh ? 'GitHub 源代码' : 'GitHub source', zh ? '复制版本' : 'Copy version'], cancelId: -1,
     }))
+    expect(harness.openExternal).toHaveBeenLastCalledWith('https://github.com/ccfwwm/zerowallscience')
     // A dialog that cannot open is logged, not surfaced as an unhandled rejection.
     harness.dialog.showMessageBox.mockRejectedValueOnce(new Error('overlay unavailable'))
     ;(about!.click as () => void)()

@@ -87,6 +87,38 @@ describe('Grouped model menu motion and focus', () => {
     expect(select).toHaveBeenLastCalledWith({ provider: models[0]!.providerId, model: modelId, reasoningEffort: 'high' })
   })
 
+  it('identifies the active and next assistants, rate, history cost, and group access entry', async () => {
+    const catalog = new GroupCatalogStore()
+    const provider = 'zerowall-ai-cloud-2-messages'
+    const model = 'claude-sonnet'
+    const current = { provider, model }
+    const previous = { provider: 'zerowall-ai-cloud-1-responses', model: 'gpt-model' }
+    catalog.update({ status: 'signedIn', balanceFreshness: 'current', lowBalance: false,
+      groups: [{ groupId: '2', groupName: 'Lab', rateMultiplier: 0.8 }],
+      models: [{ groupName: 'Lab', groupId: '2', modelId: model, providerId: provider, baseUrl: 'https://example.org' }],
+    })
+    const state: ReturnType<Props['directory']['getSnapshot']> = {
+      current, routable: true, groups: [{ id: provider, name: 'Lab', models: [{ id: model, name: model }] }],
+      failures: [], status: 'ready', pending: null, error: null,
+    }
+    const directory: Props['directory'] = { subscribe: () => () => {}, getSnapshot: () => state, update: () => {}, set: () => {} }
+    const openAssistants = vi.fn()
+    const read = (key: string) => key === 'agentPreset' ? 'codex' : key === 'modelSelection' ? { lastUsed: previous } : { running: true }
+    await act(async () => root!.render(<ConversationModelSelect available directory={directory} catalog={catalog}
+      load={() => {}} resolveText={() => ''} useProjection={read as never} openAssistants={openAssistants}
+      select={async () => ({ ok: true, value: undefined })} t={key => key} />))
+    const trigger = container.querySelector('button')!
+    expect(trigger.title).toContain('nextTurn · claude')
+    expect(trigger.title).toContain('0.8×')
+    await act(async () => trigger.click())
+    const dialog = document.querySelector('[role=dialog]')!
+    expect(dialog.textContent).toContain('currentTurn · codex')
+    expect(dialog.textContent).toContain('nextTurn · claude')
+    expect(dialog.textContent).toContain('transfer')
+    await act(async () => [...dialog.querySelectorAll('button')].find(button => button.textContent === 'manageGroups')!.click())
+    expect(openAssistants).toHaveBeenCalledOnce()
+  })
+
   it('keeps the picker and account actions available while loading and when a preset has no matches', async () => {
     const state: ReturnType<Props['directory']['getSnapshot']> = {
       current: null, routable: null, groups: [], failures: [], status: 'idle', pending: null, error: null,

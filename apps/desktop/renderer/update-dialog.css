@@ -30,12 +30,64 @@ button:disabled { opacity: 0.5; cursor: default; }
 .identity { display: flex; align-items: center; gap: 16px; }
 #website { display: block; margin-top: 16px; color: var(--dsw-alias-link); font-size: 13px; line-height: 20px; text-align: center; }
 #product-logo { width: 56px; height: 56px; object-fit: contain; }
-body.about main { width: min(620px, calc(100vw - 32px)); padding: 28px; }
-body.about h1 { font-size: 24px; line-height: 32px; }
-body.about #detail { color: var(--dsw-alias-label-secondary); }
-body.about #actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); position: static; }
-body.about #actions button { text-align: left; }
-@media (max-width: 420px) { body.about main { padding: 20px; } body.about #actions { grid-template-columns: 1fr; } }
+body.about {
+  --dsw-alias-brand-primary: #076967;
+}
+body.about[data-ds-dark-theme] {
+  --dsw-alias-brand-primary: #7cdacf;
+}
+body.about main {
+  width: min(490px, calc(100vw - 32px));
+  padding: 26px;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, transparent), transparent 52%), var(--dsw-alias-bg-layer-1);
+  box-shadow: 0 16px 48px var(--dsw-alias-bg-mask-1), inset 0 0 0 1px var(--dsw-alias-border-l2);
+}
+body.about .identity { min-width: 0; gap: 14px; }
+body.about #product-logo { width: 52px; height: 52px; }
+body.about h1 { font-size: 22px; line-height: 30px; letter-spacing: -.02em; }
+body.about #detail { color: var(--dsw-alias-label-secondary); line-height: 1.65; }
+body.about #version, body.about #actions button, body.about .copy-version {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+body.about #version {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  color: var(--dsw-alias-brand-primary);
+  font-size: 12px;
+}
+body.about .copy-version {
+  padding: 2px 0;
+  min-height: 26px;
+  background: transparent;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+body.about svg { width: 17px; height: 17px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+body.about svg.github { fill: currentColor; stroke: none; }
+body.about .copy-version svg { width: 14px; height: 14px; }
+body.about #actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; position: static; background: transparent; }
+body.about #actions button { padding: 8px 6px; font-size: 13px; min-height: 38px; overflow-wrap: anywhere; }
+body.about #actions .primary {
+  grid-column: 1 / -1;
+  margin-bottom: 6px;
+  min-height: 42px;
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-label-primary-inverted);
+  font-size: 14px;
+}
+@media (hover: hover) {
+  body.about #actions .primary:hover { filter: brightness(1.08); }
+  body.about .copy-version:hover { color: var(--dsw-alias-brand-primary); }
+}
+@media (max-width: 440px) {
+  body.about main { padding: 20px; }
+  body.about h1 { font-size: 18px; line-height: 24px; }
+  body.about #product-logo { width: 40px; height: 40px; }
+  body.about #actions { grid-template-columns: minmax(0, 1fr); }
+}
 body.update-dialog { opacity: 0; transition: opacity 150ms ease; }
 body.update-dialog.visible { opacity: 1; }
 @starting-style { body.update-dialog.visible { opacity: 0; } }

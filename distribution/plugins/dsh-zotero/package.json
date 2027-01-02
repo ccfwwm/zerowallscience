@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-zotero",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Zotero plugin for DeepSeek Harness: search and read papers in conversation, audit the literature trail, and browse the literature panel for citations and approved writes.",
   "keywords": [
     "zotero",
@@ -142,8 +142,8 @@
     "@deepseek-ai/dsh-user-questions": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-util-values": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-util-workspace-path": ">=0.4.1-alpha.1",
-    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.2",
-    "@zerowall/dsh-plugin-environment": ">=0.3.2"
+    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.3",
+    "@zerowall/dsh-plugin-environment": ">=0.3.3"
   },
   "dependencies": {
     "@deepseek-ai/cosmokit": ">=1.11.1-alpha.1",
@@ -249,8 +249,8 @@
     "zustand": "~4.5.7",
     "@deepseek-ai/dsh-tool-testkit": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-tool-registry-native": "0.4.1-alpha.1",
-    "@zerowall/dsh-plugin-ai-cloud": "0.3.2",
-    "@zerowall/dsh-plugin-environment": "0.3.2"
+    "@zerowall/dsh-plugin-ai-cloud": "0.3.3",
+    "@zerowall/dsh-plugin-environment": "0.3.3"
   },
   "overrides": {
     "@deepseek-ai/dsh-agent": "0.4.1-alpha.1",

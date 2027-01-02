@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-plugin-skills",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Curated scientific skills, imports and shared enablement management.",
   "repository": {
     "type": "git",
@@ -157,7 +157,7 @@
     "@deepseek-ai/dsh-util-values": ">=0.4.1-alpha.1"
   },
   "peerDependencies": {
-    "@zerowall/dsh-plugin-python": ">=0.3.2",
+    "@zerowall/dsh-plugin-python": ">=0.3.3",
     "@deepseek-ai/dsh-office-kit": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-error": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-skill": ">=0.4.1-alpha.1",
@@ -170,7 +170,7 @@
     "@deepseek-ai/dsh-user-questions": ">=0.4.1-alpha.1"
   },
   "devDependencies": {
-    "@zerowall/dsh-plugin-python": "0.3.2",
+    "@zerowall/dsh-plugin-python": "0.3.3",
     "@deepseek-ai/dsh-office-kit": "0.4.1-alpha.1",
     "typescript": "6.0.3",
     "vitest": "^4.1.10",

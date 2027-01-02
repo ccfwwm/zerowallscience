@@ -1315,6 +1315,19 @@ describe('AI Cloud account client', () => {
     })
   })
 
+  it('offers only supported, available payment methods without inventing missing channels', async () => {
+    const secrets = new MemorySecrets()
+    const baseUrl = 'https://code.aicodeme.xyz'
+    secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({
+      baseUrl, email: 'saved@example.com', accessToken: 'session-token', models: [], groupIds: [],
+    }))
+    const methods = { alipay: { available: false, single_min: 500 }, wxpay_direct: { available: true, single_min: 20 }, stripe: { single_min: 50 } }
+    const responses = [{ methods }, {}]
+    const client = new AiCloudClient({ secrets, bases: [baseUrl], fetch: async () => json({ data: responses.shift() }) })
+    await expect(client.checkoutInfo()).resolves.toMatchObject({ paymentTypes: ['wxpay_direct'], minimumAmount: 20 })
+    await expect(client.checkoutInfo()).resolves.toMatchObject({ paymentTypes: [] })
+  })
+
   it('accepts the live create-order envelope and nested order lists', async () => {
     const secrets = new MemorySecrets()
     secrets.values.set('zerowall.ai-cloud.session', JSON.stringify({
@@ -1396,4 +1409,44 @@ it('checks mixed catalogs on restart with existing credentials and ignores disab
   expect((await restarted.groupCatalog()).routes.map(row => row.providerId)).toEqual(catalog.models.map(row => row.providerId))
   expect(fetcher).toHaveBeenCalledTimes(3)
   expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true)
+})
+
+it('reserves usage and pricing for the active account without returning credentials to the renderer', async () => {
+  const secrets = new MemorySecrets()
+  const client = new AiCloudClient({ secrets, deferSync: true, fetch: async () =>
+    json({ access_token: 'private-access-token', user: { id: 124 } }) })
+  const account = await client.login({ email: 'user@example.test', password: 'fixture' })
+  await expect(client.projectLogin('usage')).rejects.toThrow('DESKTOP_BROWSER_REQUIRED')
+  const sink = { issue: vi.fn(async () => {}), reset: vi.fn() }
+  const dispose = client.bindDesktopPages(sink)
+  const first = await client.projectLogin('usage')
+  const second = await client.projectLogin('pricing')
+  expect(first.url).toBe(account.gatewayBaseUrl + '/usage')
+  expect(second.url).toBe(account.gatewayBaseUrl + '/model-plaza?embedded=1')
+  expect(first.proof).not.toBe(second.proof)
+  expect(JSON.stringify([first, second])).not.toContain('private-access-token')
+  expect(sink.issue).toHaveBeenCalledWith({ url: first.url, id: first.proof, token: 'private-access-token', userId: 124 })
+  await client.logout()
+  expect(sink.reset).toHaveBeenCalledOnce()
+  await expect(client.projectLogin('usage')).rejects.toThrow()
+  expect(sink.issue).toHaveBeenCalledTimes(2)
+  dispose()
+  expect(sink.reset).toHaveBeenCalledTimes(2)
+})
+
+it('rejects a queued account page after a login change', async () => {
+  const client = new AiCloudClient({ secrets: new MemorySecrets(), deferSync: true,
+    fetch: async () => json({ access_token: 'server-token', user: { id: 314 } }) })
+  await client.login({ email: 'user@example.test', password: 'fixture' })
+  let finish!: () => void
+  const issue = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
+  const reset = vi.fn()
+  const dispose = client.bindDesktopPages({ issue, reset })
+  const opening = client.projectLogin('pricing')
+  await vi.waitFor(() => expect(issue).toHaveBeenCalledOnce())
+  await client.relogin()
+  finish()
+  await expect(opening).rejects.toThrow('ACCOUNT_STATE_CHANGED')
+  expect(reset).toHaveBeenCalledOnce()
+  dispose()
 })

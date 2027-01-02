@@ -115,21 +115,49 @@ export function PythonEnvironmentPanel({ t, api }: PropsLocale<typeof NS> & { ap
   const visibleVersions = catalog?.versions.filter(version => matchesFuzzy(version, versionQuery)) ?? []
   const changes = plan?.changes.filter(row => info?.packages.find(pkg => pkg.name.toLowerCase() === row.name.toLowerCase())?.version !== row.to.replace(/^.*==/u, '')) ?? []
   const phase = status?.phase
-  const ocrError = ocr?.phase !== 'failed' ? undefined : ocr.code === 'OCR_DOWNLOAD_FAILED' ? t('ocrDownloadFailed') : ocr.code === 'OCR_MODEL_INTEGRITY' ? t('ocrIntegrityFailed') : ocr.code === 'OCR_CANCELLED' ? t('ocrCancelled') : t('ocrStorageFailed')
+  function preparationLabel(stage: McpEnvironmentStatus['phase'] = 'idle') {
+    if (stage === 'installing') return t('busy')
+    return t(stage)
+  }
+  function ocrFailure(code?: string) {
+    if (code === 'OCR_DOWNLOAD_FAILED') return t('ocrDownloadFailed')
+    if (code === 'OCR_MODEL_INTEGRITY') return t('ocrIntegrityFailed')
+    if (code === 'OCR_CANCELLED') return t('ocrCancelled')
+    return t('ocrStorageFailed')
+  }
   return <section className={css.panel} aria-label={t('title')}>
-    <header className={css.heading}><div><h2>{t('title')}</h2><p className={css.subtitle}>{t('description')}</p></div><button disabled={busy} onClick={() => void perform()}>{t('refresh')}</button></header>
-    <p role="status">{busy ? t('busy') : phase === 'ready' ? t('ready') : phase === 'failed' ? t('failed') : phase === 'downloading' ? t('downloading') : phase === 'verifying' ? t('verifying') : phase === 'installing' ? t('busy') : t('idle')}</p>
+    <header className={css.heading}>
+      <div><h2>{t('title')}</h2><p className={css.subtitle}>{t('description')}</p></div>
+      <button disabled={busy} onClick={() => void perform()}>{t('refresh')}</button>
+    </header>
+    <div className={css.summary}>
+      <p className={css.state} data-phase={phase} role="status">{busy ? t('busy') : preparationLabel(phase)}</p>
+      <div className={css.metric}><span>{t('version')}</span><strong>{info?.version ?? '—'}</strong></div>
+      <div className={css.metric}><span>{t('managerVersion')}</span><strong>{info?.uvVersion ?? '—'}</strong></div>
+      <div className={css.metric}><span>{t('packages')}</span><strong>{info?.packageCount ?? '—'}</strong></div>
+    </div>
     {status?.message && <p role="alert" className={css.warning}>{status.message}</p>}
     {feedback && <p role="status" className={css.feedback}>{feedback}</p>}
-    {(phase === 'failed' || ocr?.phase === 'failed') && <button disabled={busy} onClick={() => void perform(() => request('install_runtime'))}>{t('retry')}</button>}
-    {ocr && <section className={css.card}><h3>{t('ocr')}</h3><p role="status">{ocr.phase === 'ready' ? t('ready') : ocr.phase === 'failed' ? t('failed') : ocr.phase === 'downloading' ? t('downloading') : ocr.phase === 'verifying' ? t('verifying') : t('idle')}{ocr.totalBytes > 0 && ` · ${(ocr.receivedBytes / 1048576).toFixed(1)} / ${(ocr.totalBytes / 1048576).toFixed(1)} MiB`}</p>{ocrError && <p role="alert" className={css.warning}>{ocrError}</p>}<p>{t('ocrMirror')}</p></section>}
-    <div className={css.summary}><div className={css.metric}><span>{t('managerVersion')}</span><strong>{info?.uvVersion ?? '—'}</strong></div><div className={css.metric}><span>{t('version')}</span><strong>{info?.version ?? '—'}</strong></div><div className={css.metric}><span>{t('packages')}</span><strong>{info?.packageCount ?? '—'}</strong></div></div>
+    {(phase === 'failed' || ocr?.phase === 'failed') && <button className={css.primary} disabled={busy} onClick={() => void perform(() => request('install_runtime'))}>{t('retry')}</button>}
+    {ocr && <section className={css.card}>
+      <div className={css.heading}>
+        <h3>{t('ocr')}</h3>
+        <span className={css.state} data-phase={ocr.phase} role="status">
+          {preparationLabel(ocr.phase)}
+          {ocr.totalBytes > 0 && ` · ${(ocr.receivedBytes / 1048576).toFixed(1)} / ${(ocr.totalBytes / 1048576).toFixed(1)} MiB`}
+        </span>
+      </div>
+      {ocr.phase === 'downloading' && ocr.totalBytes > 0 &&
+        <progress aria-label={t('ocr')} max={ocr.totalBytes} value={ocr.receivedBytes} />}
+      {ocr.phase === 'failed' && <p role="alert" className={css.warning}>{ocrFailure(ocr.code)}</p>}
+      {ocr.phase !== 'ready' && <p>{t('ocrMirror')}</p>}
+    </section>}
     <section className={css.card}><h3>{t('executable')}</h3><p className={css.pathBox}>{info?.executable ?? '—'}</p><div className={css.actions}><button disabled={busy || !info?.runtimeRoot} onClick={() => void perform(async () => { await api.revealPath?.(info!.runtimeRoot!) })}>{t('folder')}</button><button disabled={busy || phase !== 'ready'} onClick={() => void perform(() => request('diagnose'))}>{t('diagnose')}</button><button disabled={busy || phase !== 'ready'} onClick={() => void perform(() => request('rollback'))}>{t('rollback')}</button></div></section>
     <section className={css.card}><h3>{t('packages')}</h3><input className={css.searchInput} aria-label={t('search')} placeholder={t('search')} value={query} onChange={event => setQuery(event.target.value)} /><div className={css.list}>{installed.length === 0 ? <p role="status">{t('noMatches')}</p> : installed.map(row => <div className={css.row} key={row.name}><strong>{row.name}</strong><span>{row.version}</span></div>)}</div></section>
     <section className={css.card}><h3>{t('custom')}</h3><p>{t('customNote')}</p>
       <div className={css.toolbar}><input aria-label={t('spec')} placeholder={t('searchPlaceholder')} value={spec} onChange={event => { ++searchEpoch.current; setSearching(false); setSearched(false); setSpec(event.target.value); setPlan(undefined); setCatalog(undefined); setMatches([]); setSearchError('') }} onKeyDown={event => { if (event.key === 'Enter' && spec.trim().length >= 2) { event.preventDefault(); void lookup() } }} />
         <button disabled={busy || searching || spec.trim().length < 2} onClick={() => void lookup()}>{searching ? t('searching') : t('searchCatalog')}</button>
-        <button disabled={busy || searching || !spec.trim() || phase !== 'ready'} onClick={() => void perform(preview)}>{t('preview')}</button>
+        <button className={css.primary} disabled={busy || searching || !spec.trim() || phase !== 'ready'} onClick={() => void perform(preview)}>{t('preview')}</button>
       </div>
       {searchError && <p role="alert" className={css.warning}>{searchError}</p>}
       {matches.length > 0 && <div className={css.results} aria-label={t('searchResults')}>{matches.map(row => <button key={row.name} disabled={searching} onClick={() => void lookup(row.name)}>{row.name}</button>)}</div>}
@@ -138,11 +166,11 @@ export function PythonEnvironmentPanel({ t, api }: PropsLocale<typeof NS> & { ap
         <input aria-label={t('filterVersions')} placeholder={t('filterVersions')} value={versionQuery} onChange={event => setVersionQuery(event.target.value)} />
         <select aria-label={t('chooseVersion')} value={spec.includes('==') ? spec.split('==')[1] : ''} onChange={event => { ++searchEpoch.current; setSpec(catalog.name + '==' + event.target.value); setPlan(undefined) }}><option value="" disabled>{t('chooseVersion')}</option>{visibleVersions.map(version => <option value={version} key={version}>{version}</option>)}</select>
       </div><small>{t('versionSource')}</small></div>}
-      {plan && <div className={css.plan}><h4>{t('plannedChanges', { count: changes.length })}</h4><div className={css.list}>{changes.map(row => <div className={css.row} key={row.name}><strong>{row.name}</strong><span>{row.to.replace(/^.*==/u, '')}</span></div>)}</div><button disabled={busy || phase !== 'ready'} onClick={() => void perform(async () => {
+      {plan && <div className={css.plan}><h4>{t('plannedChanges', { count: changes.length })}</h4><div className={css.list}>{changes.map(row => <div className={css.row} key={row.name}><strong>{row.name}</strong><span>{row.to.replace(/^.*==/u, '')}</span></div>)}</div><button className={css.primary} disabled={busy || phase !== 'ready'} onClick={() => void perform(async () => {
         setPlan(undefined)
         await call({ action: 'apply_sync', planId: plan.planId, requestId: crypto.randomUUID(), confirm: true })
       })}>{t('apply')}</button></div>}
     </section>
-    <section className={css.card}><h3>{t('mirror')}</h3><label>{t('mirrorPreset')}<select aria-label={t('mirrorPreset')} value={packageIndexes.some(row => row.indexUrl === mirror) ? mirror : ''} onChange={event => { if (event.target.value) setMirror(event.target.value) }}><option value="">{t('customMirror')}</option>{packageIndexes.map(row => <option key={row.id} value={row.indexUrl}>{row.label}</option>)}</select></label><div className={css.toolbar}><input aria-label={t('mirror')} value={mirror} onChange={event => setMirror(event.target.value)} /><button disabled={busy || !mirror.trim()} onClick={() => void perform(async () => { setPlan(undefined); await call({ action: 'configure', mirrorUrl: mirror, requestId: crypto.randomUUID(), confirm: true }); if (alive.current) setFeedback(t('saved')) })}>{t('save')}</button></div></section>
+    <section className={css.card}><h3>{t('mirror')}</h3><label>{t('mirrorPreset')}<select aria-label={t('mirrorPreset')} value={packageIndexes.some(row => row.indexUrl === mirror) ? mirror : ''} onChange={event => { if (event.target.value) setMirror(event.target.value) }}><option value="">{t('customMirror')}</option>{packageIndexes.map(row => <option key={row.id} value={row.indexUrl}>{row.label}</option>)}</select></label><div className={css.toolbar}><input aria-label={t('mirror')} value={mirror} onChange={event => setMirror(event.target.value)} /><button className={css.primary} disabled={busy || !mirror.trim()} onClick={() => void perform(async () => { setPlan(undefined); await call({ action: 'configure', mirrorUrl: mirror, requestId: crypto.randomUUID(), confirm: true }); if (alive.current) setFeedback(t('saved')) })}>{t('save')}</button></div></section>
   </section>
 }

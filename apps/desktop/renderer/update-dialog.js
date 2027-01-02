@@ -12,7 +12,7 @@ document.getElementById('close').addEventListener('click', () => { respond(view.
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && view !== undefined) { event.preventDefault(); respond(view.cancelId) }
   if (event.key !== 'Tab') return
-  const controls = [...document.querySelectorAll('button:not(:disabled), a[href], details:not([hidden]) > summary, details[open]:not([hidden]) > pre')]
+  const controls = [...document.querySelectorAll('button:not(:disabled), a[href]:not([hidden]), details:not([hidden]) > summary, details[open]:not([hidden]) > pre')]
   if (controls.length === 0) { event.preventDefault(); return }
   const current = controls.indexOf(document.activeElement)
   const next = current < 0 ? (event.shiftKey ? controls.length - 1 : 0)
@@ -27,9 +27,13 @@ function render(state) {
     return
   }
   if (view !== undefined && state.revision <= view.revision) return
+  const version = document.getElementById('version')
+  const copied = state.about?.didCopy
   responding = false
   view = state
-  document.body.classList.toggle('about', state.presentation === 'about')
+  document.body.classList.toggle('about', !!state.about)
+  document.getElementById('website').hidden = !!state.about
+  version.replaceChildren()
   document.getElementById('product-logo').hidden = false
   document.documentElement.lang = state.locale
   document.title = state.title
@@ -50,13 +54,29 @@ function render(state) {
     button.disabled = state.busyButton !== undefined
     if (state.busyButton === index) button.setAttribute('aria-busy', 'true')
     button.className = index === 0 ? 'primary' : 'secondary'
+    if (state.about) {
+      const icon = document.getElementById('about-icons').content.children[index]
+      if (icon) button.prepend(icon.cloneNode(true))
+      if (index === state.buttons.length - 1) {
+        button.className = 'copy-version'
+        button.setAttribute('aria-label', label)
+        button.replaceChildren(document.createTextNode(state.about.version), button.firstChild)
+        button.addEventListener('click', () => { button.focus(); respond(index) })
+        const feedback = document.createElement('span')
+        feedback.setAttribute('role', 'status')
+        if (copied !== undefined) feedback.textContent = copied ? state.about.copied : state.about.copyFailed
+        version.append(button, feedback)
+        continue
+      }
+    }
     button.addEventListener('click', () => { respond(index) })
     document.getElementById('actions').append(button)
   }
   document.querySelector('main').hidden = false
   document.getElementById('dialog').scrollTop = 0
   document.body.classList.add('visible')
-  document.getElementById('dialog').focus()
+  if (copied !== undefined) version.querySelector('button').focus()
+  else document.getElementById('dialog').focus()
 }
 let received = false
 const unsubscribe = api.subscribe(state => { received = true; render(state) })

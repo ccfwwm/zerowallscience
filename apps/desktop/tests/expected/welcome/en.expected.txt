@@ -1,5 +1,6 @@
 ZeroWall Science
 ZeroWall Science
 ZeroWall Science
+Chat with AI, organize papers and run research tools in one workspace.
 Sign in to AI Cloud from the sidebar after entering the workspace.
 Open AI Cloud workspace

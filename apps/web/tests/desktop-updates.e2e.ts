@@ -18,13 +18,13 @@ type FixtureWindow = Window & typeof globalThis & { updateFixture: CarrierFixtur
 
 describe('web e2e: update center', () => {
   it.each(['zh-CN', 'en-US'])('navigates, prepares, and applies components in %s', async (locale) => {
-    const scaffold = await launchWebScaffold({})
+    const scaffold = await launchWebScaffold({ extraOverlayPath: fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)) })
     try {
       const browser = await chromium.launch()
       try {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale })
         await page.addInitScript(() => {
-          let current: DesktopUpdatePresentation = { phase: 'idle', configured: true, checkedAt: '2026-11-14T00:00:00Z',
+          let current: DesktopUpdatePresentation = { phase: 'idle', installedVersion: '9.3.4', configured: true, checkedAt: '2026-11-14T00:00:00Z',
             hostRuntime: { phase: 'idle', activeVersion: '9.1.4' } }
           const listeners = new Set<(state: DesktopUpdatePresentation) => void>()
           const fixture: CarrierFixture = {
@@ -59,19 +59,26 @@ describe('web e2e: update center', () => {
           const publish = (state: DesktopUpdatePresentation) => page.evaluate((value) => {
             (window as FixtureWindow).updateFixture.publish(value)
           }, state)
-          await publish({ phase: 'idle', configured: true, checkedAt: '2026-11-14T00:00:00Z',
+          await publish({ phase: 'idle', installedVersion: '9.3.4', configured: true, checkedAt: '2026-11-14T00:00:00Z',
             hostRuntime: { phase: 'available', activeVersion: '9.1.4', candidateVersion: '9.1.5' } })
-          const indicator = page.getByRole('button', { name: zh ? '有更新 · 1' : 'Updates · 1', exact: true })
+          const indicator = page.getByRole('button', { name: zh ? 'v9.3.4 · 有更新' : 'v9.3.4 · Update', exact: true })
           await indicator.waitFor()
           const geometry = await indicator.boundingBox()
           expect(geometry!.y).toBeGreaterThan(650)
           expect(geometry!.width).toBeGreaterThan(65)
           await page.screenshot({ path: join(evidence, 'sidebar.png') })
+          const prompt = page.getByRole('dialog')
+          await prompt.getByRole('button', { name: zh ? '稍后更新' : 'Remind me later', exact: true }).click()
           await indicator.click()
-          const overview = page.getByRole('region', { name: zh ? '更新概览' : 'Update overview' })
+          const overview = page.getByRole('region', { name: zh ? 'ZeroWall Science 软件更新' : 'ZeroWall Science software update' })
           await overview.waitFor()
           expect(await page.evaluate(() => (window as FixtureWindow).updateFixture.opens)).toBe(0)
-          const prepare = overview.getByRole('button', { name: zh ? '一键更新' : 'Update all', exact: true })
+          await overview.getByText(zh ? '主程序已是最新版本' : 'The app is up to date').waitFor()
+          await overview.getByRole('group', { name: zh ? '更新概览' : 'Update overview' }).getByText(/Host Runtime/u).waitFor()
+          expect(await page.getByRole('link', { name: 'GitHub', exact: true }).getAttribute('href')).toBe('https://github.com/ccfwwm/zerowallscience')
+          const runtime = page.getByRole('article', { name: 'Host Runtime' })
+          await runtime.getByRole('button', { name: zh ? '更新' : 'Update', exact: true }).waitFor()
+          const prepare = page.getByRole('button', { name: zh ? '全部更新（1）' : 'Update all (1)', exact: true })
           await prepare.waitFor()
           expect(await prepare.isEnabled()).toBe(true)
           for (const scheme of ['light', 'dark'] as const) {
@@ -83,7 +90,8 @@ describe('web e2e: update center', () => {
           expect(await overview.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
           await page.setViewportSize({ width: 1280, height: 800 })
           await prepare.click()
-          const restart = overview.getByRole('button', { name: zh ? '重启并应用' : 'Restart and apply', exact: true })
+          await prompt.getByRole('button', { name: zh ? '稍后重启' : 'Restart later', exact: true }).click()
+          const restart = runtime.getByRole('button', { name: zh ? '重启并应用' : 'Restart and apply', exact: true })
           await restart.waitFor()
           expect(await page.evaluate(() => (window as FixtureWindow).updateFixture.stages)).toBe(1)
           expect(await page.evaluate(() => (window as FixtureWindow).updateFixture.restarts)).toBe(0)

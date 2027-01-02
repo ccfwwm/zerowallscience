@@ -14,7 +14,9 @@ Sign-in, registration and password recovery share a dialog after first-run notic
 
 Settings → Sync and data explains device storage and shows balance and catalog status. Links to environment, tools and update controls depend on installed modules. Opening this page does not start a sync.
 
-AI Cloud has four tabs. Overview separates sign-in from the last confirmed balance. Models and groups lists routes and rates, with a link to assistant settings. Usage and orders links to platform usage and shows top-ups and orders. Closing the page leaves active payment polling running. Nodes and sync shows the last check and most recent successful update for each group. Public probes measure connectivity only.
+Cloud account and recharge has four tabs. Overview shows sign-in status and the last confirmed balance. The wallet shortcut opens Recharge and orders directly without placing an order. Choose a payment method and amount, then create an order to display its payment information. Closing the page leaves active payment polling running. Models and groups lists routes and rates, with a link to assistant settings. Nodes and sync shows the last check and most recent successful update for each group. Public probes measure connectivity only.
+
+Usage and model pricing open in the conversation sidebar. Desktop reuses the active account through an isolated browser guest. Web requires the sidebar browser and a valid website session when the site requires authentication. Settings → CellGemma compute manages cloud billing authorization, outstanding charges and spending alerts for the selected account.
 
 Retry failed groups requests the current group and key lists and only refreshes catalogs for failed groups. It creates no keys, orders or payments. If a key is missing, check access on the platform before running a full sync. Unverified routes remain visible and cannot be selected until refreshed. Account sync leaves local conversations, drafts and project files on this device.
 

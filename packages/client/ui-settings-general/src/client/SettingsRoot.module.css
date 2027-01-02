@@ -142,7 +142,7 @@
 .nav,
 .navTitle {
   background: var(--dsw-specific-sidebar-fill);
-  border-inline-end: 1px solid var(--dsw-alias-border-l2);
+  border-inline-end: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .search {
@@ -154,7 +154,7 @@
   padding-inline: 10px;
   height: 36px;
   color: var(--dsw-alias-label-secondary);
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-1);
 }

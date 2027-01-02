@@ -192,6 +192,7 @@ export function apply(ctx: ClientContext): void {
     }
 
     const labelInjected = (): AgentPresetLabelInjected => ({
+      displayPreset: (preset, selection) => scope.bail('conversation/preset-label', preset, selection),
       hooks: { agentPresets: controller.store },
       load: () => controller.load(),
       readLabel: async (sessionId) => {

@@ -7,12 +7,12 @@ import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
-import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionBinding, SessionFace } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { ModelCatalogDirectory, type ModelCatalogState } from './catalog.ts'
-import { ModelDirectory } from './directory.ts'
+import { ModelDirectory, type ModelFilter } from './directory.ts'
 import { pickerGroups } from './provider-order.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -24,9 +24,10 @@ declare module '@deepseek-ai/cordis' {
      * Restrict the Session model menu and /model to routes supported by the current preset.
      * @mode bail
      * @param preset - Current agentPreset projection, possibly absent during startup.
+     * @param session - Session that owns this directory.
      * @returns The first applicable provider and model predicate, or undefined for the full catalog.
      */
-    'conversation/model-filter'(preset: unknown): ((provider: string, model: string) => boolean) | undefined
+    'conversation/model-filter'(preset: unknown, session: SessionFace): ModelFilter | undefined
   }
 }
 
@@ -119,7 +120,7 @@ export class ModelDirectoryResolver extends Service {
       (name, attributes) => this.ctx.get('productAnalytics')?.track(name, attributes),
       {
         preset: binding.session.projections.faceOf('agentPreset'),
-        filter: preset => this.ctx.bail('conversation/model-filter', preset),
+        filter: preset => this.ctx.bail('conversation/model-filter', preset, binding.session),
         unavailable: () => this.ctx.locale.bind('model')('error.unavailable'),
       },
     )

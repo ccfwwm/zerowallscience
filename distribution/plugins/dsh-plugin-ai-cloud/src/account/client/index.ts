@@ -1,4 +1,8 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { closeTopModal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { ComputeSettings } from './ComputeSettings.js'
+import type { ComputePreferences } from '../shared/compute.js'
+import { gatewayPlatformUrl } from './platform.js'
 import { ProjectMenu } from './ProjectMenu.js'
 import { ProjectTab, projectCards, type ProjectSource } from './ProjectTab.js'
 import { createElement } from 'react'
@@ -31,7 +35,7 @@ declare module '@deepseek-ai/cordis' {
 
 type AccountRemote = import('@deepseek-ai/dsh-typert-protocol').TypertClientRemote['zerowallAccount']
 
-export const inject = ['slots', 'locale', 'remote', 'connection', 'sidebarRight', 'remote:zerowallAccount', 'remote:models']
+export const inject = ['slots', 'locale', 'remote', 'connection', 'sidebarRight', 'sidebarRightTabs', 'remote:zerowallAccount', 'remote:models']
 type DocsSidebar = { openTab: (kind: string, options?: { params?: { url: string } }) => void }
 
 export function apply(ctx: ClientContext): void {
@@ -62,15 +66,44 @@ export function apply(ctx: ClientContext): void {
   type Launch = { url: string; proof: string; expiresAt?: number }
   let resetBrowser: (() => void) | undefined
   let browserRevision = 0
+  let privatePage: ((url: string, id: string) => void) | undefined
+  let revealConversation: (() => void) | undefined
+  ctx.inject(['layout'], scope => {
+    const layout = scope.get('layout') as { selectPanel(panel: null): void }
+    revealConversation = () => layout.selectPanel(null)
+    scope.effect(() => () => { revealConversation = undefined })
+  })
+  const openPage = async (page: 'usage' | 'pricing') => {
+    const sidebar = ctx.get('sidebarRight') as DocsSidebar & { mounted: { getSnapshot(): string | undefined } }
+    if (!ctx.get('sidebarRightTabs')?.get('browser')) throw new Error('NO_BROWSER')
+    if (!sidebar.mounted.getSnapshot()) revealConversation?.()
+    const owner = sidebar.mounted.getSnapshot()
+    if (!owner) throw new Error('NO_BROWSER')
+    const account = surface.getSnapshot().account
+    const origin = gatewayPlatformUrl(account?.gatewayBaseUrl)
+    if (!origin || account?.status !== 'signedIn') throw new Error('ACCOUNT_STATE_CHANGED')
+    const url = origin + (page === 'usage' ? '/usage' : '/model-plaza?embedded=1')
+    const open = privatePage
+    if (open) {
+      const revision = surface.identityRevision
+      const launch = unwrapRemoteResult<Launch>('zerowall.account.projectLogin', await requireAccountRemote().projectLogin(page))
+      if (revision !== surface.identityRevision || open !== privatePage || launch.url !== url ||
+        owner !== sidebar.mounted.getSnapshot()) throw new Error('ACCOUNT_STATE_CHANGED')
+      open(url, launch.proof)
+    } else sidebar.openTab('browser', { params: { url } })
+    closeTopModal(document)
+  }
   ctx.inject(['desktopBrowserLogin', 'sidebarRightTabs'], scope => {
     const browser = scope.get('desktopBrowserLogin') as {
       open: (url: string, proof: string, source?: ProjectSource['actions'], renewal?: { expiresAt: number; issue: () => Promise<Launch> }) => void
+      openPrivate?: (url: string, id: string) => void
       registerRestore?: (url: string, kind: string) => () => void
       reset: () => void
     }
     let disposed = false
+    privatePage = browser.openPrivate
     resetBrowser = () => { ++browserRevision; browser.reset() }
-    scope.effect(() => () => { disposed = true; browser.reset(); resetBrowser = undefined })
+    scope.effect(() => () => { disposed = true; browser.reset(); resetBrowser = undefined; privatePage = undefined })
     const openProject = async (project: string, source?: ProjectSource) => {
       surface.update('projectFailed', false)
       const revision = surface.identityRevision
@@ -368,7 +401,8 @@ export function apply(ctx: ClientContext): void {
             return () => { for (const dispose of off) dispose(); clear(); guarded.delete(binding) }
           })
         }
-        return { catalog, nodes, openSync: () => surface.open('sync'), available, directory: directory.store, t: modelText, resolveText: (text: Parameters<typeof scope.locale.resolveText>[0]) => scope.locale.resolveText(text),
+        return { catalog, nodes, openAssistants: () => { ctx.emit('settings/open-section', 'zerowall-assistants') },
+          openSync: () => surface.open('sync'), available, directory: directory.store, t: modelText, resolveText: (text: Parameters<typeof scope.locale.resolveText>[0]) => scope.locale.resolveText(text),
           load: () => { if (available) void directory.load().catch((_error) => { /* The directory publishes the failure. */ }) },
           refresh: async () => {
             if (!available) return
@@ -394,7 +428,7 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
     name: 'sidebar.footer.action', id: 'zerowall-ai-cloud', order: -20, locale: NS,
     inject: (): Omit<Actions, 'useSurface' | 'useCatalog'> & { hooks: { surface: AccountSurface; catalog: GroupCatalogStore } } => ({
-      surface, openSettings, openDocs, openAssistants: () => { ctx.emit('settings/open-section', 'zerowall-assistants') },
+      surface, openSettings, openDocs, openPage, openAssistants: () => { ctx.emit('settings/open-section', 'zerowall-assistants') },
       probeGateways: nodes.probe, automaticPrompt: true, managed: true, hooks: { surface, catalog },
       getAccount: () => current(!started),
       catalog,
@@ -419,7 +453,6 @@ export function apply(ctx: ClientContext): void {
       },
       discoverModels: sync,
       checkoutInfo: async () => unwrapRemoteResult('zerowall.account.checkoutInfo', await requireAccountRemote().checkoutInfo()),
-      computeSettings: async (input) => unwrapRemoteResult('zerowall.account.computeSettings', await requireAccountRemote().computeSettings(input)),
       listOrders: async () => unwrapRemoteResult('zerowall.account.listOrders', await requireAccountRemote().listOrders()),
       createOrder: async (amount: number, paymentType: string) => unwrapRemoteResult('zerowall.account.createOrder', await requireAccountRemote().createOrder({ amount, paymentType })),
       getOrder: async (orderId: number) => unwrapRemoteResult('zerowall.account.getOrder', await requireAccountRemote().getOrder({ orderId })),
@@ -435,6 +468,13 @@ export function apply(ctx: ClientContext): void {
     name: 'conversation.hero.starters', priority: -20, locale: NS, inject: () => ({ openDocs }),
   }, ZeroWallStarters))
   ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'zerowall-account', order: 20, locale: NS, label: () => t('account.settingsNav'), inject: () => ({ surface }) }, AccountSection))
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section', id: 'zerowall-cellgemma', order: 32, locale: NS, label: () => t('account.compute'),
+    inject: () => ({
+      hooks: { surface }, openSettings,
+      settings: async (input?: ComputePreferences) => unwrapRemoteResult<ComputePreferences>('zerowall.account.computeSettings', await requireAccountRemote().computeSettings(input)),
+    }),
+  }, ComputeSettings))
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section', id: 'zerowall-sync', order: 85, locale: NS, label: () => t('account.syncSettings'),
     inject: () => ({

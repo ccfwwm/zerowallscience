@@ -190,7 +190,8 @@ export async function sdkInput(agent: Agent, request: GenerateOptions, binding: 
   const fresh = users.filter(message => !binding.submitted.includes(inputKey(message)))
   const content: Exclude<SDKUserMessage['message']['content'], string> = []
   if (!binding.initialized) {
-    content.push({ type: 'text', text: claudePromptFromRequest(request) })
+    // Both runners receive the current system instructions through their dedicated field.
+    content.push({ type: 'text', text: claudePromptFromRequest({ messages: request.messages.filter(message => message.role !== 'system') }) })
     // Preserve referenced historical attachments as well as current ones at migration.
     for (const message of users) content.push(...await imageContent(agent, message.content.filter(block => block.type === 'image' || block.type === 'file'), signal) as typeof content)
   } else if (fresh.length) {

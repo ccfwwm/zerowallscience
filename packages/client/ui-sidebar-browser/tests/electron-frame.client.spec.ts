@@ -57,20 +57,22 @@ it('renews a shared account partition without reloading editors and stops after 
   }
 })
 
-it('keeps the login header out of tab history and releases the guest on account change', async () => {
+it.each(['remote', 'private'])('keeps %s credentials out of history and releases the guest on account change', async (mode) => {
   const launches = new DesktopLaunches()
   const proof = 'a'.repeat(43) + '.' + 'b'.repeat(43)
-  const address = 'https://example.test/api/callback'
-  const target = launches.prepare(address, proof)
-  const element: WebviewElement = Object.assign(document.createElement('div'), {
+  const id = 'z'.repeat(43)
+  const address = mode === 'private' ? 'https://example.test/usage?embedded=1' : 'https://example.test/api/callback'
+  const target = mode === 'private' ? launches.preparePrivate(address, id) : launches.prepare(address, proof)
+  expect(target).not.toContain(id)
+  const element = Object.assign(document.createElement('div'), {
     loadURL: vi.fn(async () => {}), getURL: () => 'about:blank', getTitle: () => '',
     canGoBack: () => false, canGoForward: () => false, clearHistory: vi.fn(),
     goBack: vi.fn(), goForward: vi.fn(), reload: vi.fn(), isLoading: () => false,
   })
-  const bridge: DesktopBrowserBridge = {
+  const bridge = {
     acquire: vi.fn(async () => ({ lease: 'test' as DesktopBrowserLeaseId, partition: 'login' })),
     release: vi.fn(async () => {}), onOpenRequested: () => () => {},
-  }
+  } satisfies DesktopBrowserBridge
   const persist = vi.fn()
   const presentation = new ElectronWebviewPresentation({ mounted: () => { frame.attach() }, unmounted: () => { frame.detach() } })
   const frame = new ElectronWebViewImpl({ initial: undefined, persist, openRequested: vi.fn() },
@@ -84,8 +86,14 @@ it('keeps the login header out of tab history and releases the guest on account 
     frame.loadUrl({ kind: 'https', url: target, title: 'Preview' })
     await vi.waitFor(() => { expect(host.firstElementChild).toBe(element) })
     element.dispatchEvent(new Event('dom-ready'))
-    expect(bridge.acquire).toHaveBeenCalledWith(expect.stringMatching(/^workspace:desktop:/u))
-    expect(element.loadURL).toHaveBeenCalledExactlyOnceWith(address, { extraHeaders: 'X-Desktop-Handoff: ' + proof + '\r\n' })
+    if (mode === 'private') {
+      expect(bridge.acquire).toHaveBeenCalledWith(expect.stringMatching(/^workspace:desktop:/u), id)
+      expect(element.loadURL).toHaveBeenCalledExactlyOnceWith(address)
+      expect(JSON.stringify(persist.mock.calls)).not.toContain(id)
+    } else {
+      expect(bridge.acquire).toHaveBeenCalledWith(expect.stringMatching(/^workspace:desktop:/u))
+      expect(element.loadURL).toHaveBeenCalledExactlyOnceWith(address, { extraHeaders: 'X-Desktop-Handoff: ' + proof + '\r\n' })
+    }
     expect(JSON.stringify(persist.mock.calls)).not.toContain(proof)
     expect(launches.consume(target)).toBeUndefined()
     launches.reset()

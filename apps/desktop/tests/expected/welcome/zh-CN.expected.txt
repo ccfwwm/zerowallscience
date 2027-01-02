@@ -1,5 +1,6 @@
 ZeroWall Science
 ZeroWall Science
 ZeroWall Science
-进入工作区后，点击侧栏的 AI 云平台完成登录。
+在同一工作区与 AI 对话、整理文献、运行科研工具。
+进入后，在左下角「云账户与充值」登录。
 进入 AI 云工作区

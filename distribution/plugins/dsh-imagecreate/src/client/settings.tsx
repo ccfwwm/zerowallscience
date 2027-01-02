@@ -1,5 +1,6 @@
 /** Image-owned settings, with explicit saves that protect user choices from account sync. */
 import { useEffect, useRef, useState } from 'react'
+import { CircleUserRound, RefreshCw, Save } from 'lucide-react'
 import { Button, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AiCloudManagedModel } from '@zerowall/dsh-plugin-ai-cloud/account-types'
@@ -16,6 +17,11 @@ export interface ImageSettingsFace {
 }
 type Props = InjectFace<ImageSettingsFace> & PropsLocale<typeof NS> & { view?: string }
 const identity = (model: ImageModelSelection | AiCloudManagedModel) => JSON.stringify([model.providerId, model.groupId, model.modelId, 'profileId' in model ? model.profileId ?? '' : ''])
+
+function selectionKey(selection: ImageModelSelection | undefined) {
+  if (!selection) return ''
+  return JSON.stringify([identity(selection), selection.imageSize, selection.resolution, selection.aspectRatio])
+}
 
 /** Render the plugin's own model and protocol parameters without environment service controls. */
 export function ImageSettingsPanel({ load, refresh, save, notify, openAccount, t, view }: Props) {
@@ -60,6 +66,16 @@ export function ImageSettingsPanel({ load, refresh, save, notify, openAccount, t
   const signedOut = settings?.availability === 'signed-out'
   const stale = selected?.stale === true
   const editable = !!selected && !stale && !signedOut && !readFailed
+  const changed = settings && (selectionKey(selection) !== selectionKey(settings.selection) || quality !== settings.quality)
+  function status() {
+    if (!settings) return t('loading')
+    if (settings.availability === 'signed-out') return t('signedOut')
+    if (stale) return t('stale')
+    if (selection && !selected) return t('unavailable')
+    if (changed) return t('unsaved')
+    if (settings.availability !== 'ready') return t(settings.availability)
+    return t(settings.origin === 'user' ? 'userChoice' : 'automatic')
+  }
   const operation = async (action: () => Promise<void>, feedback: boolean) => {
     if (writing.current) return
     writing.current = true
@@ -72,14 +88,14 @@ export function ImageSettingsPanel({ load, refresh, save, notify, openAccount, t
   return <section className={css.root} aria-label={t('title')} aria-busy={busy}>
     <header className={css.header}>
       <div><h2>{t('title')}</h2><p>{t('description')}</p></div>
-      {openAccount && <Button onClick={openAccount}>{t('account')}</Button>}
+      {openAccount && <Button variant="outline" onClick={openAccount}><CircleUserRound size={16} aria-hidden="true" />{t('account')}</Button>}
     </header>
-    <div className={css.state} role="status" data-ready={editable}>
-      <strong>{t(!settings ? 'loading' : settings.availability === 'signed-out' ? 'signedOut' : stale ? 'stale' : settings.availability !== 'ready' ? settings.availability : settings.origin === 'user' ? 'userChoice' : 'automatic')}</strong>
-      {selected && !signedOut && <p>{selected.groupName} · {selected.modelId} · {t('protocol')} {selected.imageProtocol === 'gemini' ? 'Gemini generateContent' : 'OpenAI Images'}</p>}
-    </div>
-    {(failed || readFailed) && <p role="alert">{t('failed')}</p>}
-    <div className={css.fields}>
+    <div className={css.modelCard}>
+      <div className={css.state} role="status" data-ready={editable && !changed}>
+        {!readFailed && <strong>{status()}</strong>}
+        {selected && !signedOut && <p>{selected.groupName} · {t('protocol')} {selected.imageProtocol === 'gemini' ? 'Gemini generateContent' : 'OpenAI Images'}</p>}
+      </div>
+      {(failed || readFailed) && <p role="alert">{t('failed')}</p>}
     <label>{t('model')}<select value={selection ? identity(selection) : ''} disabled={busy || !settings || signedOut || readFailed} onChange={event => {
       const model = models.find(row => identity(row) === event.target.value)
       editSelection(model ? { providerId: model.providerId, groupId: model.groupId, modelId: model.modelId, ...('profileId' in model && typeof model.profileId === 'string' ? { profileId: model.profileId } : {}) } : undefined)
@@ -88,15 +104,18 @@ export function ImageSettingsPanel({ load, refresh, save, notify, openAccount, t
       {selection && !selected && <option value={identity(selection)} disabled>{selection.modelId} · {t('unavailable')}</option>}
       {groups.map(group => <optgroup key={group} label={models.find(model => model.groupId === group)!.groupName}>{models.filter(model => model.groupId === group).map(model => <option key={identity(model)} value={identity(model)} disabled={model.stale}>{model.modelId}{model.stale && ' · ' + t('stale')}{'profileId' in model ? ` · ${String(model.profileId)}` : ''}</option>)}</optgroup>)}
     </select></label>
-    {selection && (selected?.imageProtocol === 'gemini' ? <label>{t('imageSize')}<select value={savedTier} disabled={busy || !editable} onChange={event => editSelection({ ...selection, imageSize: event.target.value, resolution: '' })}>
-      <option value="">{t('default')}</option>{(selected.imageSizes?.length ? selected.imageSizes : ['512', '1K', '2K', '4K']).map(size => <option key={size}>{size}</option>)}
-    </select></label> : <label>{t('resolution')}<select value={selection.resolution ?? ''} disabled={busy || !editable} onChange={event => editSelection({ ...selection, resolution: event.target.value })}><option value="">{t('default')}</option>{resolutions.map(size => <option key={size}>{size}</option>)}</select></label>)}
-    {selection && <label>{t('aspectRatio')}<select value={selection.aspectRatio ?? ''} disabled={busy || !editable} onChange={event => editSelection({ ...selection, aspectRatio: event.target.value })}><option value="">{t('default')}</option>{selected?.aspectRatios?.map(size => <option key={size}>{size}</option>)}</select></label>}
-    {selected?.imageProtocol === 'gemini' ? <p>{t('geminiQuality')}</p> : <label>{t('quality')}<select value={quality} disabled={busy || !editable} onChange={event => { dirty.current = true; revision.current++; setQuality(event.target.value as ImageGenerationQuality) }}>{(['auto', 'low', 'medium', 'high', 'xhigh', 'max'] as const).map(value => <option key={value} value={value}>{t(value)}</option>)}</select></label>}
     </div>
+    {selection && <div className={css.fields}>
+      <h3>{t('parameters')}</h3>
+    {selected?.imageProtocol === 'gemini' ? <label>{t('imageSize')}<select value={savedTier} disabled={busy || !editable} onChange={event => editSelection({ ...selection, imageSize: event.target.value, resolution: '' })}>
+      <option value="">{t('default')}</option>{(selected.imageSizes?.length ? selected.imageSizes : ['512', '1K', '2K', '4K']).map(size => <option key={size}>{size}</option>)}
+    </select></label> : <label>{t('resolution')}<select value={selection.resolution ?? ''} disabled={busy || !editable} onChange={event => editSelection({ ...selection, resolution: event.target.value })}><option value="">{t('default')}</option>{resolutions.map(size => <option key={size}>{size}</option>)}</select></label>}
+    <label>{t('aspectRatio')}<select value={selection.aspectRatio ?? ''} disabled={busy || !editable} onChange={event => editSelection({ ...selection, aspectRatio: event.target.value })}><option value="">{t('default')}</option>{selected?.aspectRatios?.map(size => <option key={size}>{size}</option>)}</select></label>
+    {selected?.imageProtocol === 'gemini' ? <p>{t('geminiQuality')}</p> : <label>{t('quality')}<select value={quality} disabled={busy || !editable} onChange={event => { dirty.current = true; revision.current++; setQuality(event.target.value as ImageGenerationQuality) }}>{(['auto', 'low', 'medium', 'high', 'xhigh', 'max'] as const).map(value => <option key={value} value={value}>{t(value)}</option>)}</select></label>}
+    </div>}
     <div className={css.actions}>
-      <Button disabled={busy || signedOut} onClick={() => { void operation(async () => { await refresh(); const value = await load(); setModels(value.models); setSettings(value.settings); if (!dirty.current) { setSelection(value.settings.selection); setQuality(value.settings.quality) } }, false) }}>{t('refresh')}</Button>
-      <Button disabled={busy || !settings || !selection || !editable} onClick={() => { void operation(async () => { const next = await save({ selection, quality }); revision.current++; dirty.current = false; setSettings(next); setSelection(next.selection); setQuality(next.quality) }, true) }}>{t('save')}</Button>
+      <Button variant="outline" disabled={busy || signedOut} onClick={() => { void operation(async () => { await refresh(); const value = await load(); setModels(value.models); setSettings(value.settings); if (!dirty.current) { setSelection(value.settings.selection); setQuality(value.settings.quality) } }, false) }}><RefreshCw size={16} aria-hidden="true" />{t('refresh')}</Button>
+      <Button variant="primary" disabled={busy || !settings || !selection || !editable} onClick={() => { void operation(async () => { const next = await save({ selection, quality }); revision.current++; dirty.current = false; setSettings(next); setSelection(next.selection); setQuality(next.quality) }, true) }}><Save size={16} aria-hidden="true" />{t('save')}</Button>
     </div>
   </section>
 }

@@ -18,6 +18,20 @@
       },
       "versions": [
         {
+          "version": "0.3.3",
+          "publishTimestamp": 1798882693,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "releaseNotes": {
+            "en": "Switch assistants in one chat and find research topics in Skills.",
+            "zh": "同一会话支持切换助手，科研专题移入 Skills 管理。"
+          }
+        },
+        {
           "version": "0.3.2",
           "publishTimestamp": 1798830404,
           "source": {
@@ -81,6 +95,20 @@
         ]
       },
       "versions": [
+        {
+          "version": "0.3.3",
+          "publishTimestamp": 1798882693,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "releaseNotes": {
+            "en": "Open recharge from the sidebar, view usage and model prices in the workspace, and manage CellGemma in Settings.",
+            "zh": "从侧栏直接充值，在工作区查看费用与模型价格。CellGemma 配置移入设置。"
+          }
+        },
         {
           "version": "0.3.2",
           "publishTimestamp": 1798830404,
@@ -150,6 +178,20 @@
       },
       "versions": [
         {
+          "version": "0.3.3",
+          "publishTimestamp": 1798882693,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "releaseNotes": {
+            "en": "Align the plugin with the ZeroWall Science 0.3.3 bundle.",
+            "zh": "与 ZeroWall Science 0.3.3 插件组合同步发布。"
+          }
+        },
+        {
           "version": "0.3.2",
           "publishTimestamp": 1798830404,
           "source": {
@@ -200,6 +242,23 @@
         "zh": "使用 Claude Code 编程，保留会话恢复、权限、Skills 和 MCP 连接。"
       },
       "versions": [
+        {
+          "version": "0.3.3",
+          "publishTimestamp": 1798882693,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Switch between authorized Codex and Claude Code groups without losing the conversation. During a reply, your choice applies to the next message.",
+            "zh": "在已授权的 Codex 与 Claude Code 分组之间切换，保留对话。生成期间的选择从下一条消息生效。"
+          }
+        },
         {
           "version": "0.3.2",
           "publishTimestamp": 1798830404,
@@ -260,6 +319,24 @@
         "zh": "在对话中生成、编辑图片，并在工具结果中查看图片。"
       },
       "versions": [
+        {
+          "version": "0.3.3",
+          "publishTimestamp": 1798882693,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1",
+            "@zerowall/dsh-plugin-environment": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Reorganize image generation settings for narrow windows.",
+            "zh": "调整生图设置布局，适配窄窗口。"
+          }
+        },
         {
           "version": "0.3.2",
           "publishTimestamp": 1798830404,
@@ -324,6 +401,23 @@
       },
       "versions": [
         {
+          "version": "0.3.3",
+          "publishTimestamp": 1798882693,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Group environment settings by task and improve status feedback.",
+            "zh": "按任务整理环境配置，优化状态提示。"
+          }
+        },
+        {
           "version": "0.3.2",
           "publishTimestamp": 1798830404,
           "source": {
@@ -383,6 +477,26 @@
         "zh": "管理 MCP 服务器连接和凭据引用。"
       },
       "versions": [
+        {
+          "version": "0.3.3",
+          "publishTimestamp": 1798882693,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "dsh-better-sidebar": ">=0.37.0",
+            "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1",
+            "@zerowall/dsh-plugin-environment": ">=0.3.1",
+            "@zerowall/dsh-plugin-python": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Improve the layout of MCP server settings.",
+            "zh": "优化 MCP 服务设置布局。"
+          }
+        },
         {
           "version": "0.3.2",
           "publishTimestamp": 1798830404,
@@ -457,6 +571,23 @@
       },
       "versions": [
         {
+          "version": "0.3.3",
+          "publishTimestamp": 1798882693,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Align the plugin with the ZeroWall Science 0.3.3 bundle.",
+            "zh": "与 ZeroWall Science 0.3.3 插件组合同步发布。"
+          }
+        },
+        {
           "version": "0.3.2",
           "publishTimestamp": 1798830404,
           "source": {
@@ -528,6 +659,23 @@
       },
       "versions": [
         {
+          "version": "0.3.3",
+          "publishTimestamp": 1798882693,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-environment": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Improve the layout of Python environment settings.",
+            "zh": "优化 Python 环境设置布局。"
+          }
+        },
+        {
           "version": "0.3.2",
           "publishTimestamp": 1798830404,
           "source": {
@@ -587,6 +735,23 @@
         "zh": "管理科研工作流，自动补充 OCR，生成默认 10 条重点、内嵌证据的论文核验报告，支持 Word/PDF 导出。"
       },
       "versions": [
+        {
+          "version": "0.3.3",
+          "publishTimestamp": 1798882693,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-python": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Find research integrity and DeepMind science skills in Skills management.",
+            "zh": "在 Skills 管理中筛选科研诚信和 DeepMind 科学研究。"
+          }
+        },
         {
           "version": "0.3.2",
           "publishTimestamp": 1798830404,
@@ -666,6 +831,24 @@
         ]
       },
       "versions": [
+        {
+          "version": "0.3.3",
+          "publishTimestamp": 1798882693,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.4.1-alpha.1"
+          },
+          "requires": {
+            "@zerowall/dsh-plugin-ai-cloud": ">=0.3.1",
+            "@zerowall/dsh-plugin-environment": ">=0.3.1"
+          },
+          "releaseNotes": {
+            "en": "Align the plugin with the ZeroWall Science 0.3.3 bundle.",
+            "zh": "与 ZeroWall Science 0.3.3 插件组合同步发布。"
+          }
+        },
         {
           "version": "0.3.2",
           "publishTimestamp": 1798830404,

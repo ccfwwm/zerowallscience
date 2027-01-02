@@ -10,9 +10,11 @@ Choose an AI Cloud group for each assistant, resume chats and delegate independe
 
 ## Use
 
-Choose Claude Code or Codex, then select a compatible model and thinking level with the DSH model menu or `/model`. Confirm the AI Cloud group and rate on the first send. The selected model becomes the default for delegated tasks. Change that default or revoke access in Settings → Assistants and collaboration. Each assistant also has its own Settings page.
+Choose Claude Code or Codex, then select a model and reasoning level from the composer or `/model`. Approve groups in Settings → Assistants and collaboration. Each assistant keeps a separate delegation default. You can revoke all groups for an assistant. Signing out clears local approvals.
 
-You can switch chat models within the approved group without changing the delegation default. The account, gateway, provider and rate must still match. Start a new chat to change groups. A failed request never switches groups. If the selected model is unavailable or approval fails, the draft stays in the composer. Approval identifiers stay on this device. Signing out clears approvals.
+After the first turn, you can switch between approved groups and assistants on the same account and gateway. The menu shows the rate. A change during a run applies to the next new turn. Existing queued messages retain their selection. You can stop the current turn before sending. If a group needs approval or a model is unavailable, the composer keeps the draft. The app never switches groups on failure.
+
+Consecutive turns on one route reuse its native thread. Changing group or assistant starts a new native thread from the application history, including intervening replies, tool results and available attachments. This can increase input costs. Private reasoning and tool arguments are omitted. The current workspace and permission policy stay in effect. Check the original run if delivery is uncertain.
 
 See the [retained migration reference](migration-reference.md) for detailed workflows and historical platform requirements. The package manifest owns current dependency versions.
 

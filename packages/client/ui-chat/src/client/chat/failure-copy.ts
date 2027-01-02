@@ -32,6 +32,7 @@ export const FAILURE_RULES: ReadonlyMap<string, FailureRule> = new Map(Object.en
   STREAM_CLOSED: { cause: 'streamClosed', action: 'retry', diagnostic: false },
   RATE_LIMIT: { cause: 'rateLimit', action: 'retryAfterPause', diagnostic: true },
   SERVER: { cause: 'server', action: 'retryLater', diagnostic: true },
+  MODEL_REPETITION_LIMIT: { cause: 'repeatedOutput', action: 'resendOrChooseModel', diagnostic: false },
   EMPTY_RESPONSE: { cause: 'emptyResponse', action: 'retry', diagnostic: false },
   INVALID_TOOL_ARGUMENTS: { cause: 'invalidToolArguments', action: 'retry', diagnostic: true },
   MALFORMED_RESPONSE: { cause: 'unreadableResponse', action: 'resendOrCheckAddress', diagnostic: true },

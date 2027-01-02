@@ -77,7 +77,7 @@ export function AssistantSettings({ t, load, authorize, collaborate, prepareCode
           const choices = panel.choices.filter(row => row.engine === item)
           const saved = choices.find(row => row.approved)
           const current = choices.find(row => row.id === draft[item]) ?? saved ?? choices[0]
-          const authorized = !!saved && saved.routeId === current?.routeId
+          const authorized = current?.authorized ?? (!!saved && saved.routeId === current?.routeId)
           const authLabel = saved ? 'assistantSwitched' : 'assistantAuth'
           const saveLabel = authorized ? 'assistantSetDefault' : authLabel
           const name = t(item === 'claude' ? 'assistantClaude' : 'assistantCodex')
@@ -89,11 +89,11 @@ export function AssistantSettings({ t, load, authorize, collaborate, prepareCode
             {!current ? <p>{t('assistantMissing')}</p> : <>
               <select value={current.id} disabled={busy} aria-label={name} onChange={event => setDraft({ ...draft, [item]: event.currentTarget.value })}>
                 {choices.map(choice => <option key={choice.id} value={choice.id}>
-                  {choice.group} · {choice.model} · {choice.multiplier === undefined ? t('assistantUnknown') : choice.multiplier + '×'}{choice.approved ? ' ✓' : ''}
+                  {choice.group} · {choice.model} · {choice.multiplier === undefined ? t('assistantUnknown') : choice.multiplier + '×'}{choice.approved ? ' ✓' : choice.authorized ? ' +' : ''}
                 </option>)}
               </select>
               <div className={css.actions}>
-                {!current.approved && <button type="button" className={css.primary} disabled={busy} onClick={() => void update(() => authorize(item, current.id))}>
+                {!current.approved && <button type="button" className={css.primary} disabled={busy} onClick={() => void update(() => saved && !authorized ? authorize(item, current.id, true) : authorize(item, current.id))}>
                   {t(saveLabel)}</button>}
                 {saved && <button type="button" disabled={busy} onClick={() => void update(() => authorize(item, ''))}>{t('assistantRevoke')}</button>}
               </div>

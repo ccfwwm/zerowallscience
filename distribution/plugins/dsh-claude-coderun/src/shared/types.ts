@@ -224,6 +224,7 @@ export interface ClaudeTranscript {
 }
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
+    'plugin:zerowall-assistant/selection': AssistantTarget
     'plugin:zerowall-codex/usage': { main: boolean; id: string; group: string; model: string; usage: import('@deepseek-ai/dsh-llm').TokenUsage }
     'plugin:zerowall-claude/turn': { turn: number; step: number }
     'plugin:zerowall-claude/transcript': ClaudeTranscript
@@ -232,6 +233,12 @@ declare module '@deepseek-ai/dsh-session/types' {
 }
 /** Public routing choices contain no credentials, account names, or endpoint URLs. */
 export type AssistantEngine = 'claude' | 'codex'
+
+export interface AssistantTarget { provider: string; model: string; reasoningEffort?: string }
+
+declare module '@deepseek-ai/dsh-session-projection/types' {
+  interface SessionProjectionMap { zerowallAssistant: { next: AssistantTarget | null; running: boolean } }
+}
 
 export interface AssistantChoice {
   id: string
@@ -243,7 +250,10 @@ export interface AssistantChoice {
   model: string
   multiplier?: number
   engine: AssistantEngine
+  /** Exact collaboration default. */
   approved: boolean
+  /** The selected group can be used in the main conversation. */
+  authorized?: boolean
 }
 
 export interface AssistantPanel {
@@ -261,7 +271,7 @@ export interface AssistantPanel {
 
 export interface AssistantActions {
   load(): Promise<AssistantPanel>
-  authorize(engine: AssistantEngine, choice: string): Promise<AssistantPanel>
+  authorize(engine: AssistantEngine, choice: string, additional?: boolean): Promise<AssistantPanel>
   collaborate(enabled: boolean): Promise<AssistantPanel>
   prepareCodex(rollback: boolean): Promise<AssistantPanel>
 }

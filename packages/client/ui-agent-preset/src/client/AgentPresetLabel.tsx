@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import type { ModelSelection } from '@deepseek-ai/dsh-agent/types'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { IconAgentPresetOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -24,6 +25,8 @@ export interface AgentPresetLabelInjected {
   }
   /** Read the roster, so the label can show a name rather than an id. */
   load: () => Promise<void>
+  /** Present a supported engine name while the Session retains its original preset. */
+  displayPreset: (preset: string, selection: ModelSelection | null | undefined) => string | undefined
   /** Read display metadata for one Session's recorded preset. */
   readLabel: (sessionId: SessionId) => Promise<PresetDisplaySource | null>
 }
@@ -40,14 +43,16 @@ export type AgentPresetLabelProps =
  * @returns the label, or null when the session records no preset or its composer still offers the choice.
  */
 export function AgentPresetLabel({
-  sessionId, useSessions, useAgentPresets, load, readLabel, t,
+  sessionId, useSessions, useAgentPresets, load, readLabel, displayPreset, t,
 }: AgentPresetLabelProps) {
-  const preset = useSessions((state) => {
+  const recorded = useSessions((state) => {
     const values = state.byId[sessionId]?.projectionValues
     if (typeof values?.agentPreset !== 'string') return undefined
     // The composer chip names a started Session's preset while it can still change.
     return values.sessionListMetadata?.blank === false && values.agentPresetSelectable === true ? undefined : values.agentPreset
   })
+  const selection = useSessions(state => state.byId[sessionId]?.projectionValues?.modelSelection?.next)
+  const preset = recorded === undefined ? undefined : displayPreset(recorded, selection) ?? recorded
   const roster = useAgentPresets(state => state)
   const metadata = preset === undefined ? undefined : presetMetadata(roster, preset)
   const [sessionLabel, setSessionLabel] = useState<{
@@ -62,7 +67,7 @@ export function AgentPresetLabel({
   }, [preset, load, roster.status])
 
   useEffect(() => {
-    if (preset === undefined || roster.status === 'idle' || roster.status === 'loading') return
+    if (preset === undefined || preset !== recorded || roster.status === 'idle' || roster.status === 'loading') return
     if (roster.status !== 'error' && metadata !== undefined) return
     let active = true
     void readLabel(sessionId).then((source) => {
@@ -71,7 +76,7 @@ export function AgentPresetLabel({
       // Leave the roster or localized historical name in place.
     })
     return () => { active = false }
-  }, [metadata, preset, readLabel, roster, sessionId])
+  }, [metadata, preset, readLabel, recorded, roster, sessionId])
 
   if (preset === undefined) return null
 

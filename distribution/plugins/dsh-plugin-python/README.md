@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-ZeroWallScience reuses DSH's bundled CPython 3.12.14 and uv 0.13.7. First launch prepares hash-locked core, MCP and OCR dependencies in the background. Extension wheels and OCR models are downloaded, not embedded in Desktop. Python and OCR status, progress and retries remain visible in settings; startup and ordinary PPT editing do not wait for network access.
+ZeroWallScience reuses DSH's bundled CPython 3.12.14 and uv 0.13.7. First launch prepares hash-locked core, MCP and OCR dependencies in the background. Extension wheels and OCR models are downloaded, not embedded in Desktop. Settings shows the Python environment and OCR resource status separately, including download progress when the total size is known. Failed preparations can be retried. Application startup and ordinary PPT editing do not wait for network access.
 
 First launch and changes to the bundled interpreter or core lock prepare a new environment in the background. Core includes the Office libraries `python-docx`, `python-pptx`, `openpyxl`, and `XlsxWriter`. Preparation resolves user-installed packages against the new core pins and commits the new environment after verification. A failed resolution or installation retains the previous files and active receipt. Optional Skill topics and published science capabilities use separate environments when selected.
 

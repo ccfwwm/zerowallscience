@@ -239,6 +239,13 @@ export function createElectronBuilderConfig(
       target: unsigned && env.ZEROWALL_MAC_PREVIEW !== '1' ? ['dmg'] : ['dmg', 'zip'],
     },
     dmg: {
+      background: join(appRoot, 'resources', 'dmg-install.png'),
+      iconSize: 100,
+      iconTextSize: 13,
+      contents: [
+        { type: 'file', x: 140, y: 188 },
+        { type: 'link', path: '/Applications', x: 460, y: 188 },
+      ],
       format: 'ULMO',
       sign: !unsigned,
       writeUpdateInfo: false,

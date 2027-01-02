@@ -52,6 +52,13 @@ struct InstallProgress {
         animationStarted = now;
     }
 
+    // A completed installation must finish its progress animation before showing the final check.
+    int VisibleStep() const {
+        if (succeeded && value >= 100) return 3;
+        if (stage == 0) return 0;
+        return stage <= 2 ? 1 : 2;
+    }
+
     int CaptionStage() const {
         const double boundaries[] = {0, 2, 94, 96, 98};
         int caption = 0;

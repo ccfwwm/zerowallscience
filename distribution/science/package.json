@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-bundle-science",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "ZeroWall Science cloud, branding and plugin discovery for official DSH profiles",
   "type": "module",
   "license": "MIT",
@@ -154,22 +154,22 @@
   },
   "devDependencies": { "dsh-free-search": "1.8.9" },
   "peerDependencies": {
-    "@zerowall/dsh-claude-coderun": ">=0.3.2",
-    "@zerowall/dsh-plugin-python": ">=0.3.2",
-    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.2",
-    "@zerowall/dsh-plugin-brand-ui": ">=0.3.2",
+    "@zerowall/dsh-claude-coderun": ">=0.3.3",
+    "@zerowall/dsh-plugin-python": ">=0.3.3",
+    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.3",
+    "@zerowall/dsh-plugin-brand-ui": ">=0.3.3",
     "dsh-free-search": ">=1.8.9",
     "dsh-better-sidebar": ">=0.37.0",
     "dsh-ssh-ops": ">=0.4.21",
     "@michengai/dsh-archive-manager": ">=1.12.5",
-    "@zerowall/dsh-imagecreate": ">=0.3.2",
-    "@zerowall/dsh-plugin-environment": ">=0.3.2",
-    "@zerowall/dsh-plugin-mcp": ">=0.3.2",
-    "@zerowall/integrity-runtime": ">=0.3.2",
-    "@zerowall/research-store": ">=0.3.2",
-    "@zerowall/dsh-zotero": ">=0.3.2",
-    "@zerowall/dsh-plugin-mineru": ">=0.3.2",
-    "@zerowall/dsh-plugin-skills": ">=0.3.2"
+    "@zerowall/dsh-imagecreate": ">=0.3.3",
+    "@zerowall/dsh-plugin-environment": ">=0.3.3",
+    "@zerowall/dsh-plugin-mcp": ">=0.3.3",
+    "@zerowall/integrity-runtime": ">=0.3.3",
+    "@zerowall/research-store": ">=0.3.3",
+    "@zerowall/dsh-zotero": ">=0.3.3",
+    "@zerowall/dsh-plugin-mineru": ">=0.3.3",
+    "@zerowall/dsh-plugin-skills": ">=0.3.3"
   },
   "peerDependenciesMeta": {
     "@zerowall/dsh-claude-coderun": {

@@ -20,16 +20,44 @@ function panel(request: (input: SkillsRequest) => Promise<SkillsResponse>) {
   return render(<SkillsPanel request={request} pickDirectory={async () => '/workspace'} t={t} actions={store.actions} useStore={selector => selector(store.getSnapshot())} />)
 }
 describe('Skills management panel', () => {
-  it.each(['research-integrity', 'science-research'] as const)('keeps the %s suite separate from other workflows', async topic => {
+  it.each(['research-integrity', 'science-research'] as const)('filters the %s topic inside Skills and preserves the workspace and search', async topic => {
     const entries = [
       { ...skill, name: 'integrity-workflow', id: 'integrity', topic: 'research-integrity' },
       { ...skill, name: 'science-workflow', id: 'science', topic: 'science-research' },
     ]
-    const store = createSkillsViewStore().create()
-    render(<SkillsPanel topic={topic} request={async () => ({ entries })} pickDirectory={async () => null} t={t} actions={store.actions} useStore={selector => selector(store.getSnapshot())} />)
-    await screen.findByText(topic === 'research-integrity' ? 'integrity-workflow' : 'science-workflow')
+    const request = vi.fn(async () => ({ entries }))
+    panel(request)
+    await screen.findByText('science-workflow')
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'workspace' } })
+    fireEvent.click(screen.getByRole('button', { name: en.workspacePath }))
+    await screen.findByText('/workspace')
+    await screen.findByText('science-workflow')
+    fireEvent.change(screen.getByRole('textbox', { name: en.search }), { target: { value: 'workflow' } })
+    const filter = screen.getByRole('button', { name: en[topic] })
+    fireEvent.click(filter)
+    expect(filter.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText(topic === 'research-integrity' ? 'integrity-workflow' : 'science-workflow')).toBeTruthy()
     expect(screen.queryByText(topic === 'research-integrity' ? 'science-workflow' : 'integrity-workflow')).toBeNull()
-    expect(screen.getByRole('heading', { name: en[topic === 'research-integrity' ? 'integrityTitle' : 'scienceTitle'] })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en.disableTopic })).toBeNull()
+    fireEvent.change(screen.getByRole('textbox', { name: en.search }), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: en.disableTopic }))
+    await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({ action: 'set-topic', topic, enabled: false, scope: 'workspace', cwd: '/workspace' })))
+    fireEvent.click(screen.getByRole('button', { name: en.allTopics }))
+    expect(screen.getByText('science-workflow')).toBeTruthy()
+    expect(screen.getByText('integrity-workflow')).toBeTruthy()
+  })
+
+  it('displays the requested instructions next to their skill without reloading the catalog', async () => {
+    const request = vi.fn(async (input: SkillsRequest) => {
+      if (input.action === 'detail') return { content: 'Read this before running' }
+      return { entries: [skill] }
+    })
+    panel(request)
+    fireEvent.click(await screen.findByRole('button', { name: skill.name }))
+    await screen.findByText('Read this before running')
+    expect(request).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole('button', { name: en.close }))
+    expect(screen.queryByText('Read this before running')).toBeNull()
   })
   it('shows only the owner instructions in plugin details and labels their model switch', async () => {
     const request = vi.fn(async (): Promise<SkillsResponse> => ({ entries: [skill, { ...skill, id: 'owner:help', name: 'plugin-help', kind: 'plugin-instructions', ownerPackage: '@zerowall/example' }], complete: true }))
@@ -62,9 +90,26 @@ describe('Skills management panel', () => {
     fireEvent.click(toggle)
     expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'set-enabled' }))
     fireEvent.click(screen.getByRole('button', { name: en.workspacePath }))
-    await waitFor(() => expect(toggle.hasAttribute('disabled')).toBe(false))
-    fireEvent.click(toggle)
+    await screen.findByText('/workspace')
+    const workspaceToggle = await screen.findByRole('switch', { name: 'Enable skill: example' })
+    expect(workspaceToggle.hasAttribute('disabled')).toBe(false)
+    fireEvent.click(workspaceToggle)
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({ action: 'set-enabled', scope: 'workspace', cwd: '/workspace', enabled: false })))
+  })
+  it('keeps the global list unavailable while the selected workspace is loading', async () => {
+    const workspace = Promise.withResolvers<SkillsResponse>()
+    const request = vi.fn(async (input: SkillsRequest) => {
+      if (input.cwd) return workspace.promise
+      return { entries: [skill] }
+    })
+    panel(request)
+    await screen.findByText('example')
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'workspace' } })
+    fireEvent.click(screen.getByRole('button', { name: en.workspacePath }))
+    await screen.findByRole('status', { name: en.loading })
+    expect(screen.queryByRole('switch')).toBeNull()
+    workspace.resolve({ entries: [{ ...skill, enabled: false }] })
+    expect((await screen.findByRole('switch')).getAttribute('aria-checked')).toBe('false')
   })
   it('shows optional skills as available on demand and permits a manual disable', async () => {
     const request = vi.fn(async (): Promise<SkillsResponse> => ({ entries: [{ ...skill, enabled: false, onDemand: true }], complete: true }))
@@ -93,6 +138,7 @@ describe('Skills management panel', () => {
       ? { preview: { id: 'preview', source: '/skills.zip', skills: [{ name: 'example', description: 'A workflow', relativePath: 'SKILL.md', conflict: true }] } }
       : { entries: [skill], complete: true })
     panel(request)
+    await screen.findByText('example')
     fireEvent.change(screen.getByRole('textbox', { name: en.source }), { target: { value: '/skills.zip' } })
     fireEvent.click(screen.getByRole('button', { name: en.preview }))
     const install = await screen.findByRole('button', { name: en.install })

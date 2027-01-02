@@ -2,6 +2,17 @@
 import { ipcRenderer } from 'electron'
 import { DESKTOP_IPC } from './ipc.ts'
 
+// The platform reads its local sign-in state before the router starts. Only Main can authorize a request.
+const prefix = '--dsh-account-page='
+const page = process.argv.find(value => value.startsWith(prefix))
+if (process.isMainFrame && page && location.protocol === 'https:') {
+  const input: unknown = JSON.parse(page.slice(prefix.length))
+  if (input && typeof input === 'object' && 'url' in input && location.href === input.url && 'userId' in input && typeof input.userId === 'number') {
+    localStorage.setItem('auth_user', JSON.stringify({ id: input.userId, role: 'user' }))
+    localStorage.setItem('auth_token', 'desktop-account')
+  }
+}
+
 if (process.isMainFrame) ipcRenderer.on(DESKTOP_IPC.browserDropFile, (_event, value: unknown) => {
   if (!value || typeof value !== 'object' || !('url' in value) || value.url !== location.href
     || !('x' in value) || typeof value.x !== 'number' || !('y' in value) || typeof value.y !== 'number'

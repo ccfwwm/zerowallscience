@@ -9,7 +9,8 @@ describe('Claude CLI conversation bridge', () => {
       messages: [
         { role: 'system', content: [{ type: 'text', text: 'Workspace instructions' }] },
         { role: 'user', content: [{ type: 'text', text: 'First request' }, { type: 'file', attachment: { name: 'data.csv', bytes: 21 } }] },
-        { role: 'assistant', content: [{ type: 'text', text: 'First answer' }] },
+        { role: 'assistant', content: [{ type: 'reasoning', text: 'private reasoning' }, { type: 'text', text: 'First answer' },
+          { type: 'tool-call', name: 'write', arguments: 'private arguments' }] },
         { role: 'tool', content: [{ type: 'text', text: 'Tool output' }], toolCallId: 'call-1' },
       ],
     } as unknown as Pick<GenerateOptions, 'messages' | 'system'>
@@ -21,6 +22,9 @@ describe('Claude CLI conversation bridge', () => {
     expect(prompt).toContain('Uploaded file: data.csv, 21 bytes')
     expect(prompt).toContain('First answer')
     expect(prompt).toContain('Tool output')
+    expect(prompt).toContain('Previous tool call write')
+    expect(prompt).not.toContain('private reasoning')
+    expect(prompt).not.toContain('private arguments')
   })
 
   it('preserves Claude content block starts, deltas, stops, and the nested block index', () => {

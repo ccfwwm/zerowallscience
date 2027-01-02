@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Environment settings. Configures environment variables and context budgets from plugin details or Settings. Image settings belong to the image creation plugin. Credentials stay in Host secure storage; opening or refreshing the page only reads configuration.
+Open Environment in plugin details or Settings to adjust the context budget, check research service connections and manage environment variables. An unconfigured credential is distinct from an unavailable service. Image settings belong to the image creation plugin. Credentials stay in Host secure storage; opening or refreshing the page only reads configuration.
 
 On Windows, the plugin appends missing system directories from `SystemRoot` or `windir` to the Host PATH so folder opening and default-application file actions can find Explorer and PowerShell. Existing tool precedence is preserved. Unloading removes only the entries it added; the system and user PATH stored by Windows are unchanged.
 

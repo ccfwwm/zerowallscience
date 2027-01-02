@@ -3,6 +3,7 @@ export const NS = 'zerowall.python'
 export const en = {
   managerVersion: 'uv version', searchCatalog: 'Search packages', searching: 'Searching…', searchPlaceholder: 'Partial name or package==version', searchResults: 'Matching packages', noMatches: 'No matching packages.', filterVersions: 'Filter versions', chooseVersion: 'Choose a version', versionSource: 'Names and versions come from PyPI; installation uses your selected index and checks compatibility in the preview.', plannedChanges: '{count} package changes',
   title: 'Python dependencies', description: 'DSH supplies Python. Core dependencies prepare automatically; optional skill topics use separate environments.',
+  checking: 'Checking dependencies…', unavailable: 'Environment unavailable', manual: 'Manual setup', paused: 'Paused',
   refresh: 'Refresh', retry: 'Retry preparation', busy: 'Preparing dependencies…', ready: 'Ready', failed: 'Preparation failed', idle: 'Waiting for preparation',
   version: 'Python version', executable: 'Interpreter', packages: 'Installed packages', search: 'Filter installed packages', folder: 'Open dependency folder',
   custom: 'Additional packages', customNote: 'Preview resolves exact versions. Applying validates a new environment before switching; running tasks keep their current environment.',
@@ -15,6 +16,7 @@ type Key = keyof typeof en
 export const zh: Record<Key, string> = {
   managerVersion: 'uv 版本', searchCatalog: '搜索依赖', searching: '正在搜索…', searchPlaceholder: '输入部分名称或 包名==版本', searchResults: '匹配的依赖', noMatches: '没有匹配的依赖。', filterVersions: '模糊筛选版本号', chooseVersion: '选择版本', versionSource: '包名和版本来自 PyPI；安装使用选定下载源，预览时检查兼容性', plannedChanges: '{count} 项依赖变更',
   title: 'Python 依赖', description: '复用 DSH 内置 Python，自动准备核心依赖；可选 Skills 专题使用独立环境',
+  checking: '正在检查依赖…', unavailable: '环境不可用', manual: '手动配置', paused: '已暂停',
   refresh: '刷新', retry: '重试准备', busy: '正在准备依赖…', ready: '已就绪', failed: '准备失败', idle: '等待准备',
   version: 'Python 版本', executable: '解释器', packages: '已安装依赖', search: '筛选已安装依赖', folder: '打开依赖目录',
   custom: '额外依赖', customNote: '预览会解析准确版本；应用时先创建并验证新环境，再切换。正在运行的任务继续使用原环境',

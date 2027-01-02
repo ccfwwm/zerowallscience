@@ -147,7 +147,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
 
   private async createGuest(attachmentSignal: AbortSignal): Promise<void> {
     this.workspaceKey ??= await this.workspace(attachmentSignal)
-    if (attachmentSignal.aborted) return
+    attachmentSignal.throwIfAborted()
     const scope = this.launches?.scope(this.pending?.url ?? '')
     if (scope && this.loginPartition === undefined) {
       this.loginPartition = scope.partition
@@ -155,12 +155,14 @@ export class ElectronWebViewImpl implements BrowserFrame {
       scope.signal.addEventListener('abort', () => { void this.dispose() }, { once: true, signal: this.lifetime.signal })
     }
     const partition = this.loginPartition ? this.workspaceKey + ':desktop:' + this.loginPartition : this.workspaceKey
-    const reservation = await this.bridge.acquire(partition)
+    const reservation = scope?.grant
+      ? await this.bridge.acquire(partition, scope.grant)
+      : await this.bridge.acquire(partition)
     if (attachmentSignal.aborted) { await this.release(reservation.lease); return }
     this.lease = reservation.lease
     this.guestLifetime = new AbortController()
     const signal = AbortSignal.any([attachmentSignal, this.guestLifetime.signal])
-    const renew = this.bridge.renewLogin
+    const renew = this.bridge.renewLogin?.bind(this.bridge)
     if (this.login && renew) {
       const { url, renewal } = this.login
       this.launches?.watch(reservation.partition, url, renewal, signal, proof => renew(reservation.lease, url, proof))
@@ -216,7 +218,8 @@ export class ElectronWebViewImpl implements BrowserFrame {
     const proof = this.launches?.consume(target.url)
     const hashIndex = target.url.indexOf('#')
     const cleanUrl = hashIndex === -1 ? target.url : target.url.slice(0, hashIndex)
-    const navigation = proof === undefined ? element.loadURL(target.url)
+    const pageUrl = scope?.grant ? cleanUrl : target.url
+    const navigation = proof === undefined ? element.loadURL(pageUrl)
       : element.loadURL(cleanUrl, { extraHeaders: 'X-Desktop-Handoff: ' + proof + '\r\n' })
     void navigation.catch((error: unknown) => {
       if (this.element !== element || this.lifetime.signal.aborted || this.revision !== revision) return

@@ -5,6 +5,7 @@ import { basename, join } from 'node:path'
 import mime from 'mime'
 import { app, session, WebContentsView, type BrowserWindow, type Session, type WebContents } from 'electron'
 import type { DesktopBrowserLeaseId, DesktopBrowserOpenRequest, DesktopBrowserReservation } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
+import { AccountBrowser, type AccountGuest } from './account-browser.ts'
 import { DESKTOP_IPC } from './ipc.ts'
 
 interface GuestLease {
@@ -12,11 +13,15 @@ interface GuestLease {
   readonly partition: string
   attached: boolean
   guest?: WebContents
+  account?: AccountGuest
   releaseInput?: () => void
+  revoke?: () => void
 }
 
 /** Owns workspace storage partitions independently from individual tab guests. */
 export class DesktopBrowserGuests {
+  /** Private, one-use grants from the current Desktop Host. */
+  readonly accounts = new AccountBrowser()
   private readonly partitions = new Map<string, string>()
   private readonly leases = new Map<DesktopBrowserLeaseId, GuestLease>()
 
@@ -27,20 +32,29 @@ export class DesktopBrowserGuests {
    * Reserve one guest in a workspace's process-lifetime partition.
    * @param owner - authenticated primary application WebContents.
    * @param workspace - workspace identity received over IPC.
+   * @param grant - Private guest reservation id. Ordinary guests omit this value.
    * @returns opaque lease and the partition approved for it.
    */
-  acquire(owner: WebContents, workspace: unknown): DesktopBrowserReservation {
+  acquire(owner: WebContents, workspace: unknown, grant?: unknown): DesktopBrowserReservation {
     if (typeof workspace !== 'string' || workspace.length === 0 || workspace.length > 4096) {
       throw new Error('desktop browser: a workspace storage identity is required')
     }
-    let partition = this.partitions.get(workspace)
+    const account = grant === undefined ? undefined : this.accounts.consume(grant)
+    let partition = account ? undefined : this.partitions.get(workspace)
     if (partition === undefined) {
       partition = `dsh-sidebar-browser-${randomUUID()}`
       this.configureSession(session.fromPartition(partition))
-      this.partitions.set(workspace, partition)
+      if (!account) this.partitions.set(workspace, partition)
     }
     const lease = randomUUID() as DesktopBrowserLeaseId
-    this.leases.set(lease, { owner, partition, attached: false })
+    const record: GuestLease = { owner, partition, attached: false }
+    if (account) {
+      record.account = account
+      record.revoke = () => { void this.release(owner, lease).catch(() => { console.error('Could not close account browser') }) }
+      account.signal.addEventListener('abort', record.revoke, { once: true })
+      account.bind(session.fromPartition(partition), () => this.leases.get(lease)?.guest)
+    }
+    this.leases.set(lease, record)
     return { lease, partition }
   }
 
@@ -55,14 +69,24 @@ export class DesktopBrowserGuests {
     const lease = this.leases.get(key)
     if (lease === undefined) return
     if (lease.owner !== owner) throw new Error('desktop browser: guest belongs to another window')
-    lease.releaseInput?.()
-    this.leases.delete(key)
+    this.detach(key, lease)
     const guest = lease.guest
     if (guest !== undefined && !guest.isDestroyed()) {
       const destroyed = new Promise<void>((resolve) => { guest.once('destroyed', resolve) })
       guest.close({ waitForBeforeUnload: false })
       await destroyed
     }
+  }
+
+  private detach(id: DesktopBrowserLeaseId, lease: GuestLease): void {
+    if (!this.leases.delete(id)) return
+    if (lease.account) {
+      if (lease.revoke) lease.account.signal.removeEventListener('abort', lease.revoke)
+      lease.account.dispose()
+      const partition = session.fromPartition(lease.partition)
+      void partition.clearStorageData().catch(() => { console.error('Could not clear account browser storage') })
+    }
+    lease.releaseInput?.()
   }
 
   /**
@@ -91,7 +115,8 @@ export class DesktopBrowserGuests {
         nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
         contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false,
         webviewTag: false, plugins: false, navigateOnDragDrop: false, disableDialogs: true,
-        devTools: !app.isPackaged,
+        devTools: !app.isPackaged && !lease.account,
+        ...(lease.account ? { additionalArguments: [lease.account.argument] } : {}),
       })
       params.httpreferrer = ''
     })
@@ -110,11 +135,11 @@ export class DesktopBrowserGuests {
         lease.guest = guest
         attachedLease = id
         lease.releaseInput = attachInput(guest, id)
-        guest.once('destroyed', () => { lease.releaseInput?.(); this.leases.delete(id) })
+        guest.once('destroyed', () => { this.detach(id, lease) })
       })
       guest.setWindowOpenHandler(({ url, postBody }) => {
         const lease = attachedLease === undefined ? undefined : this.leases.get(attachedLease)
-        if (attachedLease !== undefined && lease?.guest === guest && lease.owner === owner && !owner.isDestroyed()
+        if (!lease?.account && attachedLease !== undefined && lease?.guest === guest && lease.owner === owner && !owner.isDestroyed()
           && postBody === undefined && this.allowedNavigation(url)) {
           const request: DesktopBrowserOpenRequest = { lease: attachedLease, url: new URL(url).href }
           owner.send(DESKTOP_IPC.browserOpenRequested, request)
@@ -161,7 +186,8 @@ export class DesktopBrowserGuests {
     const key = id as DesktopBrowserLeaseId
     const lease = this.leases.get(key)
     const guest = lease?.guest
-    if (!guest || lease?.owner !== owner || guest.isDestroyed() || guest.isLoadingMainFrame() || guest.getURL() !== request.url) {
+    if (!guest || lease.account || lease.owner !== owner || guest.isDestroyed()
+      || guest.isLoadingMainFrame() || guest.getURL() !== request.url) {
       throw new Error('Browser drop target unavailable')
     }
     const frame = guest.mainFrame
@@ -210,7 +236,7 @@ export class DesktopBrowserGuests {
   async renewLogin(owner: WebContents, id: unknown, url: unknown, proof: unknown): Promise<void> {
     const lease = typeof id === 'string' ? this.leases.get(id as DesktopBrowserLeaseId) : undefined
     const guest = lease?.guest
-    if (!guest || lease?.owner !== owner || guest.isDestroyed() || typeof proof !== 'string'
+    if (!guest || lease.account || lease.owner !== owner || guest.isDestroyed() || typeof proof !== 'string'
       || !/^[\w-]{43}\.[\w-]{43}$/u.test(proof)
       || (url !== 'https://ppt.aicodeme.xyz/api/v1/auth/sub2api/callback' && url !== 'https://canvas.aicodeme.xyz/api/studio/callback')
       || new URL(guest.getURL()).origin !== new URL(url).origin) throw new Error('Invalid desktop renewal')
@@ -223,17 +249,17 @@ export class DesktopBrowserGuests {
     const timeout = setTimeout(close, 20_000)
     guest.once('destroyed', close)
     const expected = new URL(url.includes('ppt.aicodeme.xyz') ? '/dashboard' : '/', url).href
-    let accepted = false
+    const result = { accepted: false }
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
     contents.on('will-redirect', (event, destination) => {
       if (destination !== expected) event.preventDefault()
     })
     contents.on('did-navigate', (_event, destination, code) => {
-      accepted = destination === expected && code >= 200 && code < 300
+      result.accepted = destination === expected && code >= 200 && code < 300
     })
     try {
       await contents.loadURL(url, { extraHeaders: 'X-Desktop-Handoff: ' + proof + '\r\n' })
-      if (!accepted) throw new Error('Desktop renewal failed')
+      if (!result.accepted) throw new Error('Desktop renewal failed')
     } finally {
       clearTimeout(timeout)
       guest.removeListener('destroyed', close)

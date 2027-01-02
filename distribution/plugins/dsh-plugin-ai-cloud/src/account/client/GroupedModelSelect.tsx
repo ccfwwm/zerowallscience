@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Cpu, LoaderCircle } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Cpu, LoaderCircle } from 'lucide-react'
 import type { ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -22,18 +22,23 @@ type Pane = 'gateway' | 'root' | 'group' | 'model' | 'effort'
 type Props = ModelSelectInjected & PropsLocale<typeof MODEL_NS> & {
   nodes?: Nodes
   openSync?: () => void
+  openAssistants?: () => void
   refresh?: () => Promise<void>
   locked?: boolean
+  assistant?: { running: boolean; previous?: ModelSelection | null }
   catalog: GroupCatalogStore
 }
 
 /** All presets share the DSH directory. Close any open picker when the preset changes. */
 export function ConversationModelSelect(props: Props & Pick<PropsRuntime<'conversation.input.model'>, 'useProjection'>) {
   const preset = props.useProjection('agentPreset')
-  return <GroupedModelSelect key={preset} {...props} />
+  const previous = props.useProjection('modelSelection')?.lastUsed
+  const route = (props.useProjection as (key: string) => { running: boolean } | undefined)('zerowallAssistant')
+  const assistant = preset === 'codex' || preset === 'claude' ? { previous, running: route?.running === true } : undefined
+  return <GroupedModelSelect key={preset} {...props} assistant={assistant} />
 }
 
-export function GroupedModelSelect({ available, locked, directory, load, select, catalog, nodes, openSync, refresh, t }: Props) {
+export function GroupedModelSelect({ available, locked, assistant, directory, load, select, catalog, nodes, openSync, openAssistants, refresh, t }: Props) {
   const state = useSyncExternalStore(fn => directory.subscribe(fn), () => directory.getSnapshot())
   const metadata = useSyncExternalStore(catalog.subscribe, catalog.getSnapshot)
   const groups = useMemo(() => displayGroups(state.groups, metadata), [state.groups, metadata])
@@ -191,7 +196,12 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
   if (!available) return null
   const modelLabel = current?.model.name ?? state.current?.model ?? t('select')
   const rate = currentGroup?.cloud ? groupRate(currentGroup.metadata) ?? t('unknownRate') : undefined
-  const label = [modelLabel, currentGroup?.cloud && currentGroup.name, missing ? t('unavailable') : current?.stale && t('stale'), rate, effortLabel].filter(Boolean).join(' · ')
+  const engineName = (id: string) => t(/^(?:anthropic\/)?claude/iu.test(id) ? 'claude' : 'codex')
+  const engine = assistant && currentGroup?.cloud && state.current ? engineName(state.current.model) : undefined
+  const transfer = engine && assistant?.previous && assistant.previous.provider !== state.current?.provider
+  const next = engine && assistant?.running ? t('nextTurn') : undefined
+  const activeEngine = next && assistant?.previous && engineName(assistant.previous.model)
+  const label = [next, engine, modelLabel, currentGroup?.cloud && currentGroup.name, missing ? t('unavailable') : current?.stale && t('stale'), rate, effortLabel, transfer && t('transfer')].filter(Boolean).join(' · ')
   const isCurrent = (row: GroupModel) => row.providerId === state.current?.provider && row.model.id === state.current.model
   return <div className={css.root}>
     <button ref={trigger} className={css.trigger} type="button" disabled={locked} aria-disabled={busy} title={label} aria-label={`${t('select')}：${label}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
@@ -200,12 +210,20 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
         if (open) { close(); return }
         setBrowseKey(currentGroup?.key); setPane('root'); setQuery(''); setError(undefined); setRetrySelection(undefined); setClosing(false); setOpen(true)
       }}>
-      <Cpu size={16} className={css.triggerIcon} aria-hidden="true" /><span className={css.triggerName}>{modelLabel}</span>
+      <Cpu size={16} className={css.triggerIcon} aria-hidden="true" />{next && <span className={css.nextTurn}>{next}</span>}
+      <span className={css.triggerName}>{modelLabel}</span>
       {(missing || current?.stale) && <span className={css.triggerMeta}>{t(missing ? 'unavailable' : 'stale')}</span>}
-      {rate && <span className={css.triggerMeta}>· {rate}</span>}{effortLabel && <span className={css.triggerMeta}>· {effortLabel}</span>}
+      {rate && <span className={css.triggerMeta}>· {rate}</span>}{effortLabel && <span className={css.triggerEffort}>· {effortLabel}</span>}
       {busy || loading ? <LoaderCircle size={14} className={css.spin} /> : <ChevronDown size={13} aria-hidden="true" />}
     </button>
     {(open || closing) && createPortal(<div ref={menu} id={id} className={css.menu} data-closing={closing || undefined} inert={!open} style={position} role="dialog" aria-label={t('menu')} onKeyDown={keyDown}>
+      {engine && pane === 'root' && <div className={css.handoff} role="status">
+        <div>
+          {activeEngine && activeEngine !== engine && <><span>{t('currentTurn')} · {activeEngine}</span><ArrowRight size={14} aria-hidden="true" /></>}
+          <strong>{next && next + ' · '}{engine}</strong>
+        </div>
+        {next && <p>{t('running')}</p>}
+      </div>}
       {pane === 'root' ? <>
         {!groups.length && !loading && !busy && !state.error && <p className={css.help}>{t('empty')}</p>}
         {openSync && needsSync && <button data-choice type="button" className={css.row} disabled={busy} onClick={() => { close(); openSync() }}>{t(noCloudRoutes ? 'openCloud' : 'repair')}<ChevronRight size={14} /></button>}
@@ -250,16 +268,19 @@ export function GroupedModelSelect({ available, locked, directory, load, select,
             {(index === 0 || filteredGroups[index - 1]?.cloud !== group.cloud) && <div className={css.section}>{t(group.cloud ? 'cloud' : 'configured')}</div>}
             <div className={css.groupRow}><button data-choice className={css.row} type="button" role="menuitemradio" aria-checked={group.key === currentGroup?.key} disabled={busy} title={group.name} onClick={() => { setBrowseKey(group.key); drill('model') }}><span className={css.groupName}>{group.name}<small>{group.models.length}</small></span>{group.cloud && <RateBadge group={group.metadata} t={t} />}<span className={css.check}>{group.key === currentGroup?.key && <Check size={15} />}</span></button><GroupInfo name={group.name} group={group.metadata} cloud={group.cloud} t={t} /></div>
           </div>)}
-          {pane === 'model' && models.map(row => <button data-choice key={JSON.stringify([row.providerId, row.model.id])} className={css.row} type="button" role="menuitemradio" aria-checked={isCurrent(row)} disabled={busy || row.stale} title={`${row.model.name} (${row.providerId})`} onClick={() => choose(row)}><span className={css.modelName}>{row.model.name}</span>{row.stale && <small>{t('stale')}</small>}{browsing?.cloud && <RateBadge group={browsing.metadata} t={t} />}<span className={css.check}>{isCurrent(row) && <Check size={15} />}</span></button>)}
+          {pane === 'model' && models.map(row => <button data-choice key={JSON.stringify([row.providerId, row.model.id])} className={css.row} type="button" role="menuitemradio" aria-checked={isCurrent(row)} disabled={busy || row.stale} title={`${row.model.name} (${row.providerId})`} onClick={() => choose(row)}><span className={css.modelName}>{row.model.name}</span>{assistant && browsing?.cloud && <small>{engineName(row.model.id)}</small>}{row.stale && <small>{t('stale')}</small>}{browsing?.cloud && <RateBadge group={browsing.metadata} t={t} />}<span className={css.check}>{isCurrent(row) && <Check size={15} />}</span></button>)}
           {pane === 'effort' && reasoning && <>
             <div className={css.effortControl}><input aria-label={t('effort')} type="range" min={0} max={Math.max(0, reasoning.efforts.length - 1)} step={1} value={effortIndex} aria-valuetext={reasoning.efforts[effortIndex]?.name ?? effectiveEffort} disabled={busy || reasoning.efforts.length < 2} onChange={event => setEffortIndex(Number(event.target.value))} onKeyDown={event => { if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation() }} onPointerUp={event => { const level = reasoning.efforts[Number(event.currentTarget.value)]; if (level && state.current) void submit({ ...state.current, reasoningEffort: level.id }) }} onKeyUp={event => { if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) return; const level = reasoning.efforts[Number(event.currentTarget.value)]; if (level && state.current) void submit({ ...state.current, reasoningEffort: level.id }) }} /><output>{reasoning.efforts[effortIndex]?.name ?? t('noEffort')}</output></div>
           </>}
           {(pane === 'model' && models.length === 0 || pane === 'group' && filteredGroups.length === 0) && <p className={css.help}>{t('empty')}</p>}
         </div>
       </>}
+      {engine && pane !== 'effort' && pane !== 'gateway' && <p className={css.help}>{t('transfer')}</p>}
       {(state.routable === false || missing) && <p className={css.help}>{t('unavailable')}</p>}
       {state.failures.map((failure: { id: string; name: string; message: string }) => <p key={failure.id} className={css.help}>{failure.name}: {failure.message}</p>)}
       {(error || state.error) && <div className={css.error} role="alert">{error ?? state.error}<button data-choice type="button" onClick={() => retrySelection ? void submit(retrySelection) : void reload()} disabled={busy || loading}>{t('retry')}</button></div>}
+      {assistant && openAssistants && (pane === 'root' || error || state.error) && <button data-choice type="button" className={css.row} disabled={busy}
+        onClick={() => { close(); openAssistants() }}><span className={css.groupName}>{t('manageGroups')}</span><ChevronRight size={14} /></button>}
       {(loading || busy) && <div role="status" className={css.loading}><LoaderCircle size={15} className={css.spin} />{t('syncing')}</div>}
     </div>, document.body)}
   </div>

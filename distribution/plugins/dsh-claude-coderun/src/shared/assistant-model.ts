@@ -20,12 +20,28 @@ export function managedAssistant(provider: string, model: string): AssistantEngi
  * Narrow the native catalog for managed assistants. The Host verifies the
  * configured protocol for manual Claude routes before resolving credentials.
  * @param preset - Current DSH conversation mode.
+ * @param started - An existing managed conversation accepts both engines.
  * @returns A model predicate for assistant modes, or no restriction for other modes.
  */
-export function assistantModelFilter(preset: unknown) {
+export function assistantModelFilter(preset: unknown, started = false) {
   if (preset !== 'claude' && preset !== 'codex') return
   return (provider: string, model: string) => {
-    if (provider.startsWith('zerowall-ai-cloud-')) return managedAssistant(provider, model) === preset
+    if (provider.startsWith('zerowall-ai-cloud-')) {
+      const engine = managedAssistant(provider, model)
+      return engine === preset || started && engine !== undefined
+    }
     return preset === 'claude' && (/anthropic|claude/iu.test(provider) || /^(?:anthropic\/)?claude/iu.test(model))
   }
+}
+
+/**
+ * Resolve one managed request inside either assistant preset.
+ * @param preset - Immutable starting preset.
+ * @param selection - Selected route, absent before the first selection.
+ * @returns The engine for this request or no engine outside the assistant presets.
+ */
+export function conversationEngine(preset: unknown, selection?: { provider: string; model: string } | null): AssistantEngine | undefined {
+  if (preset !== 'claude' && preset !== 'codex') return
+  if (!selection) return preset
+  return managedAssistant(selection.provider, selection.model) ?? preset
 }

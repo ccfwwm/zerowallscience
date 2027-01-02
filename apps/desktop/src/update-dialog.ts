@@ -22,15 +22,15 @@ export interface UpdateDialogView {
   readonly closeLabel: string
   readonly technicalDetails: string
   readonly technicalDetailsLabel: string
-  readonly presentation?: 'about'
+  readonly about?: { version: string; copied: string; copyFailed: string; didCopy?: boolean }
 }
 
 /** Electron message options with separately expandable, main-owned diagnostics. */
 export interface UpdateDialogOptions extends MessageBoxOptions {
   readonly technicalDetails?: string
-  readonly presentation?: 'about'
-  /** Synchronous auxiliary action that leaves the current prompt and choices open. */
-  readonly keepOpenAction?: { index: number; run: () => void }
+  readonly about?: UpdateDialogView['about']
+  /** Auxiliary action that leaves the current prompt and choices open. */
+  readonly keepOpenAction?: { index: number; run: () => void | Promise<void> }
   /** Main-owned action kept in this dialog; false keeps the prompt open for correction. */
   readonly action?: { index: number; run: () => Promise<boolean> }
 }
@@ -114,7 +114,7 @@ export class DesktopUpdateDialog {
     let view: UpdateDialogView = { revision: ++this.revision, locale: locale.id, title: options.title ?? '', message: options.message,
       detail: options.detail ?? '', buttons, cancelId, closeLabel: locale.messages.updateClose,
       technicalDetails: options.technicalDetails ?? '', technicalDetailsLabel: locale.messages.updateTechnicalDetails,
-      ...(options.presentation === undefined ? {} : { presentation: options.presentation }) }
+      ...(options.about === undefined ? {} : { about: options.about }) }
     return new Promise((resolve) => {
       const abort = (): void => { finish(cancelId) }
       const finish = (response: number, retain = false): void => {
@@ -135,7 +135,16 @@ export class DesktopUpdateDialog {
           surface.webContents.send(UPDATE_DIALOG_IPC.changed, view)
         }
         if (options.keepOpenAction?.index === index) {
-          options.keepOpenAction.run()
+          const original = view
+          let completed = false
+          try {
+            await options.keepOpenAction.run()
+            completed = true
+          } catch (error) {
+            if (!original.about) throw error
+          }
+          if (this.active?.view !== original) return
+          if (original.about) view = { ...original, about: { ...original.about, didCopy: completed } }
           publish(false)
           return
         }

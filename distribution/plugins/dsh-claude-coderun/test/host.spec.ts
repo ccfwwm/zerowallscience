@@ -8,7 +8,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { MemorySessionDataService, createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { type Session, SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { isAgentLoopRequest, markAgentLoopRequest, type GenerateOptions } from '@deepseek-ai/dsh-llm'
+import type { ModelSelection } from '@deepseek-ai/dsh-agent/types'
+import { createUserMessage, isAgentLoopRequest, markAgentLoopRequest, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SkillsProjectionApi, McpServerProjectionInput } from '../src/host/projection.js'
 import type { ClaudeSelection, ClaudeRequestHeader } from '../src/host/route.js'
@@ -29,6 +30,7 @@ vi.mock('@zerowall/dsh-plugin-ai-cloud/secrets', () => ({
 }))
 
 import { CLAUDE_CODE_VERSION } from '../src/host/runtime.js'
+import { assistantSelection } from '../src/host/assistant-selection.js'
 import { ClaudeCodeService } from '../src/host/index.js'
 
 function deferred<T>() {
@@ -123,7 +125,7 @@ async function fixture(options: { previousVersion?: string; installedVersion?: s
     sessionProjections: { register: vi.fn(), stateOf: vi.fn((session: { id: string }, key: string) => key === 'agentPreset'
       ? presets.get(session.id) ?? null : { pending: selected.get(session.id) }) },
     workingDirectory: { get: vi.fn((session: { id: string }) => workspaces.get(session.id)) },
-    llm: { listConfigurableProviders: vi.fn(() => [{ provider: 'custom-anthropic', settingsNs: 'provider-settings', settingsPath: ['profile'] }]) },
+    llm: { resolveCallConfig: vi.fn(async (value: unknown) => value), listConfigurableProviders: vi.fn(() => [{ provider: 'custom-anthropic', settingsNs: 'provider-settings', settingsPath: ['profile'] }]) },
     settings: { describe: vi.fn(() => [{ ns: 'provider-settings', value: { profile } }]) },
     agentPresets: {},
     subagents: { registerProvider: vi.fn((provider: SubagentProvider) => { registeredSubagentProviders.push(provider); return () => { const i = registeredSubagentProviders.indexOf(provider); if (i >= 0) registeredSubagentProviders.splice(i, 1) } }) },
@@ -146,7 +148,7 @@ async function fixture(options: { previousVersion?: string; installedVersion?: s
   const effects: Array<() => unknown> = []
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
   const context = {
-    tools: services.tools,
+    tools: services.tools, llm: services.llm, workingDirectory: services.workingDirectory,
     sessionProjections: services.sessionProjections,
     get: (key: string) => services[key],
     on: (event: string, callback: (...args: unknown[]) => unknown) => { handlers.set(event, callback); return () => handlers.delete(event) },
@@ -155,7 +157,8 @@ async function fixture(options: { previousVersion?: string; installedVersion?: s
     },
     effect: (effect: () => unknown) => { effects.push(effect) },
   }
-  const host = new ClaudeCodeService(context as Context, { autoInstall: options.autoInstall })
+  const routing = { stateOf: (session: Session) => session.snapshotEvents().reduce(assistantSelection.apply, assistantSelection.init()) }
+  const host = new ClaudeCodeService(context as Context, { autoInstall: options.autoInstall, routing })
   // The runtime manager has its own filesystem/install contract tests. Inject
   // its process-free double here without launching pnpm or a real Claude CLI.
   Object.defineProperty(host, 'manager', { value: runtime })
@@ -297,10 +300,10 @@ describe('Claude Code Host session boundary', () => {
       : key === 'agentPreset' ? f.presets.get(session.id) : { pending: f.selected.get(session.id) } }
     const request = f.handlers.get('agent/request')!
     await f.host.settingsUpdate({ permissionMode: 'default', permissionSelector: 'plugin' })
-    await request({ agent }, async () => ({}))
+    await request({ agent }, async () => ({ provider: 'custom-anthropic', model: 'test' }))
     await f.host.settingsUpdate({ permissionMode: 'plan' })
     expect(await f.host.permissionView(agent)).toMatchObject({ mode: 'default' })
-    await request({ agent: other }, async () => ({}))
+    await request({ agent: other }, async () => ({ provider: 'custom-anthropic', model: 'test' }))
     expect(await f.host.permissionView(other)).toMatchObject({ mode: 'plan' })
     const modes = ['plan', 'default', 'acceptEdits', 'dontAsk', 'auto', 'bypassPermissions'] as const
     for (const mode of modes) {
@@ -311,10 +314,12 @@ describe('Claude Code Host session boundary', () => {
     }
     expect(nativeSet).not.toHaveBeenCalled()
     await f.host.settingsUpdate({ permissionSelector: 'native' })
-    for (const [value, mode] of [['read-only', 'plan'], ['workspace-write', 'acceptEdits'], ['danger-full-access', 'bypassPermissions'], ['auto', 'bypassPermissions']]) {
+    for (const [value, mode] of [['read-only', 'plan'], ['workspace-write', 'acceptEdits'], ['danger-full-access', 'bypassPermissions'], ['auto', 'default']]) {
       expect(await f.host.permissionSet(agent, value!)).toMatchObject({ source: 'native', mode, hostPreset: value })
     }
     expect(nativeSet).toHaveBeenCalledTimes(4)
+    agent.session.append('permission/preset', { preset: 'custom' })
+    expect(await f.host.permissionView(agent)).toMatchObject({ mode: 'default', hostSandbox: 'danger-full-access', hostApproval: 'ask' })
     expect((await f.host.permissionView(agent)).nativeOptions).toContainEqual({ value: 'auto', name: 'auto' })
     await f.host.settingsUpdate({ permissionSelector: 'plugin' })
     const running = await f.host.permissionSet(agent, 'default')
@@ -323,7 +328,7 @@ describe('Claude Code Host session boundary', () => {
     expect(await f.host.permissionSet(agent, 'plan')).toMatchObject({ mode: 'plan', runningMode: 'default', hostSandbox: 'workspace-write' })
     expect(await f.host.permissionView(other)).toMatchObject({ mode: 'plan', hostSandbox: 'read-only' })
     owner.turn = undefined
-    await request({ agent }, async () => ({}))
+    await request({ agent }, async () => ({ provider: 'custom-anthropic', model: 'test' }))
     expect(await f.host.permissionView(agent)).toMatchObject({ mode: 'plan', hostSandbox: 'read-only' })
   })
 
@@ -416,7 +421,7 @@ describe('Claude Code Host session boundary', () => {
 
   it('resumes one native session across Chat, a verified compact command, and Chat again', async () => {
     const f = await fixture(), agent = await f.agent('chat-cli-chat', 'claude')
-    await f.handlers.get('agent/request')!({ agent }, async () => ({}))
+    await f.handlers.get('agent/request')!({ agent }, async () => ({ provider: 'custom-anthropic', model: 'test' }))
     const llm = f.handlers.get('llm/stream') as (options: GenerateOptions, next: () => AsyncIterable<never>) => AsyncIterable<unknown>
     const runChat = (text: string) => (async () => {
       const request = markAgentLoopRequest({ provider: 'custom-anthropic', model: 'test', sessionId: agent.id,
@@ -488,7 +493,7 @@ describe('Claude Code Host session boundary', () => {
     const parent = await f.agent('managed-parent', 'codex')
     const initial = await f.host.assistantPanel()
     for (const row of initial.choices) await f.host.assistantAuthorize(row.engine, row.id)
-    expect(f.handlers.has('agent/inbox/claimed')).toBe(false)
+    expect(f.handlers.has('agent/inbox/claimed')).toBe(true)
     f.selected.set(parent.id, codex)
     f.managedRoute.mockResolvedValue({ api: 'anthropic-messages', baseUrl: view.gatewayBaseUrl })
     const provider = f.registeredSubagentProviders.find(item => item.name === 'zerowall-claude')!
@@ -512,7 +517,7 @@ describe('Claude Code Host session boundary', () => {
     expect(f.launches).toHaveLength(1)
   })
 
-  it('resumes the same Codex chat after two approved turns and rejects a changed account before reusing the thread', async () => {
+  it('resumes Codex, transfers to Claude and back without repeating work, and blocks another account', async () => {
     const routes = { provider: 'zerowall-ai-cloud-b', model: 'gpt-test' }
     const view = {
       status: 'signedIn', email: 'user@example.test', gatewayBaseUrl: 'https://test.example.test',
@@ -529,6 +534,8 @@ describe('Claude Code Host session boundary', () => {
     f.managedRoute.mockResolvedValue({ api: 'openai-responses', baseUrl: view.gatewayBaseUrl + '/v1' })
     const calls: string[] = []
     const sent: string[] = []
+    let interruptTurn = false
+    const claudeProcess = f.services.subprocess
     f.services.subprocess = { spawn: (spec: Launch) => {
       f.launches.push(spec)
       const process = cliProcess()
@@ -546,6 +553,7 @@ describe('Claude Code Host session boundary', () => {
           sent.push(request.params.input[0].text)
           const turnId = 'turn-' + sent.length
           result({ turn: { id: turnId } })
+          if (interruptTurn) return
           const event = (method: string, fields: object) => send({ method, params: { threadId: 'private-thread', turnId, ...fields } })
           event('item/completed', { item: { type: 'agentMessage', text: 'answer' } })
           event('thread/tokenUsage/updated', { tokenUsage: { last: { inputTokens: 2, outputTokens: 1 } } })
@@ -554,10 +562,10 @@ describe('Claude Code Host session boundary', () => {
       })
       return { ...process, waitForExit: () => process.done }
     } }
-    const run = async (texts: string[]) => {
-      await f.handlers.get('agent/request')!({ agent }, async () => routes)
-      const request = markAgentLoopRequest({ ...routes, sessionId: agent.id,
-        messages: texts.map(text => ({ role: 'user', content: [{ type: 'text', text }] })) } as GenerateOptions)
+    const run = async (texts: string[], target = routes) => {
+      await f.handlers.get('agent/request')!({ agent }, async () => target)
+      const request = markAgentLoopRequest({ ...target, sessionId: agent.id,
+        messages: texts.map(text => ({ role: text.startsWith('answer') ? 'assistant' : 'user', content: [{ type: 'text', text }] })) } as GenerateOptions)
       const stream = f.handlers.get('llm/stream')!(request, async function* () { throw new Error('fallback') }) as AsyncIterable<unknown>
       return Array.fromAsync(stream)
     }
@@ -573,19 +581,140 @@ describe('Claude Code Host session boundary', () => {
     expect(sent[1]).toBe('second')
     expect(f.launches[1]?.env.ZEROWALL_CODEX_KEY).toBe('host-only-key-for-gpt-next-1234567890')
     expect(f.launches[0]?.env.ZEROWALL_CODEX_KEY).toBe('host-only-key-for-gpt-test-1234567890')
+    const claude = { provider: 'zerowall-ai-cloud-c-messages', model: 'claude-new' }
+    const model = { current: () => f.selected.get(agent.id), select: vi.fn((choice: ClaudeSelection) => f.selected.set(agent.id, choice)) }
+    Object.assign(agent, { model, inbox: { nextTurn: [], nextStep: [] }, status: 'idle' })
+    view.groups.push({ groupId: 'c', rateMultiplier: 2 })
+    view.models.push({ groupId: 'c', groupName: 'C', providerId: claude.provider, modelId: claude.model })
+    const claudeChoice = (await f.host.assistantPanel()).choices.find(row => row.model === claude.model)!
+    await f.host.assistantAuthorize('claude', claudeChoice.id)
+    const codexProcess = f.services.subprocess
+    interruptTurn = true
+    const interrupted = run(['first', 'second', 'stop here'])
+    await vi.waitFor(() => expect(sent).toHaveLength(3))
+    await f.host.stop(agent)
+    expect((await interrupted).at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'aborted' } })
+    interruptTurn = false
+    f.services.subprocess = claudeProcess
+    f.managedRoute.mockResolvedValueOnce({ api: 'anthropic-messages', baseUrl: view.gatewayBaseUrl + '/v1' })
+    await f.host.assistantSelect(agent, claude, claudeChoice.id)
+    expect(model.current()).toEqual(claude)
+    const history = ['first', 'answer one', 'second', 'answer two', 'relay']
+    f.services.permissionPresets = {
+      current: () => 'auto', names: ['auto'], optionOf: (value: string) => ({ value }),
+      resolve: () => ({ sandbox: 'danger-full-access', approval: 'ask' }),
+    }
+    const transfer = run(history, claude)
+    await vi.waitFor(() => expect(f.processes[0]?.input()).toContain('answer two'))
+    expect(f.launches[3]!.env.ANTHROPIC_MODEL).toBe(claude.model)
+    expect(optionValue(f.launches[3]!.argv, '--permission-mode')).toBe('default')
+    expect(f.launches[3]!.argv).not.toContain('--allow-dangerously-skip-permissions')
+    f.processes[0]!.finish([{ type: 'result', result: 'answer Claude' }])
+    expect((await transfer).at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+    f.services.subprocess = codexProcess
+    await f.host.assistantSelect(agent, routes, second.id)
+    expect(f.presets.get(agent.id)).toBe('codex')
+    expect(model.current()).toEqual(routes)
+    expect((await run([...history, 'answer Claude', 'return'])).at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+    expect(calls.filter(name => name.startsWith('thread/'))).toEqual(['thread/start', 'thread/resume', 'thread/resume', 'thread/start'])
+    expect(sent[3]!.match(/answer Claude/gu)).toHaveLength(1)
+    expect(sent[3]!.match(/answer two/gu)).toHaveLength(1)
     expect(JSON.stringify(agent.session.snapshotEvents())).not.toContain('host-only-key')
     view.email = 'another@example.test'
     const other = await f.host.assistantPanel()
-    await f.host.assistantAuthorize('codex', other.choices[0]!.id)
+    await f.host.assistantAuthorize('codex', other.choices.find(row => row.model === routes.model)!.id)
     expect((await run(['first', 'second', 'third'])).at(-1)).toMatchObject({ type: 'finish', reason: { failure: { code: 'ASSISTANT_HISTORY' } } })
-    expect(f.launches).toHaveLength(2)
+    expect(f.launches).toHaveLength(5)
+  })
+
+  it('replays the queue across a restart, keeping steering and approvals on the active turn', async () => {
+    const codex = { provider: 'zerowall-ai-cloud-b-responses', model: 'gpt-test' }
+    const claude = { provider: 'zerowall-ai-cloud-c-messages', model: 'claude-test' }
+    const view = {
+      status: 'signedIn', email: 'user@example.test', gatewayBaseUrl: 'https://test.example.test',
+      models: [codex, claude].map((item, index) => ({
+        groupId: String(index), groupName: 'Group ' + index, providerId: item.provider, modelId: item.model,
+      })),
+    }
+    const f = await fixture({ account: { cached: async () => view } })
+    const agent = await f.agent('deferred', 'codex')
+    const model = { current: () => f.selected.get(agent.id), select: vi.fn((choice: ModelSelection) => {
+      f.selected.set(agent.id, choice)
+      agent.session.append('model/selection', choice)
+    }) }
+    Object.assign(agent, { model, inbox: { nextTurn: [], nextStep: [] }, status: 'running' })
+    f.selected.set(agent.id, codex)
+    agent.session.append('model/selection', codex)
+    const panel = await f.host.assistantPanel()
+    for (const row of panel.choices) await f.host.assistantAuthorize(row.engine, row.id)
+    const select = (choice: typeof claude) => f.host.assistantSelect(agent, choice, panel.choices.find(row => row.model === choice.model)!.id)
+    const prompt = (text: string) => createUserMessage({ content: [{ type: 'text', text }] })
+    const enqueue = (text: string, target: 'next-step' | 'next-turn', start: number) => {
+      const message = prompt(text)
+      agent.session.append('agent/inbox/spliced', { target, start, inserted: [message] })
+      return message
+    }
+    const claim = (message: ReturnType<typeof prompt>, target: 'next-step' | 'next-turn') => {
+      agent.session.append('agent/inbox/spliced', { target, start: 0, removedCount: 1, inserted: [] })
+      f.handlers.get('agent/inbox/claimed')!({ agent, message })
+    }
+    await select(claude)
+    const first = enqueue('queued to Claude', 'next-turn', 0)
+    const steer = enqueue('steer Codex', 'next-step', 0)
+    claim(steer, 'next-step')
+    expect(model.select).not.toHaveBeenCalled()
+    await select(codex)
+    const second = enqueue('queued to Codex', 'next-turn', 1)
+    const restored = () => agent.session.snapshotEvents().reduce(assistantSelection.apply, assistantSelection.init())
+    const checkpoint = assistantSelection.stateSchema.parse(JSON.parse(JSON.stringify(restored())))
+    expect(checkpoint.queue.map(entry => entry.selection)).toEqual([claude, codex])
+    const splice = agent.session.snapshotEvents().at(-1)!
+    const before = agent.session.snapshotEvents().slice(0, -1).reduce(assistantSelection.apply, assistantSelection.init())
+    expect(assistantSelection.wire.view(assistantSelection.apply(before, splice))).toBe(assistantSelection.wire.view(before))
+    expect(assistantSelection.wire.view(checkpoint)).toEqual({ running: true, next: codex })
+    claim(first, 'next-turn')
+    expect(model.current()).toEqual(claude)
+    expect(restored().view.next).toEqual(codex)
+    const assemble = f.handlers.get('system-prompt/assemble')!
+    const changed = await assemble({}, { agent, modelSelection: model.current() }, async () => ({
+      sections: [{ name: 'deployment:persona-prefix', text: 'You are Codex.' }],
+    }))
+    expect(changed).toMatchObject({ sections: [{ text: expect.stringContaining('You are Claude Code') }] })
+    expect(await f.host.permissionView(agent)).toMatchObject({ active: true, source: 'native' })
+    const preStep = f.handlers.get('agent/pre-step')!
+    await expect(preStep({ agent, messages: [first], modelSelection: codex }, async () => 'ok')).rejects.toMatchObject({ code: 'ASSISTANT_CHANGED' })
+    await expect(preStep({ agent, messages: [first], modelSelection: claude }, async () => 'ok')).resolves.toBe('ok')
+    agent.session.append('step/start', { turn: 2, step: 1 })
+    claim(second, 'next-turn')
+    expect(model.current()).toEqual(codex)
+    expect(restored().queue).toEqual([])
+    // Replaying the Session keeps the two preselected targets distinct from the
+    // model choices applied to the loop as each message leaves the queue.
+    const replay = agent.session.snapshotEvents().flatMap(event => {
+      if (event.type === 'model/selection') return ['step ' + event.data.model]
+      if (event.ignorable && String(event.type) === 'plugin:zerowall-assistant/selection') {
+        return ['preview ' + assistantSelection.apply(assistantSelection.init(), event).view.next?.model]
+      }
+      return []
+    })
+    expect(replay).toMatchInlineSnapshot(`
+      [
+        "step gpt-test",
+        "preview claude-test",
+        "preview gpt-test",
+        "step claude-test",
+        "step gpt-test",
+      ]
+    `)
+    agent.session.append('model/selection', { provider: 'private-anthropic', model: 'custom' })
+    expect(restored().view.next).toBeNull()
   })
 
   it('never sends an unauthorized Codex main request through a standard provider', async () => {
     const f = await fixture()
     const agent = await f.agent('no-consent', 'codex')
     const next = vi.fn(async function* () { throw new Error('fallback invoked') })
-    await f.handlers.get('agent/request')!({ agent }, async () => ({}))
+    await f.handlers.get('agent/request')!({ agent }, async () => ({ provider: 'custom-anthropic', model: 'test' }))
     const request = markAgentLoopRequest({ provider: 'zerowall-ai-cloud-test', model: 'gpt-5.4', sessionId: agent.id,
       messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }] } as GenerateOptions)
     const stream = f.handlers.get('llm/stream')!(request, next) as AsyncIterable<unknown>
@@ -696,7 +825,7 @@ describe('Claude Code Host session boundary', () => {
   it('streams reasoning and mirrors CLI-owned tools without asking DSH to execute them again', async () => {
     const f = await fixture(), agent = await f.agent('native-tools', 'claude')
     await f.host.settingsUpdate({ renderer: 'native' })
-    await f.handlers.get('agent/request')!({ agent }, async () => ({}))
+    await f.handlers.get('agent/request')!({ agent }, async () => ({ provider: 'custom-anthropic', model: 'test' }))
     const llm = f.handlers.get('llm/stream') as (options: GenerateOptions, next: () => AsyncIterable<never>) => AsyncIterable<Record<string, unknown>>
     const output: Record<string, unknown>[] = []
     const pending = (async () => { for await (const chunk of llm(markAgentLoopRequest({ provider: 'custom-anthropic', model: 'test', sessionId: agent.id,
@@ -727,7 +856,7 @@ describe('Claude Code Host session boundary', () => {
 
   it('publishes plugin-rendered activity live and preserves an ignorable transcript for restart', async () => {
     const f = await fixture(), agent = await f.agent('plugin-stream', 'claude')
-    await f.handlers.get('agent/request')!({ agent }, async () => ({}))
+    await f.handlers.get('agent/request')!({ agent }, async () => ({ provider: 'custom-anthropic', model: 'test' }))
     const llm = f.handlers.get('llm/stream') as (options: GenerateOptions, next: () => AsyncIterable<never>) => AsyncIterable<unknown>
     const result = (async () => { for await (const _chunk of llm(markAgentLoopRequest({ provider: 'custom-anthropic', model: 'test', sessionId: agent.id, messages: [{ role: 'user', content: [{ type: 'text', text: 'Explain this project.' }] }] } as GenerateOptions), async function* () {})) {} })()
     await vi.waitFor(() => expect(f.processes[0]?.input()).toContain('Explain this project.'))
@@ -748,7 +877,7 @@ describe('Claude Code Host session boundary', () => {
     const f = await fixture(), agent = await f.agent(`metrics-${renderer}`, 'claude')
     Object.defineProperty(agent.session, 'requestContext', { value: () => ({ contextWindow: 100000, outputLimit: 4096 }) })
     await f.host.settingsUpdate({ renderer })
-    await f.handlers.get('agent/request')!({ agent }, async () => ({}))
+    await f.handlers.get('agent/request')!({ agent }, async () => ({ provider: 'custom-anthropic', model: 'test' }))
     const llm = f.handlers.get('llm/stream') as (options: GenerateOptions, next: () => AsyncIterable<never>) => AsyncIterable<unknown>
     const pending = (async () => { for await (const _chunk of llm(markAgentLoopRequest({ provider: 'custom-anthropic', model: 'test', sessionId: agent.id,
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply briefly.' }] }] } as GenerateOptions), async function* () {})) {} })()

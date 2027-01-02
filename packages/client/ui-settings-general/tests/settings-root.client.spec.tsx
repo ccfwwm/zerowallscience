@@ -219,6 +219,21 @@ function openPanel() {
   return trigger
 }
 
+it('distinguishes an up-to-date app from available plugins and links the project', () => {
+  mount({ rows: [{ id: 'updates', order: 100, label: 'Updates' }],
+    desktopUpdate: { failed: false, opening: false, presentation: {
+      phase: 'idle', installedVersion: '9.3.4', checkedAt: '2026-10-22',
+    } },
+    updateCenter: { operation: 'idle', sources: [
+      { id: 'plugins', checked: true, failed: false, available: 2, ready: false, busy: false },
+    ] } })
+  openPanel()
+  expect(screen.getByText(en['updates.latest'])).toBeTruthy()
+  expect(screen.getByRole('group', { name: en['updates.overview'] }).textContent).toContain('Feature plugins · Available updates (2)')
+  expect(screen.getByRole('link', { name: 'GitHub' }).getAttribute('href')).toBe('https://github.com/ccfwwm/zerowallscience')
+  expect(screen.getByRole('link', { name: en['updates.website'] }).getAttribute('href')).toBe('https://zerowallscience.org/')
+})
+
 it('keeps Host Runtime in the plugins list without offering software restart for a staged plugin', () => {
   const openHostRuntimeUpdate = vi.fn()
   mount({ rows: [{ id: 'updates', order: 100, label: 'Updates' }], openHostRuntimeUpdate,

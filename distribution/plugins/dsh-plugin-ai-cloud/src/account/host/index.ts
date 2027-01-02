@@ -106,6 +106,11 @@ export interface AccountSecretStore {
   delete(key: string): Promise<void>
 }
 
+interface DesktopPageAccess {
+  issue(grant: { id: string; url: string; userId: number; token: string }): Promise<void>
+  reset(): void
+}
+
 export interface AiCloudClientOptions {
   /** The desktop returns after authentication and requests the catalog separately. */
   deferSync?: boolean
@@ -116,6 +121,7 @@ export interface AiCloudClientOptions {
 }
 
 export class AiCloudClient {
+  private desktopPages: DesktopPageAccess | undefined
   private readonly deferSync: boolean
   private readonly metadata: ModelMetadata
   private identityRevision = 0
@@ -137,6 +143,24 @@ export class AiCloudClient {
     this.fetcher = options.fetch ?? fetch
     this.bases = options.bases ?? [...DEFAULT_BASES]
     this.metadata = options.metadata ?? new ModelMetadata()
+  }
+
+  /** Bind the private Desktop Host transport for the provider lifetime.
+   * @param sink - IPC delivery to the parent process.
+   * @returns Disposer that invalidates outstanding browser grants.
+   */
+  bindDesktopPages(sink: DesktopPageAccess): () => void {
+    this.desktopPages = sink
+    return () => {
+      if (this.desktopPages !== sink) return
+      this.desktopPages = undefined
+      sink.reset()
+    }
+  }
+
+  private beginIdentityChange(): number {
+    this.desktopPages?.reset()
+    return ++this.identityRevision
   }
 
   /** Generation for invalidating in-flight work when the active identity changes. */
@@ -192,7 +216,7 @@ export class AiCloudClient {
 
   /** Persist a selected supported endpoint without exposing account credentials. */
   async selectGateway(baseUrl: string, model?: string, provider?: string): Promise<AiCloudAccountSnapshot> {
-    const revision = ++this.identityRevision
+    const revision = this.beginIdentityChange()
     return this.trackIdentityAction(revision, this.selectGatewayAtRevision(baseUrl, revision, model, provider))
   }
 
@@ -270,7 +294,7 @@ export class AiCloudClient {
   }
 
   async login(input: AiCloudLoginRequest): Promise<AiCloudAccountSnapshot> {
-    const revision = ++this.identityRevision
+    const revision = this.beginIdentityChange()
     return this.trackIdentityAction(revision, this.loginAtRevision(input, revision))
   }
 
@@ -289,7 +313,7 @@ export class AiCloudClient {
   }
 
   async register(input: AiCloudRegisterRequest): Promise<AiCloudAccountSnapshot> {
-    const revision = ++this.identityRevision
+    const revision = this.beginIdentityChange()
     return this.trackIdentityAction(revision, this.registerAtRevision(input, revision))
   }
 
@@ -351,7 +375,7 @@ export class AiCloudClient {
       const { body } = await this.request(session.baseUrl, '/auth/me', { token: session.accessToken })
       const userId = platformUserId(body)
       if (session.userId && userId && session.userId !== userId) {
-        const next = ++this.identityRevision
+        const next = this.beginIdentityChange()
         await this.trackIdentityAction(next, this.mutateSecrets(next, () => this.clearSession(session, true)))
         return signedOut()
       }
@@ -376,7 +400,7 @@ export class AiCloudClient {
         }
         if (revision !== this.identityRevision) throw new Error('ACCOUNT_STATE_CHANGED')
         // Once the gateway rejects the session, stop in-flight operations before removing its grants.
-        const next = ++this.identityRevision
+        const next = this.beginIdentityChange()
         await this.trackIdentityAction(next, this.mutateSecrets(next, async () => {
           if (!canRetry) await this.secrets.set(MANUAL_SIGNOUT_KEY, 'authExpired')
           await this.clearSession(session, false)
@@ -390,7 +414,7 @@ export class AiCloudClient {
   }
 
   async logout(): Promise<void> {
-    const revision = ++this.identityRevision
+    const revision = this.beginIdentityChange()
     return this.trackIdentityAction(revision, this.finishLogout(revision))
   }
 
@@ -432,7 +456,7 @@ export class AiCloudClient {
 
   /** Re-authenticate with the encrypted login record without asking for input again. */
   async relogin(): Promise<AiCloudAccountSnapshot> {
-    const revision = ++this.identityRevision
+    const revision = this.beginIdentityChange()
     return this.trackIdentityAction(revision, (async () => {
       const state = await this.restoreSavedLogin('authExpired', revision, true)
       if (state.status !== 'signedIn') throw new Error('Saved AI Cloud login is unavailable or expired.')
@@ -725,6 +749,7 @@ export class AiCloudClient {
   }
 
   async projectLogin(application: string): Promise<{ url: string; proof: string; expiresAt?: number }> {
+    if (application === 'usage' || application === 'pricing') return this.accountPage(application)
     const callback = PROJECT_CALLBACKS.get(application)
     if (!callback) throw new Error('Unknown application')
     const { origin, pathname } = new URL(callback)
@@ -759,6 +784,28 @@ export class AiCloudClient {
     }
   }
 
+  /** Only the local guest reservation id crosses the renderer RPC. */
+  private async accountPage(page: 'usage' | 'pricing'): Promise<{ url: string; proof: string }> {
+    const sink = this.desktopPages
+    if (!sink) throw new Error('DESKTOP_BROWSER_REQUIRED')
+    const revision = this.identityRevision
+    let account = await this.requireSession()
+    const expiry = projectExpiry(account)
+    if (expiry !== undefined && expiry - Date.now() <= 120_000) account = await this.renewSession(account, revision)
+    if (!account.userId) {
+      const { body } = await this.request(account.baseUrl, '/auth/me', { token: account.accessToken })
+      const userId = platformUserId(body)
+      if (!userId) throw new Error('ACCOUNT_STATE_CHANGED')
+      account = await this.mergeSession(account, revision, { userId })
+    }
+    const url = account.baseUrl + (page === 'usage' ? '/usage' : '/model-plaza?embedded=1')
+    const id = randomBytes(32).toString('base64url')
+    if (!account.userId || revision !== this.identityRevision || sink !== this.desktopPages) throw new Error('ACCOUNT_STATE_CHANGED')
+    await sink.issue({ id, url, token: account.accessToken, userId: account.userId })
+    if (revision !== this.identityRevision || sink !== this.desktopPages) throw new Error('ACCOUNT_STATE_CHANGED')
+    return { url, proof: id }
+  }
+
   async checkoutInfo(): Promise<AiCloudCheckoutInfo> {
     const { session, body } = await this.paymentRequest('checkout-info')
     return checkoutInfo(body, session.rechargeUrl)
@@ -766,7 +813,8 @@ export class AiCloudClient {
 
   async createOrder(input: AiCloudCreateOrderRequest): Promise<AiCloudPaymentOrder> {
     if (!Number.isFinite(input.amount) || input.amount < 10) throw new Error('Recharge amount must be at least 10.')
-    const paymentType = normalizePaymentType(input.paymentType)
+    const paymentType = supportedPaymentType(input.paymentType)
+    if (!paymentType) throw new Error('Unsupported payment type.')
     const { body } = await this.paymentRequest('orders', {
       amount: input.amount, payment_type: paymentType, order_type: 'balance', payment_source: 'zerowallscience-desktop', is_mobile: false,
     })
@@ -1138,6 +1186,10 @@ export class ZeroWallAccountService extends TypertRemoteService {
     super(runtimeCtx, 'zerowallAccount')
     const metadata = new ModelMetadata()
     this.client = new AiCloudClient({ secrets: new DshSecretStore(runtimeCtx.credentials), metadata, deferSync: true })
+    runtimeCtx.inject(['desktopAccountPages'], scope => {
+      const sink = scope.get('desktopAccountPages') as DesktopPageAccess
+      scope.effect(() => this.client.bindDesktopPages(sink), 'ai-cloud: private account pages')
+    })
     runtimeCtx.effect(() => {
       const abort = new AbortController()
       const path = dshHomePath('cache', 'zerowall', 'models-dev.json')
@@ -1376,7 +1428,11 @@ function modelImageCapability(body: string, id: string, imageGroup = false): { r
 }
 function snapshot(session: StoredSession, freshness: 'current' | 'stale'): AiCloudAccountSnapshot { return { status: 'signedIn', supportsGroupRetry: true, supportsGroupCheck: true, email: session.email, balance: session.balance, currency: session.currency, ...(session.balanceUpdatedAt ? { balanceUpdatedAt: session.balanceUpdatedAt } : {}), balanceFreshness: freshness, gatewayBaseUrl: session.baseUrl, ...(session.catalogSource === undefined ? { catalogSource: 'cache' as const } : { catalogSource: session.catalogSource }), ...(session.credentialState === undefined ? {} : { credentialState: session.credentialState }), ...(session.lastCatalogSyncAt === undefined ? {} : { lastCatalogSyncAt: session.lastCatalogSyncAt }), ...(session.syncErrorCode === undefined ? {} : { syncErrorCode: session.syncErrorCode }), ...(session.groups ? { groups: session.groups } : {}), ...(session.rechargeUrl === undefined ? {} : { rechargeUrl: session.rechargeUrl }), lowBalance: freshness === 'current' && session.lowBalanceThreshold !== undefined && session.balance <= session.lowBalanceThreshold, models: session.models, mediaModels: session.mediaModels ?? [], ...(session.mediaSync ? { mediaSync: session.mediaSync } : {}), ...(session.modelSync ? { modelSync: session.modelSync } : {}) } }
 function gatewayLabel(baseUrl: string): string { return baseUrl === DEFAULT_BASES[0] ? 'XYZ' : baseUrl.includes('hkcode.') ? 'HK' : 'CN' }
-function normalizePaymentType(value: string): string { const normalized = value.trim().toLowerCase(); if (normalized === 'wechat' || normalized === 'wechat_pay') return 'wxpay'; if (['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct'].includes(normalized)) return normalized; throw new Error('Unsupported payment type.') }
+function supportedPaymentType(value: string): string | undefined {
+  const normalized = value.trim().toLowerCase()
+  if (normalized === 'wechat' || normalized === 'wechat_pay') return 'wxpay'
+  return ['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct'].includes(normalized) ? normalized : undefined
+}
 function paymentOrderPayload(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) throw new Error('AI Cloud returned an invalid payment order.')
   const data = isRecord(value.data) ? value.data : undefined
@@ -1419,17 +1475,23 @@ function paymentOrderList(value: unknown): unknown[] {
 function checkoutInfo(body: string, fallbackUrl?: string): AiCloudCheckoutInfo {
   const data = envelope(body)
   const methods = isRecord(data.methods) ? data.methods : undefined
-  const methodMinimums = methods === undefined ? [] : Object.values(methods).flatMap((entry) => {
-    if (!isRecord(entry)) return []
-    const minimum = numberField(entry, ['single_min', 'singleMin', 'minimum_amount', 'minimumAmount'])
-    return minimum === undefined || minimum <= 0 ? [] : [minimum]
-  })
+  const rawTypes = data.payment_types ?? data.paymentTypes ?? data.channels ?? Object.keys(methods ?? {})
+  const paymentTypes: string[] = []
+  const methodMinimums: number[] = []
+  for (const value of Array.isArray(rawTypes) ? rawTypes : []) {
+    if (typeof value !== 'string') continue
+    const type = supportedPaymentType(value)
+    if (!type) continue
+    const entry = methods?.[value] ?? methods?.[type]
+    if (isRecord(entry)) {
+      if (entry.available === false || entry.enabled === false) continue
+      const minimum = numberField(entry, ['single_min', 'singleMin', 'minimum_amount', 'minimumAmount'])
+      if (minimum !== undefined && minimum > 0) methodMinimums.push(minimum)
+    }
+    paymentTypes.push(type)
+  }
   const configuredMinimum = numberField(data, ['global_min', 'globalMin', 'minimum_amount', 'minimumAmount', 'min_amount', 'minAmount'])
   const minimumAmount = Math.max(10, configuredMinimum ?? 0, ...methodMinimums)
-  const rawTypes = data.payment_types ?? data.paymentTypes ?? data.channels ?? (methods === undefined ? undefined : Object.keys(methods))
-  const paymentTypes = Array.isArray(rawTypes)
-    ? rawTypes.flatMap((entry) => typeof entry === 'string' && entry.trim() ? [normalizePaymentType(entry)] : [])
-    : ['alipay', 'wxpay']
   const rawRechargeUrl = stringField(data, ['recharge_url', 'rechargeUrl']) ?? fallbackUrl
   return {
     enabled: data.enabled !== false && data.available !== false && data.balance_disabled !== true && data.balanceDisabled !== true,

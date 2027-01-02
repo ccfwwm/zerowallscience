@@ -95,7 +95,7 @@ export function apply(ctx: Context): void {
         const controller = createBrowserControllers(actions, factory(sessionId), tabId =>
           openTabs.getSnapshot().some(tab => tab.sessionId === sessionId && tab.tabId === tabId))
         if (desktop) controller.restoreKind = url => projectTabs.get(url)
-        const dropFile = desktop?.dropFile
+        const dropFile = desktop?.dropFile?.bind(desktop)
         if (dropFile) controller.bindFileDrop = (viewport, report) => {
           const fiber = scope.inject(['referenceDrag'], (drag) => {
             drag.effect(() => drag.referenceDrag.registerFileTarget(viewport, (address, x, y) => {
@@ -119,9 +119,13 @@ export function apply(ctx: Context): void {
   if (desktop === undefined) installFrames(ctx, () => createIframePage)
   else ctx.inject(['workspaces'], (scope) => {
     const launches = new DesktopLaunches()
-    scope.effect(() => () => launches.reset(), 'ui-sidebar-browser.launches')
+    scope.effect(() => () => { launches.reset() }, 'ui-sidebar-browser.launches')
     scope.provide('desktopBrowserLogin', {
-      reset: () => launches.reset(),
+      reset: () => { launches.reset() },
+      openPrivate: (address: string, grant: string) => {
+        const url = launches.preparePrivate(address, grant)
+        scope.sidebarRight.openTab('browser', { params: { url }, revealIfOpened: false })
+      },
       registerRestore: (url: string, kind: string) => {
         if (projectTabs.has(url)) throw new Error('Duplicate project restore address')
         projectTabs.set(url, kind)
