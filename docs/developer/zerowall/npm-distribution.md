@@ -66,7 +66,7 @@ The publisher waits up to 30 minutes for npm scanning before changing `latest` a
 
 `pnpm run zerowall:isolated --registry` reinstalls the exact public packages, checks the lockfile digests against the archives and imports the Host entries. Only then does the workflow upload the series catalog and icons and check public access. It leaves desktop feeds and GitHub Releases unchanged.
 
-Run `node distribution/scripts/publish-plugins.mjs status` from the workspace to check public versions, both tags and the catalog without credentials or local archives.
+Run `node distribution/scripts/publish-plugins.mjs status` from the workspace to check public versions, both tags and the catalog without credentials or local archives. For registry, catalog and stable version reads, the publisher makes up to five attempts within the request deadline on transient network failures or HTTP 408, 502, 503 or 504. A version or integrity mismatch stops publication.
 
 Local archive checks do not establish registry publication, authenticated workflows or Windows installation readiness. Follow the [Windows delivery guide](windows-delivery.md) for native client acceptance.
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { load } from 'js-yaml'
-import { publicationOrder, publishCatalog, publishRegistry, verifyPluginRepository, verifyRegistry } from './publish-plugins.mjs'
+import { fetchReleaseMetadata, publicationOrder, publishCatalog, publishRegistry, verifyPluginRepository, verifyRegistry } from './publish-plugins.mjs'
 import { pluginReleaseTrack } from './release-packages.mjs'
 
 const tag = 'dsh-0.4'
@@ -10,6 +10,47 @@ const version = '0.3.0'
 const service = { name: '@zerowall/service', version, integrity: 'one', archive: 'service.tgz' }
 const plugin = { name: '@zerowall/plugin', version, integrity: 'two', archive: 'plugin.tgz', dependencies: { [service.name]: version } }
 const science = { name: '@zerowall/dsh-bundle-science', version, peerDependencies: { [plugin.name]: '>=0.3.0' } }
+
+const metadataUrl = 'https://registry.npmjs.org/%40zerowall%2Fservice'
+const reset = new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } })
+
+test('metadata reads recover from a reset and a temporary gateway error without changing the request', async () => {
+  const options = { redirect: 'error', signal: AbortSignal.timeout(30_000) }
+  const waits = []
+  let calls = 0
+  const response = await fetchReleaseMetadata(metadataUrl, options, {
+    request: async (url, init) => {
+      assert.equal(url, metadataUrl)
+      assert.equal(init, options)
+      calls++
+      if (calls === 1) throw reset
+      if (calls === 2) return new Response('busy', { status: 503 })
+      return Response.json({ version })
+    },
+    wait: async ms => { waits.push(ms) },
+  })
+  assert.deepEqual(waits, [500, 1000])
+  assert.deepEqual(await response.json(), { version })
+})
+
+test('permanent errors, aborts and writes never trigger a second request', async () => {
+  const wait = assert.fail
+  const request = async () => new Response(null, { status: 403 })
+  assert.equal((await fetchReleaseMetadata(metadataUrl, {}, { request, wait })).status, 403)
+  const invalid = new TypeError('TLS', { cause: { code: 'CERT_HAS_EXPIRED' } })
+  await assert.rejects(fetchReleaseMetadata(metadataUrl, {}, { request: async () => { throw invalid }, wait }), invalid)
+  const unused = { request: assert.fail, wait }
+  await assert.rejects(fetchReleaseMetadata(metadataUrl, { method: 'POST' }, unused), /GET/)
+  await assert.rejects(fetchReleaseMetadata(metadataUrl, { body: 'bytes' }, unused), /GET/)
+  await assert.rejects(fetchReleaseMetadata(metadataUrl, { signal: AbortSignal.abort() }, unused), { name: 'AbortError' })
+})
+
+test('persistent transport errors stop after five attempts and leave the registry unverified', async () => {
+  let calls = 0
+  const request = async () => { calls++; throw reset }
+  await assert.rejects(fetchReleaseMetadata(metadataUrl, {}, { request, wait: async () => {} }), /registry.npmjs.org.*ECONNRESET/)
+  assert.equal(calls, 5)
+})
 
 test('all plugin manifests identify the signing GitHub repository and their own source directory', async () => {
   const host = JSON.parse(await readFile('apps/desktop-host/package.json', 'utf8'))

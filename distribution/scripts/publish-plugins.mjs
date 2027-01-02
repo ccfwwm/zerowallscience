@@ -44,8 +44,35 @@ export function publicationOrder(packages) {
   return ordered
 }
 
+const interruptedReads = new Set(['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'])
+
+/**
+ * Retry interrupted public metadata reads within the caller's deadline. The caller validates every response.
+ * @param {string} url - Public registry, catalog or stable version URL.
+ * @param {RequestInit} options - GET settings and overall timeout.
+ * @param {object} transport - Request and backoff functions.
+ * @returns {Promise<Response>} Response for normal status, version and integrity checks.
+ */
+export async function fetchReleaseMetadata(url, options, { request = fetch, wait = delay } = {}) {
+  if ((options.method && options.method !== 'GET') || options.body != null) throw new Error('Expected a metadata GET')
+  const { signal } = options
+  for (let attempt = 1; ; attempt++) {
+    signal?.throwIfAborted()
+    try {
+      const response = await request(url, options)
+      if (attempt === 5 || ![408, 502, 503, 504].includes(response.status)) return response
+      await response.body?.cancel()
+    } catch (error) {
+      const code = error.cause?.code ?? error.code
+      if (signal?.aborted || !interruptedReads.has(code)) throw error
+      if (attempt === 5) throw new Error('Metadata read failed for ' + new URL(url).hostname + ' after five attempts: ' + code)
+    }
+    await wait(500 * 2 ** (attempt - 1), undefined, { signal })
+  }
+}
+
 async function metadata(name) {
-  const response = await fetch(registry + encodeURIComponent(name), {
+  const response = await fetchReleaseMetadata(registry + encodeURIComponent(name), {
     cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(30_000),
   })
   if (!response.ok) throw new Error('Cannot read npm package ' + name + ' (HTTP ' + response.status + ')')
@@ -193,7 +220,7 @@ async function main(operation) {
     const packages = Object.entries({ ...host.dependencies, ...host.optionalDependencies })
       .filter(([name]) => name.startsWith('@zerowall/')).map(([name, version]) => ({ name, version }))
     await verifyRegistry(packages, track.tag)
-    await verifyPublishedPlugins(catalog, host, [])
+    await verifyPublishedPlugins(catalog, host, [], fetchReleaseMetadata)
     console.log('Verified public catalog and npm releases for ' + packages.length + ' packages on ' + track.tag)
     return
   }
@@ -208,7 +235,7 @@ async function main(operation) {
     await verifyRegistry(archives, track.tag)
     const store = await openQiniuStore(process.env)
     await publishCatalog(track, store)
-    await verifyPublishedPlugins(catalog, host, archives)
+    await verifyPublishedPlugins(catalog, host, archives, fetchReleaseMetadata)
   } else {
     throw new Error('Expected status, check, npm or catalog')
   }

@@ -10,7 +10,7 @@ import { load } from 'js-yaml'
 import { stagePlatformFeeds, verifyMacFeed, verifyPluginInventory } from './desktop-inventory.mjs'
 import { releaseSigningKey } from './release-signing.mjs'
 import { candidateSource, promotionPolicy, reviewedInstallers, verifyExpeditedRun } from './promotion-policy.mjs'
-import { publishCatalog, publishRegistry, validatedArchives, verifyRegistry } from './publish-plugins.mjs'
+import { fetchReleaseMetadata, publishCatalog, publishRegistry, validatedArchives, verifyRegistry } from './publish-plugins.mjs'
 import { pluginReleaseTrack, verifyPublishedPlugins } from './release-packages.mjs'
 import { openQiniuStore } from '../../apps/desktop/scripts/zerowall-qiniu-store.mjs'
 import { loadZeroWallQiniuEnvironment } from '../../apps/desktop/scripts/publish-zerowall.ts'
@@ -254,7 +254,7 @@ if (mode === 'candidate' || local) {
     workflow = { runId: request.run, commit: sourceCommit, archiveRun: request.archiveRun, archiveDigest: request.archiveDigest }
     const track = pluginReleaseTrack(dsh)
     await verifyRegistry(await validatedArchives(dir, host), track.tag)
-    await verifyPublishedPlugins(store.base + '/' + track.prefix + 'plugins.json', host, archives)
+    await verifyPublishedPlugins(store.base + '/' + track.prefix + 'plugins.json', host, archives, fetchReleaseMetadata)
     console.log('Verified reviewed installers, npm archives and public catalog')
     for (const name of names) {
       if (reviewed.includes(name) || name.endsWith('.zip') || name.endsWith('.zip.blockmap')) {
@@ -298,7 +298,7 @@ if (mode === 'candidate') {
   async function checkStableVersion() {
     if (expedited || staged) {
       const previous = staged ? '9.3.4' : '9.3.0'
-      const current = await fetch(store.base + '/stable/releases/latest.json?check=' + Date.now(),
+      const current = await fetchReleaseMetadata(store.base + '/stable/releases/latest.json?check=' + Date.now(),
         { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30_000) })
       if (!current.ok || ![previous, version].includes((await current.json()).version)) {
         throw new Error('Unexpected stable version before expedited promotion')
@@ -316,7 +316,7 @@ if (mode === 'candidate') {
     await publishRegistry(await validatedArchives(dir, host), track.tag)
     await publishCatalog(track, store)
   }
-  await verifyPublishedPlugins(store.base + '/' + track.prefix + 'plugins.json', host, archives)
+  await verifyPublishedPlugins(store.base + '/' + track.prefix + 'plugins.json', host, archives, fetchReleaseMetadata)
   if (!direct) {
     await checkStableVersion()
     await publishDesktop()

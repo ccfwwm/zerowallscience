@@ -70,7 +70,7 @@ pnpm run zerowall:verify-formal
 
 `pnpm run zerowall:isolated --registry` 从公开 npm 回装精确版本，逐个核对锁文件与归档摘要并导入 Host 入口。通过后才上传对应系列的插件目录和图标，并验证匿名访问。桌面更新入口和 GitHub Releases 保持不变。
 
-在工作区运行 `node distribution/scripts/publish-plugins.mjs status` 即可检查公开版本、两个标签和插件目录，无需凭据或本地归档。
+在工作区运行 `node distribution/scripts/publish-plugins.mjs status` 即可检查公开版本、两个标签和插件目录，无需凭据或本地归档。读取 npm、插件目录和稳定版本信息时，如果网络暂时中断或服务器返回 HTTP 408、502、503、504，发布器会在请求时限内最多尝试五次。版本或完整性校验不符时停止发布。
 
 本地归档检查不代表 registry 发布、需登录工作流或 Windows 安装验收通过。原生客户端验收遵循 [Windows 交付指南](windows-delivery.zh.md)。
 

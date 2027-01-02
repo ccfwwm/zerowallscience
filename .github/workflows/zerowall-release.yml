@@ -423,7 +423,7 @@ jobs:
       BUILD_COMMIT: ${{ needs.inputs.outputs.source }}
       https_proxy: http://127.0.0.1:7897
       http_proxy: http://127.0.0.1:7897
-      no_proxy: localhost,127.0.0.1,::1,zerowall.chengxunkeji.cn,.qiniu.com,.qiniup.com
+      no_proxy: localhost,127.0.0.1,::1,registry.npmjs.org,zerowall.chengxunkeji.cn,.qiniu.com,.qiniup.com
     steps:
       - uses: actions/checkout@v7.0.1
         with:
