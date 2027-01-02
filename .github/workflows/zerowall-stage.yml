@@ -5,12 +5,12 @@ on:
     paths: ['.github/workflows/zerowall-stage.yml']
   workflow_dispatch:
 env:
-  VERIFIED_RUN: '53186163604'
+  VERIFIED_RUN: '53281265815'
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: zerowall-candidate-9.3.4
+  group: zerowall-candidate-9.3.5
   cancel-in-progress: false
 jobs:
   verify:
@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           api="repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN"
           commit=$(gh api "$api" | jq -er 'select(.path == ".github/workflows/zerowall-release.yml"
-            and .head_branch == "build/zerowall-9.3.4" and .event == "push" and .conclusion == "success") | .head_sha')
+            and .head_branch == "build/zerowall-9.3.5" and .event == "push" and .conclusion == "success") | .head_sha')
           git merge-base --is-ancestor "$commit" HEAD
           git diff --name-only "$commit" HEAD > "$RUNNER_TEMP/changed"
           if grep -Ev '^(\.github/workflows/zerowall-(stage|release)\.yml|distribution/scripts/stage-installers(\.test)?\.mjs|docs/developer/zerowall/desktop-updates(\.md|\.zh\.md|\.i18n\.yaml))$' "$RUNNER_TEMP/changed"; then
@@ -86,9 +86,16 @@ jobs:
           QINIU_BUCKET: ${{ vars.QINIU_BUCKET }}
           QINIU_REQUEST_TIMEOUT_MS: '900000'
         run: node distribution/scripts/stage-installers.mjs
+      - name: Verify the staged checksums and record Windows signing digests
+        working-directory: .artifacts/release
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c SHA256SUMS
+          cat SHA256SUMS
+          shasum -a 256 SHA256SUMS zerowall-science-9.3.5-win-x64.cer zerowall-science-9.3.5-win-x64.signing.json
       - uses: actions/upload-artifact@v7.0.1
         with:
-          name: science-9.3.4-installers
+          name: science-9.3.5-installers
           path: |
             .artifacts/release/*.dmg
             .artifacts/release/*.AppImage
