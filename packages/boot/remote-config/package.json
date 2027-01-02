@@ -49,7 +49,7 @@
   "dependencies": {
     "@deepseek-ai/dsh-timeout": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "zod": "4.6.6",
     "@deepseek-ai/dsh-anonymous-user-id": "workspace:*"
   }
