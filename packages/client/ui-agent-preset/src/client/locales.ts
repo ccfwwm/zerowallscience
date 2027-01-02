@@ -10,8 +10,8 @@ export type AgentPresetSettingsKey =
   | 'seatHint'
   | 'composerSeatHint'
   | 'composerSeatLabel'
-  | 'newSessionLabel'
-  | 'newSessionHint'
+  | 'nextTurnLabel'
+  | 'switchModeHint'
   | 'composerNoticeTitle'
   | 'composerNoticeBody'
   | 'headerHint'
@@ -59,8 +59,8 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   seatHint: 'Choose a mode for your new task',
   composerSeatHint: 'Choose a mode to continue this task',
   composerSeatLabel: 'Session mode: {name}',
-  newSessionLabel: 'New session by mode',
-  newSessionHint: 'Start a new session without copying this conversation',
+  nextTurnLabel: 'Next turn · {name}',
+  switchModeHint: 'Switch in this chat from the next turn. History and draft stay here.',
   composerNoticeTitle: 'You can switch modes before starting the conversation',
   composerNoticeBody: 'Choose Agent Mode to write code, draft documents, or analyze data. Use Chat mode for questions and web searches.',
   headerHint: 'The mode selected when this task started',
@@ -117,8 +117,8 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   seatHint: '选择新任务的会话模式',
   composerSeatHint: '选择继续本任务的会话模式',
   composerSeatLabel: '会话模式：{name}',
-  newSessionLabel: '按模式新建',
-  newSessionHint: '新会话不带入历史消息，原对话会保留',
+  nextTurnLabel: '下一轮 · {name}',
+  switchModeHint: '在当前对话切换，下一轮生效。保留历史与草稿。',
   composerNoticeTitle: '开始对话前可以切换模式',
   composerNoticeBody: '编写代码、撰写文档或分析数据请选择「智能体模式」。提问和联网搜索可用「聊天模式」。',
   headerHint: '本任务开始时选择的会话模式',
@@ -180,8 +180,8 @@ export const ja = {
   seatHint: '新しいタスクのモードを選択',
   composerSeatHint: 'このタスクを続けるモードを選択',
   composerSeatLabel: 'セッションモード：{name}',
-  newSessionLabel: 'モードを選んで新規作成',
-  newSessionHint: '現在の会話を引き継がずに新しいセッションを開始',
+  nextTurnLabel: '次のターン · {name}',
+  switchModeHint: '次のターンから切り替えます。履歴と下書きはそのまま残ります。',
   'composerNoticeTitle': '会話を始める前にモードを切り替えられます',
   composerNoticeBody: 'コードの作成や文書作成、データ分析にはエージェントモード、質問やウェブ検索にはチャットモードを選びます。',
   headerHint: 'タスク開始時に選んだモード',
@@ -230,8 +230,8 @@ export const es = {
   seatHint: 'Elija el modo de la nueva tarea',
   composerSeatHint: 'Elija el modo para continuar la tarea',
   composerSeatLabel: 'Modo de sesión: {name}',
-  newSessionLabel: 'Nueva sesión por modo',
-  newSessionHint: 'Inicia otra sesión sin copiar esta conversación',
+  nextTurnLabel: 'Próximo turno · {name}',
+  switchModeHint: 'Cambia en el próximo turno de esta conversación. Se conservan el historial y el borrador.',
   composerNoticeTitle: 'Puede cambiar de modo antes de iniciar la conversación',
   composerNoticeBody: 'Elija el modo agente para escribir código, redactar documentos o analizar datos. Use el modo chat para hacer preguntas y buscar en la web.',
   headerHint: 'Modo elegido al iniciar esta tarea',
@@ -288,8 +288,8 @@ export const fr = {
   seatHint: 'Choisir le mode de la nouvelle tâche',
   composerSeatHint: 'Choisir le mode pour poursuivre la tâche',
   composerSeatLabel: 'Mode de session : {name}',
-  newSessionLabel: 'Nouvelle session par mode',
-  newSessionHint: 'Créer une session sans copier cette conversation',
+  nextTurnLabel: 'Prochain tour · {name}',
+  switchModeHint: 'Le changement prend effet au prochain tour. Historique et brouillon conservés.',
   composerNoticeTitle: 'Vous pouvez changer de mode avant de commencer la conversation',
   composerNoticeBody: 'Choisissez le mode agent pour écrire du code, rédiger des documents ou analyser des données. Utilisez le mode discussion pour poser des questions et faire des recherches en ligne.',
   headerHint: 'Mode choisi au début de cette tâche',
@@ -346,8 +346,8 @@ export const de = {
   seatHint: 'Modus für die neue Aufgabe wählen',
   composerSeatHint: 'Modus zum Fortsetzen der Aufgabe wählen',
   composerSeatLabel: 'Sitzungsmodus: {name}',
-  newSessionLabel: 'Neue Sitzung nach Modus',
-  newSessionHint: 'Neue Sitzung ohne den bisherigen Verlauf starten',
+  nextTurnLabel: 'Nächste Runde · {name}',
+  switchModeHint: 'Wechsel ab der nächsten Runde. Verlauf und Entwurf bleiben erhalten.',
   composerNoticeTitle: 'Sie können den Modus wechseln, bevor Sie die Unterhaltung beginnen',
   composerNoticeBody: 'Wählen Sie den Agentenmodus, um Code zu schreiben, Dokumente zu erstellen oder Daten zu analysieren. Für Fragen und Websuchen wählen Sie den Chatmodus.',
   headerHint: 'Beim Start der Aufgabe gewählter Modus',
@@ -404,8 +404,8 @@ export const ru = {
   seatHint: 'Выберите режим новой задачи',
   composerSeatHint: 'Выберите режим для продолжения задачи',
   composerSeatLabel: 'Режим сеанса: {name}',
-  newSessionLabel: 'Новый сеанс по режиму',
-  newSessionHint: 'Начать новый сеанс без копирования этой беседы',
+  nextTurnLabel: 'Следующий ход · {name}',
+  switchModeHint: 'Смена со следующего хода. История и черновик сохранятся.',
   composerNoticeTitle: 'Перед началом диалога можно сменить режим',
   composerNoticeBody: 'Для написания кода, создания документов и анализа данных выберите режим агента. Для вопросов и поиска в интернете используйте режим чата.',
   headerHint: 'Режим, выбранный в начале задачи',
@@ -462,8 +462,8 @@ export const pt = {
   seatHint: 'Escolha o modo para a nova tarefa',
   composerSeatHint: 'Escolha o modo para continuar esta tarefa',
   composerSeatLabel: 'Modo de sessão: {name}',
-  newSessionLabel: 'Nova sessão por modo',
-  newSessionHint: 'Inicie outra sessão sem copiar esta conversa',
+  nextTurnLabel: 'Próximo turno · {name}',
+  switchModeHint: 'A mudança entra em vigor no próximo turno. O histórico e o rascunho permanecem aqui.',
   composerNoticeTitle: 'Você pode trocar de modo antes de começar a conversa',
   composerNoticeBody: 'Escolha o modo agente para escrever código, criar documentos ou analisar dados. Use o modo de conversa para perguntas e pesquisas na web.',
   headerHint: 'Modo escolhido no início da tarefa',

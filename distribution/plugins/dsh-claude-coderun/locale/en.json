@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Claude Code and Codex",
-    "description": "Choose an AI Cloud group for each assistant, resume chats and delegate independent tasks.",
+    "description": "Use available AI Cloud models directly and switch between Claude Code and Codex in one chat.",
     "detail": "plugin-detail.md"
   }
 }

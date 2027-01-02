@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Claude Code 与 Codex",
-    "description": "登录 ZeroWall 后分别授权两个助手的分组，支持连续对话和单层协作。",
+    "description": "登录 ZeroWall 后可直接使用云端可用模型，在同一对话中切换 Claude Code 和 Codex。",
     "detail": "plugin-detail.zh.md"
   }
 }

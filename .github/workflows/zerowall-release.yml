@@ -1,7 +1,7 @@
 name: ZeroWall Science desktop
 on:
   push:
-    branches: [main, 'build/zerowall-9.3.5']
+    branches: [main, 'build/zerowall-9.3.6']
   workflow_dispatch:
     inputs:
       operation:

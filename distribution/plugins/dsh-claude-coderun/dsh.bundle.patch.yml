@@ -7,7 +7,7 @@
       config:
         id: claude
         name: Claude Code
-        description: "使用 ZeroWall 授权分组或已配置的 Messages 路由，支持连续对话、技能和协作。"
+        description: "使用 ZeroWall 云端分组或已配置的 Messages 路由，支持连续对话、技能和协作。"
         order: 4
         plugins:
           - id: persona
@@ -26,7 +26,7 @@
       config:
         id: codex
         name: Codex
-        description: "使用应用管理的 Codex 与已授权的 ZeroWall Responses 分组，支持连续对话和协作。"
+        description: "使用应用管理的 Codex 与ZeroWall 云端 Responses 分组，支持连续对话和协作。"
         order: 5
         plugins:
           - id: persona

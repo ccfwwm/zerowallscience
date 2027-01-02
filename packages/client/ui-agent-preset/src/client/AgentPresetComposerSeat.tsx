@@ -1,5 +1,5 @@
 /**
- * Offers a preset until a turn runs under the recorded choice. Profiles may offer a separate new Session after that.
+ * Offers a preset until the first committed turn, then only engines compatible with that Session.
  * Closing the notice or selecting a preset
  * dismisses it browser-wide. Typing through it hides it only for that Session until reload.
  * @see [Use this package](../../README.md#use-this-package)
@@ -25,9 +25,13 @@ export interface AgentPresetComposerSeatInjected extends AgentPresetSeatInjected
     composerNoticeDismissed: ObservableSnapshot<boolean>
     /** Sessions whose notice stepped aside for the editor; bound by the renderer as useComposerNoticeYielded. */
     composerNoticeYielded: ObservableSnapshot<readonly SessionId[]>
+    /** Live engine choice, including a deferred selection for the next turn. */
+    composerMode: ObservableSnapshot<string | undefined>
   }
-  /** Start a separate conversation in the current workspace, keeping the original Session intact. */
-  startWithMode: ((id: string) => void) | undefined
+  /** Only these roster entries can share the existing conversation. */
+  switchableModes: readonly string[]
+  /** Change the existing conversation's engine without changing its preset. */
+  switchMode(id: string): Promise<void>
   /** Remember the dismissal: the notice's close button, or a pick from this chip's menu. */
   dismissComposerNotice: () => void
   /** Hide the notice in this Session without dismissing it: the user turned to the editor it covers. */
@@ -44,11 +48,11 @@ export type AgentPresetComposerSeatProps =
  * Render the composer agent-preset chip.
  * @param props - composed slot props.
  * @returns the chip, its notice until dismissed, and any pending selection refusal, or null for a Session whose log
- * has no started turn, a fixed Session without the new-session option, or a view other than the main one.
+ * has no started turn, a fixed Session with no other compatible engine, or a view other than the main one.
  */
 export function AgentPresetComposerSeat({
   sessionId, useSessions, useSessionRetainInfo, load, select, dismissRefusal, dismissComposerNotice, yieldComposerNotice,
-  useAgentPresetSeat, useComposerNoticeDismissed, useComposerNoticeYielded, startWithMode, t,
+  useAgentPresetSeat, useComposerNoticeDismissed, useComposerNoticeYielded, useComposerMode, useSession, switchableModes, switchMode, t,
 }: AgentPresetComposerSeatProps) {
   const noticeDismissed = useComposerNoticeDismissed(value => value)
   const noticeYielded = useComposerNoticeYielded(sessions => sessions.includes(sessionId))
@@ -62,43 +66,48 @@ export function AgentPresetComposerSeat({
     // accepted, and a new Session would show the chip until that frame arrives.
     return values?.sessionListMetadata?.blank === false ? values.agentPresetSelectable : undefined
   })
-  const startNew = selectable === false && startWithMode !== undefined
-  const offered = main && (selectable === true || startNew)
+  const mode = useComposerMode(current => current)
+  const running = useSession(session => session.running)
+  const switching = selectable === false && mode !== undefined
+  const offered = main && (selectable === true || switching)
 
   useEffect(() => {
     if (offered) void load()
   }, [offered, load])
 
   // A pick shows that the user found the menu, so the notice has done its work.
-  const pick = useCallback((id: string): Promise<string | undefined> => {
-    if (startNew) {
-      startWithMode(id)
-      return Promise.resolve(undefined)
+  const pick = useCallback(async (id: string): Promise<string | undefined> => {
+    if (switching) {
+      await switchMode(id)
+      return
     }
     dismissComposerNotice()
     return select(id)
-  }, [dismissComposerNotice, select, startNew, startWithMode])
+  }, [dismissComposerNotice, select, switching, switchMode])
 
   if (!offered) return null
 
-  const name = presetDisplayText(currentPreset(state, state.current), t).name
+  const shown = switching
+    ? { ...state, current: mode, options: state.options.filter(option => switchableModes.includes(option.id)) }
+    : state
+  const name = presetDisplayText(currentPreset(state, shown.current), t).name
+  const label = switching && running ? t('nextTurnLabel', { name }) : name
   // The notice names Agent Mode and Chat mode, so it shows only where the menu offers both.
   const namesOfferedPresets = state.options.some(option => option.id === 'ptc' && isBuiltInPreset(option))
     && state.options.some(option => option.id === 'chat' && isBuiltInPreset(option))
   return (
     <PresetPicker
-      key={startNew ? 'new' : 'current'}
-      state={startNew ? { ...state, current: '' } : state}
-      chooseMode={startNew}
+      key={switching ? 'engine' : 'preset'}
+      state={shown}
       select={pick}
       dismissRefusal={dismissRefusal}
-      hint={startNew ? t('newSessionHint') : t('composerSeatHint')}
-      menuHeading={startNew ? t('newSessionHint') : undefined}
-      triggerLabel={startNew ? t('newSessionLabel') : t('composerSeatLabel', { name })}
+      hint={switching ? t('switchModeHint') : t('composerSeatHint')}
+      menuHeading={switching ? t('switchModeHint') : undefined}
+      triggerLabel={t('composerSeatLabel', { name: label })}
       side="top"
       classes={{ trigger: css.seat, icon: css.seatIcon, label: css.seatLabel, chevron: css.chevron }}
-      label={startNew ? t('newSessionLabel') : name}
-      notice={startNew || noticeDismissed || !namesOfferedPresets || noticeYielded
+      label={label}
+      notice={switching || noticeDismissed || !namesOfferedPresets || noticeYielded
         ? undefined
         : {
           title: t('composerNoticeTitle'),

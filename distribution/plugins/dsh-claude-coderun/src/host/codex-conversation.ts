@@ -93,7 +93,7 @@ export async function codexConversation(spec: CodexTurn): Promise<string> {
     executable: spec.executable, node: spec.node, env: spec.env, baseUrl: spec.baseUrl, apiKey: spec.apiKey,
     subprocess: spec.subprocess, startupMs: spec.startupMs, cwd, model: grant.model, signal,
     threadId: previous?.threadId, delegated: child, input: inputs,
-    effort: user.kind === 'main' ? user.options.reasoningEffort : undefined,
+    effort: user.kind === 'main' ? user.options.reasoningEffort : grant.reasoningEffort,
     instructions: user.kind === 'main' ? sdkSystemPrompt(user.options) : undefined,
     tools: [...offered].map(([name, item]) => ({ ...item, name })),
     onText: spec.onText,

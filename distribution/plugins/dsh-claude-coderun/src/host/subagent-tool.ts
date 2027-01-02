@@ -18,7 +18,7 @@ function registerManagedTools(ctx: Context, eligible: CheckPartner): void {
       name: engine === 'claude' ? 'claude_subagent' : 'zerowall_codex_subagent',
       host: 'independent',
       description: 'Ask ' + label + ' for one independent task or review in this workspace. Send only the necessary context. ' +
-        'This uses a separately billed, approved ZeroWall group and returns the final answer. Avoid simple questions and duplicate edits.',
+        'This uses a separately billed ZeroWall group and returns the final answer. Avoid simple questions and duplicate edits.',
       parameters: {
         description: { type: 'string', required: true, description: 'Short task label in the user’s language.' },
         prompt: { type: 'string', required: true, description: 'A self-contained task with the necessary context.' },
@@ -31,7 +31,7 @@ function registerManagedTools(ctx: Context, eligible: CheckPartner): void {
       },
       async execute(args, exec) {
         const parent = exec.agent
-        if (!parent || !eligible(engine, parent)) throw new ToolContextUnavailableError('Check assistant approval and collaboration settings.')
+        if (!parent || !eligible(engine, parent)) throw new ToolContextUnavailableError('Check the available cloud models and collaboration settings.')
         const active = await ctx.subagents.startActivation({
           parent, provider: 'zerowall-' + engine, label: args.description,
           prompt: [{ type: 'text', text: args.prompt }], signal: exec.signal, delivery: 'caller',

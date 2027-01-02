@@ -55,13 +55,41 @@ export function selectedClaudeModel(
   return { provider: selected.provider, model: selected.model, ...(selected.reasoningEffort === undefined ? {} : { reasoningEffort: selected.reasoningEffort }) }
 }
 
-function endpoint(raw: unknown): URL {
+function messagesBaseUrl(raw: unknown): string {
   if (typeof raw !== 'string' || !raw.trim() || raw.includes('\0')) throw new ClaudeRouteError('NO_ENDPOINT')
   const url = URL.parse(raw)
   if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || /[?#]/u.test(url.href)) {
     throw new ClaudeRouteError('INVALID_ENDPOINT')
   }
-  return url
+  // The Claude SDK appends /v1/messages to both managed and manual endpoints.
+  return url.origin + url.pathname.replace(/\/+$/u, '').replace(/\/v1(?:beta)?$/u, '')
+}
+
+/**
+ * Identify vendor route and authentication overrides before reading a configured secret.
+ * @param name - Environment variable name.
+ * @returns Whether the selected Messages route owns the value.
+ */
+export function claudeRouteVariable(name: string): boolean {
+  return /^(?:ANTHROPIC_|CLAUDE_CODE_(?:OAUTH|USE_|API_KEY|BASE_URL|SUBAGENT_MODEL))/iu.test(name)
+}
+
+/**
+ * Preserve manual Claude policies and customizations without letting a stored
+ * fallback, provider override or credential select another route for this turn.
+ * @param saved - Private Claude settings, empty on a managed route.
+ * @param outputStyle - Validated style selected in the application.
+ * @returns A per-launch copy for SDK stdin. The saved file stays unchanged.
+ */
+export function claudeTurnSettings(saved: Record<string, unknown>, outputStyle?: string): Record<string, unknown> {
+  const settings = { ...saved }
+  for (const name of ['model', 'modelOverrides', 'fallbackModel', 'apiKeyHelper', 'customHeadersHelper', 'outputStyle']) delete settings[name]
+  if (outputStyle && outputStyle !== 'Default') settings.outputStyle = outputStyle
+  const env = settings.env
+  if (env && typeof env === 'object' && !Array.isArray(env)) {
+    settings.env = Object.fromEntries(Object.entries(env).filter(([name]) => !claudeRouteVariable(name)))
+  }
+  return settings
 }
 
 /**
@@ -83,9 +111,7 @@ export async function resolveClaudeRoute(selection: ClaudeSelection, services: C
     const route = await services.managedRoute?.(selection.provider, selection.model)
     if (!route) throw new ClaudeRouteError('NO_MANAGED_ROUTE')
     if (route.api !== 'anthropic-messages') throw new ClaudeRouteError('UNSUPPORTED_PROTOCOL')
-    const gateway = endpoint(route.baseUrl)
-    // The SDK appends /v1/messages.
-    baseUrl = gateway.origin + gateway.pathname.replace(/\/+$/u, '').replace(/\/v1(?:beta)?$/u, '')
+    baseUrl = messagesBaseUrl(route.baseUrl)
     apiKey = route.apiKey?.trim() ? route.apiKey : undefined
     if (!apiKey && services.managedCredential) {
       try {
@@ -101,7 +127,7 @@ export async function resolveClaudeRoute(selection: ClaudeSelection, services: C
     for (const segment of entry.settingsPath) profile = typeof profile === 'object' && profile !== null ? Reflect.get(profile, segment) : undefined
     if (typeof profile !== 'object' || profile === null) throw new ClaudeRouteError('NO_ROUTE')
     if (Reflect.get(profile, 'api') !== 'anthropic-messages') throw new ClaudeRouteError('UNSUPPORTED_PROTOCOL')
-    baseUrl = endpoint(Reflect.get(profile, 'baseURL') ?? entry.defaultBaseURL).href.replace(/\/+$/u, '')
+    baseUrl = messagesBaseUrl(Reflect.get(profile, 'baseURL') ?? entry.defaultBaseURL)
     const ref: unknown = Reflect.get(profile, 'apiKeyEnv')
     if (typeof ref === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/u.test(ref)) apiKey = await services.credential(ref)
   }

@@ -44,7 +44,7 @@ export interface PresetPickerProps extends PropsLocale<'settings.agentPreset'> {
   readonly dismissRefusal: (error: AgentPresetSeatState['error']) => void
   /** Trigger title while no refusal is pending. */
   readonly hint: string
-  /** Context for a separate Session, visible even when a narrow composer hides the trigger label. */
+  /** Explain when a change takes effect, even when a narrow composer hides the trigger label. */
   readonly menuHeading?: string | undefined
   /** Accessible name of the trigger; omit when its visible label always names it. */
   readonly triggerLabel?: string
@@ -113,7 +113,7 @@ export function PresetPicker({
         open={menuOpen}
         onClose={closeMenu}
         items={[
-          ...menuHeading === undefined ? [] : [{ type: 'label' as const, id: 'new-session-heading', text: menuHeading }],
+          ...menuHeading === undefined ? [] : [{ type: 'label' as const, id: 'mode-heading', text: menuHeading }],
           ...options.map((option) => {
             const text = presetDisplayText(option, t)
             return {

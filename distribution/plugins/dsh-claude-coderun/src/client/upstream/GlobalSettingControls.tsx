@@ -72,12 +72,13 @@ export function GlobalSettingText({ setting, disabled, onChange, label, id, desc
   )
 }
 
-export function GlobalSettingNumber({ setting, disabled, onChange, label, id, describedBy, invalidMessage, presetLabel, customLabel }: {
+export function GlobalSettingNumber({ setting, disabled, onChange, label, id, describedBy, autoLabel, invalidMessage, presetLabel, customLabel }: {
   setting: Extract<GlobalSettingView, { kind: 'number' }>
   label: string
   id?: string
   describedBy?: string
   disabled: boolean
+  autoLabel: string
   invalidMessage: string
   presetLabel: string
   customLabel: string
@@ -118,7 +119,7 @@ export function GlobalSettingNumber({ setting, disabled, onChange, label, id, de
           setInvalid(false)
           if (value !== setting.value) onChange(value)
         }}>
-        {setting.presets.map(preset => <option key={preset.value} value={preset.value}>{preset.label}</option>)}
+        {setting.presets.map(preset => <option key={preset.value} value={preset.value}>{preset.value === 'auto' ? autoLabel : preset.label}</option>)}
         <option value="custom">{customLabel}</option>
       </select>}
       {(!setting.presets || custom || !setting.presets.some(preset => preset.value === setting.value)) && <input
@@ -133,7 +134,7 @@ export function GlobalSettingNumber({ setting, disabled, onChange, label, id, de
         min={setting.min}
         max={setting.max}
         step={setting.step}
-        placeholder="auto"
+        placeholder={autoLabel}
         disabled={disabled}
         style={styles.settingTextInput}
         onChange={event => { setDraft(event.currentTarget.value); setInvalid(false) }}

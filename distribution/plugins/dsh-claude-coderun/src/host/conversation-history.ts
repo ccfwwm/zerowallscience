@@ -14,10 +14,10 @@ function generation(binding: Saved): number {
 }
 
 /**
- * A contiguous run on one approved route owns one native thread. Returning
+ * A contiguous run on one account route owns one native thread. Returning
  * to an earlier route starts a fresh thread to include intervening answers.
  * @param target - Selected engine.
- * @param grant - Live authorization for that route. Absent for manual Claude.
+ * @param grant - Current account and model for that route. Absent for manual Claude.
  * @param cwd - Current working directory.
  * @param saved - Native records read from the two runners.
  * @returns Whether to rebuild from the application log and the next binding generation.

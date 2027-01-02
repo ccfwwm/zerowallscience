@@ -1,10 +1,11 @@
-/** Per-device assistant approvals. Route identity includes the account, endpoint and quoted rate. */
+/** AI Cloud supplies the chat catalog. Preferences select defaults without restricting chat. */
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { managedAssistant } from '../shared/assistant-model.js'
-import type { AssistantChoice, AssistantEngine } from '../shared/types.js'
+import type { AssistantChoice, AssistantEngine, CodexSettings } from '../shared/types.js'
+import { parseCodexSettings } from './codex-settings.js'
 import type { ClaudeSelection } from './route.js'
 
 export interface AccountView {
@@ -15,7 +16,7 @@ export interface AccountView {
   balanceFreshness?: string
   credentialState?: string
   groups?: { groupId: string; rateMultiplier?: number }[]
-  models: { providerId: string; groupId: string; groupName: string; modelId: string; capability?: string; stale?: boolean }[]
+  models: { providerId: string; groupId: string; groupName: string; modelId: string; capability?: string; stale?: boolean; reasoningEfforts?: string[] }[]
 }
 
 export interface AccountReader {
@@ -26,18 +27,17 @@ export interface AccountReader {
 
 interface Preferences {
   collaboration: boolean
-  claude?: string
-  codex?: string
-  groups?: Partial<Record<AssistantEngine, string[]>>
+  chatDefaults?: Partial<Record<AssistantEngine, string>>
+  codexSettings?: CodexSettings
 }
 
 export interface AuthorizedRoute extends ClaudeSelection {
   owner: string
   gateway: string
   groupId: string
-  grant: string
+  choiceId: string
   routeId: string
-  /** Previous releases bound history to the approved model, including the route. */
+  /** Previous releases bound history to the selected model, including the route. */
   legacyGrants: ReadonlySet<string>
   /** Old native bindings do not store an owner separately. */
   ownerGrants: ReadonlySet<string>
@@ -67,7 +67,7 @@ type GroupChoice = AssistantChoice & { groupId: string }
 /**
  * Resolve the managed routes currently available to each assistant.
  * @param account - Host account snapshot.
- * @returns Compatible chat models with group and rate bound to each approval.
+ * @returns Compatible chat models with the current group and rate.
  */
 export function assistantChoices(account: AccountView): GroupChoice[] {
   if (account.credentialState === 'missing' || account.credentialState === 'invalid' || account.status !== 'signedIn' || !account.email || !account.gatewayBaseUrl) return []
@@ -85,7 +85,7 @@ export function assistantChoices(account: AccountView): GroupChoice[] {
     const id = fingerprint([owner, engine, model.groupId, model.providerId, model.modelId, multiplier])
     const routeId = fingerprint([owner, engine, model.groupId, model.providerId, multiplier])
     rows.push({ id, routeId, engine, provider: model.providerId, groupId: model.groupId, group: model.groupName,
-      model: model.modelId, multiplier, approved: false })
+      model: model.modelId, multiplier })
   }
   return rows.sort((a, b) => Number(a.multiplier === undefined) - Number(b.multiplier === undefined)
     || groupRank(a) - groupRank(b) || (a.multiplier ?? 0) - (b.multiplier ?? 0)
@@ -98,21 +98,21 @@ function ownerOf(account: AccountView): string {
 }
 
 export class AssistantError extends HarnessError {
-  constructor(code: 'ASSISTANT_AUTH' | 'ASSISTANT_DISABLED' | 'ASSISTANT_CHANGED' | 'ASSISTANT_PREFERENCES' | 'ASSISTANT_BALANCE' | 'ASSISTANT_BUSY' | 'ASSISTANT_HISTORY' | 'ASSISTANT_PENDING', cause?: unknown) {
+  constructor(code: 'ASSISTANT_ACCOUNT' | 'ASSISTANT_DISABLED' | 'ASSISTANT_CHANGED' | 'ASSISTANT_PREFERENCES' | 'ASSISTANT_BALANCE' | 'ASSISTANT_BUSY' | 'ASSISTANT_HISTORY' | 'ASSISTANT_PENDING', cause?: unknown) {
     super({
-      ASSISTANT_AUTH: '请先在「设置 → 助手与协作」授权目标分组。若列表为空，请登录并同步模型。',
+      ASSISTANT_ACCOUNT: '请登录 ZeroWall 云账号并同步模型后再试。',
       ASSISTANT_DISABLED: '智能协作已关闭。可以直接选择此助手开启主会话。',
-      ASSISTANT_CHANGED: '账号、节点、分组、模型或倍率已变化，请刷新后重新确认。任务没有自动切换分组。',
-      ASSISTANT_PREFERENCES: '无法读取或保存本机助手授权，请检查应用数据目录权限。',
+      ASSISTANT_CHANGED: '账号、节点、分组、模型或倍率已变化，请刷新模型列表后重试。',
+      ASSISTANT_PREFERENCES: '无法读取或保存协作偏好，请检查应用数据目录权限。',
       ASSISTANT_BALANCE: 'AI 云平台余额不足，请检查余额后再试。',
       ASSISTANT_BUSY: '该助手已有任务正在运行，请等待完成或先停止当前任务。',
       ASSISTANT_PENDING: '上次任务结果尚未确认。请先检查工作区和原会话记录，避免重复执行。',
-      ASSISTANT_HISTORY: '此会话属于其他账号、节点或授权路由。请恢复原授权或新建会话。',
+      ASSISTANT_HISTORY: '无法恢复此会话。请检查原账号、服务节点和项目目录，或新建会话。',
     }[code], code, { cause })
   }
 }
 
-/** The account plugin owns identity and credentials. This store only remembers consent identifiers. */
+/** Keep chat preferences separate from account credentials and per-session selections. */
 export class AssistantRoutes {
   private prefs: Preferences = { collaboration: true }
   private account?: AccountView
@@ -136,18 +136,13 @@ export class AssistantRoutes {
       if (!stat.isFile() || stat.size > 256 * 1024) throw new AssistantError('ASSISTANT_PREFERENCES')
       const data = JSON.parse(await readFile(this.path, 'utf8'))
       if (data?.schema !== 1 || typeof data.collaboration !== 'boolean') throw new AssistantError('ASSISTANT_PREFERENCES')
-      for (const id of [data.claude, data.codex]) if (id !== undefined && (typeof id !== 'string' || !/^[a-f0-9]{64}$/u.test(id))) throw new AssistantError('ASSISTANT_PREFERENCES')
-      const groups: Preferences['groups'] = {}
-      if (data.groups !== undefined) {
-        if (!data.groups || typeof data.groups !== 'object' || Array.isArray(data.groups)) throw new AssistantError('ASSISTANT_PREFERENCES')
-        for (const engine of ['claude', 'codex'] as const) {
-          const ids = data.groups[engine]
-          if (ids === undefined) continue
-          if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string' && /^[a-f0-9]{64}$/u.test(id))) throw new AssistantError('ASSISTANT_PREFERENCES')
-          groups[engine] = ids
-        }
-      }
-      this.prefs = { collaboration: data.collaboration, claude: data.claude, codex: data.codex, groups }
+      const chat = data.chatDefaults
+      if (chat !== undefined && (!chat || typeof chat !== 'object' || Array.isArray(chat))) throw new AssistantError('ASSISTANT_PREFERENCES')
+      for (const id of [chat?.claude, chat?.codex]) if (id !== undefined && (typeof id !== 'string' || !/^[a-f0-9]{64}$/u.test(id))) throw new AssistantError('ASSISTANT_PREFERENCES')
+      // Legacy per-engine IDs recorded approvals, not explicit preferences for new chats.
+      this.prefs = { collaboration: data.collaboration,
+        chatDefaults: { claude: chat?.claude, codex: chat?.codex },
+        codexSettings: data.codexSettings === undefined ? undefined : parseCodexSettings(data.codexSettings) }
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
     }
@@ -174,25 +169,41 @@ export class AssistantRoutes {
     return operation
   }
 
+  get connected(): boolean { return this.account?.status === 'signedIn' }
+
   get enabled(): boolean { return !this.failure && this.prefs.collaboration }
 
-  /** Resolve a chat selection within the approved group, or the delegated default. */
-  approved(engine: AssistantEngine, requested?: ClaudeSelection) {
-    if (this.failure || !this.account || !this.prefs[engine]) return
+  /** Look up explicit chat targets exactly. Only a missing selection uses the new-chat default. */
+  available(engine: AssistantEngine, requested?: ClaudeSelection) {
+    if (!this.account) return
     return this.match(assistantChoices(this.account), engine, requested)
   }
 
   private match(choices: GroupChoice[], engine: AssistantEngine, requested?: ClaudeSelection) {
-    const id = this.prefs[engine]
-    const saved = choices.find(item => item.engine === engine && item.id === id)
-    if (!requested) return saved
-    return choices.find(row => row.engine === engine && row.provider === requested.provider && row.model === requested.model &&
-      (row.routeId === saved?.routeId || this.prefs.groups?.[engine]?.includes(row.routeId)))
+    if (requested) return choices.find(row => row.engine === engine && row.provider === requested.provider && row.model === requested.model)
+    return choices.find(row => row.engine === engine && row.id === this.prefs.chatDefaults?.[engine]) ?? choices.find(row => row.engine === engine)
   }
 
   selection(engine: AssistantEngine): ClaudeSelection | undefined {
-    const row = this.approved(engine)
+    const row = this.available(engine)
     if (row) return { provider: row.provider, model: row.model }
+  }
+
+  /** Follow the running chat. A pending next-turn selection never retargets current work. */
+  delegation(engine: AssistantEngine, active?: ClaudeSelection, used?: ClaudeSelection): ClaudeSelection | undefined {
+    if (!this.account) return
+    const choices = assistantChoices(this.account)
+    const current = active && choices.find(row => row.provider === active.provider && row.model === active.model)
+    const selected = active && managedAssistant(active.provider, active.model) === engine ? active : used
+    const row = selected ? this.match(choices, engine, selected) : choices.find(item => item.engine === engine && item.id === this.prefs.chatDefaults?.[engine])
+      ?? choices.find(item => item.engine === engine && item.groupId === current?.groupId)
+      ?? choices.find(item => item.engine === engine)
+    if (!row) return
+    const supported = this.account.models.find(item => item.providerId === row.provider && item.modelId === row.model)?.reasoningEfforts
+    if (selected?.reasoningEffort) return { provider: row.provider, model: row.model, reasoningEffort: selected.reasoningEffort }
+    const effort = (engine === 'codex' ? this.codexSettings.effort : undefined) ?? active?.reasoningEffort
+    const compatible = effort && (supported ? supported.includes(effort) : ['low', 'medium', 'high', 'xhigh'].includes(effort))
+    return { provider: row.provider, model: row.model, ...(compatible ? { reasoningEffort: effort } : {}) }
   }
 
   private observe(view?: AccountView): boolean {
@@ -218,7 +229,7 @@ export class AssistantRoutes {
 
   clear(): Promise<void> {
     this.disconnect()
-    return this.write(() => ({ claude: undefined, codex: undefined, groups: {} })).catch(cause => {
+    return this.write(() => ({ chatDefaults: {} })).catch(cause => {
       this.failure = new AssistantError('ASSISTANT_PREFERENCES', cause)
       throw this.failure
     })
@@ -226,7 +237,6 @@ export class AssistantRoutes {
 
   async refresh(): Promise<void> {
     await this.pending
-    if (this.failure) throw this.failure
     const source = this.source()
     if (!source) { this.disconnect(); return }
     const revision = source.identityRevision?.()
@@ -239,44 +249,38 @@ export class AssistantRoutes {
       ? { ...current, balanceFreshness: 'current' } : current)
   }
 
-  async panel(): Promise<{ choices: AssistantChoice[]; connected: boolean; collaboration: boolean }> {
+  async panel() {
     await this.refresh()
     const choices = this.account ? assistantChoices(this.account) : []
-    const allowed = new Set(choices.filter(row => row.id === this.prefs[row.engine]).map(row => row.routeId))
-    for (const groups of Object.values(this.prefs.groups ?? {})) {
-      for (const id of groups) allowed.add(id)
+    const chatDefaults: Preferences['chatDefaults'] = {}
+    for (const row of choices) {
+      if (row.id === this.prefs.chatDefaults?.[row.engine]) chatDefaults[row.engine] = row.id
     }
-    return { connected: this.account?.status === 'signedIn', collaboration: this.enabled,
-      choices: choices.map(({ groupId, ...choice }) => ({
-        ...choice, approved: choice.id === this.prefs[choice.engine],
-        authorized: allowed.has(choice.routeId),
-      })) }
+    return { chatDefaults, connected: this.connected, collaboration: this.enabled, preferencesUnavailable: !!this.failure,
+      choices }
   }
 
-  async authorize(engine: AssistantEngine, id: string, additional = false): Promise<void> {
-    if ((engine !== 'claude' && engine !== 'codex') || typeof id !== 'string') throw new AssistantError('ASSISTANT_AUTH')
+  async setChatDefault(engine: AssistantEngine, id: string): Promise<void> {
+    if ((engine !== 'claude' && engine !== 'codex') || typeof id !== 'string') throw new AssistantError('ASSISTANT_CHANGED')
     await this.refresh()
     await this.write(() => {
-      const groups = { ...this.prefs.groups }
-      if (!id) {
-        delete groups[engine]
-        return { [engine]: undefined, groups }
+      const reset = id === ''
+      if (!reset && (!this.account || !assistantChoices(this.account).some(row => row.engine === engine && row.id === id))) {
+        throw new AssistantError('ASSISTANT_CHANGED')
       }
-      const choices = this.account && assistantChoices(this.account)
-      const target = choices?.find(row => row.id === id && row.engine === engine)
-      if (!target) throw new AssistantError('ASSISTANT_CHANGED')
-      const saved = choices?.find(row => row.id === this.prefs[engine])
-      if (additional && !saved) throw new AssistantError('ASSISTANT_AUTH')
-      const grants = new Set(groups[engine])
-      if (saved) grants.add(saved.routeId)
-      grants.add(target.routeId)
-      groups[engine] = [...grants]
-      return { [engine]: additional ? this.prefs[engine] : id, groups }
+      return { chatDefaults: { ...this.prefs.chatDefaults, [engine]: reset ? undefined : id } }
     })
   }
 
+  get codexSettings(): CodexSettings { return this.prefs.codexSettings ?? {} }
+
+  async saveCodexSettings(value: CodexSettings): Promise<void> {
+    const codexSettings = parseCodexSettings(value)
+    await this.write(() => ({ codexSettings }))
+  }
+
   async collaborate(value: boolean): Promise<void> {
-    if (typeof value !== 'boolean') throw new AssistantError('ASSISTANT_AUTH')
+    if (typeof value !== 'boolean') throw new AssistantError('ASSISTANT_PREFERENCES')
     await this.write(() => ({ collaboration: value }))
   }
 
@@ -285,30 +289,31 @@ export class AssistantRoutes {
     if (delegated && !this.enabled) throw new AssistantError('ASSISTANT_DISABLED')
     const source = this.source()
     const snapshot = this.account
-    const grant = this.prefs[engine]
-    if (!source || !snapshot?.gatewayBaseUrl || !grant) throw new AssistantError('ASSISTANT_AUTH')
+    if (!source || !snapshot?.gatewayBaseUrl || !snapshot.email || snapshot.status !== 'signedIn'
+      || snapshot.credentialState === 'missing' || snapshot.credentialState === 'invalid') throw new AssistantError('ASSISTANT_ACCOUNT')
     if (snapshot.balanceFreshness === 'current' && snapshot.balance !== undefined && snapshot.balance <= 0) throw new AssistantError('ASSISTANT_BALANCE')
     const choices = assistantChoices(snapshot)
     const row = this.match(choices, engine, requested)
-    if (!row || delegated && row.id !== grant) throw new AssistantError('ASSISTANT_CHANGED')
+    if (!row) throw new AssistantError('ASSISTANT_CHANGED')
     const legacyGrants = new Set(choices.filter(choice => choice.routeId === row.routeId).map(choice => choice.id))
     const ownerGrants = new Set(choices.flatMap(choice => [choice.routeId, choice.id]))
-    return { owner: ownerOf(snapshot), ownerGrants, gateway: snapshot.gatewayBaseUrl, groupId: row.groupId, grant,
+    return { owner: ownerOf(snapshot), ownerGrants, gateway: snapshot.gatewayBaseUrl, groupId: row.groupId, choiceId: row.id,
       routeId: row.routeId, legacyGrants, provider: row.provider, model: row.model,
+      ...(requested?.reasoningEffort ? { reasoningEffort: requested.reasoningEffort } : {}),
       binding: this.binding, revision: source.identityRevision?.() }
   }
 
   /** Re-read legacy snapshots after credential lookup when the provider cannot expose in-flight identity changes. */
-  async verifyCredentials(engine: AssistantEngine, consent: AuthorizedRoute): Promise<void> {
-    if (consent.revision === undefined) await this.refresh()
-    this.check(engine, consent, false)
+  async verifyCredentials(engine: AssistantEngine, route: AuthorizedRoute): Promise<void> {
+    if (route.revision === undefined) await this.refresh()
+    this.check(engine, route, false)
   }
 
-  /** Refuse credentials obtained while the account, authorization or subscription changed. */
-  check(engine: AssistantEngine, consent: AuthorizedRoute, delegated: boolean): void {
+  /** Refuse credentials obtained while the account, model or quoted rate changed. */
+  check(engine: AssistantEngine, route: AuthorizedRoute, delegated: boolean): void {
     if (delegated && !this.enabled) throw new AssistantError('ASSISTANT_DISABLED')
     const source = this.source()
-    if (!source || consent.binding !== this.binding || consent.revision !== source.identityRevision?.()
-      || consent.grant !== this.prefs[engine] || this.approved(engine, consent)?.routeId !== consent.routeId) throw new AssistantError('ASSISTANT_CHANGED')
+    if (!source || route.binding !== this.binding || route.revision !== source.identityRevision?.()
+      || this.available(engine, route)?.id !== route.choiceId) throw new AssistantError('ASSISTANT_CHANGED')
   }
 }

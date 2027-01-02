@@ -138,7 +138,7 @@ describe('Claude Code settings section', () => {
     await waitFor(() => expect((screen.getByRole('combobox', { name: 'setting_contextWindow numericPresets' }) as HTMLSelectElement).disabled).toBe(false))
     fireEvent.change(screen.getByRole('combobox', { name: 'setting_contextWindow numericPresets' }), { target: { value: 'custom' } })
     const context = await screen.findByRole('spinbutton', { name: 'setting_contextWindow' })
-    expect((context as HTMLInputElement).placeholder).toBe('auto')
+    expect((context as HTMLInputElement).placeholder).toBe('settingAuto')
     fireEvent.change(context, { target: { value: '750000' } })
     fireEvent.keyDown(context, { key: 'Enter' })
     await waitFor(() => expect(api.updateGlobalSettings).toHaveBeenCalledWith({ contextWindow: '750000' }))
@@ -217,21 +217,25 @@ describe('Claude Code settings section', () => {
     expect(screen.queryByText('setting_maxProcesses')).toBeNull()
   })
 
-  it('reads effective settings again when the approved Claude model changes', async () => {
+  it('refreshes effective settings when the Claude chat default changes', async () => {
     const api = apiWithSettings({ settings: [] })
     const panel = {
       desktop: true, connected: true, outdatedAccount: false, collaboration: true,
       codexInstalled: false, codexTarget: 'test', rollbackAvailable: false,
-      choices: [{ engine: 'claude' as const, model: 'claude-one', group: 'Science', id: 'id', approved: false }],
+      choices: ['claude-one', 'claude-two'].map(model => ({
+        engine: 'claude' as const, model, group: 'Science', routeId: 'science', provider: 'zerowall-ai-cloud-1-messages',
+        id: model,
+      })),
     }
     const assistants = {
       load: async () => panel, account: vi.fn(), runtime: vi.fn(), prepareCodex: vi.fn(), collaborate: vi.fn(),
-      authorize: vi.fn(async () => ({ ...panel, choices: panel.choices.map(row => ({ ...row, approved: true })) })),
+      setChatDefault: vi.fn(async () => ({ ...panel, chatDefaults: { claude: 'claude-two' } })),
     }
     render(<ClaudeCodeSettingsSection {...({ t: (key: string) => key, ...api, assistants } as never)} />)
-    fireEvent.click(await screen.findByText('assistantAuth'))
-    await screen.findByText('assistantOn')
-    expect(assistants.authorize).toHaveBeenCalledWith('claude', 'id')
+    const select = await screen.findByRole('combobox', { name: 'assistantChatModel' })
+    fireEvent.change(select, { target: { value: 'claude-two' } })
+    await waitFor(() => expect(select).toHaveProperty('value', 'claude-two'))
+    expect(assistants.setChatDefault).toHaveBeenCalledWith('claude', 'claude-two')
     expect(api.globalSettings).toHaveBeenCalledTimes(2)
   })
 })

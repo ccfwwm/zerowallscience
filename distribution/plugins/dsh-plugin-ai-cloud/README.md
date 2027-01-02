@@ -8,7 +8,7 @@ Choose Ciyuan PPT or Ciyuan Creative Studio on the Desktop right sidebar's Start
 
 On official Desktop 9.x, remembered credentials use an OS-encrypted Electron vault through private parent-process IPC. Child-process disconnects and timeouts reject the operation and release listeners. Other hosts retain the configured credential provider. Desktop credential requests allow up to 90 seconds for macOS authorization and 15 seconds elsewhere. A timeout means that completion is unknown.
 
-AI Cloud. Provides ZeroWall sign-in, model catalogs, chat and image requests. Credentials stay in Host secure storage. Sign in and synchronize the catalog before choosing models in each feature plugin.
+AI Cloud. Provides ZeroWall sign-in, model catalogs, chat and image requests. Credentials stay in Host secure storage. Sign in and synchronize the catalog to select compatible groups directly in Codex and Claude Code. Delegated tasks follow the conversation. Assistant settings control new chat preferences.
 
 Sign-in, registration and password recovery share a dialog after first-run notices. Saved sign-ins show a masked address and node. Choose Continue with this account to reuse Host credentials, Use another account to enter a different login, or Remove saved sign-in to forget it on this device. Signing out or a rejected saved password suspends automatic sign-in until a successful explicit login. On reconnect the app retries transient login or balance failures without replaying orders. Renewing a session on the same account and node keeps its group keys. The `savedLogin()` remote returns only the email, base URL and remember flag.
 

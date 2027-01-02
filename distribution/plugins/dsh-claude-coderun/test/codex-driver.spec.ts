@@ -1,7 +1,12 @@
 import { PassThrough } from 'node:stream'
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { createDetachedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { createUserMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { runCodex, type CodexRequest } from '../src/host/codex-driver.js'
-import { codexStream } from '../src/host/codex-conversation.js'
+import { codexConversation, codexStream, type CodexTurn } from '../src/host/codex-conversation.js'
 
 function fixture() {
   const stdin = new PassThrough(), stdout = new PassThrough(), stderr = new PassThrough()
@@ -13,7 +18,7 @@ function fixture() {
   const spawn = vi.fn(() => ({ stdin, stdout, stderr, terminate, done: done.promise, waitForExit: () => done.promise }))
   const threadId = 'native-thread', turnId = 'new-turn'
   const notify = (method: string, payload: object) => stdout.write(JSON.stringify({ method, params: { threadId, turnId, ...payload } }) + '\n')
-  const events = { complete: true, mismatch: false }
+  const events = { complete: true, mismatch: false, model: 'gpt-test', reroute: '', early: false }
   const apiKey = 'mock-key-1234567890-private-only'
   stdin.on('data', chunk => {
     const msg = JSON.parse(chunk.toString())
@@ -21,11 +26,13 @@ function fixture() {
     const reply = (result: object) => stdout.write(JSON.stringify({ id: msg.id, result }) + '\n')
     if (msg.method === 'initialize') reply({})
     if (msg.method === 'thread/start' || msg.method === 'thread/resume') {
-      reply({ thread: { id: threadId, ephemeral: msg.params.ephemeral ?? false }, modelProvider: events.mismatch ? 'personal' : 'zerowall', model: 'gpt-test' })
+      reply({ thread: { id: threadId, ephemeral: msg.params.ephemeral ?? false }, modelProvider: events.mismatch ? 'personal' : 'zerowall', model: events.model })
       notify('thread/tokenUsage/updated', { turnId: 'old-turn', tokenUsage: { last: { inputTokens: 99, outputTokens: 99 } } })
     }
     if (msg.method !== 'turn/start') return
-    reply({ turn: { id: turnId } })
+    if (!events.early) reply({ turn: { id: turnId } })
+    if (events.reroute) notify('model/rerouted', { fromModel: events.model, toModel: events.reroute })
+    if (events.early) reply({ turn: { id: turnId } })
     if (!events.complete) return
     for (const delta of ['Answer ' + apiKey.slice(0, 13), apiKey.slice(13)]) notify('item/agentMessage/delta', { delta })
     notify('item/completed', { item: { type: 'agentMessage', text: 'Answer ' + apiKey } })
@@ -62,6 +69,35 @@ it.each([['off', 'none'], ['xhigh', 'xhigh'], [undefined, undefined]])('forwards
   expect(f.messages.find(item => item.method === 'turn/start')?.params.effort).toBe(wire)
 })
 
+it.each([
+  ['child', 'high', undefined, 'high'],
+  ['child', undefined, undefined, undefined],
+  ['main', 'high', 'low', 'low'],
+  ['main', 'high', undefined, undefined],
+] as const)('respects the %s effort source with inherited level %s and selected level %s', async (kind, inherited, selected, expected) => {
+  const f = fixture()
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.use(MemorySessionDataService)
+  ctx.provide('tools', { getAll: () => [] })
+  const session = await createDetachedSession(ctx, { id: SessionId('codex-effort') })
+  const grant: CodexTurn['grant'] = {
+    owner: 'owner', gateway: 'https://example.test', groupId: 'group', choiceId: 'choice', routeId: 'route',
+    provider: 'zerowall-ai-cloud-test', model: f.request.model, reasoningEffort: inherited, legacyGrants: new Set(), ownerGrants: new Set(), binding: 1,
+  }
+  const user: CodexTurn['user'] = kind === 'child' ? { kind, prompt: 'question', id: 'delegated' } : {
+    kind, options: {
+      provider: grant.provider, model: grant.model, reasoningEffort: selected && ReasoningEffortId(selected),
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'question' }] })],
+    },
+  }
+  await codexConversation({
+    ...f.request, agent: { id: session.id, session, ctx } as Agent, grant, user,
+    saved: {}, save: async () => {}, validate: () => {}, collaboration: () => false,
+  })
+  expect(f.messages.find(item => item.method === 'turn/start')?.params.effort).toBe(expected)
+})
+
 it('runs a child in an ephemeral thread and returns its final text only', async () => {
   const f = fixture()
   const result = await runCodex({ ...f.request, delegated: true })
@@ -75,6 +111,35 @@ it('never sends a turn on fallback to another provider', async () => {
   f.events.mismatch = true
   await expect(runCodex(f.request)).rejects.toMatchObject({ category: 'protocol' })
   expect(f.messages.some(item => item.method === 'turn/start')).toBe(false)
+  expect(f.terminate).toHaveBeenCalledOnce()
+})
+
+it.each(['thread/start', 'thread/resume'])('pins the catalog ID after a short %s receipt', async method => {
+  const f = fixture()
+  const model = 'openai/gpt-test'
+  f.events.reroute = model
+  await runCodex({ ...f.request, model, threadId: method === 'thread/resume' ? f.threadId : undefined })
+  expect(f.messages.find(item => item.method === method)?.params).toMatchObject({ model, modelProvider: 'zerowall' })
+  expect(f.messages.find(item => item.method === 'turn/start')?.params.model).toBe(model)
+  expect(f.chunks.join('')).toContain('Answer')
+})
+
+it.each(['other/gpt-test', 'gpt-test-mini'])('rejects a resumed thread on %s before sending any input', async model => {
+  const f = fixture()
+  f.events.model = model
+  await expect(runCodex({ ...f.request, threadId: f.threadId })).rejects.toMatchObject({ category: 'model' })
+  expect(f.request.onThread).not.toHaveBeenCalled()
+  expect(f.messages.some(item => item.method === 'turn/start')).toBe(false)
+})
+
+it.each([true, false])('stops a rerouted turn without delivering its reply or retrying (early notification %s)', async early => {
+  const f = fixture()
+  f.events.early = early
+  f.events.reroute = 'gpt-test-mini'
+  await expect(runCodex(f.request)).rejects.toMatchObject({ code: 'ZEROWALL_CODEX_MODEL' })
+  expect(f.messages.filter(item => item.method === 'turn/start')).toHaveLength(1)
+  expect(f.messages.filter(item => item.method === 'turn/interrupt')).toHaveLength(1)
+  expect(f.chunks).toEqual([])
   expect(f.terminate).toHaveBeenCalledOnce()
 })
 

@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-imagecreate",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "ZeroWall Science images domain plugin.",
   "repository": {
     "type": "git",
@@ -183,8 +183,8 @@
     "@deepseek-ai/dsh-client-ui-renderer": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-credentials": ">=0.4.1-alpha.1",
     "@deepseek-ai/dsh-home-paths": ">=0.4.1-alpha.1",
-    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.3",
-    "@zerowall/dsh-plugin-environment": ">=0.3.3"
+    "@zerowall/dsh-plugin-ai-cloud": ">=0.3.4",
+    "@zerowall/dsh-plugin-environment": ">=0.3.4"
   },
   "devDependencies": {
     "typescript": "6.0.3",
@@ -237,8 +237,8 @@
     "@deepseek-ai/dsh-typert-generator": "0.4.1-alpha.1",
     "@testing-library/react": "^16.3.3",
     "jsdom": "29.1.1",
-    "@zerowall/dsh-plugin-ai-cloud": "0.3.3",
-    "@zerowall/dsh-plugin-environment": "0.3.3"
+    "@zerowall/dsh-plugin-ai-cloud": "0.3.4",
+    "@zerowall/dsh-plugin-environment": "0.3.4"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",

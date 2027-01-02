@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-desktop",
   "description": "Electron desktop shell for a bundled dsh runtime and external plugins",
-  "version": "9.3.5",
+  "version": "9.3.6",
   "private": true,
   "license": "MIT",
   "author": {
@@ -119,7 +119,7 @@
     "@deepseek-ai/dsh-client-ui-file-actions": "workspace:*",
     "tencentcloud-sdk-nodejs-teo": "4.1.330",
     "@deepseek-ai/dsh-desktop-publisher": "workspace:*",
-    "@zerowall/dsh-bundle-science": "0.3.3",
+    "@zerowall/dsh-bundle-science": "0.3.4",
     "qiniu": "7.15.2",
     "yaml": "^2.8.1",
     "@deepseek-ai/dsh-util-values": "workspace:*",

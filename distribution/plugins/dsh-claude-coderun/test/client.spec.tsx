@@ -118,6 +118,7 @@ describe('Claude Code client entry points', () => {
     const ctx = {
       locale: { register: vi.fn(), bind: vi.fn(() => (key: string) => key) },
       effect: vi.fn(effect => effect()), slots, inject: vi.fn(), on: vi.fn(),
+      modelDirectories: { catalogState: { getSnapshot: () => ({ status: 'idle' }), subscribe: () => () => {} } },
       get: vi.fn((key: string) => key === 'uiConversation' ? uiConversation : remote),
     }
     expect(inject).toContain('locale')

@@ -7,6 +7,7 @@
 
 // Type-only: pulls the Session Controller service merge (ctx.sessions).
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
@@ -97,6 +98,7 @@ export function apply(ctx: ClientContext): void {
     return seat
   }
   const section = new AgentPresetSectionController(ctx)
+  const inactiveMode = createSnapshotStore<string | undefined>(undefined)
   const composerNoticeDismissed = createComposerNoticeStore()
   const composerNoticeYielded = createComposerNoticeYieldStore()
   const mainBlank = () => Object.values(ctx.sessions.list.getSnapshot().byId)
@@ -174,15 +176,18 @@ export function apply(ctx: ClientContext): void {
 
     const composerSeatInjected = (sessionId: SessionId): AgentPresetComposerSeatInjected => {
       const seat = seatInjected(sessionId)
+      const binding = ctx.sessions.binding(sessionId)
+      const engines = binding && scope.bail('conversation/preset-switch', binding.session)
       return {
         ...seat,
-        hooks: { ...seat.hooks, composerNoticeDismissed, composerNoticeYielded },
-        startWithMode: 'dshDesktop' in globalThis ? (agentPreset) => {
-          const current = ctx.sessions.list.getSnapshot().byId[sessionId]
-          if (current?.projectionValues?.agentPresetSelectable !== false
-            || (ctx.sessions.retainInfo(sessionId).getSnapshot().retainedBy.mainView ?? 0) === 0) return
-          scope.uiWorkspace.startSession(undefined, { agentPreset })
-        } : undefined,
+        hooks: { ...seat.hooks, composerNoticeDismissed, composerNoticeYielded, composerMode: engines?.current ?? inactiveMode },
+        switchableModes: engines?.ids ?? [],
+        switchMode: async (id) => {
+          if (!engines || !binding || !engines.ids.includes(id) || ctx.sessions.binding(sessionId) !== binding) return
+          const current = engines.current.getSnapshot()
+          if (current === undefined || current === id) return
+          await seatFor(binding).switchMode(id, () => engines.select(id))
+        },
         dismissComposerNotice: () => { composerNoticeDismissed.set(true) },
         yieldComposerNotice: () => {
           const yielded = composerNoticeYielded.getSnapshot()

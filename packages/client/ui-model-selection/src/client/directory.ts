@@ -20,6 +20,8 @@ import type { ModelCatalogDirectory } from './catalog.ts'
 /** A preset can own a deferred selection without changing the currently running request. */
 export interface ModelFilter {
   (provider: string, model: string): boolean
+  /** Live defaults for a blank Session without an explicit compatible selection. */
+  initial?: ObservableSnapshot<{ selection?: ModelSelection; effort?: string }>
   /** Session projection of the user’s next selection while another request runs. */
   preview?: ObservableSnapshot<unknown>
   /** Return undefined for selections handled directly by the Session service. */
@@ -85,6 +87,8 @@ export class ModelDirectory {
     current: null, routable: null, groups: [], failures: [], status: 'idle', pending: null, error: null,
   })
 
+  private initial: ModelFilter['initial']
+  private unsubscribeInitial: (() => void) | undefined
   private preview: ObservableSnapshot<unknown> | undefined
   private unsubscribePreview: (() => void) | undefined
   /** Latest selection operation wins; an older response never overwrites a newer one. */
@@ -208,6 +212,7 @@ export class ModelDirectory {
     this.unsubscribeSelection()
     this.unsubscribeCatalog()
     this.unsubscribePreset?.()
+    this.unsubscribeInitial?.()
     this.unsubscribePreview?.()
   }
 
@@ -234,14 +239,27 @@ export class ModelDirectory {
       this.preview = filter?.preview
       this.unsubscribePreview = this.preview?.subscribe(() => { this.syncInputs() })
     }
+    const initial = this.isBlank() && this.address() === undefined ? filter?.initial : undefined
+    if (this.initial !== initial) {
+      this.unsubscribeInitial?.()
+      this.initial = initial
+      this.unsubscribeInitial = initial?.subscribe(() => { this.syncInputs() })
+    }
     const preview = modelSelectionProjection(this.preview?.getSnapshot())?.next
     const all = catalog.value?.groups ?? []
     const groups = filter ? all.flatMap((group) => {
       const models = group.models.filter(model => filter(group.id, model.id))
       return models.length ? [{ ...group, models }] : []
     }) : all
-    const intended = presetSelection(groups, filter, preview ?? projected?.next, defaultSelection)
-    const reasoning = intended === undefined ? undefined : this.catalog.reasoningFor(intended)
+    const saved = preview ?? projected?.next
+    const preferred = initial?.getSnapshot()
+    const candidate = preferred?.selection && includesModel(groups, preferred.selection) ? preferred.selection : defaultSelection
+    const selected = presetSelection(groups, filter, saved, candidate)
+    const reasoning = selected === undefined ? undefined : this.catalog.reasoningFor(selected)
+    const inherited = preferred?.effort ?? (preferred && selected !== defaultSelection ? defaultSelection?.reasoningEffort : undefined)
+    const level = selected !== saved && inherited !== undefined
+      ? reasoning?.efforts.find(item => item.id === inherited) : undefined
+    const intended = selected && level ? { ...selected, reasoningEffort: level.id } : selected
     const effort = intended?.reasoningEffort ?? reasoning?.defaultEffort
     const retainedEffort = effort === undefined ? undefined
       : reasoning?.efforts.find(level => level.id === effort)?.name ?? effort

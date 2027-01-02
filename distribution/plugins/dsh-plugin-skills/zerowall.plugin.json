@@ -1,6 +1,6 @@
 {
   "name": "@zerowall/dsh-plugin-skills",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "host": "./lib/index.js",
   "client": "./lib/client.js",
   "remote": "./lib/typert.remote-client.js",

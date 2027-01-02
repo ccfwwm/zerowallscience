@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   ClaudeSafeOutput,
+  claudeTurnSettings,
   resolveClaudeRoute,
   selectedClaudeModel,
   type ClaudeRouteServices,
@@ -34,6 +35,39 @@ describe('Claude Code current conversation routing', () => {
   it('uses the provider default endpoint when no explicit endpoint is configured', async () => {
     expect((await resolveClaudeRoute(selection, manualServices({ baseURL: undefined }))).baseUrl)
       .toBe('https://default.example/api')
+  })
+
+  it.each([
+    ['https://manual.example/v1', 'https://manual.example'],
+    ['https://manual.example/proxy/v1///', 'https://manual.example/proxy'],
+    ['https://manual.example/proxy/v1beta', 'https://manual.example/proxy'],
+    ['https://manual.example/v1/tenant', 'https://manual.example/v1/tenant'],
+    ['https://manual.example/v10', 'https://manual.example/v10'],
+  ])('normalizes the manual Messages endpoint %s before the SDK appends its path', async (baseURL, expected) => {
+    expect((await resolveClaudeRoute(selection, manualServices({ baseURL }))).baseUrl).toBe(expected)
+  })
+
+  it('keeps private permissions and tool settings separate from the selected Messages route', () => {
+    const policy = {
+      permissions: { deny: ['Read(.env)'], additionalDirectories: ['/workspace/reference'] },
+      allowedProviders: ['customEndpoint'], availableModels: [selection.model],
+      sandbox: { enabled: true, network: { allowedDomains: ['manual.example'] } },
+    }
+    const saved = {
+      ...policy, model: 'other-model', modelOverrides: { [selection.model]: 'another-model' },
+      fallbackModel: ['default'], apiKeyHelper: 'private-helper', customHeadersHelper: 'private-headers',
+      outputStyle: 'Old style', env: {
+        ANTHROPIC_API_KEY: 'other-key', anthropic_model: 'other-model', ANTHROPIC_BASE_URL: 'https://other.example',
+        CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_OAUTH_TOKEN: 'other-token', CLAUDE_CODE_SUBAGENT_MODEL: 'other-agent',
+        TOOL_API_URL: 'https://tool.example', CLAUDE_CODE_MAX_CONTEXT_TOKENS: '180000',
+      },
+    }
+    const original = structuredClone(saved)
+    expect(claudeTurnSettings(saved, 'Concise')).toEqual({
+      ...policy, outputStyle: 'Concise', env: { TOOL_API_URL: 'https://tool.example', CLAUDE_CODE_MAX_CONTEXT_TOKENS: '180000' },
+    })
+    expect(saved).toEqual(original)
+    expect(claudeTurnSettings({}, 'Default')).toEqual({})
   })
 
   it.each(['openai-completions', 'openai-responses', undefined])('rejects a manual route whose declared protocol is %s', async api => {

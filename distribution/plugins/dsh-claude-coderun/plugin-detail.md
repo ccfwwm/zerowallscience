@@ -4,8 +4,8 @@ English | [中文](plugin-detail.zh.md)
 
 ## Summary
 
-Choose an AI Cloud group for each assistant, resume chats and delegate independent tasks.
+Use available AI Cloud models directly and switch between Claude Code and Codex in one chat.
 
 ## Configuration
 
-Choose Claude Code or Codex as the chat mode, select a model from the DSH model menu and confirm the group rate on first use. In Settings → Assistants and collaboration, manage group access and the default model for delegated tasks. Groups bill independently. Managed mode uses your ZeroWall sign-in.
+Choose a group and model in the model menu. Delegated work follows the conversation. You can set preferences for new chats on each assistant’s settings page. Manage delegation under Assistants and collaboration. Groups bill independently.

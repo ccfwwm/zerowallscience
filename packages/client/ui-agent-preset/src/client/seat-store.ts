@@ -184,6 +184,17 @@ export class AgentPresetSeatController {
   }
 
   /**
+   * Change engine through the owner of the locked Session, retaining its preset, draft and pending input.
+   * @param id - The engine's roster id.
+   * @param switchEngine - Apply the model choice or return a localized refusal.
+   */
+  async switchMode(id: string, switchEngine: () => Promise<string | undefined>): Promise<void> {
+    const session = this.currentSession()
+    if (!session || session.blank || session.projectionValues?.agentPresetSelectable !== false || this.store.getSnapshot().busy) return
+    await this.commit(session, id, switchEngine)
+  }
+
+  /**
    * Stage a pick WITHOUT the immediate apply, for a flow that starts the
    * receiving session after the pick (the settings section's creator entry).
    * `select()`'s immediate apply would meet the still-current running session
@@ -273,14 +284,16 @@ export class AgentPresetSeatController {
   }
 
   /**
-   * Ask the Host to select one preset for a Session and publish the answer.
-   * @param session - Session whose preset can still change.
-   * @param id - the preset to select.
+   * Serialize chip selections, report failures and keep engine changes separate from preset writes.
+   * @param session - The current Session.
+   * @param id - The roster id to select.
+   * @param switchEngine - Only present for a locked preset with a compatible engine.
    * @returns how the selection settled; only a Host commit of `id` is applied.
    */
   private async commit(
     session: Pick<SessionSummary, 'id' | 'projectionValues'>,
     id: string,
+    switchEngine?: () => Promise<string | undefined>,
   ): Promise<AgentPresetApplyOutcome> {
     const completion = Promise.withResolvers<undefined>()
     this.pendingSelection = completion.promise
@@ -293,6 +306,10 @@ export class AgentPresetSeatController {
     }
     try {
       this.set({ busy: true, error: null })
+      if (switchEngine) {
+        const reason = await switchEngine()
+        return reason === undefined ? { kind: 'applied' } : refuse(reason)
+      }
       const result = await this.ctx.remote.agentPresets.select(session.id, id)
       if (!result.ok) {
         const { error } = result

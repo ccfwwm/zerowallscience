@@ -237,7 +237,14 @@ export type AssistantEngine = 'claude' | 'codex'
 export interface AssistantTarget { provider: string; model: string; reasoningEffort?: string }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
-  interface SessionProjectionMap { zerowallAssistant: { next: AssistantTarget | null; running: boolean } }
+  interface SessionProjectionMap {
+    zerowallAssistant: {
+      next: AssistantTarget | null
+      running: boolean
+      /** Most recent request on each assistant in this conversation. */
+      used?: Partial<Record<AssistantEngine, AssistantTarget>>
+    }
+  }
 }
 
 export interface AssistantChoice {
@@ -246,22 +253,33 @@ export interface AssistantChoice {
   provider: string
   /** Same account, gateway, group, protocol and rate across models. */
   routeId: string
+  /** Match the same group across Messages and Responses endpoints. */
+  groupId?: string
   group: string
   model: string
   multiplier?: number
   engine: AssistantEngine
-  /** Exact collaboration default. */
-  approved: boolean
-  /** The selected group can be used in the main conversation. */
-  authorized?: boolean
+}
+
+/** Defaults for future Codex requests. Omitted effort follows the current conversation. */
+export interface CodexSettings {
+  effort?: 'low' | 'medium' | 'high' | 'xhigh'
+  /** Runtime startup timeout, in whole seconds from 15 through 180. */
+  startupSeconds?: number
+  autoInstall?: boolean
 }
 
 export interface AssistantPanel {
   desktop: boolean
   outdatedAccount: boolean
   connected: boolean
+  /** Unreadable preferences pause delegation while chat and runtime management remain available. */
+  preferencesUnavailable?: boolean
   collaboration: boolean
   choices: AssistantChoice[]
+  /** Model choice IDs for new conversations. Missing entries follow the conversation selection. */
+  chatDefaults?: Partial<Record<AssistantEngine, string>>
+  codexSettings?: CodexSettings
   codexFault?: boolean
   codexInstalled: boolean
   codexVersion?: string
@@ -271,7 +289,19 @@ export interface AssistantPanel {
 
 export interface AssistantActions {
   load(): Promise<AssistantPanel>
-  authorize(engine: AssistantEngine, choice: string, additional?: boolean): Promise<AssistantPanel>
+  /**
+   * Choose the initial model for new conversations.
+   * @param engine - Assistant whose default should change.
+   * @param choice - Catalog choice ID, or an empty string to follow the conversation selection.
+   * @returns Refreshed model preferences.
+   */
+  setChatDefault(engine: AssistantEngine, choice: string): Promise<AssistantPanel>
+  /**
+   * Save the full Codex configuration for subsequent requests.
+   * @param settings - Current settings, omitting effort to follow the conversation.
+   * @returns Refreshed runner preferences.
+   */
+  saveCodexSettings(settings: CodexSettings): Promise<AssistantPanel>
   collaborate(enabled: boolean): Promise<AssistantPanel>
   prepareCodex(rollback: boolean): Promise<AssistantPanel>
 }

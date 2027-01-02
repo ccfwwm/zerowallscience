@@ -15,8 +15,9 @@ import { CLAUDE_NS, en, zh } from './locales.js'
 import { ClaudePermissionSelect } from './ClaudePermissionSelect.js'
 import type { ClaudePermissionView } from '../shared/types.js'
 import { AssistantSettings, type AssistantSettingsActions } from './AssistantSettings.js'
+import { assistantDefaults } from './assistant-defaults.js'
 import { registerAssistantModels } from './assistant-models.js'
-import type { AssistantEngine, AssistantPanel, AssistantTarget } from '../shared/types.js'
+import type { AssistantEngine, AssistantPanel, AssistantTarget, CodexSettings } from '../shared/types.js'
 import { registerCollaborationTasks } from './CollaborationTasks.js'
 import { registerClaudeStats } from './ClaudeStats.js'
 
@@ -29,8 +30,9 @@ export function apply(ctx: ClientContext): void {
   registerClaudeStats(ctx)
   const remote = ctx.get('remote:zerowallClaudeCode') as ClaudeCodeRemote & ClaudeCodeSettingsRemote & {
     assistantSelect(sessionId: SessionId, target: AssistantTarget, choiceId: string): Promise<RemoteResult<AssistantTarget>>
-    assistantPanel(): Promise<RemoteResult<AssistantPanel>>
-    assistantAuthorize(engine: AssistantEngine, choice: string, additional?: boolean): Promise<RemoteResult<AssistantPanel>>
+    assistantPanel(skipRuntime?: boolean): Promise<RemoteResult<AssistantPanel>>
+    assistantSetChatDefault(engine: AssistantEngine, choice: string): Promise<RemoteResult<AssistantPanel>>
+    assistantSaveCodexSettings(settings: CodexSettings): Promise<RemoteResult<AssistantPanel>>
     assistantCollaborate(enabled: boolean): Promise<RemoteResult<AssistantPanel>>
     prepareCodex(rollback: boolean): Promise<RemoteResult<AssistantPanel>>
     readTranscript(sessionId: SessionId, turn: number, step: number): Promise<RemoteResult<import('../shared/types.js').ClaudeTranscript | null>>
@@ -50,19 +52,33 @@ export function apply(ctx: ClientContext): void {
     inject: (sessionId: SessionId) => ({ readTranscript: (turn: number, step: number) => unwrap(remote.readTranscript(sessionId, turn, step)) }),
   }, ClaudeTranscriptNode))
   void unwrap(remote.settingsGet()).then(settings => applyClaudeMarkdownTheme(settings.prose ?? 'plain')).catch(() => undefined)
-  const load = () => unwrap(remote.assistantPanel())
+  const defaults = assistantDefaults()
+  const load = () => defaults.publish(unwrap(remote.assistantPanel()))
+  const catalog = () => defaults.publish(unwrap(remote.assistantPanel(true)))
+  ctx.effect(() => {
+    const source = ctx.modelDirectories.catalogState
+    const refresh = () => {
+      const state = source.getSnapshot()
+      if (state.status === 'ready') void catalog().catch(() => { /* Send and selection check the live catalog again. */ })
+      else if (!state.value) defaults.clear()
+    }
+    const stop = source.subscribe(refresh)
+    refresh()
+    return () => { stop(); defaults.clear() }
+  }, 'claude-code: new chat defaults')
   const account = () => { ctx.emit('settings/open-section', 'zerowall-account') }
   const runtime = (engine?: AssistantEngine) => {
     ctx.emit('settings/open-section', engine === 'codex' ? 'zerowall-codex' : engine === 'claude' ? 'zerowall-claude-code' : 'zerowall-assistants')
   }
   const assistants: AssistantSettingsActions = {
     load, account, runtime,
-    authorize: (engine, choice, additional) => unwrap(remote.assistantAuthorize(engine, choice, additional)),
+    setChatDefault: (engine, choice) => defaults.publish(unwrap(remote.assistantSetChatDefault(engine, choice))),
+    saveCodexSettings: settings => defaults.publish(unwrap(remote.assistantSaveCodexSettings(settings))),
     collaborate: enabled => unwrap(remote.assistantCollaborate(enabled)),
     prepareCodex: rollback => unwrap(remote.prepareCodex(rollback)),
   }
   registerAssistantModels(ctx, {
-    load,
+    load: catalog, initial: defaults.initial,
     select: async (session, selection, choice) => {
       const result = await remote.assistantSelect(session.sessionId, selection, choice)
       return result.ok ? { ok: true, value: undefined } : result

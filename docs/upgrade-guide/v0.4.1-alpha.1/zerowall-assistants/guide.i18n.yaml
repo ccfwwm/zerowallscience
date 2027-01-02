@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/zerowall-assistants/guide.md
 /:
-  en: ce61756b68242e20
-  zh: ebc00c194a2ea5bf
+  en: fae6617c2a459c22
+  zh: c5e3fd57a3833f51
 /configure-managed-zerowall-assistants:
   en: 5ac0d29ba2960392
   zh: 484e54d9149197c4
 /configure-managed-zerowall-assistants/change:
-  en: c5ab7e89d3de1945
-  zh: b4d1fee215196c40
+  en: 157e5b76cb09f8ed
+  zh: 2521910e7e4f4425
 /configure-managed-zerowall-assistants/migration:
-  en: 2c240ff24795fa1e
-  zh: e568b77dc4f0723f
+  en: 6ee33592a01ca502
+  zh: b08f2abb819d648a

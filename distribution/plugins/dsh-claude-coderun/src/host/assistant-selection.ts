@@ -8,7 +8,10 @@ const target = z.object({
   provider: z.string().min(1), model: z.string().min(1), reasoningEffort: z.string().optional(),
 }).strict()
 const item = z.object({ id: z.string(), selection: target.nullable() })
-const viewSchema = z.object({ next: target.nullable(), running: z.boolean() })
+const viewSchema = z.object({
+  next: target.nullable(), running: z.boolean(),
+  used: z.object({ claude: target.optional(), codex: target.optional() }).optional(),
+})
 const stateSchema = z.object({
   view: viewSchema, previous: target.nullable(), queue: z.array(item), claimed: item.nullable(),
   crossed: z.boolean(), last: z.string().nullable(),
@@ -21,7 +24,7 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
 
 /** Recover the user's choice and unconsumed queue targets without recording credentials. */
 export const assistantSelection = {
-  key: 'zerowallAssistant', stateVersion: 1, stateSchema,
+  key: 'zerowallAssistant', stateVersion: 2, stateSchema,
   init: (): State => ({ view: { next: null, running: false }, previous: null, queue: [], claimed: null, crossed: false, last: null }),
   apply(state, event): State {
     if (event.ignorable && String(event.type) === 'plugin:zerowall-assistant/selection') {
@@ -42,7 +45,12 @@ export const assistantSelection = {
         const { provider, model } = config
         const reasoningEffort = adapterDefaults?.reasoningEffort ? undefined : config.reasoningEffort
         const previous = { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) }
-        return { ...state, previous, last: provider, crossed: state.crossed || state.last !== null && state.last !== provider }
+        // Only a committed request can change the model inherited by delegated work.
+        const engine = managedAssistant(provider, model)
+        const last = engine && state.view.used?.[engine]
+        const view = engine && (last?.provider !== provider || last.model !== model || last.reasoningEffort !== reasoningEffort)
+          ? { ...state.view, used: { ...state.view.used, [engine]: previous } } : state.view
+        return { ...state, view, previous, last: provider, crossed: state.crossed || state.last !== null && state.last !== provider }
       }
       case 'agent/inbox/spliced': {
         const { target: destination, start, removedCount, inserted, outcome } = event.data

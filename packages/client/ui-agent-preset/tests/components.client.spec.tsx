@@ -113,7 +113,8 @@ function renderComposerSeat(
   mainView = 1,
   noticeDismissed = false,
   around: ComposerAround = 'none',
-  newSessionPicker = false,
+  liveMode?: string,
+  running = false,
 ) {
   const store = createSnapshotStore<AgentPresetSeatState>({ ...SEAT_READY, ...state })
   const sessions = createSnapshotStore<{ byId: Record<string, SummaryView> }>({
@@ -123,7 +124,7 @@ function renderComposerSeat(
   const yielded = createSnapshotStore<readonly SessionId[]>([])
   const actions = {
     load: vi.fn(() => Promise.resolve()), select: vi.fn(() => Promise.resolve(undefined)), introduced: vi.fn(), dismissRefusal: vi.fn(),
-    startWithMode: vi.fn(),
+    switchMode: vi.fn(async () => {}),
     dismissComposerNotice: vi.fn(() => { dismissed.set(true) }),
   }
   const retainInfo: SessionRetainInfo = { referenceCount: mainView, retainedBy: mainView === 0 ? {} : { mainView } }
@@ -133,7 +134,9 @@ function renderComposerSeat(
         ...actions,
         yieldComposerNotice: () => { yielded.set([...yielded.getSnapshot(), brandString<SessionId>(sessionId)]) },
         useComposerNoticeYielded: bindSnapshotSelector(yielded),
-        startWithMode: newSessionPicker ? actions.startWithMode : undefined,
+        switchableModes: ['codex', 'claude'],
+        useComposerMode: <Selected,>(selector: (id: string | undefined) => Selected) => selector(liveMode),
+        useSession: <Selected,>(selector: (snapshot: { running: boolean }) => Selected) => selector({ running }),
         sessionId: brandString<SessionId>(sessionId),
         useSessions: bindSnapshotSelector(sessions),
         useAgentPresetSeat: bindSnapshotSelector(store),
@@ -508,26 +511,27 @@ describe('the chip introduce cue', () => {
 })
 
 describe('the composer chip', () => {
-  it('offers a separate session by mode while keeping a fixed conversation unchanged', () => {
+  it.each([false, true])('shows compatible modes in the same conversation while running=%s', (running) => {
     const fixed = { blank: false, projectionValues: { agentPreset: 'claude', agentPresetSelectable: false, sessionListMetadata: STARTED } }
     const actions = renderComposerSeat(fixed, {
       current: 'claude',
       options: [{ id: 'ptc' }, { id: 'chat' }, { id: 'standard' }, { id: 'minimal' }, { id: 'claude', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }],
-    }, 1, false, 'card-and-editor', true)
-    const trigger = screen.getByRole('button', { name: en.newSessionLabel })
-    expect(trigger.title).toBe(en.newSessionHint)
+    }, 1, false, 'card-and-editor', 'claude', running)
+    const trigger = screen.getByRole('button', { name: running ? 'Session mode: Next turn · Claude Code' : 'Session mode: Claude Code' })
+    expect(trigger.title).toBe(en.switchModeHint)
     expect(screen.queryByRole('note')).toBeNull()
     fireEvent.click(trigger)
-    expect(screen.getByText(en.newSessionHint)).toBeTruthy()
-    expect({ action: trigger.textContent, hint: trigger.title, choices: screen.getAllByRole('menuitem').length }).toMatchInlineSnapshot(`
+    expect(screen.getByText(en.switchModeHint)).toBeTruthy()
+    expect(screen.getAllByRole('menuitem')).toHaveLength(2)
+    expect({ label: trigger.textContent?.replace('Next turn · ', ''), hint: trigger.title }).toMatchInlineSnapshot(`
       {
-        "action": "New session by mode",
-        "choices": 6,
-        "hint": "Start a new session without copying this conversation",
+        "hint": "Switch in this chat from the next turn. History and draft stay here.",
+        "label": "Claude Code",
       }
     `)
-    fireEvent.click(screen.getByRole('menuitem', { name: /^Minimal mode/ }))
-    expect(actions.startWithMode).toHaveBeenCalledWith('minimal')
+    expect(screen.queryByRole('menuitem', { name: /^Minimal mode/ })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Codex/ }))
+    expect(actions.switchMode).toHaveBeenCalledWith('codex')
     expect(actions.select).not.toHaveBeenCalled()
     expect(actions.sessions.getSnapshot().byId.s1).toEqual(fixed)
     expect(screen.queryByRole('menu')).toBeNull()

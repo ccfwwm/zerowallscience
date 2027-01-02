@@ -14,6 +14,7 @@ import { createScope } from '@deepseek-ai/dsh-api-session-controller/client'
 import { ProjectionValueStore } from '@deepseek-ai/dsh-api-session-controller/src/client/sessions/projection-store.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ModelSelection } from '@deepseek-ai/dsh-agent/types'
@@ -741,6 +742,30 @@ describe('ui-model-selection dual entry', () => {
       await Promise.resolve()
       expect(directory.store.getSnapshot()).toBe(standard)
       expect(standard.current).toEqual(current)
+    } finally { await b.ctx.fiber.dispose() }
+  })
+
+  it('updates blank preset defaults and preserves an explicit model and effort across preference changes', async () => {
+    const b = await bench()
+    const { projection: values } = b.mint('managed', true)
+    const selection = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }
+    const initial = createSnapshotStore({ selection, effort: 'max' })
+    try {
+      b.ctx.on('conversation/model-filter', preset => preset === 'managed'
+        ? Object.assign(() => true, { initial }) : undefined)
+      values.apply('agentPreset', 'managed', SessionSeq(1))
+      const directory = b.ctx.modelDirectories.directoryFor(sid('managed'))
+      await directory.load()
+      const current = () => directory.store.getSnapshot().current
+      expect(current()).toEqual({ ...selection, reasoningEffort: 'max' })
+      initial.set({ selection, effort: 'unsupported' })
+      expect(current()).toEqual(selection)
+      const explicit = { ...selection, reasoningEffort: brandString<ReasoningEffortId>('off') }
+      values.apply('modelSelection', { next: explicit, lastUsed: null }, SessionSeq(2))
+      await vi.waitFor(() => { expect(current()).toEqual(explicit) })
+      initial.set({ selection: { ...selection, model: 'deepseek-v4-pro' }, effort: 'high' })
+      expect(current()).toEqual(explicit)
+      expect(b.calls.select).toBe(0)
     } finally { await b.ctx.fiber.dispose() }
   })
 

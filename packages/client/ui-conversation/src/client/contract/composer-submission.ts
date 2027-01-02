@@ -2,10 +2,24 @@
 
 import type { BusyEnterBehavior } from '../../submission-settings.ts'
 import type { ModelSelection } from '@deepseek-ai/dsh-agent/types'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionFace } from '@deepseek-ai/dsh-api-session-controller/client'
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
+    /**
+     * Offer compatible engines within one recorded preset. A switch changes the selected model only.
+     * @mode bail
+     * @param session - The original Session, including its durable model projection.
+     * @returns Supported roster ids, a live selection or undefined while incompatible, and a selection operation.
+     */
+    'conversation/preset-switch'(session: SessionFace): {
+      readonly ids: readonly string[]
+      readonly current: ObservableSnapshot<string | undefined>
+      select(id: string): Promise<string | undefined>
+    } | undefined
+
+
     /**
      * Resolve the read-only header label for a preset with more than one execution engine.
      * @mode bail

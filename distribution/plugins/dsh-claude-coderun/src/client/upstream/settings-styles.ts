@@ -25,7 +25,7 @@ export const settingsMark: CSSProperties = {
   flex: 'none',
   borderRadius: 13,
   background: 'var(--dsw-alias-bg-layer-2)',
-  color: 'var(--dsw-static-blue-450)',
+  color: 'var(--dsw-alias-brand-primary)',
   fontSize: 18,
   fontWeight: 700,
 }
@@ -49,7 +49,7 @@ export const settingsSectionHeading: CSSProperties = {
 export const settingsBody: CSSProperties = {
   margin: 0,
   color: 'var(--dsw-alias-label-secondary)',
-  fontSize: 14,
+  fontSize: 13,
   lineHeight: '22px',
 }
 
@@ -99,53 +99,37 @@ export const settingTextInput: CSSProperties = {
   width: '100%',
   minWidth: 0,
   boxSizing: 'border-box',
-  minHeight: 38,
+  minHeight: 36,
   padding: '7px 13px',
   border: '1px solid var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent))',
-  borderRadius: 10,
-  background: 'var(--dsw-alias-bg-layer-2)',
+  borderRadius: 'var(--dsw-radius-md, 9px)',
+  background: 'var(--dsw-alias-bg-layer-1)',
   color: 'var(--dsw-alias-label-primary)',
   font: 'inherit',
-  fontSize: 14,
+  fontSize: 13,
   lineHeight: '22px',
 }
 
 export const settingSelectTriggerClass = 'dshClaudeSettingSelectTrigger'
 export const settingSelectChevronClass = 'dshClaudeSettingSelectChevron'
 
-/**
- * The listbox trigger and its chevron, in a stylesheet rather than inline
- * because the states it has to draw cannot be expressed inline.
- *
- * Focus is the reason. An inline style carries no pseudo-class, so the blue
- * ring used to ride on the open state alone: choosing an option closed the
- * menu and took the ring with it while the button kept DOM focus, leaving the
- * UA's own focus ring -- white on a dark theme, drawn outside the radius --
- * as the only indicator. Focus and open are separate states; both draw the
- * ring here, and `outline: none` retires the UA's.
- *
- * The open state reads `aria-expanded` instead of a second class because the
- * attribute is already on the element and already correct. Its value is left
- * unquoted: a valid identifier needs no quotes, and the sheet then survives
- * React's server escaping, which would otherwise write `&quot;` into markup a
- * browser reads as raw text.
- */
+/** Share the trigger focus ring with its open listbox. */
 export const settingSelectCss = `
 .${settingSelectTriggerClass} {
   width: 100%;
-  min-height: 38px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 7px 11px 7px 13px;
   border: 1px solid var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent));
-  border-radius: 10px;
-  background: var(--dsw-alias-bg-layer-2);
+  border-radius: var(--dsw-radius-md, 9px);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
   box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 22px;
   text-align: left;
   cursor: pointer;
@@ -154,8 +138,8 @@ export const settingSelectCss = `
 .${settingSelectTriggerClass}:focus-visible,
 .${settingSelectTriggerClass}[aria-expanded=true] {
   outline: none;
-  border-color: var(--dsw-static-blue-450);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-static-blue-450) 15%, transparent);
+  border-color: var(--dsw-alias-brand-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 15%, transparent);
 }
 .${settingSelectTriggerClass}:disabled {
   opacity: .55;
@@ -210,7 +194,7 @@ export const settingSelectOption: CSSProperties = {
   background: 'transparent',
   color: 'var(--dsw-alias-label-primary)',
   font: 'inherit',
-  fontSize: 14,
+  fontSize: 13,
   lineHeight: '22px',
   textAlign: 'left',
   cursor: 'pointer',
@@ -223,7 +207,7 @@ export const settingSelectOptionActive: CSSProperties = {
 export const settingSelectCheck: CSSProperties = {
   width: 14,
   flex: 'none',
-  color: 'var(--dsw-static-blue-450)',
+  color: 'var(--dsw-alias-brand-primary)',
   fontSize: 12,
   fontWeight: 700,
   textAlign: 'center',

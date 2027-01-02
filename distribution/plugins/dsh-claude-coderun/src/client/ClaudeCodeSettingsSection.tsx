@@ -2,13 +2,22 @@ import React from 'react'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ClaudeCodeSettingsApi, ClaudeCodeStatus, ClaudeEffectiveSetting, ClaudeGlobalSetting, ClaudeGlobalSettingOption, ClaudeGlobalSettingsView } from '../shared/types.js'
 import { CLAUDE_NS, zh, type ClaudeLocaleKey } from './locales.js'
-import css from './ClaudeCodeSettingsSection.module.css'
+import {
+  Button, IconDatabaseOutlineRegular, IconRefreshOutlineRegular, IconShieldOutlineRegular,
+  IconSlidersTwoOutlineRegular, IconTerminalOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import css from './AssistantSettings.module.css'
 import { GlobalSettingNumber, GlobalSettingSelect, GlobalSettingText } from './upstream/GlobalSettingControls.js'
 import { AssistantSettings, type AssistantSettingsActions } from './AssistantSettings.js'
 
 export type ClaudeCodeSettingsSectionProps = PropsLocale<typeof CLAUDE_NS> & InjectFace<ClaudeCodeSettingsApi & { assistants?: AssistantSettingsActions }>
 
 const GLOBAL_SETTING_KEYS = ['outputStyle', 'permissionSelector', 'permissionMode', 'renderer', 'prose', 'maxProcesses', 'contextWindow', 'autoCompactWindow', 'promptCacheTtl', 'subagentPromptCacheTtl'] as const
+const sections = [
+  { heading: 'globalSettings', icon: IconShieldOutlineRegular, keys: ['permissionSelector', 'permissionMode', 'maxProcesses'] },
+  { heading: 'claudeDisplay', icon: IconSlidersTwoOutlineRegular, keys: ['outputStyle', 'renderer', 'prose'] },
+  { heading: 'claudeContext', icon: IconDatabaseOutlineRegular, keys: ['contextWindow', 'autoCompactWindow', 'promptCacheTtl', 'subagentPromptCacheTtl'] },
+] as const
 const EFFECTS = ['immediate', 'new-session', 'next-turn', 'next-worktree', 'restart'] as const
 const SOURCES = ['built-in', 'user', 'configured'] as const
 const EFFECT_LABELS: Record<typeof EFFECTS[number], ClaudeLocaleKey> = {
@@ -50,7 +59,7 @@ function statusLabel(status: ClaudeCodeStatus | undefined, t: ClaudeCodeSettings
 }
 
 /**
- * Render the group, runtime and the current Host's supported settings.
+ * Render the chat default, runtime and the current Host's supported settings.
  * @param props - Host operations and localized copy.
  * @returns The Claude Code settings page.
  */
@@ -99,8 +108,8 @@ export function ClaudeCodeSettingsSection(props: ClaudeCodeSettingsSectionProps)
   }, [getStatus, readSettings])
 
   const assistants = props.assistants
-  const authorize: AssistantSettingsActions['authorize'] = async (engine, id) => {
-    const panel = await assistants!.authorize(engine, id)
+  const setChatDefault: AssistantSettingsActions['setChatDefault'] = async (engine, id) => {
+    const panel = await assistants!.setChatDefault(engine, id)
     await readSettings()
     return panel
   }
@@ -133,6 +142,11 @@ export function ClaudeCodeSettingsSection(props: ClaudeCodeSettingsSectionProps)
   }
 
   const labelForOption = (key: string, option: ClaudeGlobalSettingOption): string => {
+    if (key === 'promptCacheTtl' || key === 'subagentPromptCacheTtl') {
+      if (option.value === 'auto') return t('settingAuto')
+      if (option.value === '5m') return t('cacheFiveMinutes')
+      if (option.value === '1h') return t('cacheOneHour')
+    }
     const translationKey = `settingOption_${key}_${option.value}`
     const translated = translateSetting(translationKey)
     return translated === translationKey ? option.label : translated
@@ -140,49 +154,61 @@ export function ClaudeCodeSettingsSection(props: ClaudeCodeSettingsSectionProps)
 
   const visibleSettings = settings?.settings.filter(setting => (setting.key !== 'prose' || settings.settings.find(item => item.key === 'renderer')?.value !== 'native')
     && (setting.key !== 'permissionMode' || settings.settings.find(item => item.key === 'permissionSelector')?.value !== 'native'))
-  return <section className={css.root} aria-label={t('title')} aria-busy={busy}>
-    <header><h2>{t('title')}</h2><p className={css.intro}>{t('description')}</p></header>
-    {assistants && <AssistantSettings {...assistants} engine="claude" t={t} authorize={authorize} />}
-    <article className={css.card}>
-      <header className={css.cardHeader}>
-        <div><h3>{t('runtimeTitle')}</h3><p>{t('runtimeDescription')}</p></div>
-        <span className={`${css.status} ${installed ? css.statusReady : css.statusWarning}`} role="status">{statusLabel(status, t)}</span>
-      </header>
-      {status?.desktop && <div className={css.diagnostics}>
-        <span>{t('runtimeVersion')}</span><code>{status?.version ?? t('unknown')}</code>
-        <span>{t('path')}</span><code>{status?.executablePath ?? t('pathUnavailable')}</code>
-      </div>}
-      {status?.diagnostic && <p className={css.error} role="alert">{status.diagnostic}</p>}
-      <div className={css.actions}>
-        <button type="button" disabled={busy} onClick={() => void run(() => props.status())}>{t('refreshDiagnostics')}</button>
-        {status?.desktop && <button className={installed ? '' : css.primary} type="button" disabled={busy || status.running || status.readiness === 'installing' || status.readiness === 'verifying'} onClick={() => void run(() => props.install())}>{status?.readiness === 'failed' ? t('repair') : installed ? t('update') : t('install')}</button>}
-        {status?.rollbackAvailable && <button type="button" disabled={busy || status.running} onClick={() => void run(() => props.rollback())}>{t('rollback')}</button>}
-        {installed && <button type="button" disabled={busy || status.running} onClick={() => void run(() => props.uninstall(), true)}>{t('uninstall')}</button>}
+  const field = (setting: ClaudeGlobalSetting) => {
+    const key = `setting_${setting.key}`
+    const label = translateSetting(key)
+    const effectLabel = t(EFFECT_LABELS[setting.effect])
+    const hint = translateSetting(`settingHint_${setting.key}`)
+    const id = `claude-setting-${setting.key}`
+    const disabled = busy || status?.desktop !== true || setting.available === false
+    const display = (value: string) => value === 'auto' ? t('settingAuto') : value
+    return <div className={css.settingRow} key={setting.key}>
+      <div className={css.settingCopy}>
+        <label htmlFor={id}>{label}</label>
+        <p id={`${id}-hint`}>{setting.available === false ? translateSetting(setting.unavailableReason ?? 'unavailable') : hint === `settingHint_${setting.key}` ? t('settingEffect', { effect: effectLabel }) : `${hint} · ${effectLabel}`}</p>
+        {setting.effective && <small>{t('effectiveSetting', { requested: display(setting.effective.requested), effective: display(setting.effective.effective), source: t(SOURCE_LABELS[setting.effective.source]) })}{setting.effective.reason ? ` · ${setting.effective.reason}` : ''}</small>}
       </div>
-      {status?.desktop && <p className={css.note}>{t('note')}</p>}
-    </article>
+      {setting.kind === 'select' ? <GlobalSettingSelect id={id} describedBy={`${id}-hint`} setting={setting} label={label} disabled={disabled} labelFor={option => labelForOption(setting.key, option)} onChange={value => void saveSetting(setting.key, value)} />
+        : setting.kind === 'number' ? <GlobalSettingNumber id={id} describedBy={`${id}-hint`} setting={setting} label={label} disabled={disabled} autoLabel={t('settingAuto')} invalidMessage={t('numericInputInvalid')} presetLabel={t('numericPresets')} customLabel={t('numericCustom')} onChange={value => void saveSetting(setting.key, value)} />
+          : <GlobalSettingText id={id} describedBy={`${id}-hint`} setting={setting} label={label} disabled={disabled} onChange={value => void saveSetting(setting.key, value)} />}
+    </div>
+  }
+  return <section className={css.root} aria-label={t('title')} aria-busy={busy}>
+    <header className={css.pageHeader}>
+      <div><h2>{t('title')}</h2><p>{t('description')}</p></div>
+      <span className={css.status} data-ready={installed} role="status">{statusLabel(status, t)}</span>
+    </header>
+    {assistants && <AssistantSettings {...assistants} engine="claude" t={t}
+      setChatDefault={setChatDefault} />}
+    {settingsError && <p role="alert">{settingsError}</p>}
+    {!settings && !settingsError && <p>{t('globalSettingsLoading')}</p>}
+    {sections.map(({ heading, icon: Icon, keys }) => {
+      const rows = keys.flatMap(key => visibleSettings?.filter(setting => setting.key === key) ?? [])
+      if (!rows.length) return null
+      return <article className={css.card} key={heading}>
+        <h3><Icon />{t(heading)}</h3>
+        {rows.map(field)}
+      </article>
+    })}
     <article className={css.card}>
-      <header className={css.cardHeader}><div><h3>{t('globalSettings')}</h3><p>{t('globalSettingsDescription')}</p></div></header>
-      {settings === undefined && !settingsError ? <p className={css.note}>{t('globalSettingsLoading')}</p> : visibleSettings?.map(setting => {
-        const key = `setting_${setting.key}`
-        const label = translateSetting(key)
-        const effectLabel = t(EFFECT_LABELS[setting.effect])
-        const hint = translateSetting(`settingHint_${setting.key}`)
-        const id = `claude-setting-${setting.key}`
-        const disabled = busy || status?.desktop !== true || setting.available === false
-        return <div className={css.settingRow} key={setting.key}>
-          <div className={css.settingCopy}>
-            <label htmlFor={id}>{label}</label>
-            <p id={`${id}-hint`}>{setting.available === false ? translateSetting(setting.unavailableReason ?? 'unavailable') : hint === `settingHint_${setting.key}` ? t('settingEffect', { effect: effectLabel }) : `${hint} · ${effectLabel}`}</p>
-            {setting.effective && <small>{t('effectiveSetting', { requested: setting.effective.requested, effective: setting.effective.effective, source: t(SOURCE_LABELS[setting.effective.source]) })}{setting.effective.reason ? ` · ${setting.effective.reason}` : ''}</small>}
-          </div>
-          {setting.kind === 'select' ? <GlobalSettingSelect id={id} describedBy={`${id}-hint`} setting={setting} label={label} disabled={disabled} labelFor={option => labelForOption(setting.key, option)} onChange={value => void saveSetting(setting.key, value)} />
-            : setting.kind === 'number' ? <GlobalSettingNumber id={id} describedBy={`${id}-hint`} setting={setting} label={label} disabled={disabled} invalidMessage={t('numericInputInvalid')} presetLabel={t('numericPresets')} customLabel={t('numericCustom')} onChange={value => void saveSetting(setting.key, value)} />
-              : <GlobalSettingText id={id} describedBy={`${id}-hint`} setting={setting} label={label} disabled={disabled} onChange={value => void saveSetting(setting.key, value)} />}
-        </div>
-      })}
-      {settingsError && <p className={css.error} role="alert">{settingsError}</p>}
+      <div className={css.row}>
+        <h3><IconTerminalOutlineRegular />{t('runtimeTitle')}</h3>
+        <Button size="sm" icon={<IconRefreshOutlineRegular size={14} />} variant="outline" disabled={busy}
+          onClick={() => void run(() => props.status())}>{t('refreshDiagnostics')}</Button>
+      </div>
+      {status?.desktop && <div className={css.diagnostics}>
+        <span>{t('runtimeVersion')}</span><code>{status.version ?? t('unknown')}</code>
+        <span>{t('path')}</span><code>{status.executablePath ?? t('pathUnavailable')}</code>
+      </div>}
+      {status?.diagnostic && <p role="alert">{status.diagnostic}</p>}
+      <div className={css.actions}>
+        {status?.desktop && <Button variant={installed ? 'outline' : 'primary'} disabled={busy || status.running || status.readiness === 'installing' || status.readiness === 'verifying'}
+          onClick={() => void run(() => props.install())}>{status.readiness === 'failed' ? t('repair') : installed ? t('update') : t('install')}</Button>}
+        {status?.rollbackAvailable && <Button variant="outline" disabled={busy || status.running} onClick={() => void run(() => props.rollback())}>{t('rollback')}</Button>}
+        {installed && <Button disabled={busy || status.running} onClick={() => void run(() => props.uninstall(), true)}>{t('uninstall')}</Button>}
+      </div>
+      {status?.desktop && <p>{t('note')}</p>}
+      {error && <p role="alert">{error}</p>}
     </article>
-    {error && <p className={css.error} role="alert">{error}</p>}
   </section>
 }

@@ -964,7 +964,7 @@ importers:
         specifier: ^8.18.1
         version: 8.18.1
       '@zerowall/dsh-bundle-science':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/science
       app-builder-lib:
         specifier: 26.17.0
@@ -1336,53 +1336,53 @@ importers:
         specifier: link:../../vendor/schemastery
         version: link:../../vendor/schemastery
       '@michengai/dsh-archive-manager':
-        specifier: 1.12.6
-        version: 1.12.6(5a0478f39a3789b87e6194484d577368)
+        specifier: 1.12.7
+        version: 1.12.7(5a0478f39a3789b87e6194484d577368)
       '@zerowall/dsh-bundle-science':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/science
       '@zerowall/dsh-claude-coderun':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/plugins/dsh-claude-coderun
       '@zerowall/dsh-imagecreate':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/plugins/dsh-imagecreate
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/plugins/dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-brand-ui':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/plugins/dsh-plugin-brand-ui
       '@zerowall/dsh-plugin-environment':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/plugins/dsh-plugin-environment
       '@zerowall/dsh-plugin-mcp':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/plugins/dsh-plugin-mcp
       '@zerowall/dsh-plugin-mineru':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/plugins/dsh-plugin-mineru
       '@zerowall/dsh-plugin-python':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/plugins/dsh-plugin-python
       '@zerowall/dsh-plugin-skills':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/plugins/dsh-plugin-skills
       '@zerowall/dsh-zotero':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/plugins/dsh-zotero
       '@zerowall/integrity-runtime':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/plugins/integrity-runtime
       '@zerowall/research-store':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../../distribution/plugins/research-store
       dsh-better-sidebar:
         specifier: 0.37.0
         version: 0.37.0(patch_hash=8421ecb43038124844bcfd180d007dda1df6e9769e9628b36872e8c086881418)(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-input-trigger@packages+client+ui-input-trigger)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-sidebar-right@packages+client+ui-sidebar-right)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-host-webserver@packages+host+webserver)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-subagent@packages+subagent+subagent)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       dsh-free-search:
-        specifier: 1.8.13
-        version: 1.8.13(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-client-ui-commands@packages+client+ui-commands)(@deepseek-ai/dsh-client-ui-plugin-manager@packages+client+ui-plugin-manager)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-sidebar-right@packages+client+ui-sidebar-right)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/schemastery@vendor+schemastery)(react@19.3.1)
+        specifier: 1.8.16
+        version: 1.8.16(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-client-ui-commands@packages+client+ui-commands)(@deepseek-ai/dsh-client-ui-plugin-manager@packages+client+ui-plugin-manager)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-sidebar-right@packages+client+ui-sidebar-right)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/schemastery@vendor+schemastery)(react@19.3.1)
       dsh-ssh-ops:
         specifier: 0.4.21
         version: 0.4.21(@deepseek-ai/dsh-credentials@packages+credentials+credentials)(@deepseek-ai/dsh-storage-domain@packages+storage+storage-domain)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)
@@ -1976,7 +1976,7 @@ importers:
         specifier: 0.4.1-alpha.1
         version: link:../../../packages/workspace/workspace
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-ai-cloud
       esbuild:
         specifier: 0.27.7
@@ -2142,10 +2142,10 @@ importers:
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-environment
       esbuild:
         specifier: 0.27.7
@@ -2465,7 +2465,7 @@ importers:
         specifier: 0.4.1-alpha.1
         version: link:../../../packages/workspace/workspace
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-ai-cloud
       esbuild:
         specifier: 0.27.7
@@ -2492,7 +2492,7 @@ importers:
         specifier: 2.2.0
         version: 2.2.0
       '@zerowall/research-store':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../research-store
       lucide-react:
         specifier: ^0.468.0
@@ -2646,13 +2646,13 @@ importers:
         specifier: 0.4.1-alpha.1
         version: link:../../../packages/workspace/workspace
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-environment
       '@zerowall/dsh-plugin-python':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-python
       dsh-better-sidebar:
         specifier: 0.37.0
@@ -2722,10 +2722,10 @@ importers:
         specifier: 0.4.1-alpha.1
         version: link:../../../packages/typert/protocol
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-environment
       esbuild:
         specifier: 0.27.7
@@ -2746,10 +2746,10 @@ importers:
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
       '@zerowall/integrity-runtime':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../integrity-runtime
       '@zerowall/research-store':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../research-store
       pend:
         specifier: 1.2.0
@@ -2900,7 +2900,7 @@ importers:
         specifier: 0.4.1-alpha.1
         version: link:../../../packages/workspace/workspace
       '@zerowall/dsh-plugin-environment':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-environment
       esbuild:
         specifier: 0.27.7
@@ -3087,7 +3087,7 @@ importers:
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@zerowall/dsh-plugin-python':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-python
       esbuild:
         specifier: 0.27.7
@@ -3322,10 +3322,10 @@ importers:
         specifier: ^4.1.8
         version: 4.1.11(vitest@4.1.11)
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-environment':
-        specifier: 0.3.3
+        specifier: 0.3.4
         version: link:../dsh-plugin-environment
       anser:
         specifier: ^2.3.5
@@ -3733,43 +3733,43 @@ importers:
         specifier: link:../../vendor/schemastery
         version: link:../../vendor/schemastery
       '@michengai/dsh-archive-manager':
-        specifier: '>=1.12.6'
-        version: 1.12.6(5a0478f39a3789b87e6194484d577368)
+        specifier: '>=1.12.7'
+        version: 1.12.7(5a0478f39a3789b87e6194484d577368)
       '@zerowall/dsh-claude-coderun':
-        specifier: '>=0.3.3'
+        specifier: '>=0.3.4'
         version: link:../plugins/dsh-claude-coderun
       '@zerowall/dsh-imagecreate':
-        specifier: '>=0.3.3'
+        specifier: '>=0.3.4'
         version: link:../plugins/dsh-imagecreate
       '@zerowall/dsh-plugin-ai-cloud':
-        specifier: '>=0.3.3'
+        specifier: '>=0.3.4'
         version: link:../plugins/dsh-plugin-ai-cloud
       '@zerowall/dsh-plugin-brand-ui':
-        specifier: '>=0.3.3'
+        specifier: '>=0.3.4'
         version: link:../plugins/dsh-plugin-brand-ui
       '@zerowall/dsh-plugin-environment':
-        specifier: '>=0.3.3'
+        specifier: '>=0.3.4'
         version: link:../plugins/dsh-plugin-environment
       '@zerowall/dsh-plugin-mcp':
-        specifier: '>=0.3.3'
+        specifier: '>=0.3.4'
         version: link:../plugins/dsh-plugin-mcp
       '@zerowall/dsh-plugin-mineru':
-        specifier: '>=0.3.3'
+        specifier: '>=0.3.4'
         version: link:../plugins/dsh-plugin-mineru
       '@zerowall/dsh-plugin-python':
-        specifier: '>=0.3.3'
+        specifier: '>=0.3.4'
         version: link:../plugins/dsh-plugin-python
       '@zerowall/dsh-plugin-skills':
-        specifier: '>=0.3.3'
+        specifier: '>=0.3.4'
         version: link:../plugins/dsh-plugin-skills
       '@zerowall/dsh-zotero':
-        specifier: '>=0.3.3'
+        specifier: '>=0.3.4'
         version: link:../plugins/dsh-zotero
       '@zerowall/integrity-runtime':
-        specifier: '>=0.3.3'
+        specifier: '>=0.3.4'
         version: link:../plugins/integrity-runtime
       '@zerowall/research-store':
-        specifier: '>=0.3.3'
+        specifier: '>=0.3.4'
         version: link:../plugins/research-store
       dsh-better-sidebar:
         specifier: '>=0.37.0'
@@ -3791,8 +3791,8 @@ importers:
         version: 2.8.1
     devDependencies:
       dsh-free-search:
-        specifier: 1.8.13
-        version: 1.8.13(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-client-ui-commands@packages+client+ui-commands)(@deepseek-ai/dsh-client-ui-plugin-manager@packages+client+ui-plugin-manager)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-sidebar-right@packages+client+ui-sidebar-right)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/schemastery@vendor+schemastery)(react@19.3.1)
+        specifier: 1.8.16
+        version: 1.8.16(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-client-ui-commands@packages+client+ui-commands)(@deepseek-ai/dsh-client-ui-plugin-manager@packages+client+ui-plugin-manager)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-sidebar-right@packages+client+ui-sidebar-right)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/schemastery@vendor+schemastery)(react@19.3.1)
 
   native/system:
     devDependencies:
@@ -30556,8 +30556,8 @@ packages:
   '@mermaid-js/parser@1.2.1':
     resolution: {integrity: sha512-n12NohV3mrUyUL2o93IgG/ifeW9FTyeJn3zDxkhwa8MJ9Fxg3HQMlA3RiGmD/3UnJvheztkjjQAjA2T4LmUcpw==}
 
-  '@michengai/dsh-archive-manager@1.12.6':
-    resolution: {integrity: sha512-tS2PHaO8iAOsc2tZm7JZpWlB7iBm9xaI4n6GVxwRlSlwQ+DmVBacFjc2U2a9GCODbOYfD2t0UK09H13HAptHyw==}
+  '@michengai/dsh-archive-manager@1.12.7':
+    resolution: {integrity: sha512-WFoJfuegikak5rLrUu4hwaKwEcFssGekqODtox9rtxLmavBCTxytsUT01TgZK4Vz6LFvPhU+CYNql0hlAMwwlg==}
     engines: {dsh: '>=0.2.2-rc.1 <0.5.0-0', node: ^22.19.0 || >=24.0.0}
     peerDependencies:
       '@deepseek-ai/cordis': '>=4.0.1 <5.0.0'
@@ -33681,8 +33681,8 @@ packages:
       '@deepseek-ai/dsh-client-ui-sidebar-right':
         optional: true
 
-  dsh-free-search@1.8.13:
-    resolution: {integrity: sha512-VPvc1TgsKTC6B7Wqr5ZMVdtTVb630djji+M2NPRXPdQ57T0T2yIvpFNBG6vOJ0xrSGuBpHHVKkJrdpmqIKGODw==}
+  dsh-free-search@1.8.16:
+    resolution: {integrity: sha512-70iKfuoKPljObQCfguAy3woSGT3ubClek/APv47FhJ4rB9SHlTuIF0ujRN+ln7yYb9S2kx44OOrRyLnhEYJTOw==}
     engines: {dsh: '>=0.2.1-rc.2 <0.5.0-0', node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -40355,7 +40355,7 @@ snapshots:
     dependencies:
       '@chevrotain/types': 11.1.2
 
-  '@michengai/dsh-archive-manager@1.12.6(5a0478f39a3789b87e6194484d577368)':
+  '@michengai/dsh-archive-manager@1.12.7(5a0478f39a3789b87e6194484d577368)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-client-connection': link:packages/client/connection
@@ -43275,7 +43275,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  dsh-free-search@1.8.13(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-client-ui-commands@packages+client+ui-commands)(@deepseek-ai/dsh-client-ui-plugin-manager@packages+client+ui-plugin-manager)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-sidebar-right@packages+client+ui-sidebar-right)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/schemastery@vendor+schemastery)(react@19.3.1):
+  dsh-free-search@1.8.16(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-client-ui-commands@packages+client+ui-commands)(@deepseek-ai/dsh-client-ui-plugin-manager@packages+client+ui-plugin-manager)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-sidebar-right@packages+client+ui-sidebar-right)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/schemastery@vendor+schemastery)(react@19.3.1):
     optionalDependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-client-ui-commands': link:packages/client/ui-commands

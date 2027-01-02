@@ -2,7 +2,7 @@ import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 export const MODEL_NS = 'zerowallAccountModels'
 export const zh = {
-  claude: 'Claude Code', codex: 'Codex', manageGroups: '管理分组授权', currentTurn: '本轮', nextTurn: '下一轮', running: '本轮继续运行，也可手动停止后再发送。',
+  claude: 'Claude Code', codex: 'Codex', manageGroups: '助手与协作设置', currentTurn: '本轮', nextTurn: '下一轮', running: '本轮继续运行，也可手动停止后再发送。',
   transfer: '切换助手或分组时会带入对话、工具结果和可用附件，可能增加输入费用。',
   stale: '待验证', unstable: '不稳定', repair: '查看同步异常',
   openCloud: '打开 AI 云平台', reload: '重新加载模型', reloadFailed: '加载失败，请在 AI 云平台检查登录和分组同步',
@@ -19,7 +19,7 @@ export const zh = {
   syncing: '正在同步…', noEffort: '当前模型未提供推理强度。',
 } as const
 export const en: Record<keyof typeof zh, string> = {
-  claude: 'Claude Code', codex: 'Codex', manageGroups: 'Manage group access', currentTurn: 'Now', nextTurn: 'Next turn', running: 'The current turn continues until it finishes or you stop it.',
+  claude: 'Claude Code', codex: 'Codex', manageGroups: 'Assistant and collaboration settings', currentTurn: 'Now', nextTurn: 'Next turn', running: 'The current turn continues until it finishes or you stop it.',
   transfer: 'Switching groups or assistants carries over conversation history, tool results and available attachments. This can increase input costs.',
   stale: 'Unverified', unstable: 'Unstable', repair: 'Review sync issues',
   openCloud: 'Open AI Cloud', reload: 'Reload models', reloadFailed: 'Could not load models. Check sign-in and group sync in AI Cloud.',

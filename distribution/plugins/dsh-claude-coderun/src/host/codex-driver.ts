@@ -34,14 +34,21 @@ function row(value: unknown): Row {
   return value as Row
 }
 
+// Only the optional OpenAI namespace may differ on a receipt. Send the full catalog ID unchanged.
+function checkModel(selected: string, reported: unknown): void {
+  if (typeof reported !== 'string' || !reported) throw new CodexError('protocol')
+  if (selected.replace(/^openai\//iu, '') !== reported.replace(/^openai\//iu, '')) throw new CodexError('model')
+}
+
 export class CodexError extends HarnessError {
-  constructor(readonly category: 'startup' | 'protocol' | 'failed' | 'interrupted' | 'access' | 'empty' | 'unconfirmed', cause?: unknown) {
+  constructor(readonly category: 'startup' | 'protocol' | 'model' | 'failed' | 'interrupted' | 'access' | 'empty' | 'unconfirmed', cause?: unknown) {
     super({
       startup: 'Codex 启动失败，请检查托管运行器和平台分组。',
       protocol: 'Codex 返回了不匹配的会话或任务，已停止处理。',
+      model: 'Codex 返回的模型与所选模型不符，已停止本轮。请检查会话记录和模型设置。',
       failed: 'Codex 未能完成请求，请核对模型、分组与 Responses 接口支持。',
       interrupted: 'Codex 任务已停止。',
-      access: 'Codex 无法访问当前分组，请重新确认模型与授权。',
+      access: 'Codex 无法访问当前分组，请检查云账号并重新同步模型。',
       empty: 'Codex 未返回最终答复，请核查任务记录。',
       unconfirmed: '上次 Codex 任务结果尚未确认。为防止重复执行，请检查已有结果后新建会话。',
     }[category], 'ZEROWALL_CODEX_' + category.toUpperCase(), { cause })
@@ -141,6 +148,10 @@ export async function runCodex(request: CodexRequest): Promise<{ text: string; u
       if (!threadId || !submitting || terminal || params.threadId !== threadId || pending.aborted) return
       try {
         if (method === 'turn/started') acceptTurn(row(params.turn).id)
+        if (method === 'model/rerouted') {
+          acceptTurn(params.turnId)
+          checkModel(request.model, params.toModel)
+        }
         if (method === 'item/agentMessage/delta' && typeof params.delta === 'string' && !request.delegated) {
           acceptTurn(params.turnId)
           safe.append(params.delta)
@@ -179,7 +190,7 @@ export async function runCodex(request: CodexRequest): Promise<{ text: string; u
       } catch (error) { closed.abort(error) }
     })
     wire.start()
-    signal.addEventListener('abort', interrupt, { once: true })
+    pending.addEventListener('abort', interrupt, { once: true })
     await wire.request('initialize', { clientInfo: { name: 'zerowall-science', title: 'ZeroWall Science', version: '1.0.0' },
       capabilities: { experimentalApi: true, requestAttestation: false } }, startup)
     wire.notify('initialized')
@@ -192,13 +203,14 @@ export async function runCodex(request: CodexRequest): Promise<{ text: string; u
     const response = row(thread)
     const info = row(response.thread)
     if (typeof info.id !== 'string' || !info.id || info.ephemeral !== request.delegated ||
-        request.threadId && info.id !== request.threadId || response.modelProvider !== 'zerowall' || response.model !== request.model) throw new CodexError('protocol')
+        request.threadId && info.id !== request.threadId || response.modelProvider !== 'zerowall') throw new CodexError('protocol')
+    checkModel(request.model, response.model)
     threadId = info.id
     await request.onThread(threadId)
     pending.throwIfAborted()
     submitting = true
     const effort = request.effort === 'off' ? 'none' : request.effort
-    const result = await wire.request('turn/start', { threadId, input: request.input, effort }, startup)
+    const result = await wire.request('turn/start', { threadId, model: request.model, input: request.input, effort }, startup)
     acceptTurn(row(row(result).turn).id)
     const failed = () => completion.reject(pending.reason)
     pending.addEventListener('abort', failed, { once: true })
@@ -215,7 +227,7 @@ export async function runCodex(request: CodexRequest): Promise<{ text: string; u
     if (cause instanceof CodexError) throw cause
     throw new CodexError(threadId ? 'failed' : 'startup', cause)
   } finally {
-    signal.removeEventListener('abort', interrupt)
+    pending.removeEventListener('abort', interrupt)
     terminal = true
     controller.abort()
     await calls

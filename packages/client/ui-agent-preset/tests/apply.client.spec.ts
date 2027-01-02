@@ -950,7 +950,7 @@ describe('ui-agent-preset apply', () => {
     expect(chip.hooks.agentPresetSeat.getSnapshot().current).toBe('chat')
   })
 
-  it('starts a separate workspace session with the requested mode only from the current fixed conversation', async () => {
+  it('switches a compatible engine only in the active conversation with no preset writes or new sessions', async () => {
     vi.stubGlobal('dshDesktop', {})
     onTestFinished(() => { vi.unstubAllGlobals() })
     const { ctx, slots, calls } = await bench()
@@ -965,12 +965,26 @@ describe('ui-agent-preset apply', () => {
     const workspace = uiWorkspaceDouble()
     ctx.provide('uiWorkspace', workspace as never)
     await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    const target = vi.fn(async (_id: string): Promise<string | undefined> => undefined)
+    ctx.on('conversation/preset-switch', () => ({
+      ids: ['codex', 'claude'],
+      current: { getSnapshot: () => 'codex', subscribe: () => () => {} },
+      select: target,
+    }))
     const chip = slots.entries('conversation.input.left')[0]!.inject?.(brandString<SessionId>('fixed') as never)
-    if (chip === undefined || !isComposerSeatFace(chip) || chip.startWithMode === undefined) throw new Error('Missing composer chip')
-    chip.startWithMode('ptc')
+    if (chip === undefined || !isComposerSeatFace(chip)) throw new Error('Missing composer chip')
+    expect(chip.hooks.composerMode.getSnapshot()).toBe('codex')
+    await chip.switchMode('ptc')
+    await chip.switchMode('codex')
+    await chip.switchMode('claude')
+    expect(target).toHaveBeenCalledExactlyOnceWith('claude')
+    target.mockResolvedValueOnce('Model unavailable')
+    await chip.switchMode('claude')
+    expect(chip.hooks.agentPresetSeat.getSnapshot().error).toMatchObject({ reason: 'Model unavailable' })
     state.current = 'other'
-    chip.startWithMode('chat')
-    expect(workspace.starts).toEqual([{ workspaceId: undefined, options: { agentPreset: 'ptc' } }])
+    await chip.switchMode('claude')
+    expect(target).toHaveBeenCalledTimes(2)
+    expect(workspace.starts).toEqual([])
     expect(calls.some(call => call.startsWith('select:'))).toBe(false)
   })
 

@@ -1,4 +1,4 @@
-/** Model eligibility shared by the DSH picker and Host authorization. */
+/** Model eligibility shared by the DSH picker and Host routing. */
 import type { AssistantEngine } from './types.js'
 
 /**
