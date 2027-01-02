@@ -249,7 +249,7 @@
     "@deepseek-ai/dsh-client-ui-tool": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-primitives": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-client-ui-workspace": "0.4.1-alpha.1",
-    "esbuild": "0.27.7",
+    "esbuild": "0.28.1",
     "@deepseek-ai/dsh-typert-generator": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-credentials": "0.4.1-alpha.1",
     "react": "^19.3.1",
