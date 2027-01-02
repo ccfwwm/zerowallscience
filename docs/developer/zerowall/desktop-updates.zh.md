@@ -27,13 +27,13 @@ Windows 安装包使用七牛，业务插件使用 npm，Host Runtime 使用签�
 
 在安装了 Rosetta 和 Xcode 的 Apple 芯片 Mac 上运行 `bash distribution/scripts/build-local-macos.sh`。脚本使用 `ZEROWALL_NODE_ROOT` 下的 `arm64/bin/node` 和 `x64/bin/node`，要求版本为 24.22.3，默认目录是 `~/dsh-ci/packaging/_tool/node/24.22.3`。可以用 `arm64` 或 `x64` 参数只构建一个架构。两个架构使用独立的工作目录，共享同一提交的辅助程序和下载缓存。在本机签名、公证、启动和更新测试通过后，脚本将已验证文件写入 `~/dsh-ci/local-releases/<提交>/<平台>/`。重试时先检查已有文件的摘要、签名和架构。
 
-验收 9.3.3 安装包时，将通过测试的提交推送到 `build/zerowall-9.3.3`。等 Windows 和 Linux 启动检查及本机两套 Mac 构建通过后，在 `zerowall-stage.yml` 中将 `VERIFIED_RUN` 设为成功构建的运行编号。将该工作流变更推送到 `main` 后，受保护的候选任务会核验源码与构建记录，将四个安装包和 `SHA256SUMS` 写入七牛 `candidates/9.3.3/<commit>/` 并回读校验。正式更新入口、GitHub Releases 和 npm 保持原状。七牛对象查询遇到网络中断、请求超时、限流或服务器错误时，最多尝试五次。只有七牛明确返回 612，脚本才将对象视为不存在。
+验收 9.3.4 安装包时，将通过测试的提交推送到 `build/zerowall-9.3.4`。等 Windows 和 Linux 启动检查及本机两套 Mac 构建通过后，在 `zerowall-stage.yml` 中将 `VERIFIED_RUN` 设为成功构建的运行编号。将该工作流变更推送到 `main` 后，受保护的候选任务会核验源码与构建记录，将四个安装包和 `SHA256SUMS` 写入七牛 `candidates/9.3.4/<commit>/` 并回读校验。正式更新入口、GitHub Releases 和 npm 保持原状。七牛对象查询遇到网络中断、请求超时、限流或服务器错误时，最多尝试五次。只有七牛明确返回 612，脚本才将对象视为不存在。
 
 唯一支持的正式发布入口是 `.github/workflows/zerowall-release.yml`。GitHub 的 `build` 仅构建 Windows 和 Linux。运行 `candidate` 前，在本机准备同一提交的两套 Mac 文件。Mac 上的传输任务只复核和上传本地成品。工作流校验四个平台及插件，创建带签名清单的候选版。运行 `promote` 时会复查候选版并切换稳定更新源。
 
 常规发布在候选版公开且 `acceptance.json` 获批后即可提升版本。工作流拒绝草稿、未来的发布时间、签名不匹配和验收记录不完整的候选版。
 
-`release-9.3.3` 将已审核的四端安装包直接发布为 `v9.3.3`，候选标签和验收摘要均留空。该次发布使用自动化检查和暂存摘要，免交常规验收文件。在签名 Mac 的 `~/dsh-ci/local-releases/<提交>/publisher/` 下准备 GitHub CLI 可执行文件 `gh` 和指向本机七牛配置的符号链接 `settings`。工作流检查原构建、两套 Mac 签名和公证、四个安装包的 SHA-256 及已发布 npm 原包。在本机签名后，工作流校验七牛版本目录，发布 GitHub 正式版，再切换并回读更新入口。完成后移除本次发布的配置链接。
+`release-9.3.4` 将已审核的四端安装包直接发布为 `v9.3.4`，候选标签和验收摘要均留空。该次发布使用自动化检查和暂存摘要，免交常规验收文件。在签名 Mac 的 `~/dsh-ci/local-releases/<提交>/publisher/` 下准备 GitHub CLI 可执行文件 `gh` 和指向本机七牛配置的符号链接 `settings`。工作流检查原构建、两套 Mac 签名和公证、四个安装包的 SHA-256 及已发布 npm 原包。在本机签名后，工作流校验七牛版本目录，发布 GitHub 正式版，再切换并回读更新入口。完成后移除本次发布的配置链接。
 
 `v9.3.1-rc.4` 也可在自动验收通过后发布。使用 `qiniu-9.3.1` 操作时，生产任务在签名 Mac 上复核本地两套安装包和测试记录，读取[第 63 次工作流](https://github.com/ccfwwm/zerowallscience/actions/runs/52796323176)中已通过测试的 Windows 和 Linux 文件。四端文件须匹配同一份源提交。重试会按 SHA-256 验证缓存的安装包。对于至少 16 MiB 的不可变文件，发布脚本按 8 MiB 分段回读公网文件，只重试中断的分段，并校验完整文件的 SHA-256。发布凭据支持 PKCS#8 PEM 和 Base64 编码，签名前必须匹配应用内置信任公钥。任务仅向七牛发布安装包和更新文件，签名清单位于 `stable/releases/9.3.1/release-index.json`。如果发布签名不可用，仅上传和校验版本目录，任务会报告失败，所有正式更新入口保持原样。该操作不创建 GitHub Release，不发布 npm 包，也不修改插件市场目录。
 
@@ -41,7 +41,7 @@ Windows 安装包使用七牛，业务插件使用 npm，Host Runtime 使用签�
 
 提升版本时会上传 `stable/releases/<version>/` 下的不可变安装包目录、旧版 `stable/latest.yml` 与 `stable/stable.yml`、`stable/releases/latest.json`、签名的旧版索引 `stable/updates/v1/win-x64.json`，以及签名的 v2 索引 `stable/updates/v2/win-x64.json` 和 `stable/updates/v2/linux-x64.json`。同一次提升操作会在 `newui/releases/<版本>/<平台>/` 发布各平台文件和 `release.json`。校验版本目录后，再刷新 `newui/stable/win-x64/stable.yml`、`newui/stable/linux-x64/stable-linux.yml` 和两个架构的 `newui/stable/mac-<架构>/stable-mac.yml`。工作流在成功前会刷新每个可变指针，并通过公网地址重新读取校验。可变指针要求 `Cache-Control: public, max-age=60, must-revalidate`。
 
-发布元数据采用 Ed25519 资源签名，与 Windows Authenticode 独立。安装包沿用 8.x 的未签名方式。同一不可变对象出现不同字节时停止发布。记录与旧指针字节保留在 `.desktop-build/zerowall-stable-publications`；切换失败时必须先检查并恢复，再进行发布。
+发布元数据采用 Ed25519 资源签名。Windows 9.3.4 安装包使用自签名 Authenticode 证书，系统可能提示发布者未知。工作流核对公开证书和签名记录的 SHA-256 摘要后，将这两个文件发布到 GitHub 和七牛。同一不可变对象出现不同字节时停止发布。记录与旧指针字节保留在 `.desktop-build/zerowall-stable-publications`；切换失败时必须先检查并恢复，再进行发布。
 
 已启用稳定更新源的 8.x 安装可在原渠道检测 9.x。无更新源的 newui 构建需手动安装一次。检测不下载，点击后在后台准备安装包。准备完成后可立即重启或继续工作；已验证的安装包保留到下次正常启动。重启会先检查运行任务，并在安装前停止 Host。
 

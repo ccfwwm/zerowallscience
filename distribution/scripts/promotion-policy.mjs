@@ -61,21 +61,26 @@ export function verifyExpeditedRun(run, jobs, candidate) {
 }
 
 /**
- * Match the four reviewed installers to the published SHA256SUMS and the original build.
+ * Match the installers to SHA256SUMS and the Windows certificate and signing record to the reviewed build.
  * @param {object} input - Release identity, selected workflow records and actual file hashes.
  * @returns {string[]} Installer names in the same order as the staging receipt.
  */
 export function reviewedInstallers({ version, tag, request, files }) {
-  if (version !== '9.3.3' || tag !== 'v9.3.3' || request.desktop !== version
-    || request.run !== 53141091148 || request.archiveRun !== 53145480680
-    || request.archiveDigest !== 'sha256:826c9ad9f071ef660806e9d6abc6b4e3d4c3a20588fba5c313ecdb44d632fefb') {
+  if (version !== '9.3.4' || tag !== 'v9.3.4' || request.desktop !== version
+    || request.run !== 53186163604 || request.archiveRun !== 53240249994
+    || request.archiveDigest !== 'sha256:a218c78a6c2c08bd66f13524b88e5053b82db189dc94809f0603ceb7d068217d') {
     throw new Error('Unapproved desktop build or plugin archive')
   }
   const names = ['mac-arm64.dmg', 'mac-x64.dmg', 'win-x64.exe', 'linux-x64.AppImage']
     .map(name => 'zerowall-science-' + version + '-' + name)
   const sums = names.map(name => files[name] + '  ' + name + '\n').join('')
-  if (createHash('sha256').update(sums).digest('hex') !== '8d30cf3516aa695654b0eb6975c39dcfc782eababee52df942fab91562397a6e') {
+  if (createHash('sha256').update(sums).digest('hex') !== '33bbd938d970ebb9a4b0ba846b8be3921ee3954d0facb5591adbb3e50dfa293f') {
     throw new Error('Installer digests differ from the reviewed SHA256SUMS')
+  }
+  const windows = 'zerowall-science-' + version + '-win-x64'
+  if (files[windows + '.cer'] !== '005c3fd75aacfb6f7ce9961b7d9f1e1db784b12045af5566333d07b3ba85bee8'
+    || files[windows + '.signing.json'] !== '6d9fa81a6577f7fe83acbe47838dc3ef00788638c20e0dbea4e5c5730ce68fb5') {
+    throw new Error('Windows signing files differ from the reviewed build')
   }
   return names
 }

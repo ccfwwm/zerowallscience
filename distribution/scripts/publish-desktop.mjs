@@ -21,7 +21,7 @@ const env = process.env
 const repo = 'ccfwwm/zerowallscience'
 const mode = env.OPERATION
 const direct = mode === 'qiniu-9.3.1'
-const staged = mode === 'release-9.3.3'
+const staged = mode === 'release-9.3.4'
 const local = direct || staged
 const dir = resolve('.artifacts/release')
 const read = async path => JSON.parse(await readFile(path, 'utf8'))
@@ -150,7 +150,8 @@ const releaseDate = (await stat(file(installer('win-x64')))).mtime.toISOString()
 const host = await read('apps/desktop-host/package.json')
 if (!direct) verifyPluginInventory(archives, host)
 const inventory = new Map()
-const names = [...(direct ? [] : ['manifest.json', 'installed-validation.json']), installer('win-x64'), installer('win-x64') + '.blockmap',
+const signingFiles = staged ? ['cer', 'signing.json'].map(ext => 'zerowall-science-' + version + '-win-x64.' + ext) : []
+const names = [...signingFiles, ...(direct ? [] : ['manifest.json', 'installed-validation.json']), installer('win-x64'), installer('win-x64') + '.blockmap',
   installer('win-x64') + '.plugins.json', installer('linux-x64'), ...targets.map(t => t + '.json')]
 for (const target of targets) {
   const info = await read(file(target + '.json'))
@@ -190,6 +191,7 @@ async function stageDesktop(files) {
     { privateKey, keyId: trust.keyId }, undefined, releaseNotes)
   await upload(installer('linux-x64'), prefix + installer('linux-x64'))
   if (local) {
+    for (const name of signingFiles) await upload(name, prefix + name)
     await upload(manifest, prefix + manifest)
     for (const name of [installer('win-x64'), installer('win-x64') + '.blockmap', installer('linux-x64')]) {
       verifiedSources.set(file(name), prefix + name)
@@ -295,7 +297,7 @@ if (mode === 'candidate') {
   const publishDesktop = () => githubRelease(stable, [...new Set([...names, manifest, ...pointers.map(([name]) => name)])], false)
   async function checkStableVersion() {
     if (expedited || staged) {
-      const previous = staged ? '9.3.2' : '9.3.0'
+      const previous = staged ? '9.3.3' : '9.3.0'
       const current = await fetch(store.base + '/stable/releases/latest.json?check=' + Date.now(),
         { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30_000) })
       if (!current.ok || ![previous, version].includes((await current.json()).version)) {
