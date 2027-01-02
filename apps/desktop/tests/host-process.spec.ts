@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError, QUIT_INSPECTION_DEADLINE_MS, type DesktopHostChannel } from '../src/host-process.ts'
 import { OperationJournal } from '../src/operation-journal.ts'
+import { AccountBrowser } from '../src/account-browser.ts'
 import { readOperationHistory } from '../src/operation-history.ts'
 import { renderCrashReport } from '../src/crash-report.ts'
 import { credentialsDocumentFailureOf } from '@deepseek-ai/dsh-credentials-local/document-recovery'
@@ -255,6 +256,31 @@ ${HTTP_HOST}`)
     const host = hostProcess(projectWithHost())
     await host.start()
     await expect(host.resolveDragResource('invalid')).rejects.toThrow('invalid IPC event')
+  })
+
+  it.each([true, false])('pairs account-page revocation with a listening parent during shutdown (enabled=%s)', async (enabled) => {
+    const runtime = projectWithHost(`
+      if (process.env.ZEROWALL_DESKTOP_ACCOUNT_PAGES !== '${enabled ? '1' : '0'}') throw new Error('unexpected account capability')
+      process.send({ type: 'starting', runId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8' })
+      process.on('message', message => {
+        if (message.type === 'desktop-auth') process.send({ type: 'ready', url: 'http://127.0.0.1:3080/' })
+        if (message.type === 'shutdown') {
+          if (process.env.ZEROWALL_DESKTOP_ACCOUNT_PAGES === '1') process.send({ type: 'account-browser', grant: null })
+          setTimeout(() => process.send({ type: 'shutdown-complete' }, () => process.disconnect()), 30)
+        }
+      })
+    `)
+    const accountBrowser = new AccountBrowser()
+    const revoke = vi.spyOn(accountBrowser, 'reset')
+    const host = new DesktopHostProcess(process.execPath, runtime, runtime, {
+      environment: { ...process.env, ZEROWALL_DESKTOP_ACCOUNT_PAGES: enabled ? '0' : '1' },
+      ...(enabled ? { accountBrowser } : {}),
+    })
+    hosts.push(host)
+    await host.start()
+    revoke.mockClear()
+    await host.stop(true)
+    expect(revoke).toHaveBeenCalledTimes(enabled ? 1 : 0)
   })
 
   it('offers Host messages to attached channels before shell events and lets a channel reply or fail the Host', async () => {

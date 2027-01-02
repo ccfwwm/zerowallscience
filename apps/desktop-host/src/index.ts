@@ -179,7 +179,7 @@ async function main(): Promise<void> {
   }, 'desktop-host: authentication channel')
   await auditBusinessStartup(ctx, profile)
   installMarketSkills(ctx)
-  ctx.provide('desktopAccountPages', {
+  if (process.env.ZEROWALL_DESKTOP_ACCOUNT_PAGES === '1') ctx.provide('desktopAccountPages', {
     issue: (grant: object) => send({ type: 'account-browser', grant }),
     reset: () => {
       void send({ type: 'account-browser', grant: null }).catch(() => {

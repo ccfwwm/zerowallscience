@@ -163,7 +163,7 @@ Electron 拥有 `$DSH_HOME/profiles/desktop`。其 `dependencies` 包含 pnpm �
 
 只有主应用窗口启用 `<webview>`。guest 挂载必须匹配主进程签发的租约和分区。guest 保持 sandbox、context isolation 和 Web security，不启用 Node integration。Desktop 管理 guest preload，仅向应用文档提供 Browser 桥接。[Sidebar Browser](../../packages/client/ui-sidebar-browser/README.zh.md) 说明存储分组和 guest 限制。Host 鉴权独立于 URL 过滤。
 
-打开云平台用量和价格页时，Desktop Host 通过私有 IPC 将一次性授权和账户令牌发送给主进程。授权在 30 秒后过期，每次授权都使用独立的内存分区。主进程只为对应 guest 中允许的同源只读请求附加凭据。网页、标签页历史和应用渲染进程均不会收到访问令牌。退出登录、切换账户或节点、Host 断开连接时，授权失效并关闭相关页面。
+主进程只在接收器就绪时启用 Host 账户页面通道。打包测试使用相同的接收器，确保退出时撤销页面授权后仍能收到 Host 的关闭确认。打开云平台用量和价格页时，Desktop Host 通过私有 IPC 将一次性授权和账户令牌发送给主进程。授权在 30 秒后过期，每次授权都使用独立的内存分区。主进程只为对应 guest 中允许的同源只读请求附加凭据。网页、标签页历史和应用渲染进程均不会收到访问令牌。退出登录、切换账户或节点、Host 断开连接时，授权失效并关闭相关页面。
 
 `dsh-app://shell/` 无需联系 Host 即可提供打包的更新文档、脚本和样式。静态请求保留 GET/HEAD、路径范围和 MIME 处理；每个更新文档继续使用隔离 preload 和所属窗口的 IPC 校验。
 

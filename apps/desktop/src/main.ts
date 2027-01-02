@@ -795,7 +795,8 @@ async function main(): Promise<void> {
       primaryRuntime,
       packageManager: { pnpm: resources.pnpm, nodeBin: resources.nodeBin },
       frameReceiverPath: resources.frameReceiverPath,
-      channels: [textures.channel, browserGuests.accounts.channel],
+      channels: [textures.channel],
+      accountBrowser: browserGuests.accounts,
       onFailure(error) {
         browserGuests.accounts.reset()
         void textures.dispose().catch((closeError: unknown) => { console.error('Shared texture cleanup failed', closeError) })

@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { WebSocket } from 'ws'
 import { readPrimaryRuntime, workspaceDependencyPaths } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
 import { DesktopHostProcess } from '../src/host-process.ts'
+import { AccountBrowser } from '../src/account-browser.ts'
 import { createPluginProfile } from '../src/project-manager.ts'
 import type { HostRuntimeResolution } from '../src/host-runtime.ts'
 import type { DesktopRuntimeDescriptor } from '../src/runtime-tree.ts'
@@ -75,6 +76,7 @@ export async function smokeDesktopRuntime(
     npm_config_store_dir: join(home, 'store'), npm_config_enable_global_virtual_store: 'false',
   }
   const host = new DesktopHostProcess(node, root, profile, {
+    accountBrowser: new AccountBrowser(),
     environment: hostEnvironment, primaryRuntime: join(resourcesRuntime, 'primary-runtime'),
     packageManager: { pnpm: join(resourcesRuntime, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'), nodeBin: join(resourcesRuntime, 'bin') },
     ...(hostRuntimeResolver === undefined ? {} : { resolveHostRuntime: () => hostRuntimeResolver(join(home, 'host-runtimes')) }),

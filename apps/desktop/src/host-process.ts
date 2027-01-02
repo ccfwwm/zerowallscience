@@ -3,6 +3,7 @@
 import { spawn, type ChildProcess, type Serializable } from 'node:child_process'
 import { handleSecretRequest, type DesktopSecretVault } from './secret-vault.ts'
 import { DesktopParentAuthentication } from './parent-authentication.ts'
+import type { AccountBrowser } from './account-browser.ts'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
@@ -223,6 +224,8 @@ export interface DesktopHostProcessOptions {
   readonly onPlatformSession?: (session: PlatformSession | null) => void
   /** Diagnostic sink; malformed records are ignored without failing the Host. */
   readonly onPluginOperation?: (record: PluginOperationRecord) => void
+  /** Enable private account pages only when this parent owns their IPC receiver. */
+  readonly accountBrowser?: AccountBrowser
   /** Feature exchanges attached before the spawned Host sends its first message. */
   readonly channels?: readonly DesktopHostChannel[]
 }
@@ -298,6 +301,7 @@ export class DesktopHostProcess {
       cwd: this.projectDir,
       windowsHide: true,
       env: desktopNodeEnvironment(node, undefined, { ...environment,
+        ZEROWALL_DESKTOP_ACCOUNT_PAGES: this.options.accountBrowser ? '1' : '0',
         ...(this.options.secretVault === undefined ? {} : { ZEROWALL_DESKTOP_SECRET_BROKER: '1' }) }),
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     })
@@ -305,7 +309,8 @@ export class DesktopHostProcess {
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk: string) => { this.stderr = (this.stderr + chunk).slice(-MAX_HOST_DIAGNOSTIC_CHARS) })
     child.stdout?.pipe(process.stdout)
-    const receivers = channels.map(channel => channel.attach(child, {
+    const exchanges = this.options.accountBrowser ? [...channels, this.options.accountBrowser.channel] : channels
+    const receivers = exchanges.map(channel => channel.attach(child, {
       fail: (error) => { this.fail(error) },
       stopping: () => this.stopping,
     }))
@@ -470,6 +475,7 @@ export class DesktopHostProcess {
     const child = this.child
     if (child === undefined) return
     this.stopping = true
+    this.options.accountBrowser?.reset()
     this.options.onPlatformSession?.(null)
     if (child.connected) child.send({ type: 'shutdown' }, (error) => { if (error !== null) this.fail(error) })
     const exited = this.exitPromise ?? Promise.resolve()
