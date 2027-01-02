@@ -21,7 +21,7 @@ const env = process.env
 const repo = 'ccfwwm/zerowallscience'
 const mode = env.OPERATION
 const direct = mode === 'qiniu-9.3.1'
-const staged = mode === 'release-9.3.4'
+const staged = mode === 'release-9.3.5'
 const local = direct || staged
 const dir = resolve('.artifacts/release')
 const read = async path => JSON.parse(await readFile(path, 'utf8'))
@@ -297,7 +297,7 @@ if (mode === 'candidate') {
   const publishDesktop = () => githubRelease(stable, [...new Set([...names, manifest, ...pointers.map(([name]) => name)])], false)
   async function checkStableVersion() {
     if (expedited || staged) {
-      const previous = staged ? '9.3.3' : '9.3.0'
+      const previous = staged ? '9.3.4' : '9.3.0'
       const current = await fetch(store.base + '/stable/releases/latest.json?check=' + Date.now(),
         { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30_000) })
       if (!current.ok || ![previous, version].includes((await current.json()).version)) {

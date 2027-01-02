@@ -66,20 +66,20 @@ export function verifyExpeditedRun(run, jobs, candidate) {
  * @returns {string[]} Installer names in the same order as the staging receipt.
  */
 export function reviewedInstallers({ version, tag, request, files }) {
-  if (version !== '9.3.4' || tag !== 'v9.3.4' || request.desktop !== version
-    || request.run !== 53186163604 || request.archiveRun !== 53240249994
-    || request.archiveDigest !== 'sha256:a218c78a6c2c08bd66f13524b88e5053b82db189dc94809f0603ceb7d068217d') {
+  if (version !== '9.3.5' || tag !== 'v9.3.5' || request.desktop !== version
+    || request.run !== 53281265815 || request.archiveRun !== 53288895417
+    || request.archiveDigest !== 'sha256:d09674cd36fecc7581b1fab525f96ea764917171e3fe7e2f7152740fb74579fc') {
     throw new Error('Unapproved desktop build or plugin archive')
   }
   const names = ['mac-arm64.dmg', 'mac-x64.dmg', 'win-x64.exe', 'linux-x64.AppImage']
     .map(name => 'zerowall-science-' + version + '-' + name)
   const sums = names.map(name => files[name] + '  ' + name + '\n').join('')
-  if (createHash('sha256').update(sums).digest('hex') !== '33bbd938d970ebb9a4b0ba846b8be3921ee3954d0facb5591adbb3e50dfa293f') {
+  if (createHash('sha256').update(sums).digest('hex') !== 'f342797638bb47b6c2a3fea6a07dd195ec71a53f9a653f86ce640ec1c4a545f5') {
     throw new Error('Installer digests differ from the reviewed SHA256SUMS')
   }
   const windows = 'zerowall-science-' + version + '-win-x64'
-  if (files[windows + '.cer'] !== '005c3fd75aacfb6f7ce9961b7d9f1e1db784b12045af5566333d07b3ba85bee8'
-    || files[windows + '.signing.json'] !== '6d9fa81a6577f7fe83acbe47838dc3ef00788638c20e0dbea4e5c5730ce68fb5') {
+  if (files[windows + '.cer'] !== '9ac8ed5b95edfe1367ab3a3f8c70149ea3fc836adb74b81b185ed0dbf6b5a2d7'
+    || files[windows + '.signing.json'] !== '062ccc1846f3572b1994c8b3663e14d4d3f1d792829c3a02d425edd05aec41dc') {
     throw new Error('Windows signing files differ from the reviewed build')
   }
   return names

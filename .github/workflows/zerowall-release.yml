@@ -5,13 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'Mac 包由本机准备。build 只构建 Windows 和 Linux，plugins 只发布已核验的 npm 插件和目录，candidate 汇总四端，promote 更新正式入口，release-9.3.4 使用已验收的安装包发布 GitHub 和七牛，qiniu-9.3.1 仅发布七牛。'
+        description: 'Mac 包由本机准备。build 只构建 Windows 和 Linux，plugins 只发布已核验的 npm 插件和目录，candidate 汇总四端，promote 更新正式入口，release-9.3.5 使用已验收的安装包发布 GitHub 和七牛，qiniu-9.3.1 仅发布七牛。'
         type: choice
         required: true
-        options: [build, plugins, candidate, promote, release-9.3.4, qiniu-9.3.1]
+        options: [build, plugins, candidate, promote, release-9.3.5, qiniu-9.3.1]
         default: build
       candidate:
-        description: 'release-9.3.4 留空，直接生成正式标签。candidate 和 promote 使用同一个候选标签。'
+        description: 'release-9.3.5 留空，直接生成正式标签。candidate 和 promote 使用同一个候选标签。'
         type: string
         required: false
       acceptance:
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: zerowall-${{ (inputs.operation == 'promote' || inputs.operation == 'release-9.3.4' || inputs.operation == 'qiniu-9.3.1') && 'production' || (github.event_name == 'push' && 'installer-verification' || github.ref) }}
+  group: zerowall-${{ (inputs.operation == 'promote' || inputs.operation == 'release-9.3.5' || inputs.operation == 'qiniu-9.3.1') && 'production' || (github.event_name == 'push' && 'installer-verification' || github.ref) }}
   cancel-in-progress: false
 env:
   DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
@@ -65,7 +65,7 @@ jobs:
             requested_run=$(jq -cer '[.run, .revision // 1]' "$request")
             if [[ "$requested_run" != "$prior_run" ]]; then OPERATION=plugins; fi
           fi
-          if [[ "$OPERATION" == plugins || "$OPERATION" == release-9.3.4 ]]; then
+          if [[ "$OPERATION" == plugins || "$OPERATION" == release-9.3.5 ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]]
             desktop=$(jq -er .version apps/desktop/package.json)
             science=$(jq -er .version distribution/science/package.json)
@@ -113,9 +113,9 @@ jobs:
               gh api "$run/jobs?per_page=100" | jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build (windows-2025, win-x64)", "build (ubuntu-24.04, linux-x64)"])'
               gh api "$run/artifacts" | jq -e '[.artifacts[] | select(.expired == false) | .name] | contains(["python-win-x64","python-linux-x64"])'
             fi
-            if [[ "$OPERATION" == release-9.3.4 ]]; then
+            if [[ "$OPERATION" == release-9.3.5 ]]; then
               [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -z "$RC_TAG" ]]
-              [[ "$previous" == 53186163604 && "$archives" == 53240249994 ]]
+              [[ "$previous" == 53281265815 && "$archives" == 53288895417 ]]
               gh api "$run/jobs?per_page=100" | jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build (windows-2025, win-x64)", "build (ubuntu-24.04, linux-x64)"])'
               gh api "$run/artifacts" | jq -e '[.artifacts[] | select(.expired == false) | .name] | contains(["science-win-x64","science-linux-x64"])'
             else
@@ -411,8 +411,8 @@ jobs:
     needs: [inputs, publisher-tests]
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'ccfwwm/zerowallscience' &&
-      github.ref == 'refs/heads/main' && inputs.operation == 'release-9.3.4' && inputs.candidate == '' &&
-      needs.inputs.outputs.previous == '53186163604' && needs.inputs.outputs.archives == '53240249994'
+      github.ref == 'refs/heads/main' && inputs.operation == 'release-9.3.5' && inputs.candidate == '' &&
+      needs.inputs.outputs.previous == '53281265815' && needs.inputs.outputs.archives == '53288895417'
     environment: zerowall-production
     runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]
     timeout-minutes: 240
