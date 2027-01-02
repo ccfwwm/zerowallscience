@@ -48,22 +48,22 @@ test('missing, skipped, unsuccessful, and unrelated jobs cannot authorize promot
 })
 
 test('only the reviewed installers and exact plugin build qualify for staged publication', () => {
-  const request = { desktop: '9.3.5', run: 53281265815, archiveRun: 53288895417,
-    archiveDigest: 'sha256:d09674cd36fecc7581b1fab525f96ea764917171e3fe7e2f7152740fb74579fc' }
+  const request = { desktop: '9.3.6', run: 53329855955, archiveRun: 53334046318,
+    archiveDigest: 'sha256:436e02332d33554fe012c86fb0a7a7e20eb2bbe210c64957303f91433819de26' }
   const installers = {
-    'zerowall-science-9.3.5-mac-arm64.dmg': '029f138ccdcf8649dc29020e11099811023a4791900f300fae5002fdff03f4a1',
-    'zerowall-science-9.3.5-mac-x64.dmg': '5378bcb775b026f350877bf9de938eaf6736ea5f39bba30f9d89de3597b98e7f',
-    'zerowall-science-9.3.5-win-x64.exe': 'de4c155acbbb595d00c5369c5745e34e10c5961051039776ba4743b98cf8bdff',
-    'zerowall-science-9.3.5-linux-x64.AppImage': '68197049e9b01277da39f17fe10b928861a35d24434feae45b49b1d483f57d71',
+    'zerowall-science-9.3.6-mac-arm64.dmg': 'e4eb682de2f0c4e9f39526cacdd63c7b5b893b316366f4b3f2d8dd66ee078bbb',
+    'zerowall-science-9.3.6-mac-x64.dmg': '48f47779b5c1b07c3f378c869c64060415c4402bba4d3aae2d18ea83c19c51a5',
+    'zerowall-science-9.3.6-win-x64.exe': 'd904577d68f6cc0eb3f80386f41730e024df6f5b544430707f711ac9792b7d27',
+    'zerowall-science-9.3.6-linux-x64.AppImage': 'f8cb60647ec3053d3eef38d9da45d0b4fcda5310ef82b8ee341c4be0b98ba878',
   }
   const signing = {
-    'zerowall-science-9.3.5-win-x64.cer': '9ac8ed5b95edfe1367ab3a3f8c70149ea3fc836adb74b81b185ed0dbf6b5a2d7',
-    'zerowall-science-9.3.5-win-x64.signing.json': '062ccc1846f3572b1994c8b3663e14d4d3f1d792829c3a02d425edd05aec41dc',
+    'zerowall-science-9.3.6-win-x64.cer': 'f00f00258fd0e5cfef74351ab0d2c7f3517c4adcdb73ece35ead2a68aa651caa',
+    'zerowall-science-9.3.6-win-x64.signing.json': '4955b6d0c735e7e2233036e1df3a641d96246df147814f20b66b608755935be5',
   }
   const files = { ...installers, ...signing }
-  const input = { version: '9.3.5', tag: 'v9.3.5', request, files }
+  const input = { version: '9.3.6', tag: 'v9.3.6', request, files }
   assert.deepEqual(reviewedInstallers(input), Object.keys(installers))
-  for (const change of [{ version: '9.3.6' }, { tag: 'v9.3.5-rc.1' }]) {
+  for (const change of [{ version: '9.3.7' }, { tag: 'v9.3.6-rc.1' }]) {
     assert.throws(() => reviewedInstallers({ ...input, ...change }), /Unapproved/)
   }
   for (const field of Object.keys(request)) {

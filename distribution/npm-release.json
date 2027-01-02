@@ -1,6 +1,8 @@
 {
   "run": 53329855955,
   "revision": 1,
+  "archiveRun": 53334046318,
+  "archiveDigest": "sha256:436e02332d33554fe012c86fb0a7a7e20eb2bbe210c64957303f91433819de26",
   "desktop": "9.3.6",
   "science": "0.3.4"
 }
